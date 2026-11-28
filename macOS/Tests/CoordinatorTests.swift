@@ -4,34 +4,37 @@ import XCTest
 
 final class CoordinatorTests: XCTestCase {
     @MainActor
-    func testAQAComputerScienceFullPapersOfferPreviewWhenAppleIntelligenceIsLimited() throws {
+    func testTemporarilyUnavailableFullPapersOfferPreview() throws {
         let defaults = isolatedDefaults()
         defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
         defaults.set("en", forKey: "interfaceLanguage")
         let backend = ControlledRunBackend()
         let app = isolatedApplication(defaults: defaults, backend: backend)
-        let board = try XCTUnwrap(
-            ExamCatalog.readyBoards.first { $0.backendSubject == "computer_science" }
-        )
-        app.selectBoard(board)
-        app.aiProvider = .appleIntelligence
         let restriction = "Apple Intelligence is temporarily unavailable for this paper. Choose another provider or use preview mode."
-        for paper in ["1", "2"] {
-            app.selectPaperID(paper)
-            XCTAssertEqual(app.selectedPaperID, paper)
+        for subject in ["accounting_aqa", "computer_science"] {
+            let board = try XCTUnwrap(
+                ExamCatalog.readyBoards.first { $0.backendSubject == subject }
+            )
+            app.selectBoard(board)
+            XCTAssertEqual(app.selectedBoard.backendSubject, subject)
+            app.aiProvider = .appleIntelligence
+            for paper in ["1", "2"] {
+                app.selectPaperID(paper)
+                XCTAssertEqual(app.selectedPaperID, paper)
+                app.setDryRun(false)
+                XCTAssertEqual(app.generationBlocker, restriction, "\(subject) paper \(paper)")
+                XCTAssertFalse(app.canGenerate)
+                app.generate()
+                XCTAssertNil(app.generationCoordinator.activeJob)
+                XCTAssertTrue(backend.requests.isEmpty)
+                app.setDryRun(true)
+                XCTAssertNil(app.generationBlocker)
+                XCTAssertTrue(app.canGenerate)
+            }
             app.setDryRun(false)
-            XCTAssertEqual(app.generationBlocker, restriction)
-            XCTAssertFalse(app.canGenerate)
-            app.generate()
-            XCTAssertNil(app.generationCoordinator.activeJob)
-            XCTAssertTrue(backend.requests.isEmpty)
-            app.setDryRun(true)
-            XCTAssertNil(app.generationBlocker)
-            XCTAssertTrue(app.canGenerate)
+            app.aiProvider = .apple
+            XCTAssertNotEqual(app.generationBlocker, restriction)
         }
-        app.setDryRun(false)
-        app.aiProvider = .apple
-        XCTAssertNotEqual(app.generationBlocker, restriction)
         app.aiProvider = .appleIntelligence
         app.selectPaperID("bank-4.2")
         XCTAssertEqual(app.selectedPaperID, "bank-4.2")

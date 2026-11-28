@@ -78,6 +78,7 @@
           "id": "1",
           "title": "Paper 1",
           "detail": "Financial Accounting",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -114,6 +115,7 @@
           "id": "2",
           "title": "Paper 2",
           "detail": "Accounting for Analysis and Decision-making",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",

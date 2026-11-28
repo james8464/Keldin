@@ -14,9 +14,10 @@ from Backend.Core.independent_solver import (
 )
 
 
+@pytest.mark.parametrize("subject", ["accounting_aqa", "computer_science"])
 @pytest.mark.parametrize("paper", ["1", "2"])
-def test_aqa_cs_full_paper_apple_intelligence_refuses_before_staging(
-    paper, tmp_path, monkeypatch, capsys
+def test_blocked_live_papers_refuse_before_staging(
+    subject, paper, tmp_path, monkeypatch, capsys
 ):
     def unexpected_provider(*args, **kwargs):
         pytest.fail("A blocked live route reached the generator")
@@ -26,7 +27,7 @@ def test_aqa_cs_full_paper_apple_intelligence_refuses_before_staging(
         output=str(tmp_path),
         api_key="",
         model="apple-system-on-device",
-        subject="computer_science",
+        subject=subject,
         paper=paper,
         provider="apple_intelligence",
         dry_run=False,
@@ -51,6 +52,12 @@ def test_aqa_cs_full_paper_apple_intelligence_refuses_before_staging(
         ("computer_science", "2", "apple", False),
         ("computer_science", "2", "ollama", False),
         ("computer_science_ocr", "2", "apple_intelligence", False),
+        ("accounting_aqa", "1", "apple_intelligence", True),
+        ("accounting_aqa", "2", "apple_intelligence", True),
+        ("accounting_aqa", "1", "apple", False),
+        ("accounting_aqa", "2", "ollama", False),
+        ("accounting_aqa", "2", "openai", False),
+        ("economics_aqa", "1", "apple_intelligence", False),
     ],
 )
 def test_paper_provider_limit_does_not_change_other_routes(
@@ -62,6 +69,7 @@ def test_paper_provider_limit_does_not_change_other_routes(
         provider=provider,
         dry_run=dry_run,
         model="fixture",
+        api_key="fixture",
     )
     assert _validate_request(request, generator_capability(subject)) is None
 
