@@ -8,7 +8,8 @@ final class CoordinatorTests: XCTestCase {
         let defaults = isolatedDefaults()
         defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
         defaults.set("en", forKey: "interfaceLanguage")
-        let app = isolatedApplication(defaults: defaults, backend: ControlledRunBackend())
+        let backend = ControlledRunBackend()
+        let app = isolatedApplication(defaults: defaults, backend: backend)
         let board = try XCTUnwrap(
             ExamCatalog.readyBoards.first { $0.backendSubject == "computer_science" }
         )
@@ -19,10 +20,16 @@ final class CoordinatorTests: XCTestCase {
         let restriction = "Apple Intelligence is temporarily unavailable for this paper. Choose another provider or use preview mode."
         XCTAssertEqual(app.generationBlocker, restriction)
         XCTAssertFalse(app.canGenerate)
+        app.generate()
+        XCTAssertNil(app.generationCoordinator.activeJob)
+        XCTAssertTrue(backend.requests.isEmpty)
         app.setDryRun(true)
         XCTAssertNil(app.generationBlocker)
         XCTAssertTrue(app.canGenerate)
         app.setDryRun(false)
+        app.aiProvider = .apple
+        XCTAssertNotEqual(app.generationBlocker, restriction)
+        app.aiProvider = .appleIntelligence
         app.selectPaperID("1")
         XCTAssertNotEqual(app.generationBlocker, restriction)
     }

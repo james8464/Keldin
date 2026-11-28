@@ -223,8 +223,13 @@ enum CatalogLoader {
                         status: .ready,
                         backendSubject: implementation.backendSubject,
                         papers: try implementation.papers.map { paper in
+                            let providerIDs = Set(paper.blockedLiveProviders)
+                            guard providerIDs.count == paper.blockedLiveProviders.count,
+                                  providerIDs.isSubset(of: implementation.supportedProviders) else {
+                                throw CatalogLoadError.invalidPaperProviderRestriction("\(key)/\(paper.id)")
+                            }
                             let blockedProviders = try paper.blockedLiveProviders.map {
-                                guard let provider = AIProvider(backendID: $0) else {
+                                guard let provider = AIProvider(backendID: $0), provider != .deepSeek else {
                                     throw CatalogLoadError.unknownProvider($0)
                                 }
                                 return provider
@@ -373,10 +378,9 @@ private struct GeneratorPaperDocument: Decodable {
             forKey: .assessmentKind
         ) ?? .fullPaper
         topicId = try values.decodeIfPresent(String.self, forKey: .topicId)
-        blockedLiveProviders = try values.decodeIfPresent(
-            [String].self,
-            forKey: .blockedLiveProviders
-        ) ?? []
+        blockedLiveProviders = values.contains(.blockedLiveProviders)
+            ? try values.decode([String].self, forKey: .blockedLiveProviders)
+            : []
     }
 }
 
@@ -397,6 +401,7 @@ enum CatalogLoadError: LocalizedError {
     case duplicateBoard(String)
     case implementationMissingFromCatalog(String)
     case unknownProvider(String)
+    case invalidPaperProviderRestriction(String)
     case decodingFailed(String)
 
     var errorDescription: String? {
@@ -408,6 +413,7 @@ enum CatalogLoadError: LocalizedError {
         case let .duplicateBoard(id): "Duplicate catalog board: \(id)"
         case let .implementationMissingFromCatalog(id): "Generator is missing from the app catalog: \(id)"
         case let .unknownProvider(id): "Generator registry has an unknown AI provider: \(id)"
+        case let .invalidPaperProviderRestriction(id): "Generator registry has an invalid paper provider restriction: \(id)"
         case let .decodingFailed(detail): "The bundled catalog could not be decoded: \(detail)"
         }
     }
