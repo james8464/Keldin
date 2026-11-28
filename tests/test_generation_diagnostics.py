@@ -14,8 +14,9 @@ from Backend.Core.independent_solver import (
 )
 
 
-def test_aqa_cs_paper_two_apple_intelligence_refuses_before_staging(
-    tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize("paper", ["1", "2"])
+def test_aqa_cs_full_paper_apple_intelligence_refuses_before_staging(
+    paper, tmp_path, monkeypatch, capsys
 ):
     def unexpected_provider(*args, **kwargs):
         pytest.fail("A blocked live route reached the generator")
@@ -26,7 +27,7 @@ def test_aqa_cs_paper_two_apple_intelligence_refuses_before_staging(
         api_key="",
         model="apple-system-on-device",
         subject="computer_science",
-        paper="2",
+        paper=paper,
         provider="apple_intelligence",
         dry_run=False,
         seed=270102,
@@ -44,7 +45,9 @@ def test_aqa_cs_paper_two_apple_intelligence_refuses_before_staging(
     ("subject", "paper", "provider", "dry_run"),
     [
         ("computer_science", "2", "apple_intelligence", True),
-        ("computer_science", "1", "apple_intelligence", False),
+        ("computer_science", "1", "apple_intelligence", True),
+        ("computer_science", "bank-4.2", "apple_intelligence", False),
+        ("computer_science", "1", "apple", False),
         ("computer_science", "2", "apple", False),
         ("computer_science", "2", "ollama", False),
         ("computer_science_ocr", "2", "apple_intelligence", False),
