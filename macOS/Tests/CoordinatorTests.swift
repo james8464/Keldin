@@ -4,7 +4,7 @@ import XCTest
 
 final class CoordinatorTests: XCTestCase {
     @MainActor
-    func testAQAComputerSciencePaperTwoOffersPreviewWhenAppleIntelligenceIsLimited() throws {
+    func testAQAComputerScienceFullPapersOfferPreviewWhenAppleIntelligenceIsLimited() throws {
         let defaults = isolatedDefaults()
         defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
         defaults.set("en", forKey: "interfaceLanguage")
@@ -14,23 +14,27 @@ final class CoordinatorTests: XCTestCase {
             ExamCatalog.readyBoards.first { $0.backendSubject == "computer_science" }
         )
         app.selectBoard(board)
-        app.selectPaperID("2")
         app.aiProvider = .appleIntelligence
-        app.setDryRun(false)
         let restriction = "Apple Intelligence is temporarily unavailable for this paper. Choose another provider or use preview mode."
-        XCTAssertEqual(app.generationBlocker, restriction)
-        XCTAssertFalse(app.canGenerate)
-        app.generate()
-        XCTAssertNil(app.generationCoordinator.activeJob)
-        XCTAssertTrue(backend.requests.isEmpty)
-        app.setDryRun(true)
-        XCTAssertNil(app.generationBlocker)
-        XCTAssertTrue(app.canGenerate)
+        for paper in ["1", "2"] {
+            app.selectPaperID(paper)
+            XCTAssertEqual(app.selectedPaperID, paper)
+            app.setDryRun(false)
+            XCTAssertEqual(app.generationBlocker, restriction)
+            XCTAssertFalse(app.canGenerate)
+            app.generate()
+            XCTAssertNil(app.generationCoordinator.activeJob)
+            XCTAssertTrue(backend.requests.isEmpty)
+            app.setDryRun(true)
+            XCTAssertNil(app.generationBlocker)
+            XCTAssertTrue(app.canGenerate)
+        }
         app.setDryRun(false)
         app.aiProvider = .apple
         XCTAssertNotEqual(app.generationBlocker, restriction)
         app.aiProvider = .appleIntelligence
-        app.selectPaperID("1")
+        app.selectPaperID("bank-4.2")
+        XCTAssertEqual(app.selectedPaperID, "bank-4.2")
         XCTAssertNotEqual(app.generationBlocker, restriction)
     }
 
