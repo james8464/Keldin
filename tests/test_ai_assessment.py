@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from Backend.Core import apple_intelligence
 from Backend.Core.ai_assessment import (
     GenerationPolicy,
     _batches_for_client,
@@ -43,7 +44,10 @@ from Backend.Core.exam_blueprints import (
     GeneratedQuestion,
     MarkSchemePoint,
 )
-from Backend.Core.generation_diagnostics import GenerationEvidenceError
+from Backend.Core.generation_diagnostics import (
+    GenerationEvidenceError,
+    ProviderServiceUnavailable,
+)
 from Backend.Core.independent_solver import CanonicalSolution
 from Backend.Core.model_review import DifficultyReviewResult, ReviewResult
 from Backend.Core.providers import HostedLLMClient
@@ -1120,6 +1124,59 @@ def test_retry_does_not_pair_a_previous_review_with_a_new_failure(
     )
     assert len(authoring) == 3
     assert candidate.correct_choice == 2
+
+
+@pytest.mark.parametrize("code", ["rate_limited", "unavailable"])
+def test_system_model_interruption_does_not_retry_authoring(
+    monkeypatch, app_owned_choice_case, code
+) -> None:
+    task, _ = app_owned_choice_case
+    requests = []
+
+    class Helper:
+        returncode = 0
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def communicate(self, data, timeout):
+            request = json.loads(data)
+            requests.append(request)
+            return json.dumps(
+                {
+                    "protocol_version": 1,
+                    "request_id": request["request_id"],
+                    "provider": apple_intelligence.PROVIDER,
+                    "model": apple_intelligence.MODEL,
+                    "os_version": "27.2",
+                    "status": "error",
+                    "error": {"code": code, "message": "private helper details"},
+                }
+            ).encode(), b""
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(
+        apple_intelligence, "helper_path", lambda: "/signed/KeldinAppleIntelligence"
+    )
+    monkeypatch.setattr(apple_intelligence.subprocess, "Popen", Helper)
+    client = HostedLLMClient(
+        provider=apple_intelligence.PROVIDER, model=apple_intelligence.MODEL, api_key=""
+    )
+    with pytest.raises(ProviderServiceUnavailable) as error:
+        _generate_item_transaction(
+            task,
+            client=client,
+            subject="Accounting",
+            seed=1,
+            policy=GenerationPolicy(attempts=3),
+            progress=None,
+            accepted_prompts=[],
+        )
+    assert error.value.code == f"apple_intelligence_{code}"
+    assert len(requests) == 1
+    assert client.usage_records == []
 
 
 def test_app_owned_credit_does_not_make_a_wrong_model_key_pass_solving(

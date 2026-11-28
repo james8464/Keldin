@@ -7,6 +7,7 @@ from argparse import Namespace
 import pytest
 
 from Backend.Core.generation import _validate_request, handle_generate
+from Backend.Core.generation_diagnostics import ProviderServiceUnavailable
 from Backend.Core.generator_registry import generator_capability
 from Backend.Core.independent_solver import (
     CanonicalSolution,
@@ -112,6 +113,42 @@ def test_apple_live_limit_preserves_previews_and_other_providers(
         api_key="fixture",
     )
     assert _validate_request(request, generator_capability(subject)) is None
+
+
+@pytest.mark.parametrize(
+    "code", ["apple_intelligence_rate_limited", "apple_intelligence_unavailable"]
+)
+def test_system_service_interruption_is_terminal_without_published_files(
+    tmp_path, monkeypatch, capsys, code
+):
+    calls = []
+
+    def refuse(*args, **kwargs):
+        calls.append(True)
+        raise ProviderServiceUnavailable(
+            "System model temporarily unavailable.", code=code
+        )
+
+    monkeypatch.setattr("Backend.Core.generation._invoke_plugin", refuse)
+    request = Namespace(
+        subject="economics_aqa",
+        paper="2",
+        provider="apple_intelligence",
+        model="apple-system-on-device",
+        dry_run=False,
+        output=str(tmp_path),
+        api_key="",
+        seed=270135,
+    )
+    assert handle_generate(request) == 1
+    assert calls == [True]
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(event["type"], event.get("code")) for event in events] == [("error", code)]
+    assert all(
+        path.parent == tmp_path / ".keldin-checkpoints" and path.suffix == ".lock"
+        for path in tmp_path.rglob("*")
+        if path.is_file()
+    )
 
 
 def test_local_memory_refusal_has_a_distinct_terminal_code(

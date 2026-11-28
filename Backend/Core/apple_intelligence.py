@@ -15,7 +15,10 @@ from typing import Any, NoReturn
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from Backend.Core.generation_diagnostics import GenerationEvidenceError
+from Backend.Core.generation_diagnostics import (
+    GenerationEvidenceError,
+    ProviderServiceUnavailable,
+)
 
 PROVIDER = "apple_intelligence"
 MODEL = "apple-system-on-device"
@@ -375,6 +378,10 @@ def roundtrip(payload: dict[str, Any]) -> dict[str, Any]:
         code = error.get("code") if isinstance(error, dict) else None
         if not isinstance(code, str) or code not in ERRORS:
             code = "generation_failed"
+        if code in {"rate_limited", "unavailable"}:
+            raise ProviderServiceUnavailable(
+                ERRORS[code], code=f"apple_intelligence_{code}"
+            )
         raise GenerationEvidenceError(
             ERRORS[code],
             details={
