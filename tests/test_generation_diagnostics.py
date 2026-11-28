@@ -6,11 +6,61 @@ from argparse import Namespace
 
 import pytest
 
-from Backend.Core.generation import handle_generate
+from Backend.Core.generation import _validate_request, handle_generate
+from Backend.Core.generator_registry import generator_capability
 from Backend.Core.independent_solver import (
     CanonicalSolution,
     require_solution_matches_scheme,
 )
+
+
+def test_aqa_cs_paper_two_apple_intelligence_refuses_before_staging(
+    tmp_path, monkeypatch, capsys
+):
+    def unexpected_provider(*args, **kwargs):
+        pytest.fail("A blocked live route reached the generator")
+
+    monkeypatch.setattr("Backend.Core.generation._invoke_plugin", unexpected_provider)
+    request = Namespace(
+        output=str(tmp_path),
+        api_key="",
+        model="apple-system-on-device",
+        subject="computer_science",
+        paper="2",
+        provider="apple_intelligence",
+        dry_run=False,
+        seed=270102,
+    )
+    assert handle_generate(request) == 2
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(event["type"], event["code"]) for event in events] == [
+        ("error", "invalid_request")
+    ]
+    assert "preview" in events[0]["message"].lower()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("subject", "paper", "provider", "dry_run"),
+    [
+        ("computer_science", "2", "apple_intelligence", True),
+        ("computer_science", "1", "apple_intelligence", False),
+        ("computer_science", "2", "apple", False),
+        ("computer_science", "2", "ollama", False),
+        ("computer_science_ocr", "2", "apple_intelligence", False),
+    ],
+)
+def test_paper_provider_limit_does_not_change_other_routes(
+    subject, paper, provider, dry_run
+):
+    request = Namespace(
+        subject=subject,
+        paper=paper,
+        provider=provider,
+        dry_run=dry_run,
+        model="fixture",
+    )
+    assert _validate_request(request, generator_capability(subject)) is None
 
 
 def test_local_memory_refusal_has_a_distinct_terminal_code(

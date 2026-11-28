@@ -31,6 +31,18 @@ def test_registry_is_the_canonical_backend_subject_list() -> None:
     assert set(generator_capabilities()) == set(advertised)
 
 
+@pytest.mark.parametrize(
+    "blocked", [None, ["ollama", "ollama"], ["apple_intelligence"], ["deepseek"]]
+)
+def test_registry_refuses_malformed_paper_provider_restrictions(blocked) -> None:
+    payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    family = next(item for item in payload["families"] if item["id"] == "aqa/economics")
+    family["supported_providers"] = ["ollama"]
+    family["papers"][0]["blocked_live_providers"] = blocked
+    with pytest.raises(ValueError, match="invalid blocked providers"):
+        _capability(family)
+
+
 def test_registry_migrates_legacy_gates_without_false_empirical_readiness() -> None:
     readiness = _paper_qualification(
         {

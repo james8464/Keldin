@@ -43,7 +43,16 @@
     "outputs_by_paper": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "array", "minItems": 3, "uniqueItems": true, "items": {"type": "string"}}},
     "advertised": {"type": "boolean"},
     "declared_papers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9.-]+$"}},
-    "papers": {"type": "array", "items": {"type": "object", "required": ["id", "title", "detail", "qualification", "checks"]}}
+    "papers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "detail", "qualification", "checks"],
+        "properties": {
+          "blocked_live_providers": {"type": "array", "uniqueItems": true, "items": {"enum": ["ollama", "openai", "anthropic", "apple", "apple_intelligence"]}}
+        }
+      }
+    }
   },
   "$defs": {
     "safePath": {"type": "string", "minLength": 1, "not": {"pattern": "(^/|(^|/)\\.\\.(/|$))"}}

@@ -211,6 +211,9 @@ final class ApplicationCoordinator: ObservableObject {
         if !selectedBoard.supports(aiProvider) {
             return "\(aiProvider.title) is not supported by this generator."
         }
+        if selectedPaper.blockedLiveProviders.contains(aiProvider) {
+            return "\(aiProvider.title) is temporarily unavailable for this paper. Choose another provider or use preview mode."
+        }
         return providerGenerationBlockerResource
     }
 

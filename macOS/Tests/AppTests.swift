@@ -326,6 +326,18 @@ final class KeldinTests: XCTestCase {
         XCTAssertFalse(readiness.empiricallyCalibrated)
     }
 
+    func testCatalogRejectsMalformedPaperProviderRestrictions() throws {
+        let catalog = Data(
+            #"{"qualification":"A-Level","subjects":[{"id":"economics","title":"Economics","system_image":"chart.line.uptrend.xyaxis","boards":[{"id":"aqa","title":"AQA"}]}]}"#.utf8
+        )
+        for invalid in ["null", #"["ollama","ollama"]"#, #"["apple_intelligence"]"#, #"["deepseek"]"#] {
+            let registry = Data(
+                #"{"qualification":"a-level","families":[{"app_subject":"economics","app_board":"aqa","backend_subject":"economics_aqa","resource_path":"economics/aqa","content_mode":"ai-assisted","supported_providers":["ollama"],"advertised":true,"papers":[{"id":"1","title":"Paper 1","detail":"Markets","blocked_live_providers":\#(invalid)}]}]}"#.utf8
+            )
+            XCTAssertThrowsError(try CatalogLoader.load(catalogData: catalog, registryData: registry), invalid)
+        }
+    }
+
     func testCatalogExposesQuestionBanksAsASeparateAssessmentKind() throws {
         let subjects = try CatalogLoader.load(bundle: .main)
         let board = try XCTUnwrap(

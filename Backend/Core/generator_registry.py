@@ -42,6 +42,7 @@ class PaperContract:
     output_roles: tuple[str, ...]
     gates: Mapping[str, bool]
     qualification: PaperQualification
+    blocked_live_providers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -167,10 +168,23 @@ def _paper_contracts(raw: dict[str, Any]) -> Mapping[str, PaperContract]:
             or len(set(roles)) != len(roles)
         ):
             raise ValueError(f"{family} paper {paper} has invalid output roles")
+        blocked_providers = record.get("blocked_live_providers", [])
+        if (
+            not isinstance(blocked_providers, list)
+            or not all(
+                isinstance(provider, str)
+                and provider in KNOWN_PROVIDERS
+                and provider in raw.get("supported_providers", [])
+                for provider in blocked_providers
+            )
+            or len(set(blocked_providers)) != len(blocked_providers)
+        ):
+            raise ValueError(f"{family} paper {paper} has invalid blocked providers")
         result[paper] = PaperContract(
             output_roles=tuple(roles),
             gates=_gate_flags(record.get("checks", record.get("gates", {}))),
             qualification=_paper_qualification(record),
+            blocked_live_providers=tuple(blocked_providers),
         )
     return MappingProxyType(result)
 
