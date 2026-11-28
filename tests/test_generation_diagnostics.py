@@ -13,9 +13,21 @@ from Backend.Core.independent_solver import (
     require_solution_matches_scheme,
 )
 
+RESTRICTED_APPLE_PAPERS = (
+    ("accounting_aqa", "1"),
+    ("accounting_aqa", "2"),
+    ("business_aqa", "1"),
+    ("business_aqa", "2"),
+    ("computer_science", "1"),
+    ("computer_science", "2"),
+    ("computer_science_ocr", "1"),
+    ("economics_aqa", "1"),
+    ("economics_ocr", "1"),
+    ("economics", "1"),
+)
 
-@pytest.mark.parametrize("subject", ["accounting_aqa", "computer_science"])
-@pytest.mark.parametrize("paper", ["1", "2"])
+
+@pytest.mark.parametrize(("subject", "paper"), RESTRICTED_APPLE_PAPERS)
 def test_blocked_live_papers_refuse_before_staging(
     subject, paper, tmp_path, monkeypatch, capsys
 ):
@@ -57,10 +69,38 @@ def test_blocked_live_papers_refuse_before_staging(
         ("accounting_aqa", "1", "apple", False),
         ("accounting_aqa", "2", "ollama", False),
         ("accounting_aqa", "2", "openai", False),
-        ("economics_aqa", "1", "apple_intelligence", False),
+        ("business_aqa", "3", "apple_intelligence", False),
+        ("economics_aqa", "2", "apple_intelligence", False),
+        ("economics_ocr", "2", "apple_intelligence", False),
+        ("economics", "2", "apple_intelligence", False),
     ],
 )
 def test_paper_provider_limit_does_not_change_other_routes(
+    subject, paper, provider, dry_run
+):
+    request = Namespace(
+        subject=subject,
+        paper=paper,
+        provider=provider,
+        dry_run=dry_run,
+        model="fixture",
+        api_key="fixture",
+    )
+    assert _validate_request(request, generator_capability(subject)) is None
+
+
+@pytest.mark.parametrize(("subject", "paper"), RESTRICTED_APPLE_PAPERS)
+@pytest.mark.parametrize(
+    ("provider", "dry_run"),
+    [
+        ("apple_intelligence", True),
+        ("apple", False),
+        ("ollama", False),
+        ("openai", False),
+        ("anthropic", False),
+    ],
+)
+def test_apple_live_limit_preserves_previews_and_other_providers(
     subject, paper, provider, dry_run
 ):
     request = Namespace(

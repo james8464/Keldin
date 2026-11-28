@@ -47,9 +47,13 @@ final class AppleIntelligenceProviderTests: XCTestCase {
     }
 
     @MainActor
-    func testSystemModelDoesNotNeedAKeyOrMLXSetupButNeedsAvailability() {
+    func testSystemModelDoesNotNeedAKeyOrMLXSetupButNeedsAvailability() throws {
         let backend = ControlledRunBackend()
         let app = isolatedApplication(backend: backend)
+        let board = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "economics_aqa" })
+        app.selectBoard(board)
+        app.selectPaperID("2")
+        XCTAssertEqual(app.selectedPaperID, "2")
         app.showWelcome = false
         app.aiProvider = .appleIntelligence
         app.dryRun = false

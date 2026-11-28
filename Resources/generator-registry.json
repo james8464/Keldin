@@ -206,6 +206,7 @@
           "id": "1",
           "title": "Paper 1",
           "detail": "Markets and market failure",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -369,6 +370,7 @@
           "id": "1",
           "title": "Paper 1",
           "detail": "Business 1",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -405,6 +407,7 @@
           "id": "2",
           "title": "Paper 2",
           "detail": "Business 2",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -742,6 +745,7 @@
           "id": "1",
           "title": "Paper 1",
           "detail": "Computer systems",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -867,6 +871,7 @@
           "id": "1",
           "title": "Paper 1",
           "detail": "Microeconomics",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -1034,6 +1039,7 @@
           "id": "1",
           "title": "Paper 1",
           "detail": "Markets and business behaviour",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
