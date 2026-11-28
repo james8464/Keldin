@@ -138,11 +138,28 @@ def build_paper(
     rng.shuffle(topics)
     topic_cursor = 0
     sections: list[GeneratedSection] = []
+    case_names: set[str] = set()
     for section_rule in rule.sections:
         options: list[GeneratedOption] = []
         for option_index in range(section_rule.option_count):
             question_rules = resolve_question_rules(section_rule, option_index + 1)
             business = rng.choice(BUSINESSES)
+            if rule.id == "paper_2":
+                if business in case_names:
+                    # Keep the same RNG draw for the case and its numerical evidence.
+                    start = BUSINESSES.index(business)
+                    replacement = next(
+                        (
+                            name
+                            for name in BUSINESSES[start:] + BUSINESSES[:start]
+                            if name not in case_names
+                        ),
+                        None,
+                    )
+                    if replacement is None:
+                        raise ValueError("Not enough distinct businesses for Paper 2.")
+                    business = replacement
+                case_names.add(business)
             market = rng.choice(MARKETS)
             case_id = rng.randint(1000, 9999)
             values = _values(rng)

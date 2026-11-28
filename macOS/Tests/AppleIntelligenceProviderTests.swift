@@ -36,7 +36,7 @@ final class AppleIntelligenceProviderTests: XCTestCase {
         XCTAssertEqual(status.contextSize, 8192)
         for (key, value) in [("provider", "apple" as Any), ("model", "mlx-community/model"),
                              ("request_id", "other"), ("protocol_version", true), ("available", 1),
-                             ("context_size", 0), ("status", "ok")] {
+                             ("context_size", 0), ("context_size", 256), ("status", "ok")] {
             var invalid = reply
             invalid[key] = value
             XCTAssertThrowsError(try decode(invalid), key)

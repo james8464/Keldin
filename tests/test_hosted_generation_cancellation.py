@@ -10,12 +10,40 @@ from threading import Barrier, Event, Lock
 
 import pytest
 
+from Backend.Core import review_workers
 from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     DeferredCheckpoints,
 )
+from Backend.Core.document_publication import GenerationCancelled
 from Backend.Core.review_workers import map_hosted_jobs, map_reviews
 from tests.test_assessment_checkpoints import identity
+
+
+@pytest.mark.parametrize("interruption", [GenerationCancelled, KeyboardInterrupt, None])
+def test_interrupted_worker_start_preserves_only_real_cancellation(
+    monkeypatch, interruption
+):
+    class Worker:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            if interruption is None:
+                raise RuntimeError("could not start worker")
+            try:
+                raise interruption
+            except interruption:
+                # CPython may mask a signal during Thread.start's Condition wait.
+                raise RuntimeError("release unlocked lock") from None
+
+    monkeypatch.setattr(review_workers, "Thread", Worker)
+    accepted = []
+    with pytest.raises(interruption or RuntimeError):
+        map_hosted_jobs(
+            [1, 2], int, workers=2, on_result=lambda *args: accepted.append(args)
+        )
+    assert accepted == []
 
 
 def _cancel_after_workers_are_ready(script, *arguments, cold_start_seconds=0):

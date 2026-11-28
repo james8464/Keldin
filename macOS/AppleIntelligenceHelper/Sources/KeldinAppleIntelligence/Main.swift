@@ -67,17 +67,20 @@ struct HelperMain {
     @available(macOS 26.4, *)
     static func executeSupported(_ request: HelperRequest) async -> JSONValue {
       let model = SystemLanguageModel.default
+      let contextSize = usableSystemContext(
+        modelAvailable: model.isAvailable, reportedCapacity: model.contextSize)
       var result: [String: JSONValue] = [
         "protocol_version": .number(1), "request_id": .string(request.requestID),
         "provider": .string("apple_intelligence"), "model": .string("apple-system-on-device"),
         "os_version": .string(ProcessInfo.processInfo.operatingSystemVersionString),
-        "available": .bool(model.isAvailable), "context_size": .number(Double(model.contextSize)),
+        "available": .bool(contextSize != nil), "context_size": .number(Double(contextSize ?? 0)),
         "french_supported": .bool(model.supportsLocale(Locale(identifier: "fr_FR"))),
       ]
       if request.operation == "availability" {
         result["status"] = .string("available")
         switch model.availability {
-        case .available: break
+        case .available:
+          if contextSize == nil { result["unavailable_reason"] = .string("model_not_ready") }
         case .unavailable(let reason):
           switch reason {
           case .deviceNotEligible: result["unavailable_reason"] = .string("device_not_eligible")
@@ -91,7 +94,7 @@ struct HelperMain {
       }
       do {
         try Task.checkCancellation()
-        guard model.isAvailable else { throw HelperFailure.unavailable }
+        guard let contextSize else { throw HelperFailure.unavailable }
         guard model.supportsLocale(Locale(identifier: request.locale)) else {
           throw HelperFailure.unsupportedLocale
         }
@@ -107,7 +110,7 @@ struct HelperMain {
         if let schema { input += try await model.tokenCount(for: schema) }
         result["input_token_count"] = .number(Double(input))
         try admitContext(
-          inputTokens: input, outputTokens: request.outputTokens, contextSize: model.contextSize)
+          inputTokens: input, outputTokens: request.outputTokens, contextSize: contextSize)
         try Task.checkCancellation()
         let session = LanguageModelSession(model: model, instructions: instructions)
         let options = GenerationOptions(
@@ -139,6 +142,7 @@ struct HelperMain {
       }
     }
 
+    @available(macOS 26.4, *)
     static func classifyGenerationError(_ error: any Error) -> HelperFailure {
       #if compiler(>=6.4)
         if #available(macOS 27.0, *), let failure = error as? LanguageModelError {
@@ -146,10 +150,14 @@ struct HelperMain {
           case .contextSizeExceeded: return .contextCapacity
           case .unsupportedGenerationGuide: return .unsupportedSchema
           case .unsupportedLanguageOrLocale: return .unsupportedLocale
+          case .rateLimited: return .rateLimited
           default: return .generationFailed
           }
         }
       #endif
+      if case .rateLimited = error as? LanguageModelSession.GenerationError {
+        return .rateLimited
+      }
       return .generationFailed
     }
   #endif

@@ -73,6 +73,7 @@ enum HelperFailure: String, Error {
   case unavailable
   case unsupportedLocale = "unsupported_locale"
   case contextCapacity = "context_capacity"
+  case rateLimited = "rate_limited"
   case cancelled
   case generationFailed = "generation_failed"
 
@@ -87,6 +88,8 @@ enum HelperFailure: String, Error {
       "Apple Intelligence does not support the requested language on this Mac."
     case .contextCapacity:
       "This request exceeds the Apple Intelligence context capacity. Use a smaller task."
+    case .rateLimited:
+      "Apple Intelligence is rate-limited. Try again later or choose another provider."
     case .cancelled: "Apple Intelligence generation was cancelled."
     case .generationFailed: "Apple Intelligence could not complete this request."
     }
@@ -174,10 +177,18 @@ struct HelperRequest: Sendable {
   }
 }
 
+// Reserve framing space in addition to separately counted instructions, prompt and schema.
+private let contextFramingReserve = 256
+
+func usableSystemContext(modelAvailable: Bool, reportedCapacity: Int) -> Int? {
+  guard modelAvailable, reportedCapacity > contextFramingReserve, reportedCapacity <= 65_536
+  else { return nil }
+  return reportedCapacity
+}
+
 func admitContext(inputTokens: Int, outputTokens: Int, contextSize: Int) throws {
-  // Reserve framing space in addition to separately counted instructions, prompt and schema.
-  guard inputTokens >= 0, outputTokens > 0, contextSize > 256,
-    inputTokens <= contextSize - 256,
-    outputTokens <= contextSize - 256 - inputTokens
+  guard inputTokens >= 0, outputTokens > 0, contextSize > contextFramingReserve,
+    inputTokens <= contextSize - contextFramingReserve,
+    outputTokens <= contextSize - contextFramingReserve - inputTokens
   else { throw HelperFailure.contextCapacity }
 }

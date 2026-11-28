@@ -7,6 +7,8 @@ from queue import Empty, Queue
 from threading import Event, Thread
 from typing import cast
 
+from Backend.Core.document_publication import GenerationCancelled
+
 
 def local_generation_workers(client: object) -> int:
     provider = getattr(client, "provider", None)
@@ -94,10 +96,20 @@ def _map_jobs[T, R](
     # Jobs must not write real checkpoints or mutate shared assessment state.
     # on_result runs on the caller, where deferred accepted changes can commit.
     # Daemon workers let SIGTERM end the helper without waiting on model sockets.
-    for index in range(min(workers, len(items))):
-        Thread(target=work, daemon=True, name=f"question-review-{index}").start()
     results: dict[int, R] = {}
     try:
+        for index in range(min(workers, len(items))):
+            try:
+                Thread(
+                    target=work, daemon=True, name=f"question-review-{index}"
+                ).start()
+            except RuntimeError as error:
+                # A signal can interrupt Thread.start while its startup condition
+                # is being released. Preserve the original cancellation, not its cleanup error.
+                interruption = error.__context__
+                if isinstance(interruption, (GenerationCancelled, KeyboardInterrupt)):
+                    raise interruption from None
+                raise
         while len(results) < len(items):
             try:
                 index, value, error = finished.get(timeout=0.1)
