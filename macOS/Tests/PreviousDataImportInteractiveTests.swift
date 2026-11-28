@@ -69,8 +69,10 @@ final class PreviousDataImportInteractiveTests: XCTestCase {
         let historyVisited = expectation(description: "History visited during held import")
         let documentsVisited = expectation(description: "Documents visited during held import")
         let successReleased = expectation(description: "Successful import released visually")
-        let failureReleased = expectation(description: "Failed import released visually")
-        let finished = expectation(description: "Import error and cleanup inspected")
+        // These later checkpoints are optional after an earlier failure.
+        // Register only the phase actually being waited on, not on the test case.
+        let failureReleased = XCTestExpectation(description: "Failed import released visually")
+        let finished = XCTestExpectation(description: "Import error and cleanup inspected")
         let controls = ImportWindowControls()
         var accessEvents: [String] = []
         let successfulImport: Task<Void, Never>
@@ -125,7 +127,12 @@ final class PreviousDataImportInteractiveTests: XCTestCase {
         XCTAssertTrue(application.isImportingPreviousData)
         XCTAssertFalse(application.canImportPreviousData)
         print("\(startupMode ? "KELDIN_INTERACTIVE_STARTUP_READY" : "KELDIN_INTERACTIVE_IMPORT_READY"): inspect Output progress and disabled Import; visit History and Documents, record each, then release success.")
-        await fulfillment(of: [historyVisited, documentsVisited, successReleased], timeout: 180)
+        guard await XCTWaiter.fulfillment(
+            of: [historyVisited, documentsVisited, successReleased], timeout: 180
+        ) == .completed else {
+            XCTFail("The operator did not finish the successful import checkpoints.")
+            return // Teardown releases any held copy before joining the task.
+        }
         await successfulImport.value
         XCTAssertFalse(application.isImportingPreviousData)
         XCTAssertTrue(application.canImportPreviousData)
@@ -151,7 +158,10 @@ final class PreviousDataImportInteractiveTests: XCTestCase {
         await failureGate.waitForStart()
         XCTAssertTrue(application.isImportingPreviousData)
         print("KELDIN_INTERACTIVE_IMPORT_FAILURE_READY: inspect busy state again; release failure, inspect Settings error, dismiss it, then Finish.")
-        await fulfillment(of: [failureReleased], timeout: 180)
+        guard await XCTWaiter.fulfillment(of: [failureReleased], timeout: 180) == .completed else {
+            XCTFail("The operator did not release the failing import.")
+            return
+        }
         await failedImport.value
         XCTAssertFalse(application.isImportingPreviousData)
         XCTAssertTrue(application.canImportPreviousData)
@@ -161,7 +171,10 @@ final class PreviousDataImportInteractiveTests: XCTestCase {
             return XCTFail("Import failure must be presented in Settings.")
         }
         controls.phase = 2
-        await fulfillment(of: [finished], timeout: 180)
+        guard await XCTWaiter.fulfillment(of: [finished], timeout: 180) == .completed else {
+            XCTFail("The operator did not finish the import error inspection.")
+            return
+        }
         XCTAssertEqual(try Data(contentsOf: sourcePDF), originalBytes)
         XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("owned-sample.pdf")), originalBytes)
         XCTAssertTrue(backend.requests.isEmpty)
