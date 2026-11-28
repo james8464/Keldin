@@ -35,6 +35,7 @@ struct PaperOption: Identifiable, Hashable {
     let readiness: QualificationReadiness
     let assessmentKind: AssessmentKind
     let topicID: String?
+    let blockedLiveProviders: Set<AIProvider>
 
     init(
         id: String,
@@ -42,7 +43,8 @@ struct PaperOption: Identifiable, Hashable {
         detail: String,
         readiness: QualificationReadiness,
         assessmentKind: AssessmentKind = .fullPaper,
-        topicID: String? = nil
+        topicID: String? = nil,
+        blockedLiveProviders: Set<AIProvider> = []
     ) {
         self.id = id
         self.title = title
@@ -50,6 +52,7 @@ struct PaperOption: Identifiable, Hashable {
         self.readiness = readiness
         self.assessmentKind = assessmentKind
         self.topicID = topicID
+        self.blockedLiveProviders = blockedLiveProviders
     }
 }
 
@@ -219,14 +222,21 @@ enum CatalogLoader {
                         systemImage: subject.systemImage,
                         status: .ready,
                         backendSubject: implementation.backendSubject,
-                        papers: implementation.papers.map {
-                            PaperOption(
-                                id: $0.id,
-                                title: $0.title,
-                                detail: $0.detail,
-                                readiness: $0.readiness,
-                                assessmentKind: $0.assessmentKind,
-                                topicID: $0.topicId
+                        papers: try implementation.papers.map { paper in
+                            let blockedProviders = try paper.blockedLiveProviders.map {
+                                guard let provider = AIProvider(backendID: $0) else {
+                                    throw CatalogLoadError.unknownProvider($0)
+                                }
+                                return provider
+                            }
+                            return PaperOption(
+                                id: paper.id,
+                                title: paper.title,
+                                detail: paper.detail,
+                                readiness: paper.readiness,
+                                assessmentKind: paper.assessmentKind,
+                                topicID: paper.topicId,
+                                blockedLiveProviders: Set(blockedProviders)
                             )
                         },
                         resourcePath: implementation.resourcePath,
@@ -315,6 +325,7 @@ private struct GeneratorPaperDocument: Decodable {
     let legacyGates: [String: Bool]
     let assessmentKind: AssessmentKind
     let topicId: String?
+    let blockedLiveProviders: [String]
 
     var readiness: QualificationReadiness {
         if let qualification {
@@ -340,6 +351,7 @@ private struct GeneratorPaperDocument: Decodable {
         case gates
         case assessmentKind
         case topicId
+        case blockedLiveProviders
     }
 
     init(from decoder: Decoder) throws {
@@ -361,6 +373,10 @@ private struct GeneratorPaperDocument: Decodable {
             forKey: .assessmentKind
         ) ?? .fullPaper
         topicId = try values.decodeIfPresent(String.self, forKey: .topicId)
+        blockedLiveProviders = try values.decodeIfPresent(
+            [String].self,
+            forKey: .blockedLiveProviders
+        ) ?? []
     }
 }
 

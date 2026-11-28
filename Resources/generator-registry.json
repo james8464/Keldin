@@ -579,6 +579,7 @@
           "id": "2",
           "title": "Paper 2",
           "detail": "A-level Computer Science Paper 2",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",

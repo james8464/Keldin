@@ -220,8 +220,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/generation.py": {
-    "mtime": 1795277484.5428138,
-    "ast_hash": "44180b49c62e774af6b2f72981e3dcfd",
+    "mtime": 1795896773.4883482,
+    "ast_hash": "6843a4eb27777591be58bfd8feb12a0e",
     "semantic_hash": ""
   },
   "Backend/Core/generation_date.py": {
@@ -235,8 +235,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/generator_registry.py": {
-    "mtime": 1795279302.7405446,
-    "ast_hash": "f24c5cc5ee2a0c8fd2a2437643aa8b1d",
+    "mtime": 1795896773.4768667,
+    "ast_hash": "2bb1b5dbfbcd08b4b2704f1962b060e0",
     "semantic_hash": ""
   },
   "Backend/Core/independent_solver.py": {
@@ -1175,13 +1175,13 @@
     "semantic_hash": ""
   },
   "Resources/generator-capability.schema.json": {
-    "mtime": 1794692667.2023869,
-    "ast_hash": "5a750b18749e6cdc47222656de1455c6",
+    "mtime": 1795896773.5078137,
+    "ast_hash": "60c2518ab6c33265209e4a21a1b0e7d4",
     "semantic_hash": ""
   },
   "Resources/generator-registry.json": {
-    "mtime": 1794692667.202861,
-    "ast_hash": "499c1124b0844632aaaebfdf8ccc09ec",
+    "mtime": 1795896773.5003011,
+    "ast_hash": "731c1a4fda403526a68c25f649665bbd",
     "semantic_hash": ""
   },
   "Resources/layout-master-runtime.json": {
@@ -1265,8 +1265,8 @@
     "semantic_hash": ""
   },
   "macOS/Tests/CoordinatorTests.swift": {
-    "mtime": 1794713979.188492,
-    "ast_hash": "02b7c55e2f40c3e46a70c7eaf2f0f25a",
+    "mtime": 1795896793.674616,
+    "ast_hash": "89d84a6c51193ed391b41145caed402b",
     "semantic_hash": ""
   },
   "macOS/scripts/bootstrap_backend.sh": {
@@ -1495,8 +1495,8 @@
     "semantic_hash": "1baa1c8e4a1cafa301759c88ca510dfd"
   },
   "tests/test_generation_diagnostics.py": {
-    "mtime": 1794005420.0167987,
-    "ast_hash": "ad09932fbf6ca310daeff9a466a8ac02",
+    "mtime": 1795896861.422401,
+    "ast_hash": "d9bdb54282f137f11147bae6fded8140",
     "semantic_hash": ""
   },
   "tests/test_generator_migration.py": {
@@ -3435,8 +3435,8 @@
     "semantic_hash": ""
   },
   "macOS/Keldin/State/ApplicationCoordinator.swift": {
-    "mtime": 1795279302.7899644,
-    "ast_hash": "10449735ccc07cb492f1df918e64b9e8",
+    "mtime": 1795896988.8042288,
+    "ast_hash": "4273b5280c306512393b8ac8814be62a",
     "semantic_hash": ""
   },
   "macOS/Keldin/State/BenchmarkCoordinator.swift": {
@@ -6355,8 +6355,8 @@
     "semantic_hash": ""
   },
   "macOS/Keldin/Domain/CatalogModels.swift": {
-    "mtime": 1795279302.783613,
-    "ast_hash": "0e211b17cd35020dfdd5ad8b394d264f",
+    "mtime": 1795897026.6986232,
+    "ast_hash": "a3e2a8b77d29f1f119ca5f03c8bb6abd",
     "semantic_hash": ""
   },
   "macOS/Keldin/Domain/CustomAssessmentModels.swift": {

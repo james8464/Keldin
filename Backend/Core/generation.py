@@ -195,6 +195,14 @@ def _validate_request(
         return f"{args.subject} does not support paper {args.paper}."
     if capability.uses_ai and args.provider not in capability.supported_providers:
         return f"{args.provider} is not supported by {capability.id}."
+    if (
+        not args.dry_run
+        and args.provider in capability.paper_for(args.paper).blocked_live_providers
+    ):
+        return (
+            f"{args.provider} is temporarily unavailable for {capability.id} "
+            f"paper {args.paper}. Choose another provider or use preview mode."
+        )
     if capability.uses_ai and not args.dry_run and not args.model:
         return "Choose a model or run in preview mode."
     if (

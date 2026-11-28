@@ -4,6 +4,30 @@ import XCTest
 
 final class CoordinatorTests: XCTestCase {
     @MainActor
+    func testAQAComputerSciencePaperTwoOffersPreviewWhenAppleIntelligenceIsLimited() throws {
+        let defaults = isolatedDefaults()
+        defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
+        defaults.set("en", forKey: "interfaceLanguage")
+        let app = isolatedApplication(defaults: defaults, backend: ControlledRunBackend())
+        let board = try XCTUnwrap(
+            ExamCatalog.readyBoards.first { $0.backendSubject == "computer_science" }
+        )
+        app.selectBoard(board)
+        app.selectPaperID("2")
+        app.aiProvider = .appleIntelligence
+        app.setDryRun(false)
+        let restriction = "Apple Intelligence is temporarily unavailable for this paper. Choose another provider or use preview mode."
+        XCTAssertEqual(app.generationBlocker, restriction)
+        XCTAssertFalse(app.canGenerate)
+        app.setDryRun(true)
+        XCTAssertNil(app.generationBlocker)
+        XCTAssertTrue(app.canGenerate)
+        app.setDryRun(false)
+        app.selectPaperID("1")
+        XCTAssertNotEqual(app.generationBlocker, restriction)
+    }
+
+    @MainActor
     func testFrenchModelDraftStatusesFollowInterfaceLanguageAndPreserveDiagnostics() {
         let messages = [
             ("Rédaction originale de l'exercice 1 par deepseek-v4-pro", "Drafting exercise 1", "Rédaction de l’exercice 1"),
