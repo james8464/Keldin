@@ -119,6 +119,12 @@ enum GenerationPresentation {
     }
 
     static func error(_ message: String, code: String? = nil, language: String = "system") -> String {
+        if code == "apple_intelligence_rate_limited" {
+            return localized("Apple Intelligence is busy. Try again later or choose another provider. No paper was saved.", language: language)
+        }
+        if code == "apple_intelligence_unavailable" {
+            return localized("Apple Intelligence isn’t ready. Check System Settings or choose another provider. No paper was saved.", language: language)
+        }
         if code == "local_memory_unavailable" {
             return localized("Local generation couldn't start within the memory checks. Choose a smaller model, close memory-heavy apps, or use a remote provider.", language: language)
         }

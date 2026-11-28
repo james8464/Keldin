@@ -1462,11 +1462,8 @@
     {
       "path": "Backend/Core/generation_diagnostics.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Internal reviewer read all 181 lines through EOF and selectively traced diagnostic callers, failure handling and existing tests. Static review only, not runtime privacy or failure-recovery certification.",
-      "source_sha256": "3cd4130cbe563fa9716ba6abfd35786d90de51feec1d4257f029020953b37baa",
-      "review_evidence": "docs/quality/diagnostics-provider-capability-audit-2026-11-02.md",
-      "review_evidence_sha256": "3f4db0363f8b3f455ea18a1c941ff4470a3c7489145656ea8523abe7f855b0ec"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/generation_requests.py",

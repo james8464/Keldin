@@ -22,6 +22,14 @@ class GenerationEvidenceError(ValueError):
         self.details = details
 
 
+class ProviderServiceUnavailable(RuntimeError):
+    """A provider interruption that content repair cannot recover."""
+
+    def __init__(self, message: str, *, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 PROVIDER_CONTRACT_KIND = "provider_output_contract_v1"
 PROVIDER_CONTRACT_ISSUES = {
     "invalid_json": "Le fournisseur n'a pas renvoyé un objet JSON valide.",

@@ -36,6 +36,23 @@ final class FailurePresentationTests: XCTestCase {
         XCTAssertEqual(InterfaceText.resolve(resource, language: "fr"), "Les détails de l’échec n’ont pas été enregistrés pour cette tentative.")
     }
 
+    func testSystemModelInterruptionsExplainWhatToDoWithoutShowingProviderDetails() {
+        let raw = "PRIVATE_PROVIDER_DETAILS"
+        let messages = [
+            ("apple_intelligence_rate_limited",
+             "Apple Intelligence is busy. Try again later or choose another provider. No paper was saved.",
+             "Apple Intelligence est occupé. Réessayez plus tard ou choisissez un autre fournisseur. Aucun sujet n’a été enregistré."),
+            ("apple_intelligence_unavailable",
+             "Apple Intelligence isn’t ready. Check System Settings or choose another provider. No paper was saved.",
+             "Apple Intelligence n’est pas prêt. Vérifiez les Réglages Système ou choisissez un autre fournisseur. Aucun sujet n’a été enregistré.")
+        ]
+        for (code, english, french) in messages {
+            XCTAssertEqual(GenerationPresentation.error(raw, code: code, language: "en"), english)
+            XCTAssertEqual(GenerationPresentation.error(raw, code: code, language: "fr"), french)
+            XCTAssertEqual(GenerationPresentation.failureKind(for: raw, code: code), .generationFailed)
+        }
+    }
+
     func testFrenchContextRefusalUsesSelectedLanguageAndOffersRecovery() {
         let raw = "Capacité du contexte non vérifiée ou insuffisante pour cet exercice."
         let code = "french_model_context_unavailable"

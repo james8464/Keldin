@@ -468,11 +468,14 @@ def test_helper_errors_do_not_require_success_capability_fields(
         service, "helper_path", lambda: Path("/signed/KeldinAppleIntelligence")
     )
     monkeypatch.setattr(service.subprocess, "Popen", Process)
-    with pytest.raises(GenerationEvidenceError, match=message) as error:
+    is_interruption = code in {"unavailable", "rate_limited"}
+    expected = RuntimeError if is_interruption else GenerationEvidenceError
+    with pytest.raises(expected, match=message) as error:
         service.roundtrip({"request_id": "owned"})
-    assert error.value.details["code"] == (
-        "generation_failed" if code == "unrecognized" else code
-    )
+    if is_interruption:
+        assert error.value.code == f"apple_intelligence_{code}"
+    else:
+        assert error.value.details["code"] == "generation_failed"
     assert "private helper details" not in str(error.value)
 
 

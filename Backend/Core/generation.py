@@ -37,7 +37,10 @@ from Backend.Core.events import (
     emit_progress,
     progress_emitter,
 )
-from Backend.Core.generation_diagnostics import save_failure_diagnostic
+from Backend.Core.generation_diagnostics import (
+    ProviderServiceUnavailable,
+    save_failure_diagnostic,
+)
 from Backend.Core.generator_entry_points import (
     FamilyGenerationRequest,
     bind_generator_entry_point,
@@ -155,7 +158,7 @@ def handle_generate(args: argparse.Namespace) -> int:
     except MLXModelSetupRequired as error:
         emit("error", message=str(error), code="mlx_setup_required")
         return 1
-    except ResourceAdmissionError as error:
+    except (ResourceAdmissionError, ProviderServiceUnavailable) as error:
         emit("error", message=str(error), code=error.code)
         return 1
     except Exception as error:

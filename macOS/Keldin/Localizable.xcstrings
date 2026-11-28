@@ -634,12 +634,32 @@
         }
       }
     },
+    "Apple Intelligence is busy. Try again later or choose another provider. No paper was saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence est occupé. Réessayez plus tard ou choisissez un autre fournisseur. Aucun sujet n’a été enregistré."
+          }
+        }
+      }
+    },
     "Apple Intelligence is unavailable. Check System Settings and update macOS if needed." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple Intelligence est indisponible. Vérifiez les Réglages Système et mettez macOS à jour si nécessaire."
+          }
+        }
+      }
+    },
+    "Apple Intelligence isn’t ready. Check System Settings or choose another provider. No paper was saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence n’est pas prêt. Vérifiez les Réglages Système ou choisissez un autre fournisseur. Aucun sujet n’a été enregistré."
           }
         }
       }
