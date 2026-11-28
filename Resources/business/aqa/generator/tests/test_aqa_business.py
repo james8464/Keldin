@@ -74,6 +74,16 @@ def test_current_rules_and_printed_mark_sequences() -> None:
     assert _marks("paper_3") == [12, 12, 16, 16, 20, 24]
 
 
+@pytest.mark.parametrize("seed", [270130, 7, 12, 25])
+def test_paper_two_has_three_distinct_compulsory_businesses(seed) -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed=seed)
+    cases = [option for section in paper.sections for option in section.options]
+    assert len(cases) == len({case.title for case in cases}) == 3
+    assert all(
+        case.chart_title == f"Business sales index for {case.title}" for case in cases
+    )
+
+
 def test_rules_use_official_assessment_objective_allocations() -> None:
     paper_1 = RULES["paper_1"]
     section_b = paper_1.sections[1].questions

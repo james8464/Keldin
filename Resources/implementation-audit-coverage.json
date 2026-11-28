@@ -1819,11 +1819,8 @@
     {
       "path": "Backend/Core/review_workers.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file control-flow review of worker limits, indexed result order, exception and cancellation paths, and caller-owned acceptance; no new consequential finding within the documented scope.",
-      "source_sha256": "c37f2b86049b6b23dc252ae10008549fca6b1faa2ececd4a476ac52053b38171",
-      "review_evidence": "docs/quality/concurrency-publication-implementation-review-2026-10-30.md",
-      "review_evidence_sha256": "42f8ac6c4b5094ac46f4b9485fcfc80b71faba158ee12e18c73bdf7435a532a1"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/scoped_references.py",
@@ -5401,20 +5398,14 @@
     {
       "path": "macOS/AppleIntelligenceHelper/Sources/KeldinAppleIntelligence/Main.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "french_run23_review: complete-file EOF plus protocol/tests; actual cancellation latency and paper quality remain separate.",
-      "source_sha256": "e11270e7da8fd4930edec53eb28632ce04a828dec09c20de6da738ceef653d69",
-      "review_evidence": "docs/quality/reference-readmission-and-runtime-audit-2026-11-03.md",
-      "review_evidence_sha256": "f15b829e2e5718086b47e04b7f6c8df0ae974dbda426290c80fd2728f036b5b9"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/AppleIntelligenceHelper/Sources/KeldinAppleIntelligence/Protocol.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file review of local provider and checkpoint boundaries; model quality and remaining release gates are separate.",
-      "source_sha256": "ce8bd852ebf9f880a941bceb44236435c8cb35bcfa516188455c86f444627f34",
-      "review_evidence": "docs/quality/local-provider-boundary-review-2026-10-30.md",
-      "review_evidence_sha256": "469336ea3c6f8a3f8e559ffb14a90b4484e3701843c69bc5db9089d77ffb5a28"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/AppleIntelligenceHelper/Sources/KeldinAppleIntelligence/Schema.swift",
@@ -6055,11 +6046,8 @@
     {
       "path": "macOS/Keldin/Services/AppleIntelligenceAvailability.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "french_run23_review: EOF. Exact source identity verified at e4649b83; selective dependencies and broader runtime/qualification limits are documented separately.",
-      "source_sha256": "e0cb71870cc61ecf7defd162c5a1f92580a0cd20149776c7bbc9306a8f9914e1",
-      "review_evidence": "docs/quality/remaining-native-backend-boundaries-review-2026-11-02.md",
-      "review_evidence_sha256": "af676cdb6e47d3d6e61361f2722f7b605c0ef7b3db9afeefcfd5562776c7787d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Keldin/Services/BackendClient.swift",
@@ -8284,11 +8272,8 @@
     {
       "path": "tests/test_hosted_generation_cancellation.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Author reread all 237 lines through EOF. Fake-worker readiness uses unbuffered writes to avoid interpreter-shutdown lock contention; focused cancellation and negative controls pass with original deadlines. No production or live-paper qualification.",
-      "source_sha256": "d682b771899d0e787d11211ffb23f546bb224813fd2451f2198932a83d640445",
-      "review_evidence": "docs/quality/mlx-cache-preflight-review-2026-11-03.md",
-      "review_evidence_sha256": "8f4fa032862aac34bb72fc7878df447972c405784b689c50cbcc1cec21acb5db"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_hosted_model_defaults.py",

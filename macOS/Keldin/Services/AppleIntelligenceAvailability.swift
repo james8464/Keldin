@@ -76,7 +76,8 @@ struct AppleIntelligenceAvailability: Sendable {
               reply.provider == "apple_intelligence", reply.model == model,
               reply.status == "available", !reply.osVersion.isEmpty,
               (0 ... 65536).contains(reply.contextSize),
-              !reply.available || reply.contextSize > 0 else { throw CocoaError(.fileReadCorruptFile) }
+              // A ready model needs space beyond the helper's 256-token framing reserve.
+              !reply.available || reply.contextSize > 256 else { throw CocoaError(.fileReadCorruptFile) }
         return Self(checked: true, available: reply.available, contextSize: reply.contextSize, frenchSupported: reply.frenchSupported)
     }
 

@@ -20,6 +20,7 @@ from Backend.Core.generation_diagnostics import GenerationEvidenceError
 PROVIDER = "apple_intelligence"
 MODEL = "apple-system-on-device"
 HELPER_NAME = "KeldinAppleIntelligence"
+_CONTEXT_FRAMING_RESERVE = 256
 FRENCH_FULL_PAPER_ERROR = "Apple Intelligence supports shorter tasks, but not complete French NSI papers in Keldin. Choose another provider."
 ERRORS = {
     "invalid_request": "Apple Intelligence received an unsupported request.",
@@ -27,6 +28,7 @@ ERRORS = {
     "unavailable": "Apple Intelligence is unavailable. Enable it in System Settings on a supported Mac.",
     "unsupported_locale": "Apple Intelligence does not support the requested language on this Mac.",
     "context_capacity": "This request exceeds the Apple Intelligence context capacity. No text was omitted.",
+    "rate_limited": "Apple Intelligence is rate-limited. Try again later or choose another provider.",
     "cancelled": "Apple Intelligence generation was cancelled.",
     "generation_failed": "Apple Intelligence could not complete this request.",
 }
@@ -394,6 +396,7 @@ def roundtrip(payload: dict[str, Any]) -> dict[str, Any]:
         or type(reply.get("french_supported")) is not bool
         or type(reply.get("context_size")) is not int
         or not 0 <= reply["context_size"] <= 65536
+        or (reply["available"] and reply["context_size"] <= _CONTEXT_FRAMING_RESERVE)
     ):
         raise GenerationEvidenceError(
             "Apple Intelligence returned an invalid helper identity.",
@@ -466,7 +469,7 @@ def generate(
         or (locale == "fr_FR" and reply["french_supported"] is not True)
         or type(inputs) is not int
         or inputs < 1
-        or inputs + budget + 256 > reply["context_size"]
+        or inputs + budget + _CONTEXT_FRAMING_RESERVE > reply["context_size"]
     ):
         raise GenerationEvidenceError(
             "Apple Intelligence did not confirm complete, capacity-safe generation.",

@@ -1,7 +1,50 @@
 import Foundation
 import Testing
 
+#if canImport(FoundationModels) && KELDIN_FOUNDATION_MODELS_CAPABLE
+  import FoundationModels
+#endif
+
 @testable import KeldinAppleIntelligence
+
+@Test func systemModelReadinessRequiresKnownContextCapacity() {
+  #expect(usableSystemContext(modelAvailable: true, reportedCapacity: 8192) == 8192)
+  #expect(usableSystemContext(modelAvailable: true, reportedCapacity: 0) == nil)
+  #expect(usableSystemContext(modelAvailable: true, reportedCapacity: 256) == nil)
+  #expect(usableSystemContext(modelAvailable: true, reportedCapacity: 257) == 257)
+  #expect(usableSystemContext(modelAvailable: false, reportedCapacity: 8192) == nil)
+  #expect(usableSystemContext(modelAvailable: true, reportedCapacity: -1) == nil)
+  #expect(usableSystemContext(modelAvailable: true, reportedCapacity: 65_537) == nil)
+}
+
+@Test func rateLimitReplyUsesStableCodeAndActionableMessage() {
+  let reply = HelperMain.errorResponse(.rateLimited, requestID: "request").object
+  #expect(reply?["request_id"]?.string == "request")
+  #expect(reply?["status"]?.string == "error")
+  #expect(reply?["error"]?.object?["code"]?.string == "rate_limited")
+  #expect(reply?["error"]?.object?["message"]?.string?.contains("choose another provider") == true)
+}
+
+#if canImport(FoundationModels) && KELDIN_FOUNDATION_MODELS_CAPABLE && compiler(>=6.4)
+  @Test func distinguishesFoundationModelsRateLimit() {
+    guard #available(macOS 27.0, *) else { return }
+    let error = LanguageModelError.rateLimited(.init(resetDate: nil, debugDescription: "private"))
+    let failure = HelperMain.classifyGenerationError(error)
+    #expect(failure.rawValue == "rate_limited")
+    #expect(!failure.message.contains("private"))
+  }
+#endif
+
+#if canImport(FoundationModels) && KELDIN_FOUNDATION_MODELS_CAPABLE
+  @Test
+  @available(macOS, introduced: 26.4, deprecated: 27.0)
+  func distinguishesLegacyFoundationModelsRateLimit() {
+    let error = LanguageModelSession.GenerationError.rateLimited(.init(debugDescription: "private"))
+    let failure = HelperMain.classifyGenerationError(error)
+    #expect(failure.rawValue == "rate_limited")
+    #expect(!failure.message.contains("private"))
+  }
+#endif
 
 @Test func requestAdmissionIsStrict() throws {
   let request = try HelperRequest.parse(

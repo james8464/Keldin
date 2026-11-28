@@ -277,6 +277,8 @@ def test_roundtrip_validates_identity_and_cancels_owned_process(monkeypatch):
         ("request_id", "other"),
         ("protocol_version", True),
         ("context_size", 8192.0),
+        ("context_size", 0),
+        ("context_size", 256),
         ("available", 1),
     ],
 )
@@ -429,8 +431,16 @@ def test_cli_accepts_system_provider_for_french_route():
     assert args.provider == service.PROVIDER
 
 
-def test_old_os_unavailable_error_does_not_require_success_capability_fields(
-    monkeypatch,
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        ("unavailable", "unavailable"),
+        ("rate_limited", "rate-limited"),
+        ("unrecognized", "could not complete"),
+    ],
+)
+def test_helper_errors_do_not_require_success_capability_fields(
+    monkeypatch, code, message
 ):
     class Process:
         returncode = 0
@@ -447,7 +457,7 @@ def test_old_os_unavailable_error_does_not_require_success_capability_fields(
                 "model": service.MODEL,
                 "os_version": "25.0",
                 "status": "error",
-                "error": {"code": "unavailable", "message": "fixed"},
+                "error": {"code": code, "message": "private helper details"},
             }
             return json.dumps(unavailable).encode(), b""
 
@@ -458,9 +468,12 @@ def test_old_os_unavailable_error_does_not_require_success_capability_fields(
         service, "helper_path", lambda: Path("/signed/KeldinAppleIntelligence")
     )
     monkeypatch.setattr(service.subprocess, "Popen", Process)
-    with pytest.raises(GenerationEvidenceError, match="unavailable") as error:
+    with pytest.raises(GenerationEvidenceError, match=message) as error:
         service.roundtrip({"request_id": "owned"})
-    assert error.value.details["code"] == "unavailable"
+    assert error.value.details["code"] == (
+        "generation_failed" if code == "unrecognized" else code
+    )
+    assert "private helper details" not in str(error.value)
 
 
 def test_oversized_prepared_prompt_refuses_before_launch(transport):
