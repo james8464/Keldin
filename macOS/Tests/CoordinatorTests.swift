@@ -11,14 +11,23 @@ final class CoordinatorTests: XCTestCase {
         let backend = ControlledRunBackend()
         let app = isolatedApplication(defaults: defaults, backend: backend)
         let restriction = "Apple Intelligence is temporarily unavailable for this paper. Choose another provider or use preview mode."
-        for subject in ["accounting_aqa", "computer_science"] {
+        let restricted = [
+            ("accounting_aqa", ["1", "2"]),
+            ("business_aqa", ["1", "2"]),
+            ("computer_science_ocr", ["1"]),
+            ("economics_aqa", ["1"]),
+            ("economics_ocr", ["1"]),
+            ("economics", ["1"]),
+            ("computer_science", ["1", "2"]),
+        ]
+        for (subject, papers) in restricted {
             let board = try XCTUnwrap(
                 ExamCatalog.readyBoards.first { $0.backendSubject == subject }
             )
             app.selectBoard(board)
             XCTAssertEqual(app.selectedBoard.backendSubject, subject)
             app.aiProvider = .appleIntelligence
-            for paper in ["1", "2"] {
+            for paper in papers {
                 app.selectPaperID(paper)
                 XCTAssertEqual(app.selectedPaperID, paper)
                 app.setDryRun(false)
