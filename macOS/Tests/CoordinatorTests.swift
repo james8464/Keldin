@@ -4,7 +4,7 @@ import XCTest
 
 final class CoordinatorTests: XCTestCase {
     @MainActor
-    func testTemporarilyUnavailableFullPapersOfferPreview() throws {
+    func testTemporarilyUnavailableLiveRoutesOfferPreview() throws {
         let defaults = isolatedDefaults()
         defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
         defaults.set("en", forKey: "interfaceLanguage")
@@ -18,7 +18,7 @@ final class CoordinatorTests: XCTestCase {
             ("economics_aqa", ["1"]),
             ("economics_ocr", ["1"]),
             ("economics", ["1"]),
-            ("computer_science", ["1", "2"]),
+            ("computer_science", ["1", "2", "bank-4.2", "bank-4.10", "bank-4.12"]),
         ]
         for (subject, papers) in restricted {
             let board = try XCTUnwrap(
@@ -44,9 +44,13 @@ final class CoordinatorTests: XCTestCase {
             app.aiProvider = .apple
             XCTAssertNotEqual(app.generationBlocker, restriction)
         }
+        let eligibleBoard = try XCTUnwrap(
+            ExamCatalog.readyBoards.first { $0.backendSubject == "computer_science_ocr" }
+        )
+        app.selectBoard(eligibleBoard)
         app.aiProvider = .appleIntelligence
-        app.selectPaperID("bank-4.2")
-        XCTAssertEqual(app.selectedPaperID, "bank-4.2")
+        app.selectPaperID("2")
+        XCTAssertEqual(app.selectedPaperID, "2")
         XCTAssertNotEqual(app.generationBlocker, restriction)
     }
 

@@ -1180,8 +1180,8 @@
     "semantic_hash": ""
   },
   "Resources/generator-registry.json": {
-    "mtime": 1795915758.6005707,
-    "ast_hash": "c877a67d5b6eb4fa1492d53125953545",
+    "mtime": 1795916699.3025446,
+    "ast_hash": "23fb0b38d4f15226957d9de606c33463",
     "semantic_hash": ""
   },
   "Resources/layout-master-runtime.json": {
@@ -1265,8 +1265,8 @@
     "semantic_hash": ""
   },
   "macOS/Tests/CoordinatorTests.swift": {
-    "mtime": 1795915758.6249788,
-    "ast_hash": "e7ead494ee96a7f3d8f2e55750b36cd1",
+    "mtime": 1795916699.3029065,
+    "ast_hash": "1f55e350345331273d8de1b24112fe2f",
     "semantic_hash": ""
   },
   "macOS/scripts/bootstrap_backend.sh": {
@@ -1495,8 +1495,8 @@
     "semantic_hash": "1baa1c8e4a1cafa301759c88ca510dfd"
   },
   "tests/test_generation_diagnostics.py": {
-    "mtime": 1795915758.6252174,
-    "ast_hash": "5082d443d4a2cfc8ee12819e72078e4f",
+    "mtime": 1795916699.3032925,
+    "ast_hash": "c0539a5074308568562115d6bf22b17c",
     "semantic_hash": ""
   },
   "tests/test_generator_migration.py": {

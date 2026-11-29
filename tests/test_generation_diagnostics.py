@@ -22,6 +22,9 @@ RESTRICTED_APPLE_PAPERS = (
     ("business_aqa", "3"),
     ("computer_science", "1"),
     ("computer_science", "2"),
+    ("computer_science", "bank-4.2"),
+    ("computer_science", "bank-4.10"),
+    ("computer_science", "bank-4.12"),
     ("computer_science_ocr", "1"),
     ("economics_aqa", "1"),
     ("economics_ocr", "1"),
@@ -61,7 +64,6 @@ def test_blocked_live_papers_refuse_before_staging(
     [
         ("computer_science", "2", "apple_intelligence", True),
         ("computer_science", "1", "apple_intelligence", True),
-        ("computer_science", "bank-4.2", "apple_intelligence", False),
         ("computer_science", "1", "apple", False),
         ("computer_science", "2", "apple", False),
         ("computer_science", "2", "ollama", False),
