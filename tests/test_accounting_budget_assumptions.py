@@ -21,6 +21,7 @@ from Backend.Core.assessment_prompts import (
 )
 from Backend.Core.solver_prompts import build_solver_prompt
 from Backend.Core.subjects.accounting import solve_accounting_calculation
+from tests.test_accounting_paper_two_source_choices import restore_prior_costing_demands
 from tests.test_shared_numeric_integrity import restore_prior_abc_working
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -182,6 +183,8 @@ def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None
                         "Extract 2. The directors are considering investment of £525000, financed over 3 years. Staff turnover is 13% and a customer survey response rate was 10%. The accountant has warned that forecasts depend on demand, cost inflation and the chosen treatment of overheads. Section C decisions should therefore use both financial and non-financial evidence.",
                     ]
                 for question in option["questions"]:
+                    if component == "2":
+                        restore_prior_costing_demands(question, option["title"])
                     if component == "2" and question["rule_id"] == "decision_2":
                         context = question["authoring_context"]
                         company = "Westmere Systems plc"

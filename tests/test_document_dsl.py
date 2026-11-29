@@ -509,8 +509,10 @@ def test_renderer_contract_is_versioned_and_profile_backed() -> None:
     assert contract.profile.id == "ocr"
 
 
+@pytest.mark.parametrize("number", ["1.2", "15.2", "07"])
 def test_shared_aqa_question_header_preserves_measured_geometry_and_text(
     tmp_path: Path,
+    number: str,
 ) -> None:
     from reportlab.lib import colors
     from reportlab.lib.styles import ParagraphStyle
@@ -534,7 +536,7 @@ def test_shared_aqa_question_header_preserves_measured_geometry_and_text(
         table_class=FamilyTable,
     )
     table = factory.question_table(
-        SimpleNamespace(number="1.2", prompt="Calculate the exact value.", marks=2)
+        SimpleNamespace(number=number, prompt="Calculate the exact value.", marks=2)
     )
 
     assert isinstance(table, FamilyTable)
@@ -543,7 +545,18 @@ def test_shared_aqa_question_header_preserves_measured_geometry_and_text(
     destination = tmp_path / "aqa-question-header.pdf"
     SimpleDocTemplate(str(destination), pagesize=(210 * mm, 297 * mm)).build([table])
     with fitz.open(destination) as document:
-        text = " ".join(document[0].get_text().split())
+        page = document[0]
+        text = " ".join(page.get_text().split())
+        lines = [entry["rect"] for entry in page.get_drawings()]
+        box = fitz.Rect(
+            min(line.x0 for line in lines),
+            min(line.y0 for line in lines),
+            max(line.x1 for line in lines),
+            max(line.y1 for line in lines),
+        )
+        number_words = [word for word in page.get_text("words") if word[0] < box.x1]
+        assert "".join(word[4] for word in number_words) == number
+        assert all(box.contains(fitz.Rect(word[:4])) for word in number_words)
     assert "Calculate the exact value." in text
     assert "[2 marks]" in text
 
