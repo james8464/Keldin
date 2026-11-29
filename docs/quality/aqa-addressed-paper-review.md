@@ -77,3 +77,21 @@ label, input labels, graph and marking totals are unchanged. Reading state
 diagrams remains within [AQA specification section 4.4.2.1](https://www.aqa.org.uk/subjects/computer-science/a-level/computer-science-7517/specification/subject-content/theory-of-computation).
 Source preview and PDF geometry checks cover the changed pages; they do not
 qualify a live paper.
+
+## Review the printed marking rows
+
+One retained Q6.8 review flag cited a zero value embedded in the private
+point record. The PDF instead shows a three-mark part with three credit lines.
+The zero was a placeholder for a line without an explicit allocation, not a
+zero-mark instruction for an examiner.
+
+The new Paper 1 review policy sends the same credit lines as the scheme,
+including explicit per-line marks, acceptance and rejection notes, and the
+assessment objective. The part's total marks remain separate. It does not
+remove or suppress model findings. For the same 39-item seed 270248 candidate,
+the evidence planner used 16 requests instead of 29 (112,087 instead of
+198,906 payload bytes). This is a planning measurement, not a live pass.
+
+New publications require a receipt bound to the printed-credit policy.
+Earlier receipts remain readable against their original projection and
+cannot certify a new publication. Paper 2 and topic-bank policies are unchanged.

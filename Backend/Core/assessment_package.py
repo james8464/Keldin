@@ -42,6 +42,7 @@ from Backend.Core.level_of_response import (
     scale_level_policy,
 )
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
+from Backend.Core.open_credit import printed_credit_points
 from Backend.Core.paths import REPO_ROOT
 from Backend.Core.reference_demand import (
     assessment_objectives_for_item,
@@ -63,6 +64,7 @@ from Backend.Core.whole_paper_review import (
 )
 
 _CANONICAL_WHOLE_PAPER_REVIEW = "whole-paper-review-v2"
+_AQA_CS_PAPER_ONE_REVIEW = "aqa-cs-paper-one-printed-credit-review-v1"
 _ACCOUNTING_PAPER_ONE_REVIEW = "accounting-paper-one-printed-source-review-v1"
 _EDEXCEL_PAPERS_ONE_TWO_REVIEW = (
     "edexcel-economics-papers-one-two-printed-source-review-v1"
@@ -539,6 +541,8 @@ def _validate_published_choice_stems(items: list[dict[str, Any]]) -> None:
 
 
 def _whole_paper_review_policy(subject: str, paper_number: str) -> str:
+    if (subject, paper_number) == ("computer_science", "1"):
+        return _AQA_CS_PAPER_ONE_REVIEW
     if (subject, paper_number) == ("accounting_aqa", "1"):
         return _ACCOUNTING_PAPER_ONE_REVIEW
     if subject == "economics" and paper_number in ("1", "2"):
@@ -847,8 +851,12 @@ def whole_paper_review_items(
             f"{chr(65 + index)}. {choice}"
             for index, choice in enumerate(item["choices"])
         )
-        answers = _whole_paper_answer_evidence(
-            item, canonical=policy != WHOLE_PAPER_REVIEW_V1
+        answers = (
+            _aqa_cs_printed_credit(raw)
+            if policy == _AQA_CS_PAPER_ONE_REVIEW
+            else _whole_paper_answer_evidence(
+                item, canonical=policy != WHOLE_PAPER_REVIEW_V1
+            )
         )
         key = item["correct_choice"]
         if type(key) is int and 0 <= key < len(options):
@@ -897,6 +905,19 @@ def whole_paper_review_items(
             )
         )
     return tuple(result)
+
+
+def _aqa_cs_printed_credit(part: dict[str, Any]) -> list[str]:
+    marking = part["marking"]
+    # A part's total marks are already in ReviewItem. Unallocated point rows do
+    # not carry individual marks in the rendered scheme.
+    return [
+        f"All marks {marking['ao']}",
+        *printed_credit_points(marking),
+        *(f"A. {entry}" for entry in marking.get("accept", ())),
+        *(f"R. {entry}" for entry in marking.get("reject", ())),
+        *marking.get("levels", ()),
+    ]
 
 
 def _whole_paper_answer_evidence(item: dict[str, Any], *, canonical: bool) -> list[str]:
