@@ -1,3 +1,4 @@
+import json
 import random
 import re
 import threading
@@ -20,6 +21,10 @@ from cspapergen.ollama_client import (
 from cspapergen.question_bank import QUESTION_STYLES, STYLE_IDS, build_question
 from cspapergen.syllabus import load_syllabus
 
+from Backend.Core.assessment_checkpoints import (
+    AssessmentCheckpointStore,
+    identity_for_blueprint,
+)
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.subjects.computer_science import truth_table
 from tests.support.solver_responses import complete_solver_response
@@ -520,17 +525,29 @@ def test_hosted_question_generation_runs_independent_prompts_concurrently():
     assert client.maximum_active == 4
 
 
-def test_blueprint_receives_a_separate_reference_demand_review() -> None:
+@pytest.mark.parametrize("mode", ["fresh", "resume", "invalid_checkpoint"])
+def test_blueprint_receives_a_separate_reference_demand_review(tmp_path, mode) -> None:
+    resume = mode != "fresh"
     syllabus = load_syllabus()
     full = build_paper2_blueprint(syllabus, seed=7)
     hardest = next(
         question for question in full.questions if question.style_id == "ipv4_extended"
     )
+    if resume:
+        first = hardest.parts[0]
+        hardest = hardest.model_copy(
+            update={"parts": [first, first.model_copy(update={"label": "2"})]}
+        )
     blueprint = full.model_copy(update={"questions": [hardest]})
 
+    class Interrupted(RuntimeError):
+        pass
+
     class Client:
-        def __init__(self) -> None:
+        def __init__(self, interrupt: bool = False) -> None:
             self.prompts: list[str] = []
+            self.difficulty_calls = 0
+            self.interrupt = interrupt
 
         def generate_json(self, prompt: str) -> dict[str, object]:
             self.prompts.append(prompt)
@@ -547,6 +564,9 @@ def test_blueprint_receives_a_separate_reference_demand_review() -> None:
             demand = re.search(r'"demand_band": "(low|standard|high)"', prompt)
             steps = re.search(r'"minimum_reasoning_steps": (\d+)', prompt)
             assert demand is not None and steps is not None
+            self.difficulty_calls += 1
+            if self.interrupt and self.difficulty_calls == 2:
+                raise Interrupted("stop after the first completed reference check")
             return {
                 "approved": True,
                 "estimated_demand": demand.group(1),
@@ -577,14 +597,51 @@ def test_blueprint_receives_a_separate_reference_demand_review() -> None:
             }
 
     client = Client()
-    reviewed = review_blueprint_difficulty(client, blueprint, syllabus)
+    if resume:
+        path = tmp_path / "reference.json"
+        identity = identity_for_blueprint(
+            {
+                "paper_id": "2",
+                "seed": 7,
+                "blueprint": blueprint.model_dump(mode="json"),
+            },
+            provider="ollama",
+            model="fixture",
+            prompt_version="reference-resume-fixture",
+        )
+        interrupted = Client(interrupt=True)
+        with pytest.raises(Interrupted):
+            review_blueprint_difficulty(
+                interrupted,
+                blueprint,
+                syllabus,
+                checkpoint_store=AssessmentCheckpointStore(path, identity),
+            )
+        store = AssessmentCheckpointStore(path, identity)
+        if mode == "invalid_checkpoint":
+            rows = json.loads(path.read_text())["items"]
+            key = next(key for key in rows if key.endswith(":difficulty"))
+            response = store.load_payload(key)
+            assert response is not None
+            response["response"]["approved"] = False
+            store.save_payload(key, response)
+        reviewed = review_blueprint_difficulty(
+            client,
+            blueprint,
+            syllabus,
+            checkpoint_store=store,
+        )
+        baseline = review_blueprint_difficulty(Client(), blueprint, syllabus)
+        assert reviewed == baseline
+    else:
+        reviewed = review_blueprint_difficulty(client, blueprint, syllabus)
 
     difficulty_prompts = [
         prompt
         for prompt in client.prompts
         if "difficulty calibration specialist" in prompt
     ]
-    assert len(difficulty_prompts) == len(hardest.parts)
+    assert len(difficulty_prompts) == len(hardest.parts) - int(mode == "resume")
     assert all(
         '"reference_profile_fingerprint"' in prompt for prompt in difficulty_prompts
     )

@@ -103,7 +103,7 @@ ADAPTER = FamilyAdapter(
     ),
     improve=_improve,
     repair_whole_paper_item=repair_edexcel_question,
-    calibrate_difficulty=lambda blueprint, syllabus, _paper, client, progress: (
+    calibrate_difficulty=lambda blueprint, syllabus, _paper, client, progress, _store: (
         review_blueprint_difficulty(client, blueprint, syllabus, progress)
     ),
     client_factory=lambda model, url: OllamaClient(base_url=url, model=model),

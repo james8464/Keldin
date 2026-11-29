@@ -154,6 +154,7 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
                 rule,
                 question_client,
                 progress,
+                checkpoint_store,
             )
         else:
             demand_profile = profile_for(adapter.id, paper)

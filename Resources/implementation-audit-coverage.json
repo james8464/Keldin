@@ -3488,6 +3488,12 @@
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
     },
     {
+      "path": "docs/quality/aqa-cs-reference-recovery-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
       "path": "docs/quality/aqa-economics-source-authority-review.md",
       "classification": "historical-evidence",
       "status": "excluded",
@@ -8633,10 +8639,10 @@
       "path": "tests/test_open_credit_reconciliation.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "French-release reviewer completed all 967 lines through EOF with selectively traced typed solver/reconciliation/export callers. Declared two-criterion model-semantic review only, not general essay entailment, cryptographic authenticity or live paper qualification.",
-      "source_sha256": "3db195b54167e9d080d36c41e9698c7d673a6febe7f839acc51d9d1ad8e6af22",
-      "review_evidence": "docs/quality/reference-and-slot-boundary-review.md",
-      "review_evidence_sha256": "ff98e4bb5e3ec2be7218c3f16bc6ecef8cc83426408de1a1a202fb7228c0ec6b"
+      "reason": "Prior EOF review retained through the linked evidence. The added checkpoint regression confirms a single fresh two-criterion rejection and preserves the existing request-order assertions. No general entailment or live qualification claim.",
+      "source_sha256": "3d7b03789ad5b40c1156941055b454f747e8ae8967dfd5d33ff04d0cb9180287",
+      "review_evidence": "docs/quality/aqa-cs-reference-recovery-review.md",
+      "review_evidence_sha256": "64111a4e1df65cb75ca468b05811d6f3a0d7d4b55ac82775359fface52967517"
     },
     {
       "path": "tests/test_paper_fidelity_audit.py",

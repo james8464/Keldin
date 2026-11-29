@@ -65,7 +65,14 @@ class FamilyAdapter[Syllabus, Rule, Assessment, Context]:
     ) = None
     calibrate_difficulty: (
         Callable[
-            [Assessment, Syllabus, Rule, JSONGenerationClient, ProgressCallback | None],
+            [
+                Assessment,
+                Syllabus,
+                Rule,
+                JSONGenerationClient,
+                ProgressCallback | None,
+                AssessmentCheckpointStore | None,
+            ],
             Assessment,
         ]
         | None

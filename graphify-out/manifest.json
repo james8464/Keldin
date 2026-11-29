@@ -155,8 +155,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/family_adapter.py": {
-    "mtime": 1795925605.5973983,
-    "ast_hash": "eafbdf00ad14779b3b20e97c97969558",
+    "mtime": 1795927008.50524,
+    "ast_hash": "2cfec7b70d818862400869c69aac1b83",
     "semantic_hash": ""
   },
   "Backend/Core/fonts/__init__.py": {
@@ -640,8 +640,8 @@
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/cspapergen/cli.py": {
-    "mtime": 1795925605.6507125,
-    "ast_hash": "e04d2b34ecba00b5ed006ded8ce3c647",
+    "mtime": 1795927008.5055218,
+    "ast_hash": "3f367d128320e5a4782431a0a570297e",
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/cspapergen/exam_dates.py": {
@@ -670,8 +670,8 @@
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/cspapergen/ollama_client.py": {
-    "mtime": 1795925605.6518204,
-    "ast_hash": "038c2a1a1e89ea9681902d58d01fdb84",
+    "mtime": 1795927304.8593159,
+    "ast_hash": "c7ca67a7e665af9c0de2a664a05522b3",
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/cspapergen/paper1_assets.py": {
@@ -715,8 +715,8 @@
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/tests/test_blueprint.py": {
-    "mtime": 1795925605.653491,
-    "ast_hash": "48990427fdc1ea74db917121e89c0993",
+    "mtime": 1795927079.4781842,
+    "ast_hash": "e47195e576135f10d24f3d7bc89394d5",
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/tests/test_cli_pdf.py": {
@@ -760,8 +760,8 @@
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/tests/test_sql_answer_verification.py": {
-    "mtime": 1795925605.6548922,
-    "ast_hash": "533c797a796135e9186fb7d145537153",
+    "mtime": 1795927305.0534816,
+    "ast_hash": "272a00774ea7508f8d0da97dd4db695a",
     "semantic_hash": ""
   },
   "Resources/computer-science/cambridge-international/generator/data/syllabus.json": {
@@ -945,8 +945,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/cli.py": {
-    "mtime": 1795925605.661705,
-    "ast_hash": "66cd305cf17416bcc63ee4af23fa81df",
+    "mtime": 1795927008.50578,
+    "ast_hash": "93c73c2dbb4ac37b4873872545e8f876",
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/credit_contracts.py": {
@@ -1235,8 +1235,8 @@
     "semantic_hash": "9089fa356046b0e497da7729dfba8605"
   },
   "Resources/repository-inventory.json": {
-    "mtime": 1795925780.5955822,
-    "ast_hash": "0d9224eb84985d3a1d80d516eb8523fa",
+    "mtime": 1795927124.7459118,
+    "ast_hash": "109954220fa2abcec457d2a338c2e401",
     "semantic_hash": ""
   },
   "bridge.py": {
@@ -1605,8 +1605,8 @@
     "semantic_hash": "043c3d8b5471231bded94c031271d198"
   },
   "tests/test_open_credit_reconciliation.py": {
-    "mtime": 1795925605.8243387,
-    "ast_hash": "dd200b6d75ccfd82258cb1159354ccf4",
+    "mtime": 1795927316.061538,
+    "ast_hash": "37f274e768230f626d6c0977f4c3fbd4",
     "semantic_hash": ""
   },
   "tests/test_paper_fidelity_audit.py": {
@@ -3875,8 +3875,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1795925780.7377095,
-    "ast_hash": "563ddc86d083863a34d3876956bf9a8a",
+    "mtime": 1795927124.8867514,
+    "ast_hash": "0b40ae944d11d056a94acb1251c66a0a",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -4065,8 +4065,8 @@
     "semantic_hash": ""
   },
   "tests/test_json_client_contract.py": {
-    "mtime": 1795925605.817433,
-    "ast_hash": "a475aeb1be7e8ff676ccb9e06d6319d4",
+    "mtime": 1795927079.3915393,
+    "ast_hash": "0b7a90f3d43920428fe36e939769ccd5",
     "semantic_hash": ""
   },
   "tests/test_remaining_calibration_pdf_deadlines.py": {
@@ -4760,8 +4760,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/family_contracts.py": {
-    "mtime": 1795925605.5975971,
-    "ast_hash": "a5ad4a8ed06761000eb93745bdcd87f5",
+    "mtime": 1795927008.5048776,
+    "ast_hash": "48dd86805fbfdc232af5aed221ad54a3",
     "semantic_hash": ""
   },
   "macOS/Tests/ModelDiscoveryOwnershipTests.swift": {
@@ -6467,6 +6467,11 @@
   "docs/quality/solver-evidence-contract-review.md": {
     "mtime": 1795925952.1398609,
     "ast_hash": "47860bed09f270b756f8e21d0f14f636",
+    "semantic_hash": ""
+  },
+  "docs/quality/aqa-cs-reference-recovery-review.md": {
+    "mtime": 1795927304.859843,
+    "ast_hash": "35898eef4d07a8421410b673da9588ae",
     "semantic_hash": ""
   }
 }
