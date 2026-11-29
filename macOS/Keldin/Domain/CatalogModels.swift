@@ -36,6 +36,7 @@ struct PaperOption: Identifiable, Hashable {
     let assessmentKind: AssessmentKind
     let topicID: String?
     let blockedLiveProviders: Set<AIProvider>
+    let outputRoles: Set<String>
 
     init(
         id: String,
@@ -44,7 +45,8 @@ struct PaperOption: Identifiable, Hashable {
         readiness: QualificationReadiness,
         assessmentKind: AssessmentKind = .fullPaper,
         topicID: String? = nil,
-        blockedLiveProviders: Set<AIProvider> = []
+        blockedLiveProviders: Set<AIProvider> = [],
+        outputRoles: Set<String> = UKArtifactPublisher.minimumGeneratorRoles
     ) {
         self.id = id
         self.title = title
@@ -53,6 +55,7 @@ struct PaperOption: Identifiable, Hashable {
         self.assessmentKind = assessmentKind
         self.topicID = topicID
         self.blockedLiveProviders = blockedLiveProviders
+        self.outputRoles = outputRoles
     }
 }
 
@@ -202,6 +205,13 @@ enum CatalogLoader {
             guard !family.papers.isEmpty else {
                 throw CatalogLoadError.emptyImplementation(key)
             }
+            if let roles = family.outputsByPaper {
+                guard Set(roles.keys) == Set(family.papers.map(\.id)) else {
+                    throw CatalogLoadError.invalidPaperOutputRoles(key)
+                }
+            } else if (registry.schemaVersion ?? 0) >= 5 {
+                throw CatalogLoadError.invalidPaperOutputRoles(key)
+            }
             implementations[key] = family
         }
 
@@ -234,6 +244,13 @@ enum CatalogLoader {
                                 }
                                 return provider
                             }
+                            let declared = implementation.outputsByPaper?[paper.id]
+                            let roles = declared.map { Set($0) } ?? UKArtifactPublisher.minimumGeneratorRoles
+                            guard declared.map({ $0.count == roles.count }) ?? true,
+                                  UKArtifactPublisher.minimumGeneratorRoles.isSubset(of: roles),
+                                  roles.isSubset(of: UKArtifactPublisher.generatorRoles) else {
+                                throw CatalogLoadError.invalidPaperOutputRoles("\(key)/\(paper.id)")
+                            }
                             return PaperOption(
                                 id: paper.id,
                                 title: paper.title,
@@ -241,7 +258,8 @@ enum CatalogLoader {
                                 readiness: paper.readiness,
                                 assessmentKind: paper.assessmentKind,
                                 topicID: paper.topicId,
-                                blockedLiveProviders: Set(blockedProviders)
+                                blockedLiveProviders: Set(blockedProviders),
+                                outputRoles: roles
                             )
                         },
                         resourcePath: implementation.resourcePath,
@@ -306,6 +324,7 @@ private struct CatalogBoardDocument: Decodable {
 }
 
 private struct GeneratorRegistryDocument: Decodable {
+    let schemaVersion: Int?
     let qualification: String
     let families: [GeneratorFamilyDocument]
 }
@@ -319,6 +338,7 @@ private struct GeneratorFamilyDocument: Decodable {
     let supportedProviders: [String]
     let advertised: Bool
     let papers: [GeneratorPaperDocument]
+    let outputsByPaper: [String: [String]]?
 }
 
 private struct GeneratorPaperDocument: Decodable {
@@ -402,6 +422,7 @@ enum CatalogLoadError: LocalizedError {
     case implementationMissingFromCatalog(String)
     case unknownProvider(String)
     case invalidPaperProviderRestriction(String)
+    case invalidPaperOutputRoles(String)
     case decodingFailed(String)
 
     var errorDescription: String? {
@@ -414,6 +435,7 @@ enum CatalogLoadError: LocalizedError {
         case let .implementationMissingFromCatalog(id): "Generator is missing from the app catalog: \(id)"
         case let .unknownProvider(id): "Generator registry has an unknown AI provider: \(id)"
         case let .invalidPaperProviderRestriction(id): "Generator registry has an invalid paper provider restriction: \(id)"
+        case let .invalidPaperOutputRoles(id): "Generator registry has an invalid paper output contract: \(id)"
         case let .decodingFailed(detail): "The bundled catalog could not be decoded: \(detail)"
         }
     }

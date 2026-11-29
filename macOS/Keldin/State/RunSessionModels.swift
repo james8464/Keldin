@@ -27,18 +27,21 @@ struct RunDocuments {
     let subject: String?
     let paper: String?
     let workingFolder: URL?
+    let requiredUKOutputRoles: Set<String>?
     var fileIDs = Set<UUID>()
 
     init(
         frameworkID: String? = nil,
         subject: String? = nil,
         paper: String? = nil,
-        workingFolder: URL? = nil
+        workingFolder: URL? = nil,
+        requiredUKOutputRoles: Set<String>? = nil
     ) {
         self.frameworkID = frameworkID
         self.subject = subject
         self.paper = paper
         self.workingFolder = workingFolder
+        self.requiredUKOutputRoles = requiredUKOutputRoles
     }
 }
 

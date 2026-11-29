@@ -1,8 +1,43 @@
 import CryptoKit
 import Darwin
 import Foundation
+import PDFKit
 
 struct UKArtifactPublisher {
+    static let minimumGeneratorRoles: Set<String> = ["question_paper", "mark_scheme", "assessment_package"]
+    private static let pdfRoles: Set<String> = [
+        "question_paper", "mark_scheme", "source_booklet", "preliminary_material", "electronic_answer_document",
+    ]
+    private static let userRoles = pdfRoles.union(["skeleton_program", "data_file"])
+    static let generatorRoles = userRoles.union(["assessment_package"])
+
+    static func hasCompletePaper(
+        _ files: [GeneratedFile],
+        generatorRoles: Set<String>,
+        workingFolder: URL
+    ) -> Bool {
+        let required = generatorRoles.union(["package_manifest"])
+        guard files.count == required.count, Set(files.map(\.role)) == required else { return false }
+        let parent = workingFolder.standardizedFileURL.resolvingSymlinksInPath().path
+        for file in files {
+            let url = file.url.standardizedFileURL
+            guard url.isFileURL,
+                  url.deletingLastPathComponent().resolvingSymlinksInPath().path == parent,
+                  let metadata = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  metadata.isRegularFile == true, metadata.isSymbolicLink != true,
+                  (metadata.fileSize ?? 0) > 0 else { return false }
+            let ext = url.pathExtension.lowercased()
+            if pdfRoles.contains(file.role) {
+                guard ext == "pdf", (PDFDocument(url: url)?.pageCount ?? 0) > 0 else { return false }
+            } else if userRoles.contains(file.role) {
+                guard !ext.isEmpty, ext != "json" else { return false }
+            } else if ext != "json" {
+                return false
+            }
+        }
+        return true
+    }
+
     static func validateOutputFolder(_ output: URL) throws {
         guard output.isFileURL else { throw CocoaError(.fileWriteInvalidFileName) }
         var candidate = output.standardizedFileURL
@@ -47,12 +82,8 @@ struct UKArtifactPublisher {
     }
 
     func publishUserDocuments(_ files: [GeneratedFile], to output: URL) throws -> [GeneratedFile] {
-        let roles: Set<String> = [
-            "question_paper", "mark_scheme", "source_booklet", "preliminary_material",
-            "electronic_answer_document", "skeleton_program", "data_file",
-        ]
         let documents = files.filter {
-            roles.contains($0.role) && $0.url.pathExtension.lowercased() != "json"
+            Self.userRoles.contains($0.role) && $0.url.pathExtension.lowercased() != "json"
         }
         return try publish(documents, to: output)
     }
