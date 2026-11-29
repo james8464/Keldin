@@ -161,21 +161,55 @@ def test_paper1_matrix_keys_do_not_reveal_which_cells_contain_one():
     ).passed
 
 
-def test_graph_matrix_vectors_accept_clear_space_separated_cells_only() -> None:
+@pytest.mark.parametrize("vertex", ["E", "F"])
+def test_new_isolated_vertex_row_and_column_need_no_model(vertex) -> None:
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=26092850)
     question = bank.questions[3]
-    part = question.parts[2]
-    spaced = {"row-E": "0 0 0 0 0", "column-E": "0 0 0 0 0"}
-    assert reconcile_solution(
-        solve(question, part, spaced), part.marking.model_dump()
-    ).passed
-    for wrong in (
-        {**spaced, "row-E": "0 0 0 0"},
-        {**spaced, "column-E": "0 0 1 0 0"},
-    ):
+    original = question.parts[2]
+    part = original.model_copy(
+        update={
+            "prompt": original.prompt.replace(" E", f" {vertex}"),
+            "response_slots": [f"row-{vertex}", f"column-{vertex}"],
+        }
+    )
+
+    solution = IndependentSolver().solve(_part_solver_item(question, part), [])
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.answer_slots == {
+        f"row-{vertex}": "0,0,0,0,0",
+        f"column-{vertex}": "0,0,0,0,0",
+    }
+    marking = part.marking.model_dump()
+    marking["points"] = [
+        point.replace(" E", f" {vertex}") for point in marking["points"]
+    ]
+    marking["closed_answers"] = {slot: ["0 0 0 0 0"] for slot in part.response_slots}
+    assert reconcile_solution(solution, marking).passed
+    for wrong in ("0 0 0 0", "0 0 1 0 0"):
+        bad_key = {**marking["closed_answers"], f"column-{vertex}": [wrong]}
         assert not reconcile_solution(
-            solve(question, part, wrong), part.marking.model_dump()
+            solution, {**marking, "closed_answers": bad_key}
         ).passed
+    wrong_print = [marking["points"][0].replace("zero", "one"), marking["points"][1]]
+    assert not reconcile_solution(solution, {**marking, "points": wrong_print}).passed
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {
+            "prompt": "Complete the adjacency matrix after adding isolated vertex A to the graph by stating its new row A and new column A, including the diagonal.",
+            "response_slots": ["row-A", "column-A"],
+        },
+        {"response_slots": ["row-E", "column-F"]},
+    ],
+)
+def test_isolated_vertex_contract_requires_new_vertex_and_both_slots(change) -> None:
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=26092850)
+    question = bank.questions[3]
+    part = question.parts[2].model_copy(update=change)
+    with pytest.raises(ValueError, match="adjacency matrix"):
+        _part_solver_item(question, part)
 
 
 @pytest.mark.parametrize(
