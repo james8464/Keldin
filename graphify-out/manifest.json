@@ -620,8 +620,8 @@
     "semantic_hash": "00676eda6813fab704c97b89dc20ad62"
   },
   "Resources/business/aqa/generator/tests/test_aqa_business.py": {
-    "mtime": 1795925605.6500375,
-    "ast_hash": "3dad95dd20e38dcdbc85192028288822",
+    "mtime": 1795947583.139025,
+    "ast_hash": "d96dde28418111482d7678485811b3fe",
     "semantic_hash": ""
   },
   "Resources/catalog.json": {
