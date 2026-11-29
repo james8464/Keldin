@@ -60,7 +60,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
 <div class="container">
 
 <h1>Past Paper Creation — Complete Call Flow &amp; Architecture Documentation</h1>
-<p class="subtitle">Generated from graphify knowledge graph: 15850 nodes, 46909 edges, 695 communities. Commit: 418cf1a</p>
+<p class="subtitle">Generated from graphify knowledge graph: 15850 nodes, 46909 edges, 697 communities. Commit: 32c312f</p>
 
 <div class="nav">
     <a href="#overview">Architecture Overview</a>
@@ -90,21 +90,21 @@ hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
 flowchart LR
     EXTRACT_PIPELINE_5F350230("Extraction Pipeline<br/><small>284 nodes</small>")
     class EXTRACT_PIPELINE_5F350230 module;
-    BUILD_GRAPH_321CBB04("Graph Build<br/><small>1451 nodes</small>")
+    BUILD_GRAPH_321CBB04("Graph Build<br/><small>1550 nodes</small>")
     class BUILD_GRAPH_321CBB04 module;
-    ANALYSIS_CLUSTERING_C79796DA("Analysis &amp; Clustering<br/><small>804 nodes</small>")
+    ANALYSIS_CLUSTERING_C79796DA("Analysis &amp; Clustering<br/><small>784 nodes</small>")
     class ANALYSIS_CLUSTERING_C79796DA module;
     OUTPUTS_DOCS_ED82387C("Outputs &amp; Docs<br/><small>103 nodes</small>")
     class OUTPUTS_DOCS_ED82387C module;
     CLI_SKILLS_9964CBB8("CLI &amp; Skill Installers<br/><small>131 nodes</small>")
     class CLI_SKILLS_9964CBB8 module;
-    INGEST_CACHE_UPDATE_FF457338("Ingestion &amp; Updates<br/><small>565 nodes</small>")
+    INGEST_CACHE_UPDATE_FF457338("Ingestion &amp; Updates<br/><small>563 nodes</small>")
     class INGEST_CACHE_UPDATE_FF457338 module;
     SERVE_API_35EC8E86("Serving API<br/><small>147 nodes</small>")
     class SERVE_API_35EC8E86 module;
     SECURITY_GLOBAL_5B9C6A04("Security &amp; Global Graph<br/><small>45 nodes</small>")
     class SECURITY_GLOBAL_5B9C6A04 module;
-    TESTS_FIXTURES_B84B1DCC("Tests &amp; Fixtures<br/><small>9914 nodes</small>")
+    TESTS_FIXTURES_B84B1DCC("Tests &amp; Fixtures<br/><small>9835 nodes</small>")
     class TESTS_FIXTURES_B84B1DCC module;
     TEST_DOCUMENT_DSL_PY_6AAEED4D("test_document_dsl.py<br/><small>159 nodes</small>")
     class TEST_DOCUMENT_DSL_PY_6AAEED4D module;
@@ -116,18 +116,18 @@ flowchart LR
     class CODINGKEYS_2CCF71B7 module;
     QUALITYREVIEWVIEW_9E311B53("QualityReviewView<br/><small>41 nodes</small>")
     class QUALITYREVIEWVIEW_9E311B53 module;
-    OTHER_D0941E68("Other<br/><small>2005 nodes</small>")
+    OTHER_D0941E68("Other<br/><small>2007 nodes</small>")
     class OTHER_D0941E68 module;
-    ANALYSIS_CLUSTERING_C79796DA -->|calls x590| TESTS_FIXTURES_B84B1DCC
-    TESTS_FIXTURES_B84B1DCC -->|calls x529| ANALYSIS_CLUSTERING_C79796DA
-    EXTRACT_PIPELINE_5F350230 -->|calls x367| TESTS_FIXTURES_B84B1DCC
-    BUILD_GRAPH_321CBB04 -->|calls x322| TESTS_FIXTURES_B84B1DCC
-    TESTS_FIXTURES_B84B1DCC -->|calls x224| BUILD_GRAPH_321CBB04
-    TESTS_FIXTURES_B84B1DCC -->|calls x170| EXTRACT_PIPELINE_5F350230
-    TESTS_FIXTURES_B84B1DCC -->|references x164| INGEST_CACHE_UPDATE_FF457338
-    INGEST_CACHE_UPDATE_FF457338 -->|calls x147| TESTS_FIXTURES_B84B1DCC
-    OTHER_D0941E68 -->|references x145| TESTS_FIXTURES_B84B1DCC
-    TESTS_FIXTURES_B84B1DCC -->|imports x121| OTHER_D0941E68
+    TESTS_FIXTURES_B84B1DCC -->|calls x520| ANALYSIS_CLUSTERING_C79796DA
+    ANALYSIS_CLUSTERING_C79796DA -->|calls x515| TESTS_FIXTURES_B84B1DCC
+    BUILD_GRAPH_321CBB04 -->|calls x414| TESTS_FIXTURES_B84B1DCC
+    EXTRACT_PIPELINE_5F350230 -->|calls x372| TESTS_FIXTURES_B84B1DCC
+    TESTS_FIXTURES_B84B1DCC -->|imports x336| BUILD_GRAPH_321CBB04
+    TESTS_FIXTURES_B84B1DCC -->|calls x169| EXTRACT_PIPELINE_5F350230
+    TESTS_FIXTURES_B84B1DCC -->|references x161| INGEST_CACHE_UPDATE_FF457338
+    OTHER_D0941E68 -->|calls x147| TESTS_FIXTURES_B84B1DCC
+    INGEST_CACHE_UPDATE_FF457338 -->|calls x144| TESTS_FIXTURES_B84B1DCC
+    TESTS_FIXTURES_B84B1DCC -->|imports x114| OTHER_D0941E68
     CLI_SKILLS_9964CBB8 -->|calls x92| TESTS_FIXTURES_B84B1DCC
     TESTS_FIXTURES_B84B1DCC -->|calls x60| CLI_SKILLS_9964CBB8
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
@@ -146,7 +146,7 @@ flowchart LR
     <h4>Architecture Layers</h4>
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>Layer</th><th>Nodes</th><th>Communities</th></tr>
-      <tr><td>Extraction Pipeline</td><td>284</td><td><code>95, 81, 69, 299, 158, 408, 198, 203, 296, 419, 344, 464</code></td></tr><tr><td>Graph Build</td><td>1451</td><td><code>83, 105, 25, 367, 60, 48, 40, 73, 98, 104, 133, 219, 93, 496, 159, 659, 101, 109, 127, 116, 352, 652, 118, 175, 78, 115, 122, 136, 139, 142, 274, 149, 178, 111, 154, 180, 131, 161, 558, 576, 168, 402, 188, 503, 182, 141, 181, 189, 217, 605, 646, 192, 194, 196, 630, 266, 297, 347, 333, 455, 546, 664, 280, 388, 433, 609, 213, 489, 560, 610, 612, 654, 656, 663, 694, 435, 513</code></td></tr><tr><td>Analysis &amp; Clustering</td><td>804</td><td><code>119, 604, 20, 6, 16, 638, 26, 309, 129, 377, 298, 245, 71, 571, 268, 269, 270, 271, 272, 273, 540, 578, 493</code></td></tr><tr><td>Outputs &amp; Docs</td><td>103</td><td><code>437, 485, 183, 476, 632, 682, 492, 504, 448, 361, 642</code></td></tr><tr><td>CLI &amp; Skill Installers</td><td>131</td><td><code>62, 634, 670, 427, 226, 570</code></td></tr><tr><td>Ingestion &amp; Updates</td><td>565</td><td><code>49, 113, 80, 242, 406, 351, 434, 453, 627</code></td></tr><tr><td>Serving API</td><td>147</td><td><code>45, 120, 137, 265, 463, 332, 405, 425, 277, 589, 623</code></td></tr><tr><td>Security &amp; Global Graph</td><td>45</td><td><code>635, 258</code></td></tr><tr><td>Tests &amp; Fixtures</td><td>9914</td><td><code>12, 0, 53, 7, 1, 179, 39, 19, 151, 10, 128, 100, 30, 162, 82, 61, 14, 3, 46, 87, 117, 13, 310, 348, 4, 54, 76, 97, 43, 665, 148, 66, 96, 36, 27, 383, 42, 155, 17, 56, 9, 519, 156, 227, 23, 67, 86, 110, 263, 517, 216, 218, 400, 5, 77, 114, 185, 2, 150, 407, 593, 174, 21, 47, 126, 169, 35, 529, 143, 38, 50, 70, 107, 187, 24, 28, 52, 232, 44, 64, 41, 8, 644, 691, 204, 22, 79, 106, 31, 102, 132, 167, 228, 251, 32, 65, 103, 63, 289, 412, 89, 91, 357, 58, 160, 138, 173, 208, 59, 72, 301, 34, 55, 94, 288, 382, 99, 124, 85, 88, 311, 366, 438, 152, 18, 260, 37, 498, 163, 177, 469, 482, 51, 601, 68, 123, 166, 170, 184, 331, 135, 157, 338, 146, 171, 491, 74, 125, 316, 340, 363, 190, 319, 346, 397, 572, 606, 212, 279, 399, 144, 176, 440, 130, 282, 293, 369, 401, 668, 674, 92, 330, 329, 349, 368, 375, 418, 446, 515, 643, 650, 439, 543, 588, 624, 686, 689, 257, 29, 587, 201, 327, 359, 458, 409, 231, 471, 590, 325, 514, 639, 671, 680, 695, 500, 561, 592, 617, 697, 481, 614, 615, 698, 75, 291, 410, 422, 356, 416, 456, 459, 649, 147, 191, 426, 526, 525, 370, 487, 544, 564, 545, 568, 640, 651</code></td></tr><tr><td>test_document_dsl.py</td><td>159</td><td><code>57</code></td></tr><tr><td>CatalogStore</td><td>101</td><td><code>11</code></td></tr><tr><td>ModelDownloadPresentation</td><td>55</td><td><code>468</code></td></tr><tr><td>CodingKeys</td><td>45</td><td><code>33</code></td></tr><tr><td>QualityReviewView</td><td>41</td><td><code>278</code></td></tr><tr><td>Other</td><td>2005</td><td><code>112, 90, 84, 134, 292, 108, 516, 381, 15, 229, 354, 360, 384, 629, 164, 247, 371, 286, 315, 507, 684, 337, 172, 214, 505, 364, 533, 585, 193, 195, 197, 205, 244, 256, 520, 215, 250, 350, 477, 153, 199, 220, 246, 365, 373, 467, 470, 473, 633, 290, 466, 495, 553, 692, 165, 252, 253, 254, 255, 392, 441, 443, 474, 551, 599, 621, 648, 657, 672, 673, 140, 200, 249, 259, 262, 294, 295, 300, 313, 328, 334, 395, 403, 248, 261, 303, 304, 339, 342, 379, 413, 414, 430, 436, 444, 445, 462, 490, 535, 548, 667, 687, 688, 121, 145, 264, 275, 281, 287, 306, 307, 312, 317, 318, 320, 321, 326, 335, 353, 362, 380, 394, 404, 411, 415, 420, 421, 450, 451, 452, 480, 486, 494, 499, 518, 547, 549, 552, 555, 556, 575, 596, 611, 613, 616, 637, 647, 186, 206, 267, 302, 305, 314, 322, 323, 341, 355, 376, 378, 385, 396, 423, 424, 431, 432, 478, 501, 502, 522, 523, 527, 528, 530, 536, 539, 554, 559, 566, 569, 574, 586, 591, 594, 595, 597, 608, 628, 631, 661, 662, 669, 693, 207, 276, 374, 386, 387, 398, 417, 428, 429, 447, 454, 457, 472, 475, 506, 521, 524, 531, 534, 537, 538, 541, 542, 557, 573, 577, 579, 581, 582, 658, 209, 210, 211, 343, 389, 393, 442, 465, 508, 583, 202, 224, 225, 283, 284, 285, 324, 336, 345, 358, 372, 390, 391, 449, 460, 461, 479, 483, 484, 488, 497, 509, 510, 511, 512, 532, 550, 562, 563, 565, 567, 580, 584, 598, 600, 602, 603, 607, 618, 619, 620, 622, 625, 626, 636, 641, 645, 653, 655, 660, 666, 675, 677, 678, 679, 681, 683, 221, 222, 223, 230, 233, 234, 235, 236, 237, 238, 239, 240, 241, 243, 308</code></td></tr>
+      <tr><td>Extraction Pipeline</td><td>284</td><td><code>95, 81, 69, 299, 158, 408, 198, 203, 296, 419, 344, 464</code></td></tr><tr><td>Graph Build</td><td>1550</td><td><code>83, 29, 105, 25, 367, 60, 48, 219, 40, 104, 73, 98, 133, 93, 496, 159, 659, 101, 109, 127, 116, 352, 652, 118, 175, 78, 115, 122, 136, 139, 142, 274, 149, 178, 111, 154, 180, 131, 161, 558, 576, 168, 402, 188, 182, 141, 181, 189, 217, 605, 646, 192, 194, 196, 630, 266, 297, 347, 333, 455, 546, 664, 280, 388, 433, 609, 690, 213, 489, 560, 610, 612, 654, 656, 663, 694, 435, 513</code></td></tr><tr><td>Analysis &amp; Clustering</td><td>784</td><td><code>119, 604, 20, 6, 16, 638, 26, 309, 129, 377, 298, 245, 71, 571, 268, 269, 270, 271, 272, 273, 540, 578, 493</code></td></tr><tr><td>Outputs &amp; Docs</td><td>103</td><td><code>437, 485, 183, 476, 632, 682, 492, 504, 448, 361, 642</code></td></tr><tr><td>CLI &amp; Skill Installers</td><td>131</td><td><code>62, 634, 670, 427, 226, 570</code></td></tr><tr><td>Ingestion &amp; Updates</td><td>563</td><td><code>49, 113, 80, 242, 406, 351, 434, 453, 627</code></td></tr><tr><td>Serving API</td><td>147</td><td><code>45, 120, 137, 265, 463, 332, 405, 425, 277, 589, 623</code></td></tr><tr><td>Security &amp; Global Graph</td><td>45</td><td><code>635, 258</code></td></tr><tr><td>Tests &amp; Fixtures</td><td>9835</td><td><code>0, 12, 53, 7, 1, 19, 179, 39, 10, 128, 100, 162, 82, 61, 14, 3, 87, 117, 310, 348, 4, 76, 97, 43, 665, 13, 148, 66, 96, 36, 27, 46, 42, 151, 155, 17, 56, 9, 519, 156, 227, 59, 23, 67, 86, 110, 263, 517, 216, 218, 400, 5, 383, 77, 114, 150, 185, 2, 407, 44, 593, 174, 21, 47, 126, 169, 529, 143, 35, 38, 50, 70, 107, 187, 24, 28, 52, 232, 64, 41, 54, 8, 644, 691, 204, 79, 106, 22, 31, 102, 132, 167, 228, 251, 32, 103, 63, 289, 412, 89, 91, 357, 58, 138, 160, 173, 349, 65, 72, 301, 34, 382, 94, 288, 99, 124, 208, 606, 85, 88, 311, 366, 438, 152, 18, 260, 37, 498, 163, 177, 469, 482, 51, 601, 68, 123, 166, 170, 331, 135, 157, 338, 146, 171, 30, 491, 74, 125, 316, 340, 363, 190, 319, 346, 397, 572, 212, 279, 399, 144, 176, 184, 440, 130, 282, 293, 369, 401, 503, 668, 674, 92, 418, 329, 330, 368, 375, 446, 515, 643, 650, 439, 543, 588, 624, 686, 689, 257, 587, 201, 327, 359, 458, 409, 231, 471, 590, 676, 325, 514, 639, 671, 680, 500, 561, 592, 617, 697, 481, 55, 614, 615, 685, 698, 75, 291, 410, 422, 356, 416, 456, 459, 649, 147, 191, 426, 526, 525, 370, 487, 544, 564, 545, 568, 640, 651</code></td></tr><tr><td>test_document_dsl.py</td><td>159</td><td><code>57</code></td></tr><tr><td>CatalogStore</td><td>101</td><td><code>11</code></td></tr><tr><td>ModelDownloadPresentation</td><td>55</td><td><code>468</code></td></tr><tr><td>CodingKeys</td><td>45</td><td><code>33</code></td></tr><tr><td>QualityReviewView</td><td>41</td><td><code>278</code></td></tr><tr><td>Other</td><td>2007</td><td><code>112, 90, 84, 134, 292, 108, 516, 381, 15, 229, 354, 360, 384, 629, 247, 371, 164, 286, 315, 507, 684, 337, 172, 214, 505, 193, 364, 533, 585, 195, 197, 205, 244, 256, 520, 215, 250, 350, 477, 153, 199, 220, 246, 365, 373, 467, 470, 473, 599, 633, 290, 466, 495, 553, 692, 165, 252, 253, 254, 255, 392, 441, 443, 474, 551, 621, 648, 657, 672, 673, 140, 200, 249, 259, 262, 294, 295, 300, 313, 328, 334, 395, 403, 248, 261, 303, 304, 339, 342, 379, 413, 414, 430, 436, 444, 445, 462, 490, 535, 548, 667, 687, 688, 121, 145, 264, 275, 281, 287, 306, 307, 312, 317, 318, 320, 321, 326, 335, 353, 362, 380, 394, 404, 411, 415, 420, 421, 450, 451, 452, 480, 486, 494, 499, 518, 547, 549, 552, 555, 556, 575, 596, 611, 613, 616, 637, 647, 186, 206, 267, 302, 305, 314, 322, 323, 341, 355, 376, 378, 385, 396, 423, 424, 431, 432, 478, 501, 502, 522, 523, 527, 528, 530, 536, 539, 554, 559, 566, 569, 574, 586, 591, 594, 595, 597, 608, 628, 631, 661, 662, 669, 693, 207, 276, 374, 386, 387, 398, 417, 428, 429, 447, 454, 457, 472, 475, 506, 521, 524, 531, 534, 537, 538, 541, 542, 557, 573, 577, 579, 581, 582, 658, 209, 210, 211, 343, 389, 393, 442, 465, 508, 583, 202, 224, 225, 283, 284, 285, 324, 336, 345, 358, 372, 390, 391, 449, 460, 461, 479, 483, 484, 488, 497, 509, 510, 511, 512, 532, 550, 562, 563, 565, 567, 580, 584, 598, 600, 602, 603, 607, 618, 619, 620, 622, 625, 626, 636, 641, 645, 653, 655, 660, 666, 675, 677, 678, 679, 681, 683, 221, 222, 223, 230, 233, 234, 235, 236, 237, 238, 239, 240, 241, 243, 308</code></td></tr>
     </table>
   </div>
   <div class="card">
@@ -158,7 +158,7 @@ flowchart LR
   <div class="card">
     <h4>Graph Report Highlights</h4>
     <ul>
-      <li>15850 nodes · 46909 edges · 695 communities (593 shown, 102 thin omitted)</li>
+      <li>15850 nodes · 46909 edges · 697 communities (595 shown, 102 thin omitted)</li>
       <li>Extraction: 94% EXTRACTED · 6% INFERRED · 0% AMBIGUOUS · INFERRED: 3019 edges (avg confidence: 0.68)</li>
       <li>Token cost: 0 input · 0 output</li>
       <li>1. `NSIExercise` - 311 edges</li>
@@ -170,12 +170,12 @@ flowchart LR
 <hr>
 <!-- ====== 2. Extraction Pipeline ====== -->
 <h2 id="extract-pipeline">2. Extraction Pipeline</h2>
-<p>Extraction Pipeline groups implementation around backend, french, france, llm, mostly in Core/france/llm_pipeline.py, Backend/Core/independent_solver.py, Core/subjects/computer_science_contracts.py. This section covers 284 nodes and 612 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Extraction Pipeline groups implementation around backend, french, france, llm, mostly in Core/france/llm_pipeline.py, Backend/Core/independent_solver.py, Core/subjects/computer_science_contracts.py. This section covers 284 nodes and 613 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Extraction Pipeline (284 nodes, 612 edges)
+    %% Section: Extraction Pipeline (284 nodes, 613 edges)
     subgraph extract_pipeline_Core_france_llm_pipeline_py_e0294c44["Core/france/llm_pipeline.py"]
         backend_core_france_llm_pipeline_digest_082c4495("_digest()<br/><small>Core/france/llm_pipeline.py</small>")
         backend_core_france_llm_pipeline_curriculum_plan_83e64a4f("curriculum_plan()<br/><small>Core/france/llm_pipeline.py</small>")
@@ -377,7 +377,7 @@ flowchart LR
   <td><code>llm_pipeline.py</code><br><small style="color:var(--muted)">Core/france/llm_pipeline.py</small></td>
   <td><span class="tag tag-class">Module</span></td>
   <td><code>content_authoring.py</code><br><small style="color:var(--muted)">Core/france/content_authoring.py</small><br><code>content_schema()</code><br><small style="color:var(--muted)">Core/france/content_authoring.py</small><br><code>ContentContractError</code><br><small style="color:var(--muted)">Core/france/content_authoring.py</small><br>+1 more</td>
-  <td><code>EvidenceGap</code><br><small style="color:var(--muted)">Backend/Core/scoped_references.py</small><br><code>ExerciseMarkPlan</code><br><small style="color:var(--muted)">Core/france/mark_plan.py</small><br><code>mark_plans_digest()</code><br><small style="color:var(--muted)">Core/france/mark_plan.py</small><br>+5 more</td>
+  <td><code>EvidenceGap</code><br><small style="color:var(--muted)">Backend/Core/scoped_references.py</small><br><code>ExerciseMarkPlan</code><br><small style="color:var(--muted)">Core/france/mark_plan.py</small><br><code>mark_plans_digest()</code><br><small style="color:var(--muted)">Core/france/mark_plan.py</small><br>+4 more</td>
   <td>Module file in Core/france/llm_pipeline.py.</td>
 </tr>
 <tr>
@@ -433,7 +433,7 @@ flowchart LR
   <td><code>PythonCodeFormatError</code><br><small style="color:var(--muted)">Core/france/llm_pipeline.py</small></td>
   <td><span class="tag tag-class">Class</span></td>
   <td><code>ContentContractError</code><br><small style="color:var(--muted)">Core/france/content_authoring.py</small></td>
-  <td><code>EvidenceGap</code><br><small style="color:var(--muted)">Backend/Core/scoped_references.py</small><br><code>ExerciseMarkPlan</code><br><small style="color:var(--muted)">Core/france/mark_plan.py</small><br><code>ProviderOutputContractError</code><br><small style="color:var(--muted)">Backend/Core/generation_diagnostics.py</small></td>
+  <td><code>EvidenceGap</code><br><small style="color:var(--muted)">Backend/Core/scoped_references.py</small><br><code>ExerciseMarkPlan</code><br><small style="color:var(--muted)">Core/france/mark_plan.py</small></td>
   <td>PythonCodeFormatError node in Core/france/llm_pipeline.py.</td>
 </tr>
 <tr>
@@ -519,83 +519,85 @@ flowchart LR
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: calls x246, contains x182, references x56, imports x30. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x249, contains x182, references x56, imports x30. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
 
 <!-- ====== 3. Graph Build ====== -->
 <h2 id="build-graph">3. Graph Build</h2>
-<p>Graph Build groups implementation around resources, demand, reference, profileschemajson, mostly in Resources/reference-demand-profile.schema.json, Resources/empirical-calibration.schema.json, Resources/generator-capability.schema.json. This section covers 1451 nodes and 2456 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Graph Build groups implementation around resources, demand, reference, profileschemajson, mostly in Resources/reference-demand-profile.schema.json, Resources/empirical-calibration.schema.json, Resources/generator-capability.schema.json. This section covers 1550 nodes and 2836 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Graph Build (1451 nodes, 2456 edges)
-    subgraph build_graph_Core_france_graph_resilience_authori_5166d6aa["Core/france/graph_resilience_authoring.py"]
-        backend_core_france_graph_resilience_authoring_a_b8578979("graph resilience selection()<br/><small>Core/france/graph_resilience_authoring.py</small>")
-        backend_core_france_graph_resilience_authoring_r_1b497a24("graph resilience selection()<br/><small>Core/france/graph_resilience_authoring.py</small>")
-        backend_core_france_graph_resilience_authoring_i_e66be7ba("_identity()<br/><small>Core/france/graph_resilience_authoring.py</small>")
-        backend_core_france_graph_resilience_authoring_g_5820d0e7("resilience selection prompt()<br/><small>Core/france/graph_resilience_authoring.py</small>")
+    %% Section: Graph Build (1550 nodes, 2836 edges)
+    subgraph build_graph_Core_france_database_audit_authoring_5446f479["Core/france/database_audit_authoring.py"]
+        backend_core_france_database_audit_authoring_ide_0f3c8e8a("_identity()<br/><small>Core/france/database_audit_authoring.py</small>")
+        backend_core_france_database_audit_authoring_aut_36a77877("database audit selection()<br/><small>Core/france/database_audit_authoring.py</small>")
+        backend_core_france_database_audit_authoring_rep_c7b299f0("database audit selection()<br/><small>Core/france/database_audit_authoring.py</small>")
+        backend_core_france_database_audit_authoring_dat_f6d48ea1("audit selection prompt()<br/><small>Core/france/database_audit_authoring.py</small>")
     end
-    subgraph build_graph_Core_france_graph_resilience_prose_p_6a09beb3["Core/france/graph_resilience_prose.py"]
-        backend_core_france_graph_resilience_prose_graph_0322b989("resilience catalogue digest()<br/><small>Core/france/graph_resilience_prose.py</small>")
-        backend_core_france_graph_resilience_prose_graph_b8cb6153("resilience selection schema()<br/><small>Core/france/graph_resilience_prose.py</small>")
+    subgraph build_graph_Core_france_database_audit_prose_py_060e3ff6["Core/france/database_audit_prose.py"]
+        backend_core_france_database_audit_prose_databas_f51cd274("audit catalogue digest()<br/><small>Core/france/database_audit_prose.py</small>")
+        backend_core_france_database_audit_prose_databas_f69b78f9("audit selection schema()<br/><small>Core/france/database_audit_prose.py</small>")
+        backend_core_france_database_audit_prose_render_c4bb1f6d("database audit candidate()<br/><small>Core/france/database_audit_prose.py</small>")
+        backend_core_france_database_audit_prose_validat_046df2d5("database audit selection()<br/><small>Core/france/database_audit_prose.py</small>")
     end
-    subgraph build_graph_Core_france_graph_route_trace_author_4702e85c["Core/france/graph_route_trace_authoring.py"]
-        backend_core_france_graph_route_trace_authoring_46538981("route trace selection()<br/><small>Core/france/graph_route_trace_authoring.py</small>")
-        backend_core_france_graph_route_trace_authoring_d12647e4("route trace selection()<br/><small>Core/france/graph_route_trace_authoring.py</small>")
+    subgraph build_graph_Core_france_database_depth_authoring_ebadefcd["Core/france/database_depth_authoring.py"]
+        backend_core_france_database_depth_authoring_has_139e4966("_hash()<br/><small>Core/france/database_depth_authoring.py</small>")
+        backend_core_france_database_depth_authoring_val_42bf8eb4("_validate_failures()<br/><small>Core/france/database_depth_authoring.py</small>")
+        backend_core_france_database_depth_authoring_sav_4b4218d0("_save()<br/><small>Core/france/database_depth_authoring.py</small>")
     end
-    subgraph build_graph_Core_france_graph_two_outage_authori_8bc4c9c4["Core/france/graph_two_outage_authoring.py"]
-        backend_core_france_graph_two_outage_authoring_a_6d008a85("two outage selection()<br/><small>Core/france/graph_two_outage_authoring.py</small>")
-        backend_core_france_graph_two_outage_authoring_r_d8b579ef("two outage selection()<br/><small>Core/france/graph_two_outage_authoring.py</small>")
+    subgraph build_graph_Core_france_database_audit_contract_abfcab53["Core/france/database_audit_contract.py"]
+        backend_core_france_database_audit_contract_tabl_e5942995("_tables()<br/><small>Core/france/database_audit_contract.py</small>")
+        backend_core_france_database_audit_contract_buil_bdfe450a("database audit contract()<br/><small>Core/france/database_audit_contract.py</small>")
     end
-    backend_core_france_database_depth_authoring_val_42bf8eb4("_validate_failures()<br/><small>Core/france/database_depth_authoring.py</small>")
     backend_core_france_graph_resilience_contract_bu_0e61cd63("graph resilience contract()<br/><small>Core/france/graph_resilience_contract.py</small>")
     backend_core_france_graph_route_trace_contract_b_71465e0d("route trace contract()<br/><small>Core/france/graph_route_trace_contract.py</small>")
     backend_core_france_graph_tree_binding_canonical_3269e732("canonical_answer()<br/><small>Core/france/graph_tree_binding.py</small>")
     backend_core_france_graph_tree_contract_build_gr_d5a539f0("build_graph_tree_contract()<br/><small>Core/france/graph_tree_contract.py</small>")
-    backend_core_france_pipeline_tasks_for_seed_19161918("_tasks_for_seed()<br/><small>Core/france/pipeline.py</small>")
-    tests_test_french_graph_resilience_authoring_tes_b1927ac5("every selection fact()<br/><small>tests/test_french_graph_resilience_authoring.py</small>")
     tests_test_french_graph_tree_authoring_partclien_696a5744("PartClient<br/><small>tests/test_french_graph_tree_authoring.py</small>")
-    backend_core_france_database_depth_authoring_val_42bf8eb4 -->|calls| backend_core_france_graph_resilience_authoring_a_b8578979
-    backend_core_france_database_depth_authoring_val_42bf8eb4 -->|calls| backend_core_france_graph_resilience_authoring_r_1b497a24
-    backend_core_france_database_depth_authoring_val_42bf8eb4 -->|calls| backend_core_france_graph_route_trace_authoring_46538981
-    backend_core_france_database_depth_authoring_val_42bf8eb4 -->|calls| backend_core_france_graph_route_trace_authoring_d12647e4
-    backend_core_france_database_depth_authoring_val_42bf8eb4 -->|calls| backend_core_france_graph_two_outage_authoring_a_6d008a85
-    backend_core_france_database_depth_authoring_val_42bf8eb4 -->|calls| backend_core_france_graph_two_outage_authoring_r_d8b579ef
-    backend_core_france_graph_resilience_authoring_i_e66be7ba -->|calls| backend_core_france_graph_resilience_authoring_a_b8578979
-    backend_core_france_graph_resilience_authoring_i_e66be7ba -->|calls| backend_core_france_graph_resilience_prose_graph_0322b989
-    backend_core_france_graph_resilience_authoring_i_e66be7ba -->|calls| backend_core_france_graph_resilience_authoring_r_1b497a24
-    backend_core_france_graph_resilience_authoring_g_5820d0e7 -->|calls| backend_core_france_graph_resilience_authoring_a_b8578979
-    backend_core_france_graph_resilience_authoring_g_5820d0e7 -->|calls| backend_core_france_graph_resilience_prose_graph_b8cb6153
-    backend_core_france_graph_resilience_authoring_g_5820d0e7 -->|calls| backend_core_france_graph_resilience_authoring_r_1b497a24
-    backend_core_france_graph_resilience_authoring_g_5820d0e7 -->|calls| tests_test_french_graph_resilience_authoring_tes_b1927ac5
-    backend_core_france_graph_resilience_authoring_r_1b497a24 -->|calls| backend_core_france_graph_resilience_authoring_a_b8578979
-    backend_core_france_graph_resilience_authoring_r_1b497a24 -->|calls| tests_test_french_graph_resilience_authoring_tes_b1927ac5
-    backend_core_france_graph_resilience_authoring_a_b8578979 -->|calls| tests_test_french_graph_resilience_authoring_tes_b1927ac5
-    backend_core_france_graph_resilience_contract_bu_0e61cd63 -->|calls| tests_test_french_graph_resilience_authoring_tes_b1927ac5
-    backend_core_france_graph_resilience_prose_graph_b8cb6153 -->|calls| tests_test_french_graph_resilience_authoring_tes_b1927ac5
-    backend_core_france_graph_route_trace_authoring_d12647e4 -->|calls| backend_core_france_graph_route_trace_authoring_46538981
-    backend_core_france_graph_two_outage_authoring_r_d8b579ef -->|calls| backend_core_france_graph_two_outage_authoring_a_6d008a85
-    %% Omitted for readability: 1433 nodes, 0 edges
-    class backend_core_france_graph_resilience_authoring_a_b8578979 function;
-    class backend_core_france_graph_resilience_authoring_r_1b497a24 function;
-    class backend_core_france_graph_resilience_authoring_i_e66be7ba function;
-    class backend_core_france_graph_resilience_authoring_g_5820d0e7 function;
-    class backend_core_france_graph_resilience_prose_graph_0322b989 function;
-    class backend_core_france_graph_resilience_prose_graph_b8cb6153 function;
-    class backend_core_france_graph_route_trace_authoring_46538981 api;
-    class backend_core_france_graph_route_trace_authoring_d12647e4 api;
-    class backend_core_france_graph_two_outage_authoring_a_6d008a85 function;
-    class backend_core_france_graph_two_outage_authoring_r_d8b579ef function;
+    backend_core_france_database_audit_authoring_ide_0f3c8e8a -->|calls| backend_core_france_database_audit_authoring_aut_36a77877
+    backend_core_france_database_audit_authoring_ide_0f3c8e8a -->|calls| backend_core_france_database_audit_prose_databas_f51cd274
+    backend_core_france_database_audit_authoring_ide_0f3c8e8a -->|calls| backend_core_france_database_depth_authoring_has_139e4966
+    backend_core_france_database_audit_authoring_ide_0f3c8e8a -->|calls| backend_core_france_database_audit_authoring_rep_c7b299f0
+    backend_core_france_database_audit_authoring_dat_f6d48ea1 -->|calls| backend_core_france_database_audit_authoring_aut_36a77877
+    backend_core_france_database_audit_authoring_dat_f6d48ea1 -->|calls| backend_core_france_database_audit_prose_databas_f69b78f9
+    backend_core_france_database_audit_authoring_dat_f6d48ea1 -->|calls| backend_core_france_database_depth_authoring_has_139e4966
+    backend_core_france_database_audit_authoring_dat_f6d48ea1 -->|calls| backend_core_france_database_audit_authoring_rep_c7b299f0
+    backend_core_france_database_audit_authoring_rep_c7b299f0 -->|calls| backend_core_france_database_audit_authoring_aut_36a77877
+    backend_core_france_database_audit_authoring_rep_c7b299f0 -->|calls| backend_core_france_database_audit_prose_render_c4bb1f6d
+    backend_core_france_database_audit_authoring_rep_c7b299f0 -->|calls| backend_core_france_database_audit_prose_validat_046df2d5
+    backend_core_france_database_audit_authoring_rep_c7b299f0 -->|calls| backend_core_france_database_depth_authoring_has_139e4966
+    backend_core_france_database_audit_authoring_rep_c7b299f0 -->|calls| backend_core_france_database_depth_authoring_val_42bf8eb4
+    backend_core_france_database_audit_authoring_aut_36a77877 -->|calls| backend_core_france_database_audit_prose_render_c4bb1f6d
+    backend_core_france_database_audit_authoring_aut_36a77877 -->|calls| backend_core_france_database_audit_prose_validat_046df2d5
+    backend_core_france_database_audit_authoring_aut_36a77877 -->|calls| backend_core_france_database_depth_authoring_has_139e4966
+    backend_core_france_database_audit_authoring_aut_36a77877 -->|calls| backend_core_france_database_depth_authoring_sav_4b4218d0
+    backend_core_france_database_audit_authoring_aut_36a77877 -->|calls| backend_core_france_database_depth_authoring_val_42bf8eb4
+    backend_core_france_database_audit_contract_tabl_e5942995 -->|calls| backend_core_france_database_audit_contract_buil_bdfe450a
+    backend_core_france_database_audit_prose_databas_f69b78f9 -->|calls| backend_core_france_database_audit_prose_validat_046df2d5
+    backend_core_france_database_audit_prose_validat_046df2d5 -->|calls| backend_core_france_database_audit_prose_render_c4bb1f6d
+    backend_core_france_database_depth_authoring_has_139e4966 -->|calls| backend_core_france_database_depth_authoring_val_42bf8eb4
+    %% Omitted for readability: 1532 nodes, 0 edges
+    class backend_core_france_database_audit_authoring_ide_0f3c8e8a function;
+    class backend_core_france_database_audit_authoring_aut_36a77877 function;
+    class backend_core_france_database_audit_authoring_rep_c7b299f0 function;
+    class backend_core_france_database_audit_authoring_dat_f6d48ea1 function;
+    class backend_core_france_database_audit_prose_databas_f51cd274 function;
+    class backend_core_france_database_audit_prose_databas_f69b78f9 function;
+    class backend_core_france_database_audit_prose_render_c4bb1f6d function;
+    class backend_core_france_database_audit_prose_validat_046df2d5 function;
+    class backend_core_france_database_depth_authoring_has_139e4966 function;
     class backend_core_france_database_depth_authoring_val_42bf8eb4 function;
+    class backend_core_france_database_depth_authoring_sav_4b4218d0 function;
+    class backend_core_france_database_audit_contract_tabl_e5942995 function;
+    class backend_core_france_database_audit_contract_buil_bdfe450a function;
     class backend_core_france_graph_resilience_contract_bu_0e61cd63 function;
     class backend_core_france_graph_route_trace_contract_b_71465e0d api;
     class backend_core_france_graph_tree_binding_canonical_3269e732 function;
     class backend_core_france_graph_tree_contract_build_gr_d5a539f0 function;
-    class backend_core_france_pipeline_tasks_for_seed_19161918 function;
-    class tests_test_french_graph_resilience_authoring_tes_b1927ac5 test;
     class tests_test_french_graph_tree_authoring_partclien_696a5744 test;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
@@ -623,7 +625,7 @@ flowchart LR
   <td><code>graph_tree_authoring.py</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-class">Module</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>bind_graph_tree_contract()</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small><br><code>canonical_answer()</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small><br><code>graph tree candidate()</code><br><small style="color:var(--muted)">Core/france/graph_tree_prose.py</small><br>+8 more</td>
+  <td><code>bind_graph_tree_contract()</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small><br><code>canonical_answer()</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small><br><code>graph tree candidate()</code><br><small style="color:var(--muted)">Core/france/graph_tree_prose.py</small><br>+10 more</td>
   <td>Module file in Core/france/graph_tree_authoring.py.</td>
 </tr>
 <tr>
@@ -639,7 +641,7 @@ flowchart LR
   <td><code>french_retry_prompt()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>_valid_transport_attempts()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>generate_json()</code><br><small style="color:var(--muted)">Core/france/provider.py</small></td>
+  <td><code>_valid_transport_attempts()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>generate_json()</code><br><small style="color:var(--muted)">Core/france/provider.py</small><br><code>provider.py</code><br><small style="color:var(--muted)">Core/france/provider.py</small></td>
   <td>Builds structured prompts for model calls.</td>
 </tr>
 <tr>
@@ -679,7 +681,7 @@ flowchart LR
   <td><code>part_response_schema()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>contract_question_schema()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>part_prompt()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>response_policy()</code><br><small style="color:var(--muted)">Core/france/provider.py</small><br>+2 more</td>
+  <td><code>contract_question_schema()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>part_prompt()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>provider.py</code><br><small style="color:var(--muted)">Core/france/provider.py</small><br>+3 more</td>
   <td>part_response_schema() node in Core/france/graph_tree_authoring.py.</td>
 </tr>
 <tr>
@@ -687,7 +689,7 @@ flowchart LR
   <td><code>contract_question_schema()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>part_response_schema()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
-  <td><code>graph_tree_repair_prompt()</code><br><small style="color:var(--muted)">Core/france/question_review.py</small><br><code>question_review.py</code><br><small style="color:var(--muted)">Core/france/question_review.py</small><br><code>response_policy()</code><br><small style="color:var(--muted)">Core/france/provider.py</small></td>
+  <td><code>graph_tree_repair_prompt()</code><br><small style="color:var(--muted)">Core/france/question_review.py</small><br><code>provider.py</code><br><small style="color:var(--muted)">Core/france/provider.py</small><br><code>question_review.py</code><br><small style="color:var(--muted)">Core/france/question_review.py</small><br>+1 more</td>
   <td>contract_question_schema() node in Core/france/graph_tree_authoring.py.</td>
 </tr>
 <tr>
@@ -719,7 +721,7 @@ flowchart LR
   <td><code>author_graph_tree_parts()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>_check_failed_attempts()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>_check_part()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>_hash()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br>+4 more</td>
-  <td><code>and package replay()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br><code>author_parts_without_draft()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br><code>extra saved part()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br>+5 more</td>
+  <td><code>and package replay()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br><code>author_parts_without_draft()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br><code>extra saved part()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br>+6 more</td>
   <td>Builds dependency relationships and graph data.</td>
 </tr>
 <tr>
@@ -727,7 +729,7 @@ flowchart LR
   <td><code>replay_graph_tree_parts()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>_check_failed_attempts()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>_check_part()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>_hash()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br>+4 more</td>
-  <td><code>and package replay()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br><code>and rejects tampering()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br><code>bind_graph_tree_contract()</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small><br>+3 more</td>
+  <td><code>and package replay()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br><code>and rejects tampering()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br><code>bind_graph_tree_contract()</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small><br>+4 more</td>
   <td>Builds dependency relationships and graph data.</td>
 </tr>
 <tr>
@@ -735,7 +737,7 @@ flowchart LR
   <td><code>apply_graph_tree_repair()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>_hash()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
-  <td><code>bind_graph_tree_contract()</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small><br><code>evaluate_graph_tree_draft()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>fields and peers()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br>+2 more</td>
+  <td><code>bind_graph_tree_contract()</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small><br><code>evaluate_graph_tree_draft()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>fields and peers()</code><br><small style="color:var(--muted)">tests/test_french_graph_tree_authoring.py</small><br>+3 more</td>
   <td>Builds dependency relationships and graph data.</td>
 </tr>
 <tr>
@@ -743,7 +745,7 @@ flowchart LR
   <td><code>part_selection_schema()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>part_selection_prompt()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>parts replay exactly()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br><code>question_selection_schema()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br>+3 more</td>
+  <td><code>part_selection_prompt()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>parts replay exactly()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br><code>provider.py</code><br><small style="color:var(--muted)">Core/france/provider.py</small><br>+4 more</td>
   <td>part_selection_schema() node in Core/france/graph_tree_authoring.py.</td>
 </tr>
 <tr>
@@ -751,7 +753,7 @@ flowchart LR
   <td><code>question_selection_schema()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>part_selection_schema()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
-  <td><code>closed_prose_repair_prompt()</code><br><small style="color:var(--muted)">Core/france/question_review.py</small><br><code>question_review.py</code><br><small style="color:var(--muted)">Core/france/question_review.py</small><br><code>response_policy()</code><br><small style="color:var(--muted)">Core/france/provider.py</small></td>
+  <td><code>closed_prose_repair_prompt()</code><br><small style="color:var(--muted)">Core/france/question_review.py</small><br><code>provider.py</code><br><small style="color:var(--muted)">Core/france/provider.py</small><br><code>question_review.py</code><br><small style="color:var(--muted)">Core/france/question_review.py</small><br>+1 more</td>
   <td>question_selection_schema() node in Core/france/graph_tree_authoring.py.</td>
 </tr>
 <tr>
@@ -823,7 +825,7 @@ flowchart LR
   <td><code>author_closed_prose_parts()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>_check_closed_failures()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>_check_closed_saved_part()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>_closed_identity()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br>+4 more</td>
-  <td><code>and rejects tampering()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br><code>and run identity()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br><code>checkpointed after success()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br>+7 more</td>
+  <td><code>and rejects tampering()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br><code>and run identity()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br><code>checkpointed after success()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br>+8 more</td>
   <td>author_closed_prose_parts() node in Core/france/graph_tree_authoring.py.</td>
 </tr>
 <tr>
@@ -831,7 +833,7 @@ flowchart LR
   <td><code>replay_closed_prose_parts()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>_check_closed_failures()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>_check_closed_saved_part()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br><code>_closed_identity()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small><br>+2 more</td>
-  <td><code>and rejects tampering()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br><code>closed prose evidence()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>each raw attempt()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br>+3 more</td>
+  <td><code>and rejects tampering()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br><code>closed prose evidence()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>each raw attempt()</code><br><small style="color:var(--muted)">tests/test_french_closed_prose_authoring.py</small><br>+4 more</td>
   <td>replay_closed_prose_parts() node in Core/france/graph_tree_authoring.py.</td>
 </tr>
 <tr>
@@ -839,7 +841,7 @@ flowchart LR
   <td><code>apply_closed_prose_repair()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>_hash()</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
-  <td><code>closed prose draft()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>closed prose evidence()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>graph tree candidate()</code><br><small style="color:var(--muted)">Core/france/graph_tree_prose.py</small><br>+2 more</td>
+  <td><code>closed prose draft()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>closed prose evidence()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>graph tree candidate()</code><br><small style="color:var(--muted)">Core/france/graph_tree_prose.py</small><br>+3 more</td>
   <td>apply_closed_prose_repair() node in Core/france/graph_tree_authoring.py.</td>
 </tr>
 <tr>
@@ -847,7 +849,7 @@ flowchart LR
   <td><code>graph_tree_binding.py</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small></td>
   <td><span class="tag tag-class">Module</span></td>
   <td><code>graph_resilience_prose.py</code><br><small style="color:var(--muted)">Core/france/graph_resilience_prose.py</small><br><code>graph_tree_authoring.py</code><br><small style="color:var(--muted)">Core/france/graph_tree_authoring.py</small></td>
-  <td><code>graph_tree_contract.py</code><br><small style="color:var(--muted)">Core/france/graph_tree_contract.py</small><br><code>graph_tree_depth_prose.py</code><br><small style="color:var(--muted)">Core/france/graph_tree_depth_prose.py</small><br><code>graph_tree_prose.py</code><br><small style="color:var(--muted)">Core/france/graph_tree_prose.py</small><br>+3 more</td>
+  <td><code>graph_tree_contract.py</code><br><small style="color:var(--muted)">Core/france/graph_tree_contract.py</small><br><code>graph_tree_depth_prose.py</code><br><small style="color:var(--muted)">Core/france/graph_tree_depth_prose.py</small><br><code>graph_tree_prose.py</code><br><small style="color:var(--muted)">Core/france/graph_tree_prose.py</small><br>+4 more</td>
   <td>Module file in Core/france/graph_tree_binding.py.</td>
 </tr>
 <tr>
@@ -877,19 +879,19 @@ flowchart LR
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: contains x1086, calls x624, extends x289, imports x178. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: contains x1162, calls x751, extends x289, imports x268. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
 
 <!-- ====== 4. Analysis & Clustering ====== -->
 <h2 id="analysis-clustering">4. Analysis &amp; Clustering</h2>
-<p>Analysis &amp; Clustering groups implementation around generator, resources, aqa, render, mostly in generator/pastpapergen/render_pdf.py, generator/cspapergen/render_pdf.py, generator/aqaaccountgen/render_pdf.py. This section covers 804 nodes and 2479 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Analysis &amp; Clustering groups implementation around generator, resources, aqa, render, mostly in generator/pastpapergen/render_pdf.py, generator/cspapergen/render_pdf.py, generator/aqaaccountgen/render_pdf.py. This section covers 784 nodes and 2388 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Analysis &amp; Clustering (804 nodes, 2479 edges)
+    %% Section: Analysis &amp; Clustering (784 nodes, 2388 edges)
     subgraph analysis_clustering_Backend_Core_benchmark_py_ad20c69e["Backend/Core/benchmark.py"]
         backend_core_benchmark_handle_benchmark_303eb156("handle_benchmark()<br/><small>Backend/Core/benchmark.py</small>")
         backend_core_benchmark_cpu_load_percent_a21569b0("cpu_load_percent()<br/><small>Backend/Core/benchmark.py</small>")
@@ -909,11 +911,11 @@ flowchart LR
         resources_computer_science_aqa_generator_cspaper_e712bfa9("_fit_parts()<br/><small>generator/cspapergen/question_bank.py</small>")
     end
     backend_core_assessment_quality_numeric_tokens_611a1f92("numeric_tokens()<br/><small>Backend/Core/assessment_quality.py</small>")
-    backend_core_exam_blueprints_validate_generated_223baf80("validate_generated_paper()<br/><small>Backend/Core/exam_blueprints.py</small>")
     backend_core_model_review_assert_materially_new_27bf02e6("assert_materially_new()<br/><small>Backend/Core/model_review.py</small>")
     resources_accounting_aqa_generator_aqaaccountgen_a29172b2("mark scheme pages()<br/><small>generator/aqaaccountgen/render_pdf.py</small>")
     resources_computer_science_aqa_generator_cspaper_e688065e("generator.py")
     resources_computer_science_aqa_generator_cspaper_93d2977e("Stimulus<br/><small>generator/cspapergen/models.py</small>")
+    resources_economics_edexcel_a_generator_pastpape_a6a1127b("_draw_section_a_question()<br/><small>generator/pastpapergen/render_pdf.py</small>")
     backend_core_assessment_quality_numeric_tokens_611a1f92 -->|calls| backend_core_model_review_assert_materially_new_27bf02e6
     backend_core_assessment_quality_numeric_tokens_611a1f92 -->|calls| resources_computer_science_aqa_generator_cspaper_c811b98c
     backend_core_assessment_quality_numeric_tokens_611a1f92 -->|calls| resources_computer_science_aqa_generator_cspaper_0e18fcd6
@@ -925,7 +927,7 @@ flowchart LR
     backend_core_benchmark_handle_benchmark_303eb156 -->|calls| backend_core_benchmark_network_probe_1449a5c0
     backend_core_benchmark_handle_benchmark_303eb156 -->|calls| backend_core_benchmark_ollama_latency_ms_a87e19e0
     resources_computer_science_aqa_generator_cspaper_e688065e -->|imports| resources_computer_science_aqa_generator_cspaper_93d2977e
-    %% Omitted for readability: 786 nodes, 0 edges
+    %% Omitted for readability: 766 nodes, 0 edges
     class backend_core_benchmark_handle_benchmark_303eb156 function;
     class backend_core_benchmark_cpu_load_percent_a21569b0 function;
     class backend_core_benchmark_disk_probe_fbc55c85 function;
@@ -939,11 +941,11 @@ flowchart LR
     class resources_computer_science_aqa_generator_cspaper_e7e771a6 function;
     class resources_computer_science_aqa_generator_cspaper_e712bfa9 function;
     class backend_core_assessment_quality_numeric_tokens_611a1f92 function;
-    class backend_core_exam_blueprints_validate_generated_223baf80 function;
     class backend_core_model_review_assert_materially_new_27bf02e6 async;
     class resources_accounting_aqa_generator_aqaaccountgen_a29172b2 function;
     class resources_computer_science_aqa_generator_cspaper_e688065e module;
     class resources_computer_science_aqa_generator_cspaper_93d2977e klass;
+    class resources_economics_edexcel_a_generator_pastpape_a6a1127b function;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -1224,7 +1226,7 @@ flowchart LR
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: calls x842, contains x611, references x590, imports x115. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x810, contains x589, references x580, imports x99. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
@@ -1943,12 +1945,12 @@ flowchart LR
 
 <!-- ====== 7. Ingestion & Updates ====== -->
 <h2 id="ingest-cache-update">7. Ingestion &amp; Updates</h2>
-<p>Ingestion &amp; Updates groups implementation around macos, keldin, state, applicationcoordinatorswift, mostly in Keldin/State/ApplicationCoordinator.swift, Features/Documents/DocumentPreviewView.swift, Keldin/Domain/ProviderModels.swift. This section covers 565 nodes and 1299 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Ingestion &amp; Updates groups implementation around macos, keldin, state, applicationcoordinatorswift, mostly in Keldin/State/ApplicationCoordinator.swift, Features/Documents/DocumentPreviewView.swift, Keldin/Domain/ProviderModels.swift. This section covers 563 nodes and 1297 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Ingestion &amp; Updates (565 nodes, 1299 edges)
+    %% Section: Ingestion &amp; Updates (563 nodes, 1297 edges)
     subgraph ingest_cache_update_Core_qualification_manifest_3e3bea5d["Core/qualification/manifest.py"]
         backend_core_qualification_manifest_modelidentit_c90bb800("ModelIdentity<br/><small>Core/qualification/manifest.py</small>")
         backend_core_qualification_manifest_versionident_d142d785("VersionIdentity<br/><small>Core/qualification/manifest.py</small>")
@@ -1984,7 +1986,7 @@ flowchart LR
     macos_keldin_features_documents_documentpreviewv_c423a1e0 -->|calls| macos_keldin_features_documents_documentpreviewv_ce419590
     macos_keldin_state_applicationcoordinator_applic_c4749f4a -->|calls| macos_keldin_state_settingsactionpresentation_se_1501981e
     tests_test_qualification_manifest_manifest_f6b16c78 -->|calls| tests_test_qualification_manifest_test_record_ev_109569e8
-    %% Omitted for readability: 547 nodes, 0 edges
+    %% Omitted for readability: 545 nodes, 0 edges
     class backend_core_qualification_manifest_modelidentit_c90bb800 klass;
     class backend_core_qualification_manifest_versionident_d142d785 klass;
     class backend_core_qualification_manifest_artifactevid_78c57197 function;
@@ -2272,7 +2274,7 @@ flowchart LR
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
       <tr><td><code>Keldin/State/ApplicationCoordinator.swift</code></td><td>151 nodes</td></tr>
-<tr><td><code>Features/Documents/DocumentPreviewView.swift</code></td><td>43 nodes</td></tr>
+<tr><td><code>Features/Documents/DocumentPreviewView.swift</code></td><td>42 nodes</td></tr>
 <tr><td><code>Keldin/Domain/ProviderModels.swift</code></td><td>27 nodes</td></tr>
 <tr><td><code>Keldin/State/RunSessionModels.swift</code></td><td>21 nodes</td></tr>
 <tr><td><code>Keldin/State/SettingsActionPresentation.swift</code></td><td>21 nodes</td></tr>
@@ -2283,7 +2285,7 @@ flowchart LR
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: references x422, calls x324, method x271, contains x76. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: references x422, calls x322, method x271, contains x76. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
@@ -3005,12 +3007,12 @@ flowchart LR
 
 <!-- ====== 10. Tests & Fixtures ====== -->
 <h2 id="tests-fixtures">10. Tests &amp; Fixtures</h2>
-<p>Tests &amp; Fixtures groups implementation around test, tests, backend, french, mostly in macOS/Tests/RunIsolationTests.swift, tests/test_nsi_pipeline.py, macOS/Tests/CoordinatorTests.swift. This section covers 9914 nodes and 31986 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Tests &amp; Fixtures groups implementation around test, tests, backend, french, mostly in macOS/Tests/RunIsolationTests.swift, tests/test_nsi_pipeline.py, macOS/Tests/CoordinatorTests.swift. This section covers 9835 nodes and 31573 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Tests &amp; Fixtures (9914 nodes, 31986 edges)
+    %% Section: Tests &amp; Fixtures (9835 nodes, 31573 edges)
     subgraph tests_fixtures_Backend_Core_accounting_levels_py_55eb7cc8["Backend/Core/accounting_levels.py"]
         backend_core_accounting_levels_policies_04dad68d("_policies()<br/><small>Backend/Core/accounting_levels.py</small>")
         backend_core_accounting_levels_accounting_level_7c9f6bff("accounting_level_policy()<br/><small>Backend/Core/accounting_levels.py</small>")
@@ -3049,7 +3051,7 @@ flowchart LR
     backend_core_accounting_scheme_content_verify_ac_987e3bc5 -->|calls| backend_core_assessment_package_extract_items_d33c7ce2
     backend_core_assessment_package_extract_items_d33c7ce2 -->|calls| backend_core_assessment_package_validate_respons_d706a37c
     backend_core_assessment_package_validate_respons_d706a37c -->|calls| tests_test_accounting_marking_policy_test_groupe_938371d4
-    %% Omitted for readability: 9896 nodes, 0 edges
+    %% Omitted for readability: 9817 nodes, 0 edges
     class backend_core_accounting_levels_policies_04dad68d function;
     class backend_core_accounting_levels_accounting_level_7c9f6bff function;
     class backend_core_accounting_levels_validate_accounti_83eeabb9 function;
@@ -3091,243 +3093,243 @@ flowchart LR
 </tr>
 <tr>
   <td>1</td>
-  <td><code>Sendable</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
+  <td><code>graph_edge_manifest()</code><br><small style="color:var(--muted)">Core/france/graph_tree_binding.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Sendable node in project.</td>
+  <td><code>and validates pdf()</code><br><small style="color:var(--muted)">tests/test_french_runtime.py</small><br><code>depth contract pdf()</code><br><small style="color:var(--muted)">Core/france/runtime.py</small><br><code>graph resilience pdf()</code><br><small style="color:var(--muted)">Core/france/runtime.py</small><br>+6 more</td>
+  <td>Builds dependency relationships and graph data.</td>
 </tr>
 <tr>
   <td>2</td>
-  <td><code>ExamCatalog</code><br><small style="color:var(--muted)">Keldin/Domain/CatalogModels.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
+  <td><code>build_graph_two_outage_contract()</code><br><small style="color:var(--muted)">Core/france/graph_two_outage_contract.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>.loadError</code><br><small style="color:var(--muted)">Keldin/Domain/CatalogModels.swift</small><br><code>.subjects</code><br><small style="color:var(--muted)">Keldin/Domain/CatalogModels.swift</small><br><code>board()</code><br><small style="color:var(--muted)">Keldin/Domain/CatalogModels.swift</small><br>+1 more</td>
-  <td>ExamCatalog node in Keldin/Domain/CatalogModels.swift.</td>
+  <td><code>_accepted_payload()</code><br><small style="color:var(--muted)">tools/french_nsi_benchmark.py</small><br><code>_passed_result()</code><br><small style="color:var(--muted)">tests/test_french_benchmark_runner.py</small><br><code>and rejects mutations()</code><br><small style="color:var(--muted)">tests/test_french_graph_two_outage_pdf.py</small><br>+19 more</td>
+  <td>Builds dependency relationships and graph data.</td>
 </tr>
 <tr>
   <td>3</td>
-  <td><code>Result</code><br><small style="color:var(--muted)"></small></td>
+  <td><code>NSIExercise</code><br><small style="color:var(--muted)">Core/france/nsi.py</small></td>
   <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Result node in project.</td>
+  <td><code>_FigurePage</code><br><small style="color:var(--muted)">Core/france/llm_pdf.py</small><br><code>allocation_exercise.py</code><br><small style="color:var(--muted)">Core/france/allocation_exercise.py</small><br><code>channel_exercise.py</code><br><small style="color:var(--muted)">Core/france/channel_exercise.py</small><br>+13 more</td>
+  <td><code>_QuestionGroup</code><br><small style="color:var(--muted)">Core/france/rendering.py</small><br><code>_TextDocument</code><br><small style="color:var(--muted)">tests/test_french_database_reconciliation_pdf.py</small><br><code>_TextPage</code><br><small style="color:var(--muted)">tests/test_french_database_reconciliation_pdf.py</small><br>+75 more</td>
+  <td>NSIExercise node in Core/france/nsi.py.</td>
 </tr>
 <tr>
   <td>4</td>
-  <td><code>.subjects</code><br><small style="color:var(--muted)">Keldin/Domain/CatalogModels.swift</small></td>
+  <td><code>_tasks_for_seed_v17()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>ExamCatalog</code><br><small style="color:var(--muted)">Keldin/Domain/CatalogModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.subjects node in Keldin/Domain/CatalogModels.swift.</td>
+  <td><code>_tasks_for_seed_v16()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><code>_specs()</code><br><small style="color:var(--muted)">tests/test_french_graph_two_outage_prose.py</small><br><code>_tasks_for_seed_v18()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>generate_assessment()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+5 more</td>
+  <td>_tasks_for_seed_v17() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>5</td>
-  <td><code>.loadError</code><br><small style="color:var(--muted)">Keldin/Domain/CatalogModels.swift</small></td>
+  <td><code>digest()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>ExamCatalog</code><br><small style="color:var(--muted)">Keldin/Domain/CatalogModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.loadError node in Keldin/Domain/CatalogModels.swift.</td>
+  <td><code>_build()</code><br><small style="color:var(--muted)">Core/france/expanded_pipeline.py</small><br><code>_build()</code><br><small style="color:var(--muted)">Core/france/extended_pipeline.py</small><br><code>_catalogue()</code><br><small style="color:var(--muted)">Core/france/expanded_pipeline.py</small><br>+9 more</td>
+  <td><code>_assemble_planned_exercise()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_build()</code><br><small style="color:var(--muted)">Core/france/synthesized_pipeline.py</small><br><code>_replay_targeted_repairs()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+30 more</td>
+  <td>digest() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>6</td>
-  <td><code>FrenchReviewRequest</code><br><small style="color:var(--muted)">Keldin/Domain/FrenchReviewRequest.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
+  <td><code>_named_figure_ids()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>.arguments</code><br><small style="color:var(--muted)">Keldin/Domain/FrenchReviewRequest.swift</small><br><code>.isComplete</code><br><small style="color:var(--muted)">Keldin/Domain/FrenchReviewRequest.swift</small><br><code>testFrenchTeacherReviewRequestCarriesTheCompleteRubric()</code><br><small style="color:var(--muted)">macOS/Tests/AppTests.swift</small><br>+1 more</td>
-  <td>FrenchReviewRequest node in Keldin/Domain/FrenchReviewRequest.swift.</td>
+  <td><code>bind_explicit_material_ids()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td>_named_figure_ids() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>7</td>
-  <td><code>URL</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>URL node in project.</td>
+  <td><code>bind_explicit_material_ids()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_named_figure_ids()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><code>exact declared identifiers()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>from omitted links()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>identifier is rejected()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br>+5 more</td>
+  <td>bind_explicit_material_ids() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>8</td>
-  <td><code>Int</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Int node in project.</td>
+  <td><code>_invalid_marking_allocation()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>points()</code><br><small style="color:var(--muted)">Backend/Core/education_context.py</small></td>
+  <td><code>_replay_targeted_repairs()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>assemble_planned_question()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td>_invalid_marking_allocation() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>9</td>
-  <td><code>.arguments</code><br><small style="color:var(--muted)">Keldin/Domain/FrenchReviewRequest.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>FrenchReviewRequest</code><br><small style="color:var(--muted)">Keldin/Domain/FrenchReviewRequest.swift</small></td>
-  <td><code>testBenchmarkRecordsDoNotFollowTheUserExportFolder()</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>testFrenchTeacherReviewRequestCarriesTheCompleteRubric()</code><br><small style="color:var(--muted)">macOS/Tests/AppTests.swift</small><br><code>testFrenchZeroExitWithIncompleteArtifactsDoesNotExposeThem()</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br>+5 more</td>
-  <td>.arguments node in Keldin/Domain/FrenchReviewRequest.swift.</td>
+  <td><code>assemble_planned_question()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-async">Async</span></td>
+  <td><code>invalid marking allocation()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>points()</code><br><small style="color:var(--muted)">Backend/Core/education_context.py</small></td>
+  <td><code>_assemble_planned_exercise()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>exact decimal credit()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>InvalidQuestionMarking</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+4 more</td>
+  <td>assemble_planned_question() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>10</td>
-  <td><code>.isComplete</code><br><small style="color:var(--muted)">Keldin/Domain/FrenchReviewRequest.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>FrenchReviewRequest</code><br><small style="color:var(--muted)">Keldin/Domain/FrenchReviewRequest.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.isComplete node in Keldin/Domain/FrenchReviewRequest.swift.</td>
+  <td><code>InvalidQuestionMarking</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>assemble_planned_question()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>NSIExercise</code><br><small style="color:var(--muted)">Core/france/nsi.py</small><br><code>NSIQuestion</code><br><small style="color:var(--muted)">Core/france/nsi.py</small></td>
+  <td><code>__init__()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_replay_targeted_repairs()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>ReferenceIndex</code><br><small style="color:var(--muted)">Backend/Core/scoped_references.py</small></td>
+  <td>InvalidQuestionMarking node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>11</td>
-  <td><code>LocalModelGuidance</code><br><small style="color:var(--muted)">Keldin/Domain/OllamaModelGuide.swift</small></td>
+  <td><code>ValueError</code><br><small style="color:var(--muted)"></small></td>
   <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>.fittingModels</code><br><small style="color:var(--muted)">Keldin/Domain/OllamaModelGuide.swift</small><br><code>testGuideCannotStartWhileAnotherProviderIsSelected()</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>testGuideCannotUseAnEstimateForAnotherOllamaServer()</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br>+3 more</td>
-  <td>LocalModelGuidance node in Keldin/Domain/OllamaModelGuide.swift.</td>
+  <td><code>_tasks_for_seed_v16()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_tasks_for_seed_v17()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_tasks_for_seed_v18()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+3 more</td>
+  <td><code>_check_exercise_plan()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_replay_targeted_repairs()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>consistent tree premises()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+7 more</td>
+  <td>ValueError node in project.</td>
 </tr>
 <tr>
   <td>12</td>
-  <td><code>Recommendation</code><br><small style="color:var(--muted)">Keldin/Domain/OllamaModelGuide.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
+  <td><code>.__init__()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>InvalidQuestionMarking</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
   <td>No direct outbound edge</td>
-  <td>Recommendation node in Keldin/Domain/OllamaModelGuide.swift.</td>
+  <td>.__init__() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>13</td>
-  <td><code>.fittingModels</code><br><small style="color:var(--muted)">Keldin/Domain/OllamaModelGuide.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>LocalModelGuidance</code><br><small style="color:var(--muted)">Keldin/Domain/OllamaModelGuide.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.fittingModels node in Keldin/Domain/OllamaModelGuide.swift.</td>
+  <td><code>_assemble_planned_exercise()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-async">Async</span></td>
+  <td><code>assemble_planned_question()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>digest()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><code>validate_package()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td>_assemble_planned_exercise() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>14</td>
-  <td><code>Process</code><br><small style="color:var(--muted)">Keldin/Services/BackendProcessLifecycle.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td><code>check()</code><br><small style="color:var(--muted)">Keldin/Services/AppleIntelligenceAvailability.swift</small><br><code>collect()</code><br><small style="color:var(--muted)">Keldin/Services/BackendClient.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>Process node in Keldin/Services/BackendProcessLifecycle.swift.</td>
+  <td><code>_replay_targeted_repairs()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>digest()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>invalid marking allocation()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>InvalidQuestionMarking</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+1 more</td>
+  <td><code>changing the question()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>test_nsi_pipeline.py</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>validate_package()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td>_replay_targeted_repairs() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>15</td>
-  <td><code>ModelDownloadRequest</code><br><small style="color:var(--muted)">Keldin/State/ModelDownloadPresentation.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>init()</code><br><small style="color:var(--muted)">Keldin/State/ModelDownloadPresentation.swift</small><br><code>testCancelledModelPullCannotSelectModelOrFinishReplacement()</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>testCancellingModelPullDoesNotCancelAnUnrelatedGenerationJob()</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br>+7 more</td>
-  <td>ModelDownloadRequest node in Keldin/State/ModelDownloadPresentation.swift.</td>
+  <td><code>require_link_for_material_mentions()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ValueError</code></td>
+  <td><code>validate_package()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td>require_link_for_material_mentions() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>16</td>
-  <td><code>String</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>String node in project.</td>
+  <td><code>require_declared_relations()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ValueError</code></td>
+  <td><code>clause is valid()</code><br><small style="color:var(--muted)">tests/test_nsi_assessment.py</small><br><code>from supplied materials()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>semantic material integrity()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+2 more</td>
+  <td>require_declared_relations() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>17</td>
-  <td><code>Bool</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Bool node in project.</td>
+  <td><code>require_consistent_tree_premises()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ValueError</code></td>
+  <td><code>compared to root()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>premise is rejected()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>semantic material integrity()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+1 more</td>
+  <td>require_consistent_tree_premises() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>18</td>
-  <td><code>Date</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Date node in project.</td>
+  <td><code>require_algorithm_premises()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ValueError</code></td>
+  <td><code>breadth first search()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>question to refute()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>search stop early()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br>+3 more</td>
+  <td>require_algorithm_premises() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>19</td>
-  <td><code>.init()</code><br><small style="color:var(--muted)">Keldin/State/ModelDownloadPresentation.swift</small></td>
+  <td><code>require_tree_constructor_context()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>ModelDownloadRequest</code><br><small style="color:var(--muted)">Keldin/State/ModelDownloadPresentation.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.init() node in Keldin/State/ModelDownloadPresentation.swift.</td>
+  <td><code>ValueError</code></td>
+  <td><code>candidate facing material()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>define its api()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>semantic material integrity()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+1 more</td>
+  <td>require_tree_constructor_context() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>20</td>
-  <td><code>.present()</code><br><small style="color:var(--muted)">Keldin/State/ModelDownloadPresentation.swift</small></td>
+  <td><code>require_tree_complexity_premise()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>testDownloadApprovalIsConsumedOnceAndRechecksBusyOwnership()</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>testRecommendedDownloadRequestAndCancelPreserveTheSelectedModel()</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small></td>
-  <td>.present() node in Keldin/State/ModelDownloadPresentation.swift.</td>
+  <td><code>ValueError</code></td>
+  <td><code>a logarithmic premise()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>earlier unbalanced case()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>license logarithmic claim()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br>+4 more</td>
+  <td>require_tree_complexity_premise() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>21</td>
-  <td><code>.testFrenchTeacherReviewRequestCarriesTheCompleteRubric()</code><br><small style="color:var(--muted)">macOS/Tests/AppTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
-  <td><code>.arguments</code><br><small style="color:var(--muted)">Keldin/Domain/FrenchReviewRequest.swift</small><br><code>FrenchReviewRequest</code><br><small style="color:var(--muted)">Keldin/Domain/FrenchReviewRequest.swift</small><br><code>KeldinTests</code><br><small style="color:var(--muted)">macOS/Tests/AppTests.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>require_semantic_material_integrity()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>consistent tree premises()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>require_algorithm_premises()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>require_declared_relations()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+2 more</td>
+  <td><code>validate_package()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td>require_semantic_material_integrity() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>22</td>
-  <td><code>.testAvailableSystemModelStillCannotGenerateAnUnqualifiedLivePaper()</code><br><small style="color:var(--muted)">macOS/Tests/AppleIntelligenceProviderTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
-  <td><code>AppleIntelligenceAvailability</code><br><small style="color:var(--muted)">Keldin/Services/AppleIntelligenceAvailability.swift</small></td>
-  <td><code>ControlledRunBackend</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>isolatedApplication()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small></td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>generate_assessment()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-async">Async</span></td>
+  <td><code>_check_exercise_plan()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_originality()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_tasks_for_seed()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+39 more</td>
+  <td><code>and binds catalogue()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>and exact credit()</code><br><small style="color:var(--muted)">tests/test_french_database_reconciliation_pdf.py</small><br><code>and never accepts()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br>+101 more</td>
+  <td>generate_assessment() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>23</td>
-  <td><code>.testTemporarilyUnavailableLiveRoutesOfferPreview()</code><br><small style="color:var(--muted)">macOS/Tests/CoordinatorTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
-  <td><code>CoordinatorTests</code><br><small style="color:var(--muted)">macOS/Tests/CoordinatorTests.swift</small></td>
-  <td><code>ControlledRunBackend</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>isolatedApplication()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small><br><code>isolatedDefaults()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small></td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>validate_package()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_assemble_planned_exercise()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_check_exercise_plan()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_legacy_tasks_for_seed()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+46 more</td>
+  <td><code>and binds catalogue()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>and package replay()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br><code>and preserves v18()</code><br><small style="color:var(--muted)">tests/test_nsi_pipeline.py</small><br>+67 more</td>
+  <td>validate_package() node in Core/france/pipeline.py.</td>
 </tr>
 <tr>
   <td>24</td>
-  <td><code>.testUKLayoutPreviewDoesNotSendSelectedProviderOrCredentials()</code><br><small style="color:var(--muted)">macOS/Tests/CoordinatorTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
-  <td><code>CoordinatorTests</code><br><small style="color:var(--muted)">macOS/Tests/CoordinatorTests.swift</small></td>
-  <td><code>ControlledRunBackend</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>isolatedApplication()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small><br><code>isolatedDefaults()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small><br>+1 more</td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>repair_question_prompt()</code><br><small style="color:var(--muted)">Core/france/question_review.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>generate_assessment()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>Builds structured prompts for model calls.</td>
 </tr>
 <tr>
   <td>25</td>
-  <td><code>DeepSeekProviderTests</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
+  <td><code>printable_database_criterion()</code><br><small style="color:var(--muted)">Core/france/rendering.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>testAcceptingOpenAIDoesNotApproveAnthropic()</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small><br><code>testCredentialsAndModelsStaySeparateAndSaveFailuresRemainVisible()</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small><br><code>testDeepSeekCannotGenerateUKLiveAndRejectsOtherModelNames()</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small><br>+4 more</td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>database audit pdf()</code><br><small style="color:var(--muted)">Core/france/runtime.py</small><br><code>database reasoning pdf()</code><br><small style="color:var(--muted)">Core/france/runtime.py</small><br><code>database reconciliation pdf()</code><br><small style="color:var(--muted)">Core/france/runtime.py</small><br>+4 more</td>
+  <td>printable_database_criterion() node in Core/france/rendering.py.</td>
 </tr>
 <tr>
   <td>26</td>
-  <td><code>.testLegacyHostedConsentDoesNotApproveEitherDestination()</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
-  <td><code>DeepSeekProviderTests</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><code>ControlledRunBackend</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>isolatedApplication()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small><br><code>isolatedDefaults()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small></td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>render_assessment()</code><br><small style="color:var(--muted)">Core/france/rendering.py</small></td>
+  <td><span class="tag tag-async">Async</span></td>
+  <td><code>_QuestionGroup</code><br><small style="color:var(--muted)">Core/france/rendering.py</small><br><code>code_layout()</code><br><small style="color:var(--muted)">Core/france/code_layout.py</small><br><code>correction_prompt()</code><br><small style="color:var(--muted)">Core/france/rendering.py</small><br>+7 more</td>
+  <td><code>and credit readable()</code><br><small style="color:var(--muted)">tests/test_french_system_case_prose.py</small><br><code>and exact credit()</code><br><small style="color:var(--muted)">tests/test_french_database_reconciliation_pdf.py</small><br><code>and exact roles()</code><br><small style="color:var(--muted)">tests/test_french_network_incident_pdf.py</small><br>+69 more</td>
+  <td>render_assessment() node in Core/france/rendering.py.</td>
 </tr>
 <tr>
   <td>27</td>
-  <td><code>.testAcceptingOpenAIDoesNotApproveAnthropic()</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
-  <td><code>DeepSeekProviderTests</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><code>ControlledRunBackend</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>isolatedApplication()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small><br><code>isolatedDefaults()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small></td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>Path</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Path node in project.</td>
 </tr>
 <tr>
   <td>28</td>
-  <td><code>.testDeepSeekConsentIsVersionedAndNeverBorrowedFromOtherProviders()</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
-  <td><code>DeepSeekProviderTests</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><code>ControlledRunBackend</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>isolatedApplication()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small><br><code>isolatedDefaults()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small></td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>runtime.py</code><br><small style="color:var(--muted)">Core/france/runtime.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>_tasks_for_seed_v23()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_tasks_for_seed_v26()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>atomic_json()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+56 more</td>
+  <td><code>assessment_framework()</code><br><small style="color:var(--muted)">Backend/Core/generator_registry.py</small><br><code>french_nsi_benchmark.py</code><br><small style="color:var(--muted)">tools/french_nsi_benchmark.py</small><br><code>generator_registry.py</code><br><small style="color:var(--muted)">Backend/Core/generator_registry.py</small><br>+18 more</td>
+  <td>Module file in Core/france/runtime.py.</td>
 </tr>
 <tr>
   <td>29</td>
-  <td><code>.testRetiredDeepSeekChoiceFallsBackWithoutReplacingOtherModelsOrConsent()</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
-  <td><code>DeepSeekProviderTests</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><code>isolatedApplication()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small><br><code>isolatedDefaults()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small></td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>validate_pdf()</code><br><small style="color:var(--muted)">Core/france/runtime.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>llm_pdf.py</code><br><small style="color:var(--muted)">Core/france/llm_pdf.py</small><br><code>validate_llm_pdf()</code><br><small style="color:var(--muted)">Core/france/llm_pdf.py</small></td>
+  <td><code>handle_generate_assessment()</code><br><small style="color:var(--muted)">Core/france/runtime.py</small><br><code>validate_whole_case_pdf()</code><br><small style="color:var(--muted)">Core/france/whole_case_pdf.py</small><br><code>whole_case_pdf.py</code><br><small style="color:var(--muted)">Core/france/whole_case_pdf.py</small></td>
+  <td>validate_pdf() node in Core/france/runtime.py.</td>
 </tr>
 <tr>
   <td>30</td>
-  <td><code>.testFrenchRequestCapturesDeepSeekModelKeyAndEnlargedChoiceAfterConsent()</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><span class="tag tag-func">Test</span></td>
-  <td><code>DeepSeekProviderTests</code><br><small style="color:var(--muted)">macOS/Tests/DeepSeekProviderTests.swift</small></td>
-  <td><code>ControlledRunBackend</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small><br><code>isolatedApplication()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small><br><code>isolatedDefaults()</code><br><small style="color:var(--muted)">macOS/Tests/IsolatedApplication.swift</small></td>
-  <td>Verifies imports, entry points, or version behavior.</td>
+  <td><code>Path</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>handle_generate_assessment()</code><br><small style="color:var(--muted)">Core/france/runtime.py</small></td>
+  <td>Path node in project.</td>
 </tr>
 </table>
 
@@ -3337,7 +3339,7 @@ flowchart LR
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
       <tr><td><code>macOS/Tests/RunIsolationTests.swift</code></td><td>137 nodes</td></tr>
-<tr><td><code>tests/test_nsi_pipeline.py</code></td><td>122 nodes</td></tr>
+<tr><td><code>tests/test_nsi_pipeline.py</code></td><td>120 nodes</td></tr>
 <tr><td><code>macOS/Tests/CoordinatorTests.swift</code></td><td>72 nodes</td></tr>
 <tr><td><code>tests/test_ai_assessment.py</code></td><td>66 nodes</td></tr>
 <tr><td><code>generator/tests/test_question_styles.py</code></td><td>62 nodes</td></tr>
@@ -3348,7 +3350,7 @@ flowchart LR
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: calls x12953, contains x6282, references x4317, imports x3110. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x12852, contains x6208, references x4304, imports x2994. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
@@ -5079,12 +5081,12 @@ flowchart LR
 
 <!-- ====== 16. Other ====== -->
 <h2 id="other">16. Other</h2>
-<p>Other groups implementation around docs, 2026, quality, review, mostly in generator/aqaaccountgen/case_data.py, Keldin/Domain/OllamaModelGuide.swift, docs/project-analysis/PROJECT_ANALYSIS.md. This section covers 2005 nodes and 2099 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Other groups implementation around docs, 2026, quality, review, mostly in generator/aqaaccountgen/case_data.py, Keldin/Domain/OllamaModelGuide.swift, Core/overlay/graphs.py. This section covers 2007 nodes and 2100 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Other (2005 nodes, 2099 edges)
+    %% Section: Other (2007 nodes, 2100 edges)
     subgraph other_Core_overlay_graphs_py_e43e7d49["Core/overlay/graphs.py"]
         backend_core_overlay_graphs_save_21119de2("_save()<br/><small>Core/overlay/graphs.py</small>")
         backend_core_overlay_graphs_ax_23f43dcb("_ax()<br/><small>Core/overlay/graphs.py</small>")
@@ -5096,24 +5098,17 @@ flowchart LR
         backend_core_overlay_graphs_demand_supply_diagra_90921e00("demand_supply_diagram()<br/><small>Core/overlay/graphs.py</small>")
         backend_core_overlay_graphs_externality_diagram_8736dd02("externality_diagram()<br/><small>Core/overlay/graphs.py</small>")
         backend_core_overlay_graphs_keynesian_ad_as_diag_249ba448("keynesian_ad_as_diagram()<br/><small>Core/overlay/graphs.py</small>")
-    end
-    subgraph other_Backend_Core_generation_diagnostics_py_268903d2["Backend/Core/generation_diagnostics.py"]
-        backend_core_generation_diagnostics_provideroutp_ff973d09("__init__()<br/><small>Backend/Core/generation_diagnostics.py</small>")
-        backend_core_generation_diagnostics_validate_pro_1b6fd10b("provider contract rejection()<br/><small>Backend/Core/generation_diagnostics.py</small>")
-        backend_core_generation_diagnostics_generationev_fd8c0a8f("__init__()<br/><small>Backend/Core/generation_diagnostics.py</small>")
-        backend_core_generation_diagnostics_providerserv_dad4d520("__init__()<br/><small>Backend/Core/generation_diagnostics.py</small>")
+        backend_core_overlay_graphs_laffer_curve_5933958a("laffer_curve()<br/><small>Core/overlay/graphs.py</small>")
+        backend_core_overlay_graphs_lorenz_curve_fe47f4c9("lorenz_curve()<br/><small>Core/overlay/graphs.py</small>")
+        backend_core_overlay_graphs_monopoly_diagram_1db2f46f("monopoly_diagram()<br/><small>Core/overlay/graphs.py</small>")
+        backend_core_overlay_graphs_mr_mc_ac_diagram_0e37c9fb("mr_mc_ac_diagram()<br/><small>Core/overlay/graphs.py</small>")
+        backend_core_overlay_graphs_perfect_competition_f47115b0("perfect competition diagram()<br/><small>Core/overlay/graphs.py</small>")
     end
     subgraph other_generator_aqaaccountgen_case_data_py_bd28e1ce["generator/aqaaccountgen/case_data.py"]
         resources_accounting_aqa_generator_aqaaccountgen_1305a8f2("IncomeStatementCase<br/><small>generator/aqaaccountgen/case_data.py</small>")
         resources_accounting_aqa_generator_aqaaccountgen_17b55db2("PartnershipCase<br/><small>generator/aqaaccountgen/case_data.py</small>")
     end
-    backend_core_generation_diagnostics_py_valueerro_398aaeac("ValueError")
     macos_keldin_domain_interfacetext_interfacetext_4252af90("localizedResource()<br/><small>Keldin/Domain/InterfaceText.swift</small>")
-    backend_core_generation_diagnostics_py_valueerro_398aaeac -->|calls| backend_core_generation_diagnostics_provideroutp_ff973d09
-    backend_core_generation_diagnostics_py_valueerro_398aaeac -->|calls| backend_core_generation_diagnostics_validate_pro_1b6fd10b
-    backend_core_generation_diagnostics_generationev_fd8c0a8f -->|calls| backend_core_generation_diagnostics_provideroutp_ff973d09
-    backend_core_generation_diagnostics_providerserv_dad4d520 -->|calls| backend_core_generation_diagnostics_provideroutp_ff973d09
-    backend_core_generation_diagnostics_validate_pro_1b6fd10b -->|calls| backend_core_generation_diagnostics_provideroutp_ff973d09
     backend_core_overlay_graphs_ensure_style_3f9024ff -->|calls| backend_core_overlay_graphs_ax_23f43dcb
     backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_ad_as_diagram_ebc8a099
     backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_circular_flow_diagra_0faace01
@@ -5121,18 +5116,24 @@ flowchart LR
     backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_demand_supply_diagra_90921e00
     backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_externality_diagram_8736dd02
     backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_keynesian_ad_as_diag_249ba448
+    backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_laffer_curve_5933958a
+    backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_lorenz_curve_fe47f4c9
+    backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_monopoly_diagram_1db2f46f
+    backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_mr_mc_ac_diagram_0e37c9fb
+    backend_core_overlay_graphs_save_21119de2 -->|calls| backend_core_overlay_graphs_perfect_competition_f47115b0
     backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_ad_as_diagram_ebc8a099
     backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_circular_flow_diagra_0faace01
     backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_consumer_producer_su_a919856d
     backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_demand_supply_diagra_90921e00
     backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_externality_diagram_8736dd02
     backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_keynesian_ad_as_diag_249ba448
+    backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_laffer_curve_5933958a
+    backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_lorenz_curve_fe47f4c9
+    backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_monopoly_diagram_1db2f46f
+    backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_mr_mc_ac_diagram_0e37c9fb
+    backend_core_overlay_graphs_ax_23f43dcb -->|calls| backend_core_overlay_graphs_perfect_competition_f47115b0
     backend_core_overlay_graphs_arrow_axes_abe5018b -->|calls| backend_core_overlay_graphs_ad_as_diagram_ebc8a099
-    backend_core_overlay_graphs_arrow_axes_abe5018b -->|calls| backend_core_overlay_graphs_consumer_producer_su_a919856d
-    backend_core_overlay_graphs_arrow_axes_abe5018b -->|calls| backend_core_overlay_graphs_demand_supply_diagra_90921e00
-    backend_core_overlay_graphs_arrow_axes_abe5018b -->|calls| backend_core_overlay_graphs_externality_diagram_8736dd02
-    backend_core_overlay_graphs_arrow_axes_abe5018b -->|calls| backend_core_overlay_graphs_keynesian_ad_as_diag_249ba448
-    %% Omitted for readability: 1987 nodes, 0 edges
+    %% Omitted for readability: 1989 nodes, 9 edges
     class backend_core_overlay_graphs_save_21119de2 function;
     class backend_core_overlay_graphs_ax_23f43dcb function;
     class backend_core_overlay_graphs_arrow_axes_abe5018b function;
@@ -5143,13 +5144,13 @@ flowchart LR
     class backend_core_overlay_graphs_demand_supply_diagra_90921e00 function;
     class backend_core_overlay_graphs_externality_diagram_8736dd02 function;
     class backend_core_overlay_graphs_keynesian_ad_as_diag_249ba448 function;
-    class backend_core_generation_diagnostics_provideroutp_ff973d09 function;
-    class backend_core_generation_diagnostics_validate_pro_1b6fd10b function;
-    class backend_core_generation_diagnostics_generationev_fd8c0a8f function;
-    class backend_core_generation_diagnostics_providerserv_dad4d520 function;
+    class backend_core_overlay_graphs_laffer_curve_5933958a function;
+    class backend_core_overlay_graphs_lorenz_curve_fe47f4c9 function;
+    class backend_core_overlay_graphs_monopoly_diagram_1db2f46f function;
+    class backend_core_overlay_graphs_mr_mc_ac_diagram_0e37c9fb function;
+    class backend_core_overlay_graphs_perfect_competition_f47115b0 function;
     class resources_accounting_aqa_generator_aqaaccountgen_1305a8f2 klass;
     class resources_accounting_aqa_generator_aqaaccountgen_17b55db2 klass;
-    class backend_core_generation_diagnostics_py_valueerro_398aaeac klass;
     class macos_keldin_domain_interfacetext_interfacetext_4252af90 function;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
@@ -5200,8 +5201,8 @@ flowchart LR
   <td>4</td>
   <td><code>.localizedResource()</code><br><small style="color:var(--muted)">Keldin/Domain/InterfaceText.swift</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/PanelEmptyState.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/GeneratedFilesTable.swift</small><br><code>InterfaceText</code><br><small style="color:var(--muted)">Keldin/Domain/InterfaceText.swift</small></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Keldin/Navigation/ContentView.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br>+12 more</td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/GeneratedFilesTable.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/PanelEmptyState.swift</small><br><code>InterfaceText</code><br><small style="color:var(--muted)">Keldin/Domain/InterfaceText.swift</small></td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Features/Documents/JobHistoryView.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small><br>+12 more</td>
   <td>.localizedResource() node in Keldin/Domain/InterfaceText.swift.</td>
 </tr>
 <tr>
@@ -5281,7 +5282,7 @@ flowchart LR
   <td><code>HelpSheet</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small></td>
   <td><span class="tag tag-class">Class</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Keldin/Navigation/ContentView.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small></td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Keldin/Navigation/ContentView.swift</small></td>
   <td>HelpSheet node in Features/Onboarding/WelcomeHelpViews.swift.</td>
 </tr>
 <tr>
@@ -5421,8 +5422,8 @@ flowchart LR
       <tr><th>File</th><th>Coverage</th></tr>
       <tr><td><code>generator/aqaaccountgen/case_data.py</code></td><td>62 nodes</td></tr>
 <tr><td><code>Keldin/Domain/OllamaModelGuide.swift</code></td><td>33 nodes</td></tr>
-<tr><td><code>docs/project-analysis/PROJECT_ANALYSIS.md</code></td><td>29 nodes</td></tr>
 <tr><td><code>Core/overlay/graphs.py</code></td><td>28 nodes</td></tr>
+<tr><td><code>docs/project-analysis/PROJECT_ANALYSIS.md</code></td><td>28 nodes</td></tr>
 <tr><td><code>superpowers/plans/2026-08-26-keldin-excellence-programme.md</code></td><td>28 nodes</td></tr>
 <tr><td><code>superpowers/specs/2026-08-26-keldin-excellence-programme-design.md</code></td><td>24 nodes</td></tr>
 <tr><td><code>Features/Onboarding/WelcomeHelpViews.swift</code></td><td>24 nodes</td></tr>
@@ -5431,7 +5432,7 @@ flowchart LR
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: contains x1335, calls x236, references x213, method x161. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: contains x1335, calls x233, references x211, method x167. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
@@ -5445,7 +5446,7 @@ flowchart LR
       <tr><td>Nodes</td><td>15850</td></tr>
       <tr><td>Edges</td><td>46909</td></tr>
       <tr><td>Hyperedges</td><td>0</td></tr>
-      <tr><td>Communities</td><td>695</td></tr>
+      <tr><td>Communities</td><td>697</td></tr>
       <tr><td>Documented Sections</td><td>15</td></tr>
     </table>
   </div>
@@ -5461,7 +5462,7 @@ flowchart LR
 
 <div style="text-align:center; padding:40px 0; color: var(--muted); font-size:0.9rem;">
   <p>Past Paper Creation — Architecture Documentation</p>
-  <p>Generated: 2026-11-29 22:47 UTC · graphify callflow-html</p>
+  <p>Generated: 2026-11-29 22:49 UTC · graphify callflow-html</p>
 </div>
 
 </div><!-- .container -->

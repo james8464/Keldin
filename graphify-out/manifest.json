@@ -1505,8 +1505,8 @@
     "semantic_hash": ""
   },
   "tests/test_generator_registry.py": {
-    "mtime": 1795949581.140417,
-    "ast_hash": "78d24a180bec968f519740bb4fbd2f4e",
+    "mtime": 1795992520.0583348,
+    "ast_hash": "1bd05a33034af1d335c2201ed5f6cee1",
     "semantic_hash": ""
   },
   "tests/test_generator_render_transactions.py": {
@@ -3870,7 +3870,7 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1795992056.0504863,
+    "mtime": 1795992427.6701865,
     "ast_hash": "2acf96ecaa22e96ef057265b17836222",
     "semantic_hash": ""
   },
