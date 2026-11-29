@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from tools.live_generation_matrix import (
+    APPLE_SYSTEM_MODEL,
     REGISTRY_PATH,
     _request_identity,
     _resumable_result,
@@ -101,6 +102,60 @@ def request_identity(job, *, seed=42, model="gemma4:12b", preview=False):
 
 def jobs():
     return matrix_jobs(json.loads(REGISTRY_PATH.read_text(encoding="utf-8")))
+
+
+@pytest.mark.parametrize(
+    ("provider", "dry_run", "expect_blocked"),
+    [
+        ("apple_intelligence", False, True),
+        ("apple_intelligence", True, False),
+        ("ollama", False, False),
+    ],
+)
+def test_matrix_reports_unavailable_provider_routes_without_dispatch(
+    tmp_path, monkeypatch, provider, dry_run, expect_blocked
+):
+    selected = [job for job in jobs() if job.id in {"business_aqa:2", "business_aqa:3"}]
+    commands = []
+
+    def simulate(command, **_kwargs):
+        commands.append(command)
+        return BackendRun(1, False, "", "", 10)
+
+    monkeypatch.setattr("tools.live_generation_matrix.run_backend", simulate)
+    helper = tmp_path / "helper"
+    helper.write_bytes(b"system helper fixture")
+    monkeypatch.setattr(
+        "tools.live_generation_matrix._packaged_apple_system_helper",
+        lambda _path: helper,
+    )
+
+    report = run_matrix(
+        selected,
+        output_root=tmp_path,
+        command_prefix=["backend"],
+        model=APPLE_SYSTEM_MODEL if provider == "apple_intelligence" else "local-model",
+        provider=provider,
+        ollama_url="http://localhost:11434",
+        base_seed=42,
+        timeout_seconds=30,
+        dry_run=dry_run,
+        resume=False,
+    )
+    assert [command[command.index("--paper") + 1] for command in commands] == (
+        ["3"] if expect_blocked else ["2", "3"]
+    )
+    assert commands[-1][commands[-1].index("--seed") + 1] == str(
+        42 + selected[-1].seed_offset
+    )
+    assert report["expected_jobs"] == (1 if expect_blocked else 2)
+    assert report["excluded_jobs"] == (["business_aqa:2"] if expect_blocked else [])
+    manifest = json.loads((tmp_path / "qualification-run-manifest.json").read_text())
+    assert manifest["excluded_jobs"] == report["excluded_jobs"]
+    assert report["summary"]["failed"] == report["expected_jobs"]
+    if expect_blocked:
+        assert "business_aqa:2" in matrix_markdown(report)
+        assert not (tmp_path / "business_aqa" / "paper-2").exists()
 
 
 def file_event_stream(files: dict[str, str]) -> str:
@@ -306,7 +361,7 @@ def test_apple_system_matrix_uses_packaged_backend_and_system_model(
     def capture(jobs, **kwargs):
         captured.update(kwargs)
         assert len(jobs) == 21
-        return {"summary": {"failed": 0}}
+        return {"expected_jobs": 11, "summary": {"failed": 0}}
 
     monkeypatch.setattr("tools.live_generation_matrix.run_matrix", capture)
     executable = apple_system_fixture(tmp_path)
@@ -338,6 +393,36 @@ def apple_system_fixture(root):
         executable.touch()
         executable.chmod(0o700)
     return backend
+
+
+def test_all_excluded_matrix_returns_failure_without_claiming_pass(
+    tmp_path, monkeypatch
+):
+    def unexpected_dispatch(*args, **kwargs):
+        pytest.fail("Excluded route reached generation")
+
+    monkeypatch.setattr("tools.live_generation_matrix.run_backend", unexpected_dispatch)
+    executable = apple_system_fixture(tmp_path)
+    output = tmp_path / "results"
+    assert (
+        main(
+            [
+                "--output",
+                str(output),
+                "--provider",
+                "apple_intelligence",
+                "--backend-executable",
+                str(executable),
+                "--only",
+                "business_aqa:2",
+            ]
+        )
+        == 1
+    )
+    report = json.loads((output / "matrix-report.json").read_text())
+    assert report["expected_jobs"] == 0
+    assert report["excluded_jobs"] == ["business_aqa:2"]
+    assert report["results"] == []
 
 
 def test_apple_system_identity_changes_when_bundled_helper_changes(tmp_path):
