@@ -70,6 +70,104 @@ def test_high_mark_analysis_receives_levels_guidance() -> None:
     assert "Levels-based marking" in enriched.mark_scheme
 
 
+def test_business_paper_three_uses_distinct_analysis_and_evaluation_bands() -> None:
+    from pathlib import Path
+
+    from aqabizgen.configs import load_rule
+    from aqabizgen.generator import build_paper
+    from aqabizgen.syllabus import load_syllabus
+
+    from Backend.Core.assessment_package import _extract_items, _validate_response_bands
+    from Backend.Core.level_of_response import load_level_policies
+
+    resources = Path("Resources")
+    syllabus = load_syllabus(resources / "business/aqa/generator/data/syllabus.json")
+    paper = build_paper(load_rule("3"), syllabus, 270240)
+    questions = paper.sections[0].options[0].questions
+    assert [question.kind for question in questions[:3]] == [
+        "analysis",
+        "analysis",
+        "extended_response",
+    ]
+    policies = load_level_policies(resources / "level-of-response-policies.json")
+    for question in questions[:2]:
+        assert question.assessment_objectives == {"AO1": 3, "AO2": 3, "AO3": 6}
+        assert (
+            question.authoring_context["level_policy_id"]
+            == "aqa-business-12-mark-analysis"
+        )
+        policy = policies[question.authoring_context["level_policy_id"]]
+        assert [
+            (level.minimum_mark, level.maximum_mark) for level in policy.levels
+        ] == [
+            (0, 0),
+            (1, 4),
+            (5, 8),
+            (9, 12),
+        ]
+        guidance = [line for line in question.mark_scheme if line.startswith("Level ")]
+        assert [line.split(":", 1)[0] for line in guidance] == [
+            "Level 3 (9–12)",
+            "Level 2 (5–8)",
+            "Level 1 (1–4)",
+            "Level 0 (0)",
+        ]
+        assert all(
+            word not in " ".join(guidance).lower()
+            for word in ("evaluation", "judgement")
+        )
+        assert question.authoring_context["preserve_mark_scheme"] is True
+
+    evaluation = questions[2]
+    assert evaluation.assessment_objectives["AO4"] == 7
+    assert (
+        evaluation.authoring_context["level_policy_id"]
+        != "aqa-business-12-mark-analysis"
+    )
+    assert any(line.startswith("Level 4 (13–16)") for line in evaluation.mark_scheme)
+
+    synoptic = questions[-1]
+    assert synoptic.assessment_objectives == {"AO1": 5, "AO2": 4, "AO3": 6, "AO4": 9}
+    assert (
+        synoptic.authoring_context["level_policy_id"]
+        == "aqa-business-24-mark-evaluation"
+    )
+    policy = policies[synoptic.authoring_context["level_policy_id"]]
+    bands = [(0, 0), (1, 5), (6, 10), (11, 15), (16, 20), (21, 24)]
+    assert [
+        (level.minimum_mark, level.maximum_mark) for level in policy.levels
+    ] == bands
+    assert [
+        line.split(":", 1)[0]
+        for line in synoptic.mark_scheme
+        if line.startswith("Level ")
+    ] == [
+        "Level 5 (21–24)",
+        "Level 4 (16–20)",
+        "Level 3 (11–15)",
+        "Level 2 (6–10)",
+        "Level 1 (1–5)",
+        "Level 0 (0)",
+    ]
+    assert any(
+        "judgement" in line
+        for line in synoptic.mark_scheme
+        if line.startswith("Level 5")
+    )
+    items = _extract_items(
+        paper.model_dump(mode="json"), subject="business_aqa", paper_number="3"
+    )
+    for item, top_band in (
+        (items[0], (9, 12)),
+        (items[1], (9, 12)),
+        (items[-1], (21, 24)),
+    ):
+        simulation = _validate_response_bands(item)
+        assert simulation is not None
+        assert simulation["bands"][-1] == "excellent"
+        assert top_band[0] <= simulation["marks"][-1] <= top_band[1]
+
+
 def test_enriched_guidance_does_not_quote_a_replaceable_draft_stem() -> None:
     draft = question(kind="extended_response", command_word="Discuss", marks=25)
 

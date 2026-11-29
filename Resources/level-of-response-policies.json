@@ -57,6 +57,34 @@
       "misconception_cap_level": 1
     },
     {
+      "id": "aqa-business-12-mark-analysis",
+      "board": "aqa",
+      "maximum_mark": 12,
+      "best_fit": true,
+      "levels": [
+        {"level": 0, "minimum_mark": 0, "maximum_mark": 0, "minimum_coverage": 0.0, "descriptor": "No creditworthy material."},
+        {"level": 1, "minimum_mark": 1, "maximum_mark": 4, "minimum_coverage": 0.01, "descriptor": "Limited relevant knowledge, use of the case or analytical links."},
+        {"level": 2, "minimum_mark": 5, "maximum_mark": 8, "minimum_coverage": 0.35, "descriptor": "Relevant knowledge and case evidence with a line of reasoning that is not fully developed."},
+        {"level": 3, "minimum_mark": 9, "maximum_mark": 12, "minimum_coverage": 0.75, "descriptor": "Accurate knowledge and well-chosen case evidence support a developed chain of reasoning that answers the question. One well-developed reason can reach this level."}
+      ],
+      "misconception_cap_level": 1
+    },
+    {
+      "id": "aqa-business-24-mark-evaluation",
+      "board": "aqa",
+      "maximum_mark": 24,
+      "best_fit": true,
+      "levels": [
+        {"level": 0, "minimum_mark": 0, "maximum_mark": 0, "minimum_coverage": 0.0, "descriptor": "No creditworthy material."},
+        {"level": 1, "minimum_mark": 1, "maximum_mark": 5, "minimum_coverage": 0.01, "descriptor": "Isolated knowledge or assertions with little connection to the question."},
+        {"level": 2, "minimum_mark": 6, "maximum_mark": 10, "minimum_coverage": 0.25, "descriptor": "Limited application and development; any judgement has little support."},
+        {"level": 3, "minimum_mark": 11, "maximum_mark": 15, "minimum_coverage": 0.45, "descriptor": "Relevant applied analysis with some evaluation, but the judgement is uneven or only partly supported."},
+        {"level": 4, "minimum_mark": 16, "maximum_mark": 20, "minimum_coverage": 0.65, "descriptor": "Developed, applied analysis considers different factors and supports a balanced judgement on the question."},
+        {"level": 5, "minimum_mark": 21, "maximum_mark": 24, "minimum_coverage": 0.85, "descriptor": "Well-selected knowledge and sustained, balanced analysis across the relevant factors support a precise judgement throughout."}
+      ],
+      "misconception_cap_level": 1
+    },
+    {
       "id": "aqa-economics-9-mark",
       "board": "aqa",
       "maximum_mark": 9,

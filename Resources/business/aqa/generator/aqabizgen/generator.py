@@ -248,7 +248,21 @@ def build_paper(
         seed=run_seed,
         sections=sections,
     )
-    paper = enrich_paper(paper, syllabus.topics, subject="business")
+    printed_level_policies = (
+        {
+            "analyse_1": "aqa-business-12-mark-analysis",
+            "analyse_2": "aqa-business-12-mark-analysis",
+            "evaluate_4": "aqa-business-24-mark-evaluation",
+        }
+        if rule.id == "paper_3"
+        else None
+    )
+    paper = enrich_paper(
+        paper,
+        syllabus.topics,
+        subject="business",
+        printed_level_policies=printed_level_policies,
+    )
     validate_paper(paper, rule, syllabus)
     return paper
 
@@ -733,7 +747,7 @@ def _written_question(
                 f"improving {objective}."
             ),
         ]
-        scheme = _levels(rule.marks, topic, point, case_id, content=content)
+        scheme = _levels(rule.marks, content)
         authoring_context = {
             "task_context": {
                 "driver": point,
@@ -769,7 +783,18 @@ def _written_question(
             f"Evaluate whether action on {point} is the best strategic response for "
             f"{business}. Use the evidence in {context} and make a supported judgement."
         )
-        scheme = _levels(rule.marks, topic, point, case_id)
+        if rule.id == "evaluate_4":
+            scheme = [
+                f"Explain what action on {point} would involve for {business}.",
+                f"Use a specific figure, constraint or event in the extracts about {business} to establish why the action may be needed.",
+                "Link the proposed action to an intermediate effect and a relevant strategic outcome.",
+                "Develop a credible alternative and explain what it would achieve in the same case.",
+                "Weigh the routes using a case-specific constraint, risk or timescale that could change the decision.",
+                f"Make a supported judgement on whether action on {point} is the best strategic response for {business}.",
+            ]
+            authoring_context["item_specific_mark_scheme"] = True
+        else:
+            scheme = _levels(rule.marks, _evaluation_content(topic, point))
     if rule.id in {"current_ratio", "roce_calculation"}:
         from Backend.Core.numeric_integrity import MONEY, NUMBER
 
@@ -850,14 +875,7 @@ def _written_question(
     )
 
 
-def _levels(
-    marks: int,
-    topic: Topic,
-    point: str,
-    case_id: int,
-    *,
-    content: list[str] | None = None,
-) -> list[str]:
+def _levels(marks: int, content: list[str]) -> list[str]:
     bands = {
         16: [
             "Level 4 (13–16): excellent knowledge, sustained contextual analysis, balanced evaluation and a supported judgement.",
@@ -872,13 +890,6 @@ def _levels(
             "Level 2 (5–8): limited analytical chains and weak evaluation.",
             "Level 1 (1–4): isolated points or unsupported assertions.",
         ],
-        24: [
-            "Level 5 (20–24): excellent synoptic analysis, sustained balanced evaluation and a fully justified strategic judgement.",
-            "Level 4 (15–19): good synoptic analysis and relevant evaluation with a supported judgement.",
-            "Level 3 (10–14): sound analysis and some evaluation, but uneven breadth or context.",
-            "Level 2 (5–9): limited analytical chains and generic evaluation.",
-            "Level 1 (1–4): isolated points or unsupported assertions.",
-        ],
         25: [
             "Level 5 (21–25): excellent knowledge, sustained analysis, balanced evaluation and a fully supported judgement.",
             "Level 4 (16–20): good developed analysis and relevant evaluation with a supported judgement.",
@@ -887,14 +898,17 @@ def _levels(
             "Level 1 (1–5): isolated points or unsupported assertions.",
         ],
     }
-    indicative_content = content or [
-        f"Indicative content: {topic.title}; {point}; application to the business.",
-        "Consider objectives, stakeholder effects, quantitative evidence, risk, time and alternatives.",
-    ]
     return [
-        *indicative_content,
+        *content,
         *bands[marks],
         "Level 0 (0): no creditworthy material.",
+    ]
+
+
+def _evaluation_content(topic: Topic, point: str) -> list[str]:
+    return [
+        f"Indicative content: {topic.title}; {point}; application to the business.",
+        "Consider objectives, stakeholder effects, quantitative evidence, risk, time and alternatives.",
     ]
 
 
