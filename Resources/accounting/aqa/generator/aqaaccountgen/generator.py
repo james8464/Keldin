@@ -67,6 +67,13 @@ BUSINESSES = [
     "Harbour Textiles",
 ]
 
+PAPER_TWO_SHAREHOLDER_COMPANIES = (
+    "Ashdown Packaging plc",
+    "Merefield Equipment plc",
+    "Ridgewell Materials plc",
+    "Westmere Systems plc",
+)
+
 # Each task carries its own topic so changing a component bank cannot leave a
 # separate topic list pointing at an unrelated question.
 MCQ_TASKS = {
@@ -384,8 +391,7 @@ def build_paper(
                         "require a judgement only where the command asks for one."
                     )
             questions.append(question)
-        # Preserve the seeded draws used by later cases, but do not publish
-        # invented section extracts that the Paper 1 candidate never sees.
+        # Preserve seeded draws while publishing only the single printed extract.
         planning_extracts = [
             _extract(section_rule.id, business, case_id, rng, 1),
             _extract(section_rule.id, business, case_id, rng, 2),
@@ -393,7 +399,11 @@ def build_paper(
         option = GeneratedOption(
             id=f"{section_rule.id}1",
             title=business,
-            stimulus=[] if rule.id == "paper_1" else planning_extracts,
+            stimulus=(
+                planning_extracts[:1]
+                if rule.id == "paper_2" and section_rule.id in {"A", "B"}
+                else []
+            ),
             chart_title=f"Five-year accounting index for {business}",
             chart_labels=["2021", "2022", "2023", "2024", "2025"],
             chart_values=values,
@@ -771,7 +781,14 @@ def _written(
         authoring_context = case.authoring_context()
     elif rule.id == "decision_2":
         # This shareholding case is independent of the preceding sole trader.
-        company = f"{business} plc" if paper_id == "paper_1" else business
+        # Use the existing case ID so naming does not change any seeded draws.
+        company = (
+            f"{business} plc"
+            if paper_id == "paper_1"
+            else PAPER_TWO_SHAREHOLDER_COMPANIES[
+                case_id % len(PAPER_TWO_SHAREHOLDER_COMPANIES)
+            ]
+        )
         prompt = (
             f"Advise the investor whether the shares in {company} should be retained "
             "or sold. Use the financial and non-financial evidence and reach a "

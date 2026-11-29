@@ -67,7 +67,7 @@ def test_numeric_choices_are_bound_to_public_facts_not_private_keys(number, oper
 
 
 def _pre_binding_content_digest():
-    def original_projection(question):
+    def original_projection(question, trader_name):
         projection = {
             key: value
             for key, value in question.model_dump(mode="json").items()
@@ -101,17 +101,25 @@ def _pre_binding_content_digest():
             projection["prompt"] = projection["prompt"].replace(
                 " " + BUDGET_PUBLIC_ASSUMPTIONS, "", 1
             )
+        if question.rule_id == "decision_2":
+            # Restore only the old entity name for the historical content check.
+            company = question.authoring_context["candidate_source"]["business"]
+            prefix = "Advise the investor whether the shares in "
+            assert projection["prompt"].startswith(f"{prefix}{company} should ")
+            projection["prompt"] = projection["prompt"].replace(
+                f"{prefix}{company} should ", f"{prefix}{trader_name} should ", 1
+            )
         return projection
 
     rows = []
     for seed in [*range(100), 270100, 270101]:
+        tasks = accounting_tasks("paper_2", seed)
+        trader = next(task.question for task in tasks if task.question.number == "16")
+        trader_name = trader.authoring_context["candidate_source"]["business"]
         rows.append(
             [
                 seed,
-                [
-                    original_projection(task.question)
-                    for task in accounting_tasks("paper_2", seed)
-                ],
+                [original_projection(task.question, trader_name) for task in tasks],
             ]
         )
     return hashlib.sha256(
@@ -125,7 +133,7 @@ def test_all_question_content_and_rng_match_pre_binding_baseline():
     assert _pre_binding_content_digest() == PRE_BINDING_BASELINE_SHA256
 
 
-@pytest.mark.parametrize("number", ["12.1", "13", "15.1", "15.3"])
+@pytest.mark.parametrize("number", ["12.1", "13", "15.1", "15.3", "17"])
 def test_baseline_projection_still_detects_unrelated_content_changes(
     monkeypatch, number
 ):

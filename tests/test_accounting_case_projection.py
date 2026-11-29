@@ -26,9 +26,9 @@ SYLLABUS = Path(__file__).resolve().parents[1] / (
 )
 
 
-def paper_and_tasks(seed=270100):
+def paper_and_tasks(seed=270100, paper_id="paper_1"):
     syllabus = load_syllabus(SYLLABUS)
-    paper = build_paper(RULES["paper_1"], syllabus, seed)
+    paper = build_paper(RULES[paper_id], syllabus, seed)
     return paper, {
         task.question.number: task
         for task in _tasks(paper, {topic.id: topic for topic in syllabus.topics})
@@ -90,8 +90,9 @@ def test_all_model_stages_receive_only_the_printed_owned_case(number):
 
 
 @pytest.mark.parametrize("seed", [270100, 17, 270101])
-def test_independent_system_and_shareholder_cases_use_distinct_entities(seed):
-    _, tasks = paper_and_tasks(seed)
+@pytest.mark.parametrize("paper_id", ["paper_1", "paper_2"])
+def test_independent_system_and_shareholder_cases_use_distinct_entities(seed, paper_id):
+    _, tasks = paper_and_tasks(seed, paper_id)
     trader = tasks["16"].question.authoring_context["candidate_source"]
     company = tasks["17"].question.authoring_context["candidate_source"]
     assert trader["business"] != company["business"]
@@ -167,7 +168,10 @@ def test_paper_two_model_stages_use_only_the_printed_section_source(number, tmp_
         for task in _tasks(paper, {topic.id: topic for topic in syllabus.topics})
         if task.question.number == number
     )
-    visible_extract, hidden_extract = task.option.stimulus
+    (visible_extract,) = task.option.stimulus
+    # A stored older option can still carry a second planning extract.
+    hidden_extract = "Extract 2. An unprinted customer survey response rate."
+    task.option.stimulus.append(hidden_extract)
     source = _task_source(task)
     assert (
         source["question_context"]["candidate_source"]["printed_extract"]

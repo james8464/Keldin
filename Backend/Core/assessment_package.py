@@ -66,6 +66,7 @@ from Backend.Core.whole_paper_review import (
 _CANONICAL_WHOLE_PAPER_REVIEW = "whole-paper-review-v2"
 _AQA_CS_PAPER_ONE_REVIEW = "aqa-cs-paper-one-printed-credit-review-v1"
 _ACCOUNTING_PAPER_ONE_REVIEW = "accounting-paper-one-printed-source-review-v1"
+_ACCOUNTING_PAPER_TWO_REVIEW = "accounting-paper-two-printed-source-review-v1"
 _EDEXCEL_PAPERS_ONE_TWO_REVIEW = (
     "edexcel-economics-papers-one-two-printed-source-review-v1"
 )
@@ -545,6 +546,8 @@ def _whole_paper_review_policy(subject: str, paper_number: str) -> str:
         return _AQA_CS_PAPER_ONE_REVIEW
     if (subject, paper_number) == ("accounting_aqa", "1"):
         return _ACCOUNTING_PAPER_ONE_REVIEW
+    if (subject, paper_number) == ("accounting_aqa", "2"):
+        return _ACCOUNTING_PAPER_TWO_REVIEW
     if subject == "economics" and paper_number in ("1", "2"):
         return _EDEXCEL_PAPERS_ONE_TWO_REVIEW
     if (subject, paper_number) == ("economics", "3"):
@@ -805,26 +808,51 @@ def _accounting_paper_one_review_context(
             return (*retirement, *partnership.candidate_appropriation_paragraphs())
         else:
             return ()
-    elif item_path.startswith("sections.2.options.0.questions.") and identity in (
-        ("16", "decision_1"),
-        ("17", "decision_2"),
-    ):
-        from aqaaccountgen.case_data import AccountingSystemCase, ShareholderCase
-
-        source = (raw.get("authoring_context") or {}).get("candidate_source")
-        if not isinstance(source, dict):
-            raise ValueError("Accounting decision question requires its printed source")
-        case = (
-            AccountingSystemCase.from_candidate_source(source)
-            if identity == ("16", "decision_1")
-            else ShareholderCase.from_candidate_source(source)
-        )
-        return case.review_context(source)
     else:
-        return ()
+        return _accounting_decision_review_context(item_path, raw) or ()
     return model.from_chart_values(
         option["title"], option["chart_values"]
     ).candidate_context()
+
+
+def _accounting_decision_review_context(
+    item_path: str, raw: dict[str, Any]
+) -> tuple[str, ...] | None:
+    identity = (raw.get("number"), raw.get("rule_id"))
+    if not item_path.startswith("sections.2.options.0.questions.") or identity not in (
+        ("16", "decision_1"),
+        ("17", "decision_2"),
+    ):
+        return None
+    from aqaaccountgen.case_data import AccountingSystemCase, ShareholderCase
+
+    source = (raw.get("authoring_context") or {}).get("candidate_source")
+    if not isinstance(source, dict):
+        raise ValueError("Accounting decision question requires its printed source")
+    case = (
+        AccountingSystemCase.from_candidate_source(source)
+        if identity == ("16", "decision_1")
+        else ShareholderCase.from_candidate_source(source)
+    )
+    return case.review_context(source)
+
+
+def _accounting_paper_two_review_context(
+    blueprint: dict[str, Any],
+    item_path: str,
+    raw: dict[str, Any],
+    context: tuple[str, ...],
+) -> tuple[str, ...]:
+    printed_decision = _accounting_decision_review_context(item_path, raw)
+    if printed_decision is not None:
+        return printed_decision
+    if context:
+        for section in (0, 1):
+            if item_path.startswith(f"sections.{section}.options.0.questions."):
+                # The renderer prints only the first extract in these sections.
+                stimulus = blueprint["sections"][section]["options"][0]["stimulus"]
+                return tuple(stimulus[:1])
+    return context
 
 
 def whole_paper_review_items(
@@ -874,6 +902,10 @@ def whole_paper_review_items(
         context = tuple(item["context"])
         if policy == _ACCOUNTING_PAPER_ONE_REVIEW:
             context += _accounting_paper_one_review_context(blueprint, item_path, raw)
+        elif policy == _ACCOUNTING_PAPER_TWO_REVIEW:
+            context = _accounting_paper_two_review_context(
+                blueprint, item_path, raw, context
+            )
         elif policy == _EDEXCEL_PAPERS_ONE_TWO_REVIEW:
             case = _edexcel_section_b_review_context(blueprint, item_path)
             if case is None:
