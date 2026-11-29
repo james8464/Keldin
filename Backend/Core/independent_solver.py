@@ -45,6 +45,8 @@ from Backend.Core.subjects.accounting import (
     solve_accounting_calculation,
 )
 from Backend.Core.subjects.computer_science_contracts import (
+    AQA_ADJACENCY_MATRIX_SCOPE,
+    aqa_published_adjacency_rows,
     solve_computer_science_contract,
 )
 from Backend.Core.subjects.economics_contracts import solve_economics_contract
@@ -424,7 +426,9 @@ class IndependentSolver:
             solution_source="deterministic-candidate-inputs"
             if deterministic
             else "independent-model",
-            verified_scope="declared-numeric-outputs-only"
+            verified_scope=deterministic.get(
+                "verified_scope", "declared-numeric-outputs-only"
+            )
             if deterministic
             else "closed-slots"
             if response_slots
@@ -815,6 +819,26 @@ def reconcile_solution(
                 message="closed response is missing its required slot contract",
             )
         )
+    source_bound_matrix = solution.verified_scope == AQA_ADJACENCY_MATRIX_SCOPE
+    if source_bound_matrix:
+        published = aqa_published_adjacency_rows(
+            [_rubric_text(point) for point in points]
+        )
+        if (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or published is None
+            or set(published) != set(solution.answer_slots)
+            or any(
+                not _closed_slot_equal(slot, answer, published[slot])
+                for slot, answer in solution.answer_slots.items()
+            )
+        ):
+            issues.append(
+                ReconciliationIssue(
+                    field="answer",
+                    message="printed adjacency matrix rows disagree with the public graph",
+                )
+            )
     if solution.response_slots:
         if solution.answer != json.dumps(solution.answer_slots, ensure_ascii=False):
             issues.append(
@@ -851,6 +875,7 @@ def reconcile_solution(
                 )
             )
         else:
+            matches_slot = all if source_bound_matrix else any
             for slot in solution.response_slots:
                 alternatives = accepted[slot]
                 if (
@@ -860,7 +885,7 @@ def reconcile_solution(
                         not isinstance(value, str) or not value.strip()
                         for value in alternatives
                     )
-                    or not any(
+                    or not matches_slot(
                         _closed_slot_equal(slot, solution.answer_slots[slot], value)
                         for value in alternatives
                     )

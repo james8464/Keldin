@@ -178,6 +178,97 @@ def test_graph_matrix_vectors_accept_clear_space_separated_cells_only() -> None:
         ).passed
 
 
+@pytest.mark.parametrize(
+    "edges,order,expected",
+    [
+        (
+            "Edges: A-B, B-C, C-D, D-A",
+            "A, B, C, D",
+            {
+                "row-A": "0,1,0,1",
+                "row-B": "1,0,1,0",
+                "row-C": "0,1,0,1",
+                "row-D": "1,0,1,0",
+            },
+        ),
+        (
+            "Edges: A-B, B-C, B-D",
+            "D, B, A, C",
+            {
+                "row-D": "0,1,0,0",
+                "row-B": "1,0,1,1",
+                "row-A": "0,1,0,0",
+                "row-C": "0,1,0,0",
+            },
+        ),
+    ],
+)
+def test_topic_matrix_is_derived_from_public_edges_and_requested_order(
+    edges, order, expected
+) -> None:
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=26092850)
+    original = bank.questions[3]
+    question = original.model_copy(
+        update={"stimulus": original.stimulus.model_copy(update={"code": edges})}
+    )
+    original_part = question.parts[0]
+    part = original_part.model_copy(
+        update={"prompt": original_part.prompt.replace("A, B, C, D", order)}
+    )
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the printed graph is sufficient to compute the matrix")
+
+    solution = IndependentSolver(NoModel()).solve(_part_solver_item(question, part), [])
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.answer_slots == expected
+    marking = part.marking.model_dump()
+    vertices = order.split(", ")
+    marking["closed_answers"] = {slot: [value] for slot, value in expected.items()}
+    marking["points"] = [
+        f"Rows {left} and {right} are {expected[f'row-{left}']} and {expected[f'row-{right}']}."
+        for left, right in zip(vertices[::2], vertices[1::2], strict=True)
+    ]
+    assert reconcile_solution(solution, marking).passed
+    assert not reconcile_solution(
+        solution,
+        {
+            **marking,
+            "points": [*marking["points"], "Rows A and B are 1,1,1,1 and 0,0,0,0."],
+        },
+    ).passed
+    assert not reconcile_solution(
+        solution,
+        {
+            **marking,
+            "closed_answers": {
+                **marking["closed_answers"],
+                "row-A": ["1,1,1,1", expected["row-A"]],
+            },
+        },
+    ).passed
+
+
+@pytest.mark.parametrize(
+    "edges",
+    [
+        "Edges: A-A",
+        "Edges: A-E",
+        "Edges: A-B, B-A",
+        "Edges: A-B\nThere are more edges.",
+    ],
+)
+def test_topic_matrix_refuses_ambiguous_or_out_of_range_printed_edges(edges) -> None:
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=26092850)
+    original = bank.questions[3]
+    question = original.model_copy(
+        update={"stimulus": original.stimulus.model_copy(update={"code": edges})}
+    )
+    with pytest.raises(ValueError, match="adjacency matrix"):
+        _part_solver_item(question, question.parts[0])
+
+
 def test_functional_list_trace_is_derived_without_model_arithmetic() -> None:
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=26092852)
     question = bank.questions[0]

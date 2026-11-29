@@ -17,6 +17,101 @@ from Backend.Core.numeric_integrity import (
     numeric_result,
 )
 
+AQA_ADJACENCY_MATRIX_SCOPE = "aqa-adjacency-matrix-rows"
+_MATRIX_STEM = (
+    r"An undirected graph has vertices ([A-Z], [A-Z], [A-Z]) and ([A-Z])\. "
+    r"Each listed edge joins two distinct vertices\."
+)
+_MATRIX_TASK = "Complete an adjacency matrix for this graph using the vertex order "
+_MATRIX_PROMPT = (
+    re.escape(_MATRIX_TASK)
+    + r"([A-Z](?:, [A-Z]){3})\. Use 1 for an edge and 0 otherwise\."
+)
+_MATRIX_EDGES = r"Edges: ([A-Z]-[A-Z](?:, [A-Z]-[A-Z]){0,5})"
+_MATRIX_VECTOR = r"[01](?:[ ]*,[ ]*[01]| +[01]){3}"
+_MATRIX_MARKING = (
+    rf"Rows ([A-Z]) and ([A-Z]) are ({_MATRIX_VECTOR}) and ({_MATRIX_VECTOR})"
+    r"(?:; the matrix is symmetric)?\."
+)
+
+
+def aqa_adjacency_matrix_rows(item: dict[str, Any]) -> dict[str, str] | None:
+    """Derive the supported topic-bank matrix from only what the candidate sees."""
+    prompt = item.get("prompt")
+    if (
+        item.get("subject") != "AQA Computer Science"
+        or item.get("kind") != "data_structures_graph"
+        or not isinstance(prompt, str)
+        or not prompt.startswith(_MATRIX_TASK)
+    ):
+        return None
+    stem = item.get("context")
+    stimulus = item.get("stimulus")
+    if not isinstance(stem, str) or not isinstance(stimulus, dict):
+        raise ValueError("adjacency matrix lacks the printed graph")
+    printed_edges = stimulus.get("code")
+    stem_match = re.fullmatch(_MATRIX_STEM, stem)
+    task_match = re.fullmatch(_MATRIX_PROMPT, prompt)
+    edge_match = (
+        re.fullmatch(_MATRIX_EDGES, printed_edges)
+        if stimulus.get("kind") == "code" and isinstance(printed_edges, str)
+        else None
+    )
+    if (
+        not stem_match
+        or not task_match
+        or not edge_match
+        or any(
+            stimulus.get(field)
+            for field in ("diagram", "headers", "rows", "lines", "sql_contract")
+        )
+    ):
+        raise ValueError("adjacency matrix uses an unsupported printed graph or task")
+    vertices = set(stem_match[1].split(", ")) | {stem_match[2]}
+    order = task_match[1].split(", ")
+    slots = item.get("response_slots")
+    if (
+        len(vertices) != 4
+        or set(order) != vertices
+        or not isinstance(slots, list)
+        or len(slots) != 4
+        or not all(isinstance(slot, str) for slot in slots)
+        or set(slots) != {f"row-{vertex}" for vertex in order}
+    ):
+        raise ValueError("adjacency matrix vertex order or row slots are incomplete")
+    adjacency = {vertex: set() for vertex in vertices}
+    for edge in edge_match[1].split(", "):
+        left, right = edge.split("-")
+        if (
+            left not in adjacency
+            or right not in adjacency
+            or left == right
+            or right in adjacency[left]
+        ):
+            raise ValueError("adjacency matrix has an invalid or repeated edge")
+        adjacency[left].add(right)
+        adjacency[right].add(left)
+    return {
+        f"row-{vertex}": ",".join(
+            "1" if neighbour in adjacency[vertex] else "0" for neighbour in order
+        )
+        for vertex in order
+    }
+
+
+def aqa_published_adjacency_rows(points: list[str]) -> dict[str, str] | None:
+    rows: dict[str, str] = {}
+    for point in points:
+        match = re.fullmatch(_MATRIX_MARKING, point)
+        if match is None:
+            return None
+        for vertex, row in ((match[1], match[3]), (match[2], match[4])):
+            slot = f"row-{vertex}"
+            if slot in rows:
+                return None
+            rows[slot] = row
+    return rows
+
 
 class Inputs(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
@@ -155,6 +250,16 @@ def _floating_encoding(source: FloatingEncode) -> str:
 
 
 def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | None:
+    matrix = aqa_adjacency_matrix_rows(item)
+    if matrix is not None:
+        return {
+            "answer": matrix,
+            "mark_points": dict(matrix),
+            "steps": [
+                "Mark both symmetric cells for each printed edge in the requested vertex order."
+            ],
+            "verified_scope": AQA_ADJACENCY_MATRIX_SCOPE,
+        }
     raw = (item.get("authoring_context") or {}).get("cs_input_contract")
     if raw is None:
         return None
