@@ -12,9 +12,11 @@ from aqabizgen.render_pdf import render_mark_scheme
 
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.business_scheme_content import (
+    BUSINESS_PAPER_THREE_SCHEME_PAGINATION,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_PAGINATION,
+    verify_business_paper_three_scheme,
     verify_business_paper_two_scheme,
 )
 from Backend.Core.exam_blueprints import GeneratedPaper
@@ -27,6 +29,91 @@ from Backend.Core.layout_master import LayoutConformanceError
 from Backend.Core.preview_presentation import preview_presentation
 
 SYLLABUS = Path("Resources/business/aqa/generator/data/syllabus.json")
+
+
+@pytest.mark.parametrize("seed", [20, 83, 123, 270240])
+def test_business_paper_three_groups_guidance_and_verifies_all_credit(tmp_path, seed):
+    paths = generate_package(
+        paper="3", output_dir=tmp_path, seed=seed, syllabus_path=SYLLABUS, dry_run=True
+    )
+    with fitz.open(paths["mark_scheme"]) as pdf:
+        guidance = pdf[1].get_text()
+        assert all(
+            title in guidance
+            for title in (
+                "General marking guidance",
+                "Application and analysis",
+                "Evaluation",
+            )
+        )
+        assert "Section A" in pdf[2].get_text()
+
+    report = conform_generated_documents("business_aqa", "3", paths)["mark_scheme"]
+    assert report["policy"] == BUSINESS_PAPER_THREE_SCHEME_PAGINATION
+    assert report["reference_page_count"] == 14
+    assert report["actual_page_count"] < 14
+    assert report["checked_parts"] == 6
+    assert report["complete_printed_credit"]
+    assert report["blank_padding_pages"] == 0
+
+
+def test_legacy_business_paper_three_keeps_its_measured_layout(tmp_path):
+    paths = generate_package(
+        paper="3", output_dir=tmp_path, seed=123, syllabus_path=SYLLABUS, dry_run=True
+    )
+
+    def remove_markers(package):
+        for question in package["blueprint"]["sections"][0]["options"][0]["questions"]:
+            del question["authoring_context"][BUSINESS_SCHEME_MARKER]
+
+    package = _rewrite_package(paths, remove_markers)
+    with pytest.raises(LayoutConformanceError, match="expected 14"):
+        conform_generated_documents("business_aqa", "3", paths)
+    with preview_presentation(True):
+        render_mark_scheme(
+            GeneratedPaper.model_validate(package["blueprint"]), paths["mark_scheme"]
+        )
+    with fitz.open(paths["mark_scheme"]) as pdf:
+        assert len(pdf) == 14
+        assert "Section A" in pdf[4].get_text()
+    assert "mark_scheme" not in conform_generated_documents("business_aqa", "3", paths)
+
+
+@pytest.mark.parametrize("mutation", ["mixed-policy", "missing-credit", "blank-page"])
+def test_business_paper_three_refuses_incomplete_credit_and_policy(tmp_path, mutation):
+    paths = generate_package(
+        paper="3", output_dir=tmp_path, seed=123, syllabus_path=SYLLABUS, dry_run=True
+    )
+    pdf_path = paths["mark_scheme"]
+    if mutation == "mixed-policy":
+
+        def mix_markers(package):
+            question = package["blueprint"]["sections"][0]["options"][0]["questions"][0]
+            question["authoring_context"][BUSINESS_SCHEME_MARKER] = (
+                BUSINESS_SCHEME_PAGINATION
+            )
+
+        _rewrite_package(paths, mix_markers)
+    else:
+        with fitz.open(pdf_path) as pdf:
+            if mutation == "blank-page":
+                pdf.new_page(width=595.32, height=841.92)
+            else:
+                page = pdf[2]
+                match = page.search_for("No creditworthy material.")[0]
+                page.add_redact_annot(match)
+                page.apply_redactions()
+            pdf.saveIncr()
+
+    with pytest.raises(
+        LayoutConformanceError,
+        match={
+            "mixed-policy": "partial or unknown",
+            "missing-credit": "omits or reorders credit",
+            "blank-page": "body-empty page",
+        }[mutation],
+    ):
+        verify_business_paper_three_scheme(pdf_path, paths["assessment_package"], 14)
 
 
 @pytest.fixture(scope="module")
@@ -417,22 +504,24 @@ def test_business_policy_cannot_be_misrouted(
         conform_generated_documents(subject, paper, paths)
 
 
-def test_business_policy_requires_package_and_only_selects_paper_two_scheme(paths):
+def test_business_policy_requires_package_and_selects_only_the_bound_scheme(paths):
     with pytest.raises(LayoutConformanceError, match="assessment package"):
         verify_business_paper_two_scheme(paths["mark_scheme"], None, 20)
     assert runtime_page_count_policy("aqa-business", "mark-scheme", 20, paper="2") == {
         "kind": BUSINESS_SCHEME_PAGINATION
     }
-    for paper in ("1", "3"):
+    assert runtime_page_count_policy("aqa-business", "mark-scheme", 14, paper="3") == {
+        "kind": BUSINESS_PAPER_THREE_SCHEME_PAGINATION
+    }
+    assert runtime_page_count_policy("aqa-business", "mark-scheme", 20, paper="1") == {
+        "kind": "exact",
+        "minimum": 20,
+        "maximum": 20,
+    }
+    for paper in ("2", "3"):
         assert (
-            runtime_page_count_policy("aqa-business", "mark-scheme", 20, paper=paper)[
-                "kind"
-            ]
+            runtime_page_count_policy(
+                "aqa-business", "question-paper", 24, paper=paper
+            )["kind"]
             == "exact"
         )
-    assert (
-        runtime_page_count_policy("aqa-business", "question-paper", 24, paper="2")[
-            "kind"
-        ]
-        == "exact"
-    )

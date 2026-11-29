@@ -94,21 +94,33 @@ def aqa_front_matter_pages(
     *,
     heading_style,
     body_style,
+    compact: bool = False,
 ) -> list[Flowable]:
     pages: list[Flowable] = [
         Paragraph("General marking guidance", heading_style),
-        Spacer(1, 6 * mm),
+        Spacer(1, (3 if compact else 6) * mm),
         *[
             flowable
             for subtitle, text in COMMON_PAGE_GUIDANCE
             for flowable in (
                 Paragraph(subtitle, heading_style),
-                Spacer(1, 2 * mm),
+                Spacer(1, (1 if compact else 2) * mm),
                 Paragraph(text, body_style),
-                Spacer(1, 5 * mm),
+                Spacer(1, (2 if compact else 5) * mm),
             )
         ],
     ]
+    if compact:
+        for title, guidance in SUBJECT_GUIDANCE[subject]:
+            pages.extend(
+                [
+                    Paragraph(title, heading_style),
+                    Spacer(1, 1 * mm),
+                    Paragraph(guidance, body_style),
+                    Spacer(1, 2 * mm),
+                ]
+            )
+        return [*pages, PageBreak()]
     for title, guidance in SUBJECT_GUIDANCE[subject]:
         pages.extend(
             [

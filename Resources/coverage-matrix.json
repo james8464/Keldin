@@ -279,7 +279,7 @@
         {
           "id": "1",
           "title": "Paper 1",
-          "detail": "Business 1",
+          "detail": "Business 1 · 7132 · Exams through 2027",
           "status": "visually-calibrated",
           "checks": {
             "blueprint": true,
@@ -316,7 +316,7 @@
         {
           "id": "2",
           "title": "Paper 2",
-          "detail": "Business 2",
+          "detail": "Business 2 · 7132 · Exams through 2027",
           "status": "visually-calibrated",
           "checks": {
             "blueprint": true,
@@ -353,7 +353,7 @@
         {
           "id": "3",
           "title": "Paper 3",
-          "detail": "Business 3",
+          "detail": "Business 3 · 7132 · Exams through 2027",
           "status": "visually-calibrated",
           "checks": {
             "blueprint": true,

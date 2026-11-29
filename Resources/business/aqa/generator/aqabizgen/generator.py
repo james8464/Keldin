@@ -11,7 +11,7 @@ from aqabizgen.syllabus import Syllabus, Topic
 from Backend.Core.business_scheme_content import (
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
-    BUSINESS_SCHEME_PAGINATION,
+    BUSINESS_SCHEME_POLICIES,
 )
 from Backend.Core.exam_blueprints import (
     GeneratedOption,
@@ -132,7 +132,8 @@ def build_paper(
     rule: PaperRule, syllabus: Syllabus, seed: int | None = None
 ) -> GeneratedPaper:
     run_seed = seed if seed is not None else secrets.randbits(64)
-    scheme_date = generation_date().isoformat() if rule.id == "paper_2" else None
+    scheme_policy = BUSINESS_SCHEME_POLICIES.get(rule.id)
+    scheme_date = generation_date().isoformat() if scheme_policy else None
     rng = random.Random(run_seed)
     topics = [topic for topic in syllabus.topics if topic.id in rule.allowed_topic_ids]
     rng.shuffle(topics)
@@ -184,10 +185,8 @@ def build_paper(
                         values,
                         rng,
                     )
-                if rule.id == "paper_2":
-                    question.authoring_context[BUSINESS_SCHEME_MARKER] = (
-                        BUSINESS_SCHEME_PAGINATION
-                    )
+                if scheme_policy:
+                    question.authoring_context[BUSINESS_SCHEME_MARKER] = scheme_policy
                     question.authoring_context[BUSINESS_SCHEME_DATE] = scheme_date
                 questions.append(question)
             stimulus_count = _stimulus_count(rule.id, section_rule.id)
