@@ -299,6 +299,28 @@ def test_legacy_ollama_keeps_transport_and_does_not_require_counts(monkeypatch):
     assert calls[0][1] == {"attempts": 2}
 
 
+def test_historical_french_client_keeps_fixed_context_with_an_8k_model(monkeypatch):
+    from Backend.Core.france import provider
+
+    def transport(url, data, headers, **kwargs):
+        payload = json.loads(data)
+        assert payload["options"]["num_ctx"] == 16384
+        assert "truncate" not in payload and "shift" not in payload
+        return io.BytesIO(
+            json.dumps(reply(prompt_eval_count=None, eval_count=None)).encode()
+        )
+
+    monkeypatch.setattr(provider, "ollama_request", transport)
+    monkeypatch.setattr(
+        provider, "response_policy", lambda _: ({"type": "object"}, 200)
+    )
+    client = provider.FrenchOllamaClient(
+        model="fixture", base_url="http://localhost:11434", seed=77
+    )
+    client._ollama_context_limits[client.model] = 8192
+    assert client.generate_json("Texte complet.") == {"answer": "ready"}
+
+
 def test_scoped_urllib_timeout_is_forwarded_without_network(monkeypatch):
     seen = []
     monkeypatch.setattr(

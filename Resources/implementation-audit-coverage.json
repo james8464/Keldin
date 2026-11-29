@@ -1274,10 +1274,10 @@
       "path": "Backend/Core/france/provider.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Internal reviewer read all 383 lines through EOF and selectively traced schema validation, transport and historical runtime selection. Static review only; no live-model or V36 qualification claim.",
-      "source_sha256": "6e5dc1dce636cdba831b976510174a47fd0ff9e517b7a0862e75db3c35a1a8b6",
-      "review_evidence": "docs/quality/diagnostics-provider-capability-audit-2026-11-02.md",
-      "review_evidence_sha256": "3f4db0363f8b3f455ea18a1c941ff4470a3c7489145656ea8523abe7f855b0ec"
+      "reason": "Prior complete source review plus independently reviewed one-argument change preserving the V32 context window. No new live French qualification claim.",
+      "source_sha256": "6d507a1351df38a007df8789a5a9e601b8612b734b9a4eaa6b913a6b53a9150c",
+      "review_evidence": "docs/quality/ollama-declared-context-review.md",
+      "review_evidence_sha256": "26aaa08e654851d1ac554dcb0d70986aefb0d2ee54505693d79c474e5c131d31"
     },
     {
       "path": "Backend/Core/france/question_review.py",
@@ -4629,6 +4629,12 @@
     },
     {
       "path": "docs/quality/ocr-question-chrome-2026-09-28.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/ollama-declared-context-review.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."

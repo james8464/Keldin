@@ -98,6 +98,7 @@ class FrenchOllamaClient(HostedLLMClient):
                     output_budget=budget,
                     seed=seed,
                     request_function=ollama_request,
+                    respect_model_context=False,
                     strict_json=prompt.startswith(
                         (
                             "Sélectionne la partie ",

@@ -61,6 +61,26 @@ def _is_local_endpoint(base_url: str) -> bool:
         return False
 
 
+def declared_local_context(base_url: str, metadata: object) -> int:
+    """Respect a bounded model preset without changing the server default."""
+    if not _is_local_endpoint(base_url) or not isinstance(metadata, dict):
+        return PAPER_OLLAMA_CONTEXT_TOKENS
+    parameters = metadata.get("parameters")
+    if not isinstance(parameters, str):
+        return PAPER_OLLAMA_CONTEXT_TOKENS
+    declarations = [
+        line.split()
+        for line in parameters.splitlines()
+        if re.match(r"^\s*num_ctx(?:\s|$)", line)
+    ]
+    if len(declarations) != 1 or len(declarations[0]) != 2:
+        return PAPER_OLLAMA_CONTEXT_TOKENS
+    value = declarations[0][1]
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", value):
+        return PAPER_OLLAMA_CONTEXT_TOKENS
+    return min(int(value), PAPER_OLLAMA_CONTEXT_TOKENS)
+
+
 def require_local_ollama_capacity(
     base_url: str, model: str, context_tokens: int = PAPER_OLLAMA_CONTEXT_TOKENS
 ) -> None:

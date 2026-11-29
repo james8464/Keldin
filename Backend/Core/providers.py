@@ -31,6 +31,7 @@ from Backend.Core.mlx_setup import ensure_mlx_memory_capacity, resolve_local_mlx
 from Backend.Core.model_review import CANONICAL_COGNITIVE_OPERATIONS
 from Backend.Core.ollama_admission import (
     PAPER_OLLAMA_CONTEXT_TOKENS,
+    declared_local_context,
     require_local_ollama_capacity,
     require_local_ollama_route,
 )
@@ -77,6 +78,7 @@ class HostedLLMClient:
         self._apple_batcher_lock = threading.Lock()
         self._ollama_policy_lock = threading.Lock()
         self._ollama_policies: dict[str, dict[str, Any] | ValueError] = {}
+        self._ollama_context_limits: dict[str, int] = {}
         self._apple_batcher: (
             CoalescingRunner[tuple[str, dict] | tuple[str, dict, int], str] | None
         ) = None
@@ -263,7 +265,12 @@ class HostedLLMClient:
                         timeout_seconds=5,
                         **({"direct_ollama": True} if request_function is None else {}),
                     ) as response:
-                        envelope = _read_json_response(response)
+                        envelope = _read_json_response(
+                            response, reject_duplicate_fields=True
+                        )
+                except _AmbiguousResponseEnvelope:
+                    # Losing a cloud marker would make an ambiguous alias look local.
+                    raise
                 except (RuntimeError, OSError) as error:
                     interruption = _transport_interruption(error)
                     if interruption is error:
@@ -271,6 +278,9 @@ class HostedLLMClient:
                     if interruption is not None:
                         raise interruption from error
                 require_local_ollama_route(self.base_url, self.model, envelope)
+                self._ollama_context_limits[self.model] = declared_local_context(
+                    self.base_url, envelope
+                )
                 try:
                     self._ollama_policies[self.model] = structured_thinking_policy(
                         envelope
@@ -300,6 +310,7 @@ class HostedLLMClient:
         strict_json: bool = False,
         temperature: float | None = None,
         french_nsi: bool = False,
+        respect_model_context: bool = True,
     ) -> dict[str, object]:
         schema = _ollama_json_schema(prompt) if schema is None else schema
         budget = (
@@ -311,8 +322,34 @@ class HostedLLMClient:
             raise ValueError(
                 f"French NSI output budget must be from 1 to {PAPER_OLLAMA_CONTEXT_TOKENS}."
             )
-        require_local_ollama_capacity(self.base_url, self.model)
+        require_local_ollama_route(self.base_url, self.model)
+        use_model_context = respect_model_context and not french_nsi
+        if not use_model_context:
+            require_local_ollama_capacity(self.base_url, self.model)
         thinking_policy = self._ollama_thinking_policy(request_function)
+        context = (
+            PAPER_OLLAMA_CONTEXT_TOKENS
+            if not use_model_context
+            else self._ollama_context_limits.get(
+                self.model, PAPER_OLLAMA_CONTEXT_TOKENS
+            )
+        )
+        reduced_context = context < PAPER_OLLAMA_CONTEXT_TOKENS
+        checked_context = french_nsi or reduced_context
+        if reduced_context and (type(budget) is not int or not 1 <= budget < context):
+            raise GenerationEvidenceError(
+                "The full output allowance cannot fit in this Ollama model's context. No request was sent.",
+                details={
+                    "kind": "context_capacity",
+                    "provider": "ollama",
+                    "context_window": context,
+                    "output_budget": budget,
+                },
+            )
+        if reduced_context:
+            require_local_ollama_capacity(self.base_url, self.model, context)
+        elif use_model_context:
+            require_local_ollama_capacity(self.base_url, self.model)
         payload = json.dumps(
             {
                 "model": self.model,
@@ -320,13 +357,13 @@ class HostedLLMClient:
                 "stream": False,
                 "think": thinking_policy["requested"],
                 "format": schema,
-                **({"truncate": False, "shift": False} if french_nsi else {}),
+                **({"truncate": False, "shift": False} if checked_context else {}),
                 "options": {
                     "temperature": _ollama_temperature(prompt)
                     if temperature is None
                     else temperature,
                     "top_p": 0.9,
-                    "num_ctx": PAPER_OLLAMA_CONTEXT_TOKENS,
+                    "num_ctx": context,
                     "num_predict": budget,
                     "repeat_last_n": 256,
                     "repeat_penalty": 1.0 if french_nsi else 1.15,
@@ -346,18 +383,20 @@ class HostedLLMClient:
                 ),
                 **(
                     {"direct_ollama": True}
-                    if french_nsi and request_function is None
+                    if checked_context and request_function is None
                     else {}
                 ),
             )
             with request as response:
-                raw = _read_json_response(response)
+                raw = _read_json_response(
+                    response, reject_duplicate_fields=checked_context
+                )
         except RuntimeError as error:
             from urllib.error import HTTPError
 
             cause = error.__cause__
             if (
-                french_nsi
+                checked_context
                 and isinstance(cause, HTTPError)
                 and cause.code in {400, 413}
                 and any(
@@ -370,12 +409,14 @@ class HostedLLMClient:
                 )
             ):
                 raise GenerationEvidenceError(
-                    "Le contexte du modèle ne peut pas contenir cet exercice sans omission.",
+                    "Le contexte du modèle ne peut pas contenir cet exercice sans omission."
+                    if french_nsi
+                    else "This Ollama context cannot hold the complete request without truncation.",
                     details={
                         "kind": "context_capacity",
                         "provider": "ollama",
                         "http_status": cause.code,
-                        "context_window": PAPER_OLLAMA_CONTEXT_TOKENS,
+                        "context_window": context,
                         "output_budget": budget,
                         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
                     },
@@ -403,7 +444,7 @@ class HostedLLMClient:
             diagnostic["raw_response_sha256"] = hashlib.sha256(
                 response_text.encode("utf-8")
             ).hexdigest()
-        if french_nsi:
+        if checked_context:
             input_count, output_count = (
                 raw_dict.get("prompt_eval_count"),
                 raw_dict.get("eval_count"),
@@ -411,7 +452,7 @@ class HostedLLMClient:
             diagnostic.update(
                 input_tokens=input_count,
                 output_budget=budget,
-                context_window=PAPER_OLLAMA_CONTEXT_TOKENS,
+                context_window=context,
                 truncate=False,
                 shift=False,
             )
@@ -420,20 +461,24 @@ class HostedLLMClient:
                 or input_count < 1
                 or type(output_count) is not int
                 or output_count < 0
-                or input_count + budget > PAPER_OLLAMA_CONTEXT_TOKENS
-                or input_count + output_count > PAPER_OLLAMA_CONTEXT_TOKENS
+                or (reduced_context and output_count == 0)
+                or input_count + budget > context
+                or input_count + output_count > context
                 or output_count > budget
             ):
                 diagnostic["kind"] = "context_capacity"
                 raise GenerationEvidenceError(
-                    "Capacité du contexte non vérifiée ou insuffisante pour cet exercice. Aucun brouillon accepté.",
+                    "Capacité du contexte non vérifiée ou insuffisante pour cet exercice. Aucun brouillon accepté."
+                    if french_nsi
+                    else "Ollama did not verify enough context for the full request. No result was accepted.",
                     details=diagnostic,
                 )
-            emit_progress(
-                f"Contexte du modèle : {input_count} jetons d'entrée, "
-                f"{output_count} de sortie, limite {PAPER_OLLAMA_CONTEXT_TOKENS}.",
-                stage="provider_context",
-            )
+            if french_nsi:
+                emit_progress(
+                    f"Contexte du modèle : {input_count} jetons d'entrée, "
+                    f"{output_count} de sortie, limite {context}.",
+                    stage="provider_context",
+                )
         if raw_dict.get("done") is not True or raw_dict.get("done_reason") not in {
             None,
             "stop",
@@ -1200,11 +1245,15 @@ def _finite_json_float(value: str) -> float:
     return parsed
 
 
+class _DuplicateJSONField(ValueError):
+    pass
+
+
 def _unique_json_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     value: dict[str, Any] = {}
     for key, child in pairs:
         if key in value:
-            raise ValueError(f"Model returned duplicate JSON field: {key}")
+            raise _DuplicateJSONField(f"Model returned duplicate JSON field: {key}")
         value[key] = child
     return value
 
@@ -1935,13 +1984,26 @@ def _transport_interruption(error: BaseException) -> InterruptedError | None:
     return None
 
 
-def _read_json_response(response: Any) -> object:
+class _AmbiguousResponseEnvelope(RuntimeError):
+    pass
+
+
+def _read_json_response(
+    response: Any, *, reject_duplicate_fields: bool = False
+) -> object:
     payload = response.read(2_097_153)
     if len(payload) > 2_097_152:
         raise RuntimeError("Provider response exceeded the 2 MB limit.")
     try:
-        return json.loads(payload.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        return json.loads(
+            payload.decode("utf-8"),
+            object_pairs_hook=_unique_json_fields if reject_duplicate_fields else None,
+        )
+    except _DuplicateJSONField as error:
+        raise _AmbiguousResponseEnvelope(
+            "Provider returned an invalid JSON response envelope."
+        ) from error
+    except ValueError as error:
         raise RuntimeError(
             "Provider returned an invalid JSON response envelope."
         ) from error
