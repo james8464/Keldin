@@ -8,7 +8,7 @@ import unicodedata
 import pymupdf
 import pytest
 from cspapergen.generator import build_paper1_blueprint, build_paper2_blueprint
-from cspapergen.render_pdf import render_mark_scheme
+from cspapergen.render_pdf import render_mark_scheme, render_question_paper
 from cspapergen.syllabus import load_syllabus
 
 from Backend.Core.open_credit import printed_credit_points
@@ -88,6 +88,67 @@ def test_recursive_call_credit_names_the_exact_arguments(seed, tmp_path):
         assert call in point
     scheme = rendered_text(blueprint, tmp_path / "recursion-scheme.pdf")
     assert all(normalise(point) in scheme for point in part.marking.points)
+
+
+def test_fsm_one_mark_checks_the_self_loop_without_printing_the_answer(tmp_path):
+    blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = blueprint.questions[5]
+    part = question.parts[3]
+    assert part.marks == 1
+    assert part.marking.assessment_objectives == {"AO1": 1}
+    candidate = tmp_path / "fsm-subject.pdf"
+    render_question_paper(blueprint, candidate)
+    with pymupdf.open(candidate) as doc:
+        page = next(page for page in doc if "S1 (accept)" in page.get_text())
+        visible = normalise(page.get_text())
+        assert "State what a self-loop does in a state-transition diagram." in visible
+        assert "double circle" not in visible
+        assert not any(normalise(point) in visible for point in part.marking.points)
+    scheme = rendered_text(blueprint, tmp_path / "fsm-scheme.pdf")
+    assert "Consumes the labelled input without changing the current state;" in scheme
+
+
+def test_fsm_loops_are_connected_to_the_state_and_have_arrowheads(tmp_path):
+    import math
+
+    blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    candidate = tmp_path / "fsm-loops.pdf"
+    render_question_paper(blueprint, candidate)
+    with pymupdf.open(candidate) as doc:
+        page = next(page for page in doc if "S1 (accept)" in page.get_text())
+        drawings = page.get_drawings()
+        commands = [item for path in drawings for item in path["items"]]
+        centers = [
+            (path["rect"].tl + path["rect"].br) / 2
+            for path in drawings
+            if path["rect"].width == pytest.approx(44)
+            and path["rect"].height == pytest.approx(44)
+            and all(item[0] == "c" for item in path["items"])
+        ]
+        loops = [
+            item
+            for item in commands
+            if item[0] == "c"
+            and item[1].y == pytest.approx(item[4].y)
+            and item[2].y < item[1].y - 30
+            and item[3].y < item[4].y - 30
+        ]
+        assert len(loops) == 2
+        for _, start, _left, _right, end in loops:
+            assert math.dist((start.x, start.y), (end.x, end.y)) == pytest.approx(28)
+            assert any(
+                start.distance_to(center) == pytest.approx(22, abs=0.01)
+                and end.distance_to(center) == pytest.approx(22, abs=0.01)
+                for center in centers
+            )
+            heads = [
+                item
+                for item in commands
+                if item[0] == "l"
+                and item[1].distance_to(end) < 0.01
+                and item[1].distance_to(item[2]) == pytest.approx(8, abs=0.01)
+            ]
+            assert len(heads) == 2
 
 
 @pytest.mark.parametrize("paper", ["1", "2"])

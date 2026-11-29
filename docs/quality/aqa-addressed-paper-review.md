@@ -61,3 +61,19 @@ review, and accepts an empty scenario only when the prompt gives the complete
 task. In the next 4K checkpoint continuation, both corrected items passed
 editorial review and the run advanced to reference-demand checks. Passing item
 review does not establish full-paper qualification.
+
+## Paper 1 state-transition diagram
+
+Inspection of the saved seed 270248 paper confirmed a visible cue in Q6.4:
+the table labelled the double-ringed state as accepting, then the question
+asked what the double circle means. Some other saved review flags mistook
+matching private credit for a visible answer; this defect was confirmed
+separately on the printed candidate page.
+
+Q6.4 now asks what a self-loop does, for the same one AO1 mark. The scheme
+credits consuming the labelled input without changing state. The two loop
+arcs now meet the state boundaries and have arrowheads. The acceptance
+label, input labels, graph and marking totals are unchanged. Reading state
+diagrams remains within [AQA specification section 4.4.2.1](https://www.aqa.org.uk/subjects/computer-science/a-level/computer-science-7517/specification/subject-content/theory-of-computation).
+Source preview and PDF geometry checks cover the changed pages; they do not
+qualify a live paper.

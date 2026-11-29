@@ -1198,14 +1198,28 @@ def _draw_fsm_stimulus(
         pdf.setFont(FONT_BOLD, 9)
         pdf.drawCentredString(cx, cy - 3, label)
 
-    for label, cx in (("1", states["S1"][0]), ("1", states["S2"][0])):
-        pdf.arc(cx - 23, state_y + 8, cx + 23, state_y + 48, 10, 160)
-        pdf.setFont(FONT, 8)
-        pdf.drawCentredString(cx, state_y + 51, label)
+    for state in ("S1", "S2"):
+        _draw_fsm_self_loop(pdf, *states[state], "1")
     pdf.setFont(FONT, 8)
     pdf.drawCentredString(x + 195, state_y - 34, "Figure 6")
 
     return _draw_table(pdf, stimulus, x, state_y - 50)
+
+
+def _draw_fsm_self_loop(pdf: canvas.Canvas, cx: float, cy: float, label: str) -> None:
+    width = 14
+    edge_y = cy + math.sqrt(22**2 - width**2)
+    control_y = cy + 54
+    end_x = cx + width
+    right_control = cx + 43
+    pdf.bezier(
+        cx - width, edge_y, cx - 43, control_y, right_control, control_y, end_x, edge_y
+    )
+    _draw_arrowhead(
+        pdf, end_x, edge_y, math.atan2(edge_y - control_y, end_x - right_control)
+    )
+    pdf.setFont(FONT, 8)
+    pdf.drawCentredString(cx, cy + 51, label)
 
 
 def _draw_arrow(
@@ -1217,17 +1231,17 @@ def _draw_arrow(
     label: str = "",
 ) -> None:
     pdf.line(x1, y1, x2, y2)
-    angle = math.atan2(y2 - y1, x2 - x1)
-    for offset in (-0.5, 0.5):
-        pdf.line(
-            x2,
-            y2,
-            x2 - 8 * math.cos(angle + offset),
-            y2 - 8 * math.sin(angle + offset),
-        )
+    _draw_arrowhead(pdf, x2, y2, math.atan2(y2 - y1, x2 - x1))
     if label:
         pdf.setFont(FONT, 8)
         pdf.drawCentredString((x1 + x2) / 2, (y1 + y2) / 2 + 8, label)
+
+
+def _draw_arrowhead(pdf: canvas.Canvas, x: float, y: float, angle: float) -> None:
+    for offset in (-0.5, 0.5):
+        pdf.line(
+            x, y, x - 8 * math.cos(angle + offset), y - 8 * math.sin(angle + offset)
+        )
 
 
 def _draw_code_box(pdf: canvas.Canvas, code: str, x: float, y: float) -> float:
