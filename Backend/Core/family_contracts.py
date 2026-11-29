@@ -88,6 +88,9 @@ class FamilyAdapter[Syllabus, Rule, Assessment, Context]:
     ) = None
     output_order: tuple[str, ...] = ()
     staged_paper_review: Callable[[Rule], bool | BoundedStagedReview] | None = None
+    check_whole_paper_finding: (
+        Callable[[Assessment, Rule, PaperFinding], None] | None
+    ) = None
     repair_whole_paper_item: (
         Callable[
             [

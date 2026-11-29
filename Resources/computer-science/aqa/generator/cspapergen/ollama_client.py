@@ -319,6 +319,34 @@ def improve_questions_with_ollama(
         return blueprint.model_copy(update={"questions": improved})
 
 
+def _paper_review_question_index(paper: PaperBlueprint, item_id: str) -> int:
+    match = re.fullmatch(r"questions\.(\d+)", multipart_review_owner(item_id))
+    if match is None or int(match[1]) >= len(paper.questions):
+        raise ValueError(
+            f"whole-paper review could not locate the AQA question at {item_id}"
+        )
+    return int(match[1])
+
+
+def check_aqa_cs_paper_finding(
+    original: PaperBlueprint, paper: str, finding: PaperFinding
+) -> None:
+    if paper != "1":
+        return
+    index = _paper_review_question_index(original, finding.target_id)
+    question = original.questions[index]
+    if _uses_review_only_generation(question):
+        raise GenerationEvidenceError(
+            f"The final review flagged fixed AQA question {question.number:02d}. "
+            "No paper was published. Check the review details or start a new run with another model.",
+            details={
+                "kind": "locked_paper_review_finding",
+                "item_id": finding.target_id,
+                "finding": finding.model_dump(mode="json"),
+            },
+        )
+
+
 def repair_aqa_cs_question(
     original: PaperBlueprint,
     assessment: PaperBlueprint,
@@ -329,12 +357,7 @@ def repair_aqa_cs_question(
     item_id: str,
     findings: tuple[PaperFinding, ...],
 ) -> PaperBlueprint:
-    match = re.fullmatch(r"questions\.(\d+)", multipart_review_owner(item_id))
-    if match is None or int(match[1]) >= len(original.questions):
-        raise ValueError(
-            f"whole-paper review could not locate the AQA question at {item_id}"
-        )
-    index = int(match[1])
+    index = _paper_review_question_index(original, item_id)
     question = original.questions[index]
     if _uses_review_only_generation(question):
         raise ValueError(

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from cspapergen import ollama_client as subject
-from cspapergen.generator import build_paper2_blueprint
+from cspapergen.generator import build_paper1_blueprint, build_paper2_blueprint
 from cspapergen.syllabus import load_syllabus
 from cspapergen.validation import validate_blueprint
 from jsonschema import Draft202012Validator
@@ -21,11 +21,31 @@ from Backend.Core.assessment_checkpoints import (
 )
 from Backend.Core.computer_science_authoring import reviewed_question_metadata
 from Backend.Core.events import GenerationUpdate
+from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.model_review import ReviewResult
 from Backend.Core.whole_paper_review import PaperFinding
 
 COMMON = "Explain the technical and legal considerations relevant to the organisation."
 STEM = "An organisation is planning changes to its services."
+
+
+def test_paper1_locked_review_finding_retains_evidence_for_the_user():
+    blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    part = blueprint.questions[4].parts[0]
+    finding = PaperFinding(
+        kind="credit_mismatch",
+        target_id="1@questions.4.parts.0",
+        peer_id="1@questions.4.parts.0",
+        target_quote=part.prompt,
+        peer_quote=part.marking.points[0],
+        reason="Reviewer reported a mismatch.",
+    )
+    with pytest.raises(
+        GenerationEvidenceError, match="fixed AQA question 05"
+    ) as caught:
+        subject.check_aqa_cs_paper_finding(blueprint, "1", finding)
+    assert caught.value.details["finding"] == finding.model_dump(mode="json")
+    subject.check_aqa_cs_paper_finding(blueprint, "2", finding)
 
 
 def test_whole_paper_repair_rechecks_only_the_flagged_aqa_question(monkeypatch):

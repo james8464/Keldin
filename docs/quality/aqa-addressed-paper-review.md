@@ -95,3 +95,18 @@ the evidence planner used 16 requests instead of 29 (112,087 instead of
 New publications require a receipt bound to the printed-credit policy.
 Earlier receipts remain readable against their original projection and
 cannot certify a new publication. Paper 2 and topic-bank policies are unchanged.
+
+## Stop when a fixed item cannot be repaired
+
+The reduced-packet trial passed all 39 part checks. The saved final-review
+windows still flagged Q5.1 and Q6.6. For Q5.1 the reviewer described the
+two correct recursive arguments as a direct match while classifying them as
+a mismatch. The paper did not pass and no files were published.
+
+When a validated within-item finding targets a fixed Paper 1 question,
+Keldin now stops before requesting the remaining windows. It saves the cited
+finding privately and leaves the paper unpublished, rather than trying to
+rewrite a source-owned question. Repairable items and cross-item findings
+continue through their existing review path. Replay of the retained result
+reached the same refusal after two saved windows with no new model request.
+This improves failure handling; it does not qualify the model or the paper.

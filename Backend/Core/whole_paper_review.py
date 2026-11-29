@@ -638,6 +638,7 @@ def _findings(
     reference_evidence: bool,
     staged_evidence: bool | BoundedStagedReview,
     window_checkpoint: AssessmentCheckpointStore | None,
+    check_finding: Callable[[PaperFinding], None] | None,
 ) -> tuple[PaperFinding, ...]:
     unique: dict[tuple[str, ...], PaperFinding] = {}
     items_by_id = {item.id: item for item in items}
@@ -728,6 +729,10 @@ def _findings(
     for presented, window_findings in scan():
         for finding in window_findings:
             validate_finding_evidence(finding, presented)
+            # Within-item findings cannot be superseded by a later cross-item
+            # comparison. Let a family refuse a locked task without more calls.
+            if check_finding is not None and finding.kind in _SAME_ITEM_EVIDENCE:
+                check_finding(finding)
             identity = (
                 finding.kind,
                 finding.target_id,
@@ -913,6 +918,7 @@ def review_and_repair_paper(
     reference_evidence: bool = False,
     staged_evidence: bool | BoundedStagedReview = False,
     window_checkpoint: AssessmentCheckpointStore | None = None,
+    check_finding: Callable[[PaperFinding], None] | None = None,
 ) -> ReviewedPaper:
     """Review bounded item windows; allow at most one targeted repair round."""
     if reference_evidence and staged_evidence:
@@ -940,6 +946,7 @@ def review_and_repair_paper(
         reference_evidence=reference_evidence,
         staged_evidence=staged_evidence,
         window_checkpoint=window_checkpoint,
+        check_finding=check_finding,
     ):
         by_target[owners[finding.target_id]].append(finding)
     if not by_target:
@@ -973,6 +980,7 @@ def review_and_repair_paper(
         reference_evidence=reference_evidence,
         staged_evidence=staged_evidence,
         window_checkpoint=window_checkpoint,
+        check_finding=check_finding,
     ):
         raise PaperRepairRejected("paper still has findings after targeted repair")
     return ReviewedPaper(repaired, tuple(key for key in by_id if key in repaired_ids))

@@ -1595,7 +1595,7 @@
       "reason": "Carries forward the reviewed baseline with compact review packets for identical and stem-replacement candidates. Both retain all fields and strict editorial review; no paper-level acceptance.",
       "source_sha256": "f3d3a24e0f9e05d0da2387f2a1e87c51c3543de264cbb6d3c6827ab724201771",
       "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
-      "review_evidence_sha256": "b70f9f38dc5ebd1befe4b801a3568a61e1a166d86d4fb0531007418bdc7d6175"
+      "review_evidence_sha256": "a604a03adf8e18030687e0abb81d3ed0639d8ab7ccd45f26688daf761f9bec03"
     },
     {
       "path": "Backend/Core/numeric_integrity.py",
@@ -2300,7 +2300,7 @@
       "reason": "Carries forward the reviewed generator baseline with scoped Q1 hashing, Q4 timing and Q6.4 self-loop task and marking deltas. Preview and saved-item validation checked; no complete paper qualification.",
       "source_sha256": "5d38d1112cc2a0740c1908c350a0b623638cc3251f52db794d449f1c3d2389c8",
       "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
-      "review_evidence_sha256": "b70f9f38dc5ebd1befe4b801a3568a61e1a166d86d4fb0531007418bdc7d6175"
+      "review_evidence_sha256": "a604a03adf8e18030687e0abb81d3ed0639d8ab7ccd45f26688daf761f9bec03"
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/models.py",
