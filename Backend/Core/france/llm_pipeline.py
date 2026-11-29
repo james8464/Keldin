@@ -1441,6 +1441,13 @@ def _author(
                 wire_schema=request.schema,
             )
             _require_distinct_questions(exercise)
+            for question in exercise.questions:
+                prompt = " ".join(question.prompt.casefold().split())
+                answer = " ".join(question.answer.casefold().split())
+                if prompt == answer:
+                    raise ContentContractError(
+                        f"Le corrigé de la question {question.id} répète l’énoncé sans répondre"
+                    )
         except (
             ContentContractError,
             SchemaValidationError,
