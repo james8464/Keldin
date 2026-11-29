@@ -42,8 +42,8 @@ lists wider subjects that are not finished; the app shows only families marked
 | DeepSeek | Hosted | French NSI only; your API key and explicit consent. |
 | Apple Intelligence | On-device | Live paper generation is temporarily unavailable because the system model did not pass the current paper checks. Layout previews need no model. |
 
-API keys are stored in Keychain. Nothing leaves the Mac until you consent to a
-hosted request.
+The macOS app asks for consent before sending paper content to a hosted
+provider. See [Privacy](#privacy) for what each provider receives.
 
 ## Requirements
 
@@ -261,4 +261,48 @@ Run `graphify query "<question>"` before broad source inspection, and
 
 ## Privacy
 
-Ollama generation runs locally. Hosted providers are optional and require explicit consent before prompts leave the Mac. API keys are stored in Keychain. Generated PDFs are written to the selected output folder.
+### On your Mac
+
+You don't need a Keldin account. The app writes PDFs to the folder you choose
+and keeps settings, job history and data needed to resume generation on your
+Mac. It stores hosted API keys in macOS Keychain.
+
+Layout previews don't need a model. With locally installed Ollama models, MLX
+models or Apple's on-device model, Keldin doesn't send paper prompts to a hosted
+AI provider. Downloading local models or following external help links connects
+to the services that provide them.
+
+### Hosted AI
+
+You can use your own API key with an optional hosted provider. After you agree
+to that provider's disclosure, a generation request can send prompts, relevant
+reference excerpts and draft questions or answers to that provider for
+generation and review. Keldin sends the selected provider's API key to its
+service for authentication. The provider handles usage and billing under your
+account.
+
+- OpenAI (`api.openai.com`): Keldin requests `store: false`. OpenAI's
+  [API data controls](https://developers.openai.com/api/docs/guides/your-data)
+  explain what this setting changes and when abuse-monitoring logs may be
+  retained.
+- Anthropic (`api.anthropic.com`): Anthropic's
+  [commercial API retention policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)
+  explains its standard 30-day deletion window for API inputs and outputs and
+  the exceptions.
+- DeepSeek (`api.deepseek.com`): Available only in builds with experimental
+  French NSI generation. See the
+  [Open Platform terms](https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html)
+  and [privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html).
+
+### Withdraw consent or remove data
+
+Cancel any running generation, then open **Settings > Privacy > Hosted AI
+consent** and choose **Withdraw Consent** beside the provider. This stops new
+generation with that provider until you give consent again. It doesn't remove
+your API key or delete data the provider has already received. Use the
+provider's account or privacy controls to manage that copy.
+
+Keldin keeps recent jobs up to the limit in Settings. You can remove a job from
+History and delete its exported PDFs separately in Finder. For help, use the
+[Keldin support page](https://github.com/james8464/Keldin/issues). That page is
+public; don't post an API key, a private paper or personal details.
