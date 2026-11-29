@@ -186,7 +186,7 @@ private struct AISettingsTab: View {
                     get: { presentation.providerSelection(active: application.aiProvider) },
                     set: { application.selectAIProvider($0, presentation: presentation) }
                 )) {
-                    ForEach(AIProvider.allCases) { provider in
+                    ForEach(AIProvider.allCases.filter { $0 != .deepSeek }) { provider in
                         Text(InterfaceText.localizedResource(LocalizedStringResource(stringLiteral: provider.title), locale: locale)).tag(provider)
                     }
                 }
@@ -381,7 +381,7 @@ private struct AISettingsTab: View {
                     get: { application.settingsStore.parallelLocalReviews },
                     set: { application.setParallelLocalReviews($0) }
                 ))
-                Text("For supported UK papers, generate and review two independent question groups at once. Requires Ollama configured for two parallel requests and uses more memory. French NSI drafts run one step at a time.")
+                Text("For supported UK papers, generate and review two independent question groups at once. Requires Ollama configured for two parallel requests and uses more memory.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -447,24 +447,7 @@ private struct AISettingsTab: View {
             }
 
         case .deepSeek:
-            Section("DeepSeek") {
-                Picker("Model", selection: $application.deepSeekModel) {
-                    Text("DeepSeek Flash").tag("deepseek-flash")
-                    Text("DeepSeek V4 Pro").tag("deepseek-v4-pro")
-                }
-                HostedModelCandidatesView(provider: .deepSeek, model: $application.deepSeekModel)
-                SecureField("API key", text: $application.deepSeekAPIKey)
-                Text("Your key is stored in Keychain.")
-                    .foregroundStyle(.secondary)
-                Group {
-                    if application.distributionMode.canGenerateFrenchNSI {
-                        Text("DeepSeek is available for French NSI drafts only. Paper quality remains unverified. API requests use your paid credits.")
-                    } else {
-                        Text("DeepSeek generation is unavailable in this build while French NSI is under review.")
-                    }
-                }
-                .foregroundStyle(.secondary)
-            }
+            EmptyView()
 
         case .apple:
             Section("Local models (MLX)") {
@@ -477,7 +460,7 @@ private struct AISettingsTab: View {
                     get: { application.settingsStore.parallelMLXGeneration },
                     set: { application.setParallelMLXGeneration($0) }
                 ))
-                Text("For supported UK papers, run up to two MLX tasks together with one model. Uses more memory; unsupported models run one task at a time. French NSI drafts run one step at a time.")
+                Text("For supported UK papers, run up to two MLX tasks together with one model. Uses more memory; unsupported models run one task at a time.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -508,8 +491,6 @@ private struct AISettingsTab: View {
                     }.foregroundStyle(.primary)
                 }
                 Text("Requires a compatible Mac, enabled Apple Intelligence and macOS 26.4 or later.")
-                    .foregroundStyle(.secondary)
-                Text("Complete French NSI papers require another provider.")
                     .foregroundStyle(.secondary)
                 Text("Availability depends on this Mac and System Settings. Paper quality has not been verified. Requests that exceed the system model's context stop without omitting content or switching providers.")
                     .font(.caption)

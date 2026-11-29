@@ -1,7 +1,7 @@
 # Keldin
 
 Native macOS app and Python backend for unofficial A-level practice papers,
-with a French NSI extension in development.
+with links to official UK admissions test preparation resources.
 
 The app, build targets, backend helper, bundle identifier and new storage paths
 use Keldin. Earlier settings and local files are imported without replacing newer
@@ -39,7 +39,6 @@ lists wider subjects that are not finished; the app shows only families marked
 | Local models (MLX) | Local | Uses prepared local weights on Apple Silicon. |
 | OpenAI | Hosted | Your API key and explicit consent. |
 | Anthropic | Hosted | Your API key and explicit consent. |
-| DeepSeek | Hosted | French NSI only; your API key and explicit consent. |
 | Apple Intelligence | On-device | Live paper generation is temporarily unavailable because the system model did not pass the current paper checks. Layout previews need no model. |
 
 The macOS app asks for consent before sending paper content to a hosted
@@ -59,25 +58,11 @@ which has its last exams in 2027. Keldin does not yet support
 [specification 7138](https://www.aqa.org.uk/subjects/business/a-level/business-7138),
 which has its first A-level exams in 2028.
 
-## French NSI prototype
+## Archived French NSI research
 
-An isolated French Terminale NSI written-practice workflow is under development.
-See [architecture and usage](docs/french-baccalaureat.md),
-[engineering audit and paper comparison](docs/quality/keldin-engineering-and-french-audit-2026-10-26.md).
-The past competition activity is archived in the [Occitanie project record](docs/occitanie-project.md).
-It is no longer included in the app. Existing PDFs remain available in Documents.
-The public V36 route creates model-authored drafts with the provider and model
-selected in Settings: Ollama, local MLX, OpenAI, Anthropic or DeepSeek. Hosted
-providers require consent and your own API credits. Apple Intelligence's
-on-device model is unavailable for complete French NSI papers; choose another
-provider. Historical finite-family generation and replay paths are separate from
-this public workflow. Model reviews and automated checks do not certify
-printed answers, originality, difficulty or completion time. Independent teacher
-review and learner timing/mark calibration remain unfinished. The
-[corpus audit](docs/quality/french-nsi-corpus-rights-audit-2026-10-11.md)
-reconciles the registered sources but does not establish permission to redistribute them.
-The model recommendations and live qualification matrix below concern UK routes,
-not a validated recommendation for French NSI.
+French NSI generation is not available in the app. Existing PDFs remain in
+Documents. The [research notes](docs/french-baccalaureat.md) and
+[Occitanie project record](docs/occitanie-project.md) remain in the repository.
 
 ## Release status
 
@@ -293,10 +278,6 @@ account.
   [commercial API retention policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)
   explains its standard 30-day deletion window for API inputs and outputs and
   the exceptions.
-- DeepSeek (`api.deepseek.com`): Available only in builds with experimental
-  French NSI generation. See the
-  [Open Platform terms](https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html)
-  and [privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html).
 
 ### Withdraw consent or remove data
 

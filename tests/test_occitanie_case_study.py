@@ -148,12 +148,17 @@ def test_activity_is_not_registered_in_the_mac_backend_or_workspace():
     assert "generate-occitanie-case-study" not in build_parser().format_help()
     root = Path(__file__).resolve().parents[1]
     view = root / "macOS/Keldin/Features/Generation/FrenchAssessmentWorkspace.swift"
-    assert "Occitanie" not in view.read_text(encoding="utf-8")
+    assert not view.exists()
     script = (root / "macOS/scripts/build_backend.sh").read_text(encoding="utf-8")
-    assert "--exclude-module Backend.Core.france.occitanie_case_study" in script
-    assert "! -name occitanie_case_study.py" in script
+    assert (
+        'PYINSTALLER_ARGS+=(--exclude-module "Backend.Core.france.${module%.py}")'
+        in script
+    )
+    assert "__init__.py|generation_budget.py|network.py" in script
     assert '--add-data "$ROOT_DIR/Resources/france:Resources/france"' not in script
-    assert '--add-data "$ROOT_DIR/Resources/france/nsi:Resources/france/nsi"' in script
+    assert (
+        '--add-data "$ROOT_DIR/Resources/france/nsi:Resources/france/nsi"' not in script
+    )
 
 
 def test_existing_activity_is_not_overwritten(tmp_path):

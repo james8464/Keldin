@@ -176,6 +176,24 @@ def test_bundle_check_loads_every_advertised_generator() -> None:
     assert status["french_prompt_version"] == VERSION
 
 
+def test_packaged_bridge_only_exposes_release_commands(monkeypatch, capsys) -> None:
+    import sys
+
+    from Backend.Core import cli
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    parser = cli.build_parser()
+    for command in (
+        "generate-assessment",
+        "prepare-french-references",
+        "review-french-assessment",
+    ):
+        with pytest.raises(SystemExit, match="2"):
+            parser.parse_args([command])
+        assert f"invalid choice: '{command}'" in capsys.readouterr().err
+    assert parser.parse_args(["bundle-check"]).command == "bundle-check"
+
+
 def test_bundle_check_rejects_unavailable_declared_subject_engine(
     monkeypatch, capsys
 ) -> None:

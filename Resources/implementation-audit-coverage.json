@@ -6007,20 +6007,11 @@
     {
       "path": "macOS/Keldin/Features/Documents/JobHistoryView.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Existing source-bound complete baseline plus entire reviewed delta for production files; new tests read in full. Bounded scope and release limits are in the linked evidence.",
-      "source_sha256": "91da341b8f50414b873f1e3f39e34d94fe95afc64f53580ac1af146c9fcecade",
-      "review_evidence": "docs/quality/generation-failure-history-review.md",
-      "review_evidence_sha256": "32ed19810dedb46a67f49217135746afdde3af8f8151efa9ce4f79e2563e4d6d"
-    },
-    {
-      "path": "macOS/Keldin/Features/Generation/CustomAssessmentPreview.swift",
-      "classification": "maintained-source",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
-      "path": "macOS/Keldin/Features/Generation/FrenchAssessmentWorkspace.swift",
+      "path": "macOS/Keldin/Features/Generation/CustomAssessmentPreview.swift",
       "classification": "maintained-source",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
@@ -6430,11 +6421,8 @@
     {
       "path": "macOS/Tests/GenerationNavigationInteractiveTests.swift",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Baseline review retained; revised expanded-row fixture reviewed and measured in a native Debug run. Previously saved PDFs remain visible without exposing staged output.",
-      "source_sha256": "36864af36ac1adf51ab2d5f4492958d955814ba2fb781e1f0e9cead12bb5e9aa",
-      "review_evidence": "docs/quality/native-progress-reserved-space-review.md",
-      "review_evidence_sha256": "4c9709e8195ad5b6cd82a33388691d282a529df4ae7b87d87b5a57d0e18232cc"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Tests/HistoryDeletionTests.swift",

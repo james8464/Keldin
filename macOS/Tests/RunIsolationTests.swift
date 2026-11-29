@@ -2763,10 +2763,12 @@ final class RunIsolationTests: XCTestCase {
         defaults.set(false, forKey: AppStorageKey.notificationsEnabled)
         let history = historyDirectory ?? FileManager.default.temporaryDirectory.appendingPathComponent("KeldinRunIsolation-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: history) }
-        return ApplicationCoordinator(
+        let app = ApplicationCoordinator(
             defaults: defaults, secrets: secrets, historyDirectory: history, backend: backend,
             outputFolderBookmark: outputFolderBookmark, localPaperMemoryMonitor: localPaperMemoryMonitor
         )
+        app.enablesArchivedFrenchTestFixtures = true
+        return app
     }
 
     private func temporaryHistoryURL() throws -> URL {

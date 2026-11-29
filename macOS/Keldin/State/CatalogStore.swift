@@ -132,7 +132,6 @@ final class CatalogStore {
         case .benchmark: value = "benchmark"
         case .documents: value = "documents"
         case .history: value = "history"
-        case .frenchBaccalaureat: value = "france:nsi"
         case .customAssessmentPreview: return
         case .admissionsTests: value = "admissions-tests"
         case nil: value = ""
@@ -148,7 +147,6 @@ final class CatalogStore {
         case "benchmark": return .benchmark
         case "documents": return .documents
         case "history": return .history
-        case "france:nsi": return .frenchBaccalaureat
         case "admissions-tests": return .admissionsTests
         case let value? where value.hasPrefix("board:"):
             let id = String(value.dropFirst("board:".count))

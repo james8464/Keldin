@@ -108,12 +108,6 @@ private struct CatalogSidebarSections: View {
                 }
             }
 
-            Section("France") {
-                NavigationLink(value: SidebarItem.frenchBaccalaureat) {
-                    Label("Baccalauréat · NSI", systemImage: "graduationcap")
-                }
-            }
-
             Section("A-level subjects") {
                 let subjects = store.filteredSubjects
                 if subjects.isEmpty, !store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

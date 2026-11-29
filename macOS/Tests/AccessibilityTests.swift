@@ -44,33 +44,6 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertEqual(WorkspaceLayoutPolicy.mode(for: 1_200).qualityReviewWidth, 560)
     }
 
-    func testFrenchTeacherFormKeepsReadableLineLengthWithoutClippingSmallWindows() {
-        XCTAssertEqual(FrenchWorkspaceLayoutPolicy.contentWidth(for: 600), 568)
-        XCTAssertEqual(FrenchWorkspaceLayoutPolicy.contentWidth(for: 900), 720)
-        XCTAssertEqual(FrenchWorkspaceLayoutPolicy.contentWidth(for: 1_440), 720)
-    }
-
-    func testFrenchDraftPresentsReferenceRecoveryOnlyWhenNeeded() {
-        let missing = FrenchWorkspacePresentation(hasReferences: false, isRunning: false)
-        XCTAssertFalse(missing.canGenerate)
-        XCTAssertTrue(missing.showsPrepareReferences)
-        XCTAssertEqual(missing.blocker, "Prepare French references first.")
-
-        let ready = FrenchWorkspacePresentation(hasReferences: true, isRunning: false)
-        XCTAssertTrue(ready.canGenerate)
-        XCTAssertFalse(ready.showsPrepareReferences)
-        XCTAssertNil(ready.blocker)
-    }
-
-    func testFrenchDraftBlocksConcurrentRunsWithoutModelState() {
-        let running = FrenchWorkspacePresentation(hasReferences: true, isRunning: true)
-        XCTAssertFalse(running.canGenerate)
-        XCTAssertNil(running.blocker)
-
-        let missing = FrenchWorkspacePresentation(hasReferences: false, isRunning: true)
-        XCTAssertFalse(missing.canGenerate)
-    }
-
     func testEveryProviderAndHelpTopicHasSpokenTextAndSymbol() {
         for provider in AIProvider.allCases {
             XCTAssertFalse(provider.title.isEmpty)

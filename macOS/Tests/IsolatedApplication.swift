@@ -13,7 +13,7 @@ extension XCTestCase {
     @MainActor
     func isolatedApplication(
         defaults suppliedDefaults: UserDefaults? = nil, backend: any BackendRunning = BackendClient(),
-        distributionMode: DistributionMode = .current
+        distributionMode: DistributionMode = .current, enablesArchivedFrenchFixtures: Bool = true
     ) -> ApplicationCoordinator {
         let suite = "KeldinTests.\(UUID().uuidString)"
         let defaults = suppliedDefaults ?? isolatedDefaults()
@@ -24,13 +24,15 @@ extension XCTestCase {
                 try FileManager.default.removeItem(at: history)
             }
         }
-        return ApplicationCoordinator(
+        let application = ApplicationCoordinator(
             defaults: defaults,
             secrets: IsolatedSecrets(),
             historyDirectory: history,
             backend: backend,
             distributionMode: distributionMode
         )
+        application.enablesArchivedFrenchTestFixtures = enablesArchivedFrenchFixtures
+        return application
     }
 }
 
@@ -38,6 +40,7 @@ extension ApplicationCoordinator {
     /// Legacy isolation fixtures need an available model now that French drafts use an LLM.
     @MainActor
     func generateFrenchFixture(largePrint: Bool) {
+        enablesArchivedFrenchTestFixtures = true
         if aiProvider == .ollama {
             ollamaState = OllamaState(installed: true, running: true, message: "Ready")
         }

@@ -131,7 +131,6 @@ PYINSTALLER_ARGS=(
   --paths "$ROOT_DIR"
   --hidden-import fitz
   --hidden-import keldin_edexcel.cli
-  --exclude-module Backend.Core.france.occitanie_case_study
   --collect-data pymupdf
   --collect-all mlx
   --collect-all mlx_lm
@@ -149,15 +148,18 @@ PYINSTALLER_ARGS=(
   --add-data "$ROOT_DIR/Resources/reference-demand-profiles.json:Resources"
   --add-data "$ROOT_DIR/Resources/level-of-response-policies.json:Resources"
   --add-data "$ROOT_DIR/Resources/board-profiles:Resources/board-profiles"
-  --add-data "$ROOT_DIR/Resources/france/nsi:Resources/france/nsi"
   --add-data "$ROOT_DIR/Backend/Core/fonts:Backend/Core/fonts"
 )
 
-# Printed solutions inspect the tested algorithms; catalogue identities hash
-# their source modules. Keep those sources, without caches or local evidence.
-while IFS= read -r -d '' french_source; do
-  PYINSTALLER_ARGS+=(--add-data "$french_source:Backend/Core/france")
-done < <(find "$ROOT_DIR/Backend/Core/france" -maxdepth 1 -type f -name '*.py' ! -name occitanie_case_study.py -print0 | sort -z)
+# UK generation still uses the shared request budget and Ollama transport.
+# Keep the archived exam implementation out of the frozen helper.
+for source in "$ROOT_DIR"/Backend/Core/france/*.py; do
+  module="${source##*/}"
+  case "$module" in
+    __init__.py|generation_budget.py|network.py) continue ;;
+  esac
+  PYINSTALLER_ARGS+=(--exclude-module "Backend.Core.france.${module%.py}")
+done
 
 while IFS= read -r python_path; do
   PYINSTALLER_ARGS+=(--paths "$ROOT_DIR/Resources/$python_path")

@@ -443,7 +443,6 @@ enum CatalogLoadError: LocalizedError {
 
 enum SidebarItem: Hashable {
     case board(String)
-    case frenchBaccalaureat
     case customAssessmentPreview
     case admissionsTests
     case benchmark

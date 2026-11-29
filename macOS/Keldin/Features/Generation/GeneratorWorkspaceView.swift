@@ -522,11 +522,6 @@ private struct GenerationSettingsSection: View {
                     set: { application.selectAIProvider($0) }
                 )
             ) {
-                if application.aiProvider == .deepSeek {
-                    Label("DeepSeek (French NSI only)", systemImage: AIProvider.deepSeek.systemImage)
-                        .tag(AIProvider.deepSeek)
-                        .selectionDisabled(true)
-                }
                 ForEach(board.supportedProviders) { provider in
                     Label(provider.title, systemImage: provider.systemImage)
                         .tag(provider)

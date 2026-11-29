@@ -86,7 +86,7 @@ struct HelpSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             NavigationSplitView {
-                List(HelpTopic.allCases, selection: $application.helpTopic) { topic in
+                List(HelpTopic.allCases.filter { $0 != .frenchBaccalaureat }, selection: $application.helpTopic) { topic in
                     Label {
                         Text(InterfaceText.localizedResource(topic.titleResource, locale: locale))
                     } icon: {
@@ -149,13 +149,7 @@ private struct HelpTopicPage: View {
                 case .creatingAPaper:
                     creatingAPaper
                 case .frenchBaccalaureat:
-                    if application.distributionMode.canGenerateFrenchNSI {
-                        frenchBaccalaureat
-                    } else {
-                        Text("French NSI generation is coming soon.")
-                        Text("We’re still checking the questions, corrections and printable papers. Saved papers remain available in Documents.")
-                            .foregroundStyle(.secondary)
-                    }
+                    gettingStarted
                 case .checkingQuality:
                     checkingQuality
                 case .privacy:
@@ -313,47 +307,6 @@ private struct HelpTopicPage: View {
         }
     }
 
-    private var frenchBaccalaureat: some View {
-        Group {
-            Text("The selected AI model writes a new draft from French references. Answers and difficulty still need review.")
-                .foregroundStyle(.secondary)
-            Text("The French route creates original Terminale NSI written practice for the 2027 rules. It is separate from the UK exam-board generators and does not include the practical component.")
-                .foregroundStyle(.secondary)
-
-            HelpSteps(
-                rows: [
-                    ("Prepare references", "Approve the one-time download from registered French Ministry sources. Holdout material is excluded from generation."),
-                    ("Create a draft", "The app builds three independent exercises, 18 technical points and a distinct indicative two-point language component."),
-                    ("Inspect the bundle", "Read the subject, proposed correction and validation record. Check every structured table, graph, answer and allocation."),
-                    ("Work through the paper", "Check the syllabus content, reasoning steps, calculations and proposed marks against official papers. Automated checks do not establish equal difficulty."),
-                    ("Keep the limits visible", "Difficulty and completion time are uncalibrated. An optional teacher-review record can be attached to the exact artifact hashes; the app does not invent one."),
-                ]
-            )
-
-            HelpCallout(
-                title: "Unreviewed and non-official",
-                message: "Automated authoring, solving and verification do not constitute Ministry, examiner or teacher approval. Regenerating or editing any artifact invalidates its recorded review.",
-                systemImage: "person.badge.shield.checkmark"
-            )
-
-            HelpSection(
-                title: "Local data and deletion",
-                rows: [
-                    "French source PDFs and their search index stay in Application Support until you delete them from the French workspace.",
-                    "French drafts use the provider and model selected in Settings. Local providers run on this Mac; hosted providers require consent and an API key.",
-                    "Generated bundles contain questions, corrections, provenance and validation evidence, but no student accounts or submitted answers.",
-                ]
-            )
-
-            HStack {
-                Link("Official 2027 NSI definition", destination: URL(string: "https://www.education.gouv.fr/bo/2026/Special4/MENE2622643N")!)
-                    .foregroundStyle(Color("ForegroundAccent"))
-                Link("Official language rubric", destination: URL(string: "https://www.education.gouv.fr/sites/default/files/document/annexe-attendus-et-observables-redactionnels-520693.pdf")!)
-                    .foregroundStyle(Color("ForegroundAccent"))
-            }
-        }
-    }
-
     private var privacy: some View {
         Group {
             HelpSection(
@@ -366,7 +319,7 @@ private struct HelpTopicPage: View {
             HelpSection(
                 title: "Hosted AI",
                 rows: [
-                    "OpenAI, Anthropic and DeepSeek receive generation prompts and draft content when selected. DeepSeek is available for French NSI drafts only; its disclosure includes public French reference excerpts.",
+                    "OpenAI and Anthropic receive generation prompts and draft content when selected.",
                     "API keys are stored in Keychain. Hosted generation remains blocked until you accept the disclosure.",
                 ]
             )

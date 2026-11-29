@@ -117,7 +117,7 @@ enum DistributionMode: String {
     }
 
     var canManageOllama: Bool { self == .direct }
-    var canGenerateFrenchNSI: Bool { self == .direct }
+    var canGenerateFrenchNSI: Bool { false }
 }
 
 struct OllamaState: Equatable {

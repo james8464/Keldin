@@ -96,6 +96,19 @@ final class ApplicationCoordinator: ObservableObject {
     private(set) var pendingGenerationSeed: Int?
 
     let distributionMode: DistributionMode
+    // Existing isolation tests exercise historical jobs with controlled backends.
+    // Neither release nor debug app navigation enables the retired route.
+    #if DEBUG
+    var enablesArchivedFrenchTestFixtures = false
+    #endif
+
+    private var canRunArchivedFrenchFixture: Bool {
+        #if DEBUG
+        return enablesArchivedFrenchTestFixtures && distributionMode == .direct
+        #else
+        return false
+        #endif
+    }
 
     private let backend: any BackendRunning
     private let localPaperMemoryMonitor: any LocalPaperMemoryMonitoring
@@ -219,7 +232,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     var frenchGenerationBlockerResource: LocalizedStringResource? {
-        if !distributionMode.canGenerateFrenchNSI { return "French NSI generation is coming soon." }
+        if !canRunArchivedFrenchFixture { return "This assessment is no longer available." }
         if isImportingPreviousData { return "Previous app data is being imported." }
         if isObservingCustomPage { return "A custom page is being checked." }
         if isRunning { return "Generation is already running." }
@@ -292,7 +305,7 @@ final class ApplicationCoordinator: ObservableObject {
     func reviewHostedAIConsent(for provider: AIProvider) {
         guard !isRunning, !isImportingPreviousData, provider == aiProvider,
               provider.sendsPromptsOffDevice, !hasHostedAIConsent(for: provider),
-              provider != .deepSeek || distributionMode.canGenerateFrenchNSI else { return }
+              provider != .deepSeek || canRunArchivedFrenchFixture else { return }
         requestHostedAIConsent(for: provider, presentation: settingsPresentation)
     }
 
@@ -400,9 +413,9 @@ final class ApplicationCoordinator: ObservableObject {
         generationCoordinator = GenerationCoordinator(history: recents)
 
         let ollamaModel = settings.ollamaModel
-        aiProvider = settings.provider
+        aiProvider = settings.provider == .deepSeek ? .ollama : settings.provider
         selectedModel = ollamaModel
-        modelCoordinator.provider = settings.provider
+        modelCoordinator.provider = aiProvider
         modelToPull = ollamaModel
         openAIModel = settings.openAIModel
         anthropicModel = settings.anthropicModel
@@ -669,6 +682,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func prepareFrenchReferences() {
+        guard canRunArchivedFrenchFixture else { return }
         startFrenchOperation(
             arguments: ["prepare-french-references", "--output", frenchReferencesFolder.path],
             seed: nil,
@@ -689,7 +703,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func generateFrenchPaper(largePrint: Bool) {
-        guard distributionMode.canGenerateFrenchNSI else { return }
+        guard canRunArchivedFrenchFixture else { return }
         guard !isObservingCustomPage, !isRunning, !benchmarkCoordinator.isRunning, !isImportingPreviousData else { return }
         if aiProvider == .appleIntelligence {
             pendingFrenchLargePrint = nil
@@ -1109,28 +1123,8 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     private func applyConfiguration(_ record: GenerationJobRecord, seed: Int?) {
-        if record.configuration.assessmentID == FrenchAssessmentRequest.assessmentID {
-            guard !isRunning, record.configuration.educationSystem == "fr-national",
-                  record.configuration.documentLanguage == "fr-FR",
-                  record.configuration.provider == "application-owned" || AIProvider(backendID: record.configuration.provider) != nil else { return }
-            if let provider = AIProvider(backendID: record.configuration.provider) {
-                aiProvider = provider
-                switch provider {
-                case .ollama: selectedModel = record.configuration.model
-                case .apple: appleModel = record.configuration.model
-                case .appleIntelligence: break
-                case .openAI: openAIModel = record.configuration.model
-                case .anthropic: anthropicModel = record.configuration.model
-                case .deepSeek: deepSeekModel = record.configuration.model
-                }
-            }
-            pendingGenerationSeed = seed
-            lastQualityReport = nil
-            lastFrenchDraftQualityReport = nil
-            sidebarSelection = .frenchBaccalaureat
-            return
-        }
         guard !isRunning,
+              record.configuration.assessmentID != FrenchAssessmentRequest.assessmentID,
               let board = ExamCatalog.board(id: record.configuration.boardID),
               board.papers.contains(where: {
                   $0.id == record.configuration.paperID
