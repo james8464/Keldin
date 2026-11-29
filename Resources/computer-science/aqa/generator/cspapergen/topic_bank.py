@@ -559,20 +559,20 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         3,
                         2,
-                        "Describe partial application of a two-argument function add a b = a + b when its first argument is fixed to 7.",
+                        "Given add a b = a + b, describe which of add 7 and add 7 3 is a partial application, and what the other expression returns.",
                         [
-                            "Fixing a to 7 creates a new one-argument function.",
-                            "The remaining argument b is accepted later and the new function returns 7 + b.",
+                            "add 7 is the partial application because b is still to be supplied.",
+                            "add 7 3 supplies both arguments and returns the number 10.",
                         ],
                         "describe",
                     ),
                     _part(
                         4,
                         2,
-                        "Explain what makes a function higher-order, using map as an example.",
+                        "Explain why map is the higher-order function in map ways [2, 3], rather than ways. In this example, ways takes an integer and returns an integer.",
                         [
-                            "A higher-order function takes a function as an argument or returns one.",
-                            "map takes a supplied function and applies it to list elements.",
+                            "map takes ways itself as an argument and can apply it to each list element.",
+                            "ways is passed to map, but its own input and output are numbers, not functions.",
                         ],
                         "explain",
                     ),
