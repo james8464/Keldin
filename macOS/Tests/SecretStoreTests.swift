@@ -187,24 +187,19 @@ final class SecretStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testFrenchLiveGenerationStillRequiresConsentWhileUKPreviewIsEnabled() {
+    func testRetiredFrenchGenerationDoesNotRequestHostedConsent() {
         for provider in [AIProvider.openAI, .anthropic, .deepSeek] {
             let defaults = isolatedDefaults()
             defaults.set(provider.rawValue, forKey: AppStorageKey.aiProvider)
             defaults.set(true, forKey: AppStorageKey.dryRun)
             let backend = ControlledRunBackend()
-            let app = isolatedApplication(defaults: defaults, backend: backend)
+            let app = isolatedApplication(
+                defaults: defaults, backend: backend, enablesArchivedFrenchFixtures: false
+            )
             app.generateFrenchPaper(largePrint: false)
-            XCTAssertTrue(app.showHostedAIConsent)
+            XCTAssertFalse(app.showHostedAIConsent)
             XCTAssertFalse(app.hasHostedAIConsent)
             XCTAssertTrue(app.dryRun)
-            XCTAssertTrue(backend.requests.isEmpty)
-            app.cancelHostedAIConsent()
-            XCTAssertTrue(backend.requests.isEmpty)
-            app.setDryRun(false)
-            XCTAssertTrue(app.showHostedAIConsent)
-            app.acceptHostedAIConsent()
-            XCTAssertTrue(app.hasHostedAIConsent)
             XCTAssertFalse(app.isRunning)
             XCTAssertTrue(backend.requests.isEmpty)
         }
