@@ -228,6 +228,41 @@ def test_staged_review_repairs_and_reviews_the_same_item_again():
     assert original.context[0] not in reviewer.prompts[1]
 
 
+def test_validated_unrepairable_finding_stops_before_later_windows():
+    controller = _controller()
+    first = controller.ReviewItem(
+        "1", "State the first two calls.", "value(4), value(3)."
+    )
+    second = controller.ReviewItem("2", "Name the method.", "Linear search.")
+    reviewer = ScriptedReviewer(
+        {
+            "findings": [
+                {
+                    "kind": "credit_mismatch",
+                    "target_ref": "P1.1",
+                    "peer_ref": "K1.1",
+                    "reason": "The declared credit contradicts the source.",
+                }
+            ]
+        },
+    )
+
+    def reject(finding):
+        assert finding.target_id == finding.peer_id == "1"
+        assert finding.peer_quote == first.mark_scheme
+        raise ValueError("locked source")
+
+    with pytest.raises(ValueError, match="locked source"):
+        controller.review_and_repair_paper(
+            (first, second),
+            reviewer,
+            repair=lambda *_: pytest.fail("must not rewrite a locked question"),
+            staged_evidence=True,
+            check_finding=reject,
+        )
+    assert len(reviewer.prompts) == 1
+
+
 def test_uk_staged_review_checkpoints_only_valid_addressed_evidence(tmp_path):
     from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
     from tests.test_assessment_checkpoints import identity

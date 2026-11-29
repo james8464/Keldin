@@ -28,6 +28,7 @@ from cspapergen.generator import (
 from cspapergen.notes import DEFAULT_NOTES_SOURCE, cache_notes
 from cspapergen.ollama_client import (
     OllamaClient,
+    check_aqa_cs_paper_finding,
     improve_questions_with_ollama,
     repair_aqa_cs_question,
     review_blueprint_difficulty,
@@ -119,6 +120,7 @@ ADAPTER = FamilyAdapter(
         else paper.startswith("bank-")
     ),
     repair_whole_paper_item=repair_aqa_cs_question,
+    check_whole_paper_finding=check_aqa_cs_paper_finding,
     calibrate_difficulty=lambda blueprint, syllabus, _paper, client, progress, store: (
         review_blueprint_difficulty(
             client, blueprint, syllabus, progress, checkpoint_store=store

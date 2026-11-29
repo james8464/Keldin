@@ -1448,8 +1448,8 @@ def _align_paper1_structure(
             _paper1_part(
                 "4",
                 1,
-                "State the meaning of a double circle on a state-transition diagram.",
-                ["An accepting/final state;"],
+                "State what a self-loop does in a state-transition diagram.",
+                ["Consumes the labelled input without changing the current state;"],
                 2,
                 "AO1",
             ),

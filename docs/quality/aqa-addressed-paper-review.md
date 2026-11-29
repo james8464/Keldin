@@ -61,3 +61,52 @@ review, and accepts an empty scenario only when the prompt gives the complete
 task. In the next 4K checkpoint continuation, both corrected items passed
 editorial review and the run advanced to reference-demand checks. Passing item
 review does not establish full-paper qualification.
+
+## Paper 1 state-transition diagram
+
+Inspection of the saved seed 270248 paper confirmed a visible cue in Q6.4:
+the table labelled the double-ringed state as accepting, then the question
+asked what the double circle means. Some other saved review flags mistook
+matching private credit for a visible answer; this defect was confirmed
+separately on the printed candidate page.
+
+Q6.4 now asks what a self-loop does, for the same one AO1 mark. The scheme
+credits consuming the labelled input without changing state. The two loop
+arcs now meet the state boundaries and have arrowheads. The acceptance
+label, input labels, graph and marking totals are unchanged. Reading state
+diagrams remains within [AQA specification section 4.4.2.1](https://www.aqa.org.uk/subjects/computer-science/a-level/computer-science-7517/specification/subject-content/theory-of-computation).
+Source preview and PDF geometry checks cover the changed pages; they do not
+qualify a live paper.
+
+## Review the printed marking rows
+
+One retained Q6.8 review flag cited a zero value embedded in the private
+point record. The PDF instead shows a three-mark part with three credit lines.
+The zero was a placeholder for a line without an explicit allocation, not a
+zero-mark instruction for an examiner.
+
+The new Paper 1 review policy sends the same credit lines as the scheme,
+including explicit per-line marks, acceptance and rejection notes, and the
+assessment objective. The part's total marks remain separate. It does not
+remove or suppress model findings. For the same 39-item seed 270248 candidate,
+the evidence planner used 16 requests instead of 29 (112,087 instead of
+198,906 payload bytes). This is a planning measurement, not a live pass.
+
+New publications require a receipt bound to the printed-credit policy.
+Earlier receipts remain readable against their original projection and
+cannot certify a new publication. Paper 2 and topic-bank policies are unchanged.
+
+## Stop when a fixed item cannot be repaired
+
+The reduced-packet trial passed all 39 part checks. The saved final-review
+windows still flagged Q5.1 and Q6.6. For Q5.1 the reviewer described the
+two correct recursive arguments as a direct match while classifying them as
+a mismatch. The paper did not pass and no files were published.
+
+When a validated within-item finding targets a fixed Paper 1 question,
+Keldin now stops before requesting the remaining windows. It saves the cited
+finding privately and leaves the paper unpublished, rather than trying to
+rewrite a source-owned question. Repairable items and cross-item findings
+continue through their existing review path. Replay of the retained result
+reached the same refusal after two saved windows with no new model request.
+This improves failure handling; it does not qualify the model or the paper.
