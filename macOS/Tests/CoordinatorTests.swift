@@ -13,7 +13,7 @@ final class CoordinatorTests: XCTestCase {
         let restriction = "Apple Intelligence is temporarily unavailable for this paper. Choose another provider or use preview mode."
         let restricted = [
             ("accounting_aqa", ["1", "2"]),
-            ("business_aqa", ["1", "2"]),
+            ("business_aqa", ["1", "2", "3"]),
             ("computer_science_ocr", ["1"]),
             ("economics_aqa", ["1"]),
             ("economics_ocr", ["1"]),

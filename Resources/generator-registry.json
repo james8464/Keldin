@@ -444,6 +444,7 @@
           "id": "3",
           "title": "Paper 3",
           "detail": "Business 3",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",

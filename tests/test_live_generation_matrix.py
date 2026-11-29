@@ -115,7 +115,8 @@ def jobs():
 def test_matrix_reports_unavailable_provider_routes_without_dispatch(
     tmp_path, monkeypatch, provider, dry_run, expect_blocked
 ):
-    selected = [job for job in jobs() if job.id in {"business_aqa:2", "business_aqa:3"}]
+    by_id = {job.id: job for job in jobs()}
+    selected = [by_id["business_aqa:3"], by_id["economics_aqa:2"]]
     commands = []
 
     def simulate(command, **_kwargs):
@@ -142,20 +143,25 @@ def test_matrix_reports_unavailable_provider_routes_without_dispatch(
         dry_run=dry_run,
         resume=False,
     )
-    assert [command[command.index("--paper") + 1] for command in commands] == (
-        ["3"] if expect_blocked else ["2", "3"]
+    assert [
+        (command[command.index("--subject") + 1], command[command.index("--paper") + 1])
+        for command in commands
+    ] == (
+        [("economics_aqa", "2")]
+        if expect_blocked
+        else [("business_aqa", "3"), ("economics_aqa", "2")]
     )
     assert commands[-1][commands[-1].index("--seed") + 1] == str(
         42 + selected[-1].seed_offset
     )
     assert report["expected_jobs"] == (1 if expect_blocked else 2)
-    assert report["excluded_jobs"] == (["business_aqa:2"] if expect_blocked else [])
+    assert report["excluded_jobs"] == (["business_aqa:3"] if expect_blocked else [])
     manifest = json.loads((tmp_path / "qualification-run-manifest.json").read_text())
     assert manifest["excluded_jobs"] == report["excluded_jobs"]
     assert report["summary"]["failed"] == report["expected_jobs"]
     if expect_blocked:
-        assert "business_aqa:2" in matrix_markdown(report)
-        assert not (tmp_path / "business_aqa" / "paper-2").exists()
+        assert "business_aqa:3" in matrix_markdown(report)
+        assert not (tmp_path / "business_aqa" / "paper-3").exists()
 
 
 def file_event_stream(files: dict[str, str]) -> str:
@@ -361,7 +367,7 @@ def test_apple_system_matrix_uses_packaged_backend_and_system_model(
     def capture(jobs, **kwargs):
         captured.update(kwargs)
         assert len(jobs) == 21
-        return {"expected_jobs": 11, "summary": {"failed": 0}}
+        return {"expected_jobs": 10, "summary": {"failed": 0}}
 
     monkeypatch.setattr("tools.live_generation_matrix.run_matrix", capture)
     executable = apple_system_fixture(tmp_path)
@@ -414,14 +420,14 @@ def test_all_excluded_matrix_returns_failure_without_claiming_pass(
                 "--backend-executable",
                 str(executable),
                 "--only",
-                "business_aqa:2",
+                "business_aqa:3",
             ]
         )
         == 1
     )
     report = json.loads((output / "matrix-report.json").read_text())
     assert report["expected_jobs"] == 0
-    assert report["excluded_jobs"] == ["business_aqa:2"]
+    assert report["excluded_jobs"] == ["business_aqa:3"]
     assert report["results"] == []
 
 
