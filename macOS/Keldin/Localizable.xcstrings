@@ -2849,22 +2849,22 @@
         }
       }
     },
-    "For supported UK papers, generate and review two independent question groups at once. Requires Ollama configured for two parallel requests and uses more memory. French NSI drafts run one step at a time." : {
+    "For supported UK papers, generate and review two independent question groups at once. Requires Ollama configured for two parallel requests and uses more memory." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour les sujets britanniques compatibles, génère et vérifie deux groupes de questions indépendants à la fois. Ollama doit autoriser deux requêtes en parallèle, ce qui utilise davantage de mémoire. Les brouillons de NSI française sont générés une étape à la fois."
+            "value" : "Pour les sujets britanniques compatibles, génère et vérifie deux groupes de questions indépendants à la fois. Ollama doit autoriser deux requêtes en parallèle, ce qui utilise davantage de mémoire."
           }
         }
       }
     },
-    "For supported UK papers, run up to two MLX tasks together with one model. Uses more memory; unsupported models run one task at a time. French NSI drafts run one step at a time." : {
+    "For supported UK papers, run up to two MLX tasks together with one model. Uses more memory; unsupported models run one task at a time." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour les sujets britanniques compatibles, exécute jusqu’à deux tâches MLX avec un seul modèle. Cette option utilise plus de mémoire ; les modèles non compatibles traitent une tâche à la fois. Les brouillons de NSI française sont générés une étape à la fois."
+            "value" : "Pour les sujets britanniques compatibles, exécute jusqu’à deux tâches MLX avec un seul modèle. Cette option utilise plus de mémoire ; les modèles non compatibles traitent une tâche à la fois."
           }
         }
       }
@@ -4928,12 +4928,12 @@
         }
       }
     },
-    "OpenAI, Anthropic and DeepSeek receive generation prompts and draft content when selected. DeepSeek is available for French NSI drafts only; its disclosure includes public French reference excerpts." : {
+    "OpenAI and Anthropic receive generation prompts and draft content when selected." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI, Anthropic et DeepSeek reçoivent les consignes et les brouillons lorsque vous les sélectionnez. DeepSeek est disponible uniquement pour les brouillons de NSI française ; son information de confidentialité inclut les extraits des références françaises publiques."
+            "value" : "OpenAI et Anthropic reçoivent les consignes et les brouillons lorsque vous les sélectionnez."
           }
         }
       }

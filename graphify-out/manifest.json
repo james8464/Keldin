@@ -2985,8 +2985,8 @@
     "semantic_hash": ""
   },
   "tests/test_app_branding.py": {
-    "mtime": 1795925605.7878106,
-    "ast_hash": "eb34db58f2e05e6cda7f43910e6a1cf6",
+    "mtime": 1795991874.4480734,
+    "ast_hash": "3f58b002bb4b623c3a7162747ee28eb7",
     "semantic_hash": ""
   },
   "docs/quality/french-nsi-v30-live-comparison-2026-10-24.md": {
@@ -3160,8 +3160,8 @@
     "semantic_hash": ""
   },
   "tests/test_french_ui_provenance.py": {
-    "mtime": 1795925605.8141356,
-    "ast_hash": "e595d0ccccb994ead2593568e93a6903",
+    "mtime": 1795991874.4474401,
+    "ast_hash": "7a1f31ba202bf59210a813a164aab87d",
     "semantic_hash": ""
   },
   "tests/test_french_whole_case_benchmark.py": {
@@ -3870,7 +3870,7 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1795991200.647358,
+    "mtime": 1795991620.2563035,
     "ast_hash": "0a799e68c511b8fdcb30a47c0eaff40c",
     "semantic_hash": ""
   },
