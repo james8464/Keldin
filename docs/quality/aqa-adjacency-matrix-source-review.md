@@ -28,3 +28,12 @@ without a model call. Tests compare all 36 rendered cells with source-derived
 values and reject a stale key after a graph change, invalid adjacency data,
 missing slots and a second top-level assignment. This proves the matrix task,
 not the rest of Paper 1.
+
+The follow-up continuation passed the matrix calculation but refused the
+difficulty request: 3,534 input tokens plus 640 reserved output tokens exceeded
+the verified 4,096-token context. The matrix review packet now sends all 36
+ordered answers once. It omits only the identical JSON answer and the slot
+list reconstructed from those keys, and rejects contradictory evidence instead
+of compressing it. The canonical solution and review requirements are unchanged.
+The retained Q3.3 then passed the production 4K difficulty check in a scoped
+live probe. That probe did not generate or qualify a paper.

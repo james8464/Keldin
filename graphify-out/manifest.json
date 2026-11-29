@@ -670,8 +670,8 @@
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/cspapergen/ollama_client.py": {
-    "mtime": 1795935032.9160903,
-    "ast_hash": "d36725c5ffc1c570a67f30ab3b84b586",
+    "mtime": 1795935500.3226488,
+    "ast_hash": "fbf63306bff17a412b4103f8d079bf05",
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/cspapergen/paper1_assets.py": {
@@ -5330,8 +5330,8 @@
     "semantic_hash": ""
   },
   "tests/test_cs_matrix_scheme.py": {
-    "mtime": 1795935157.3205962,
-    "ast_hash": "b71d2cbfe7519725310a108274e450b1",
+    "mtime": 1795935500.3225374,
+    "ast_hash": "cc1d3d7415e6f915483c1ce074f81caf",
     "semantic_hash": ""
   },
   "tests/test_cs_scheme_session.py": {
@@ -6475,8 +6475,8 @@
     "semantic_hash": ""
   },
   "docs/quality/aqa-adjacency-matrix-source-review.md": {
-    "mtime": 1795935228.021713,
-    "ast_hash": "870e94ab4746bec1c951304ea2c07918",
+    "mtime": 1795935556.5394127,
+    "ast_hash": "c2031539b5e4b3467b3dd275cbc5a4e4",
     "semantic_hash": ""
   },
   "docs/quality/aqa-topic-bank-answer-flow-review.md": {
