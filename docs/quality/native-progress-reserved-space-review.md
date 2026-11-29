@@ -31,3 +31,15 @@ release tests, signatures and installed-app checks are separate gates.
 Evidence in the isolated worktree: `tmp/nov5-split-progress-red.log`,
 `tmp/nov5-split-progress-green.log`, `tmp/nov5-progress-layout-scoped.log`,
 and the retained optional operator logs. No live model or user document was used.
+
+## 29 November: expanded rows with transactional publication
+
+The opt-in test first failed because it expected a staged PDF to appear before
+publication. The revised fixture supplies two previously saved PDFs and stages
+a third. It verifies the exact saved URLs both before and after measurement.
+The native Debug rerun passed: at 80% progress, the expanded second row began
+at y=198 and the progress bar ended at y=109 in window coordinates. The staged
+PDF stayed out of the list. No real model or user document was used.
+
+Revised test SHA-256: `36864af36ac1adf51ab2d5f4492958d955814ba2fb781e1f0e9cead12bb5e9aa`.
+Native test log: `/tmp/keldin-recent-fixture-verified.BcsNxK1Q/test.log`.

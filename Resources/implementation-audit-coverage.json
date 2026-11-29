@@ -6431,10 +6431,10 @@
       "path": "macOS/Tests/GenerationNavigationInteractiveTests.swift",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Complete baseline EOF review retained; every added native geometry fixture and isolation line reviewed. Ordinary RED/GREEN measured; locked-Mac operator timeout is not a manual pass.",
-      "source_sha256": "4101a1aadf96f4a85a16c3c882425585fd02df72f84e4ad447e23d9de67b1392",
+      "reason": "Baseline review retained; revised expanded-row fixture reviewed and measured in a native Debug run. Previously saved PDFs remain visible without exposing staged output.",
+      "source_sha256": "36864af36ac1adf51ab2d5f4492958d955814ba2fb781e1f0e9cead12bb5e9aa",
       "review_evidence": "docs/quality/native-progress-reserved-space-review.md",
-      "review_evidence_sha256": "6d256e8e1617c26a4209f458c2c21f8089e991e3141ad8ff0a55e6180a6373b2"
+      "review_evidence_sha256": "4c9709e8195ad5b6cd82a33388691d282a529df4ae7b87d87b5a57d0e18232cc"
     },
     {
       "path": "macOS/Tests/HistoryDeletionTests.swift",
