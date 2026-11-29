@@ -6,7 +6,7 @@
     "documentation": 354,
     "durable-derived-configuration": 1,
     "durable-derived-metadata": 15,
-    "runtime-resource": 155,
+    "runtime-resource": 156,
     "runtime-source": 323,
     "test": 425,
     "test-configuration": 2,
@@ -14,6 +14,6 @@
   },
   "forbidden": [],
   "schema_version": 1,
-  "tracked_files": 1358,
+  "tracked_files": 1359,
   "unclassified": []
 }

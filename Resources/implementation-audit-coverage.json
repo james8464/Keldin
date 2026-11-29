@@ -3140,6 +3140,12 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Resources/france/nsi/research-frameworks.json",
+      "classification": "configuration-or-runtime-data",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Resources/france/nsi/source-register.json",
       "classification": "configuration-or-runtime-data",
       "status": "pending",

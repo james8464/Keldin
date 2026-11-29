@@ -20,6 +20,9 @@ from Backend.Core.paths import REPO_ROOT
 from Backend.Core.subject_plugins import validate_subject_plugin
 
 REGISTRY_PATH = REPO_ROOT / "Resources" / "generator-registry.json"
+RESEARCH_FRAMEWORKS_PATH = (
+    REPO_ROOT / "Resources" / "france" / "nsi" / "research-frameworks.json"
+)
 KNOWN_PROVIDERS = frozenset(
     {"ollama", "openai", "anthropic", "apple", "apple_intelligence"}
 )
@@ -130,7 +133,7 @@ def generator_subjects() -> tuple[str, ...]:
 def assessment_framework(identifier: str):
     from Backend.Core.education_context import NSI_2027
 
-    payload = read_json(REGISTRY_PATH)
+    payload = read_json(RESEARCH_FRAMEWORKS_PATH)
     frameworks = payload.get("assessment_frameworks", [])
     matches = [item for item in frameworks if item.get("id") == identifier]
     if payload.get("schema_version") != 5 or len(matches) != 1:

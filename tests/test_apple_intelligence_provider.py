@@ -533,9 +533,9 @@ def test_full_french_pipeline_and_registry_do_not_claim_system_model_support(
     monkeypatch,
 ):
     from Backend.Core.france import llm_pipeline
-    from Backend.Core.paths import REPO_ROOT
+    from Backend.Core.generator_registry import RESEARCH_FRAMEWORKS_PATH
 
-    registry = json.loads((REPO_ROOT / "Resources/generator-registry.json").read_text())
+    registry = json.loads(RESEARCH_FRAMEWORKS_PATH.read_text())
     assert (
         service.PROVIDER
         not in registry["assessment_frameworks"][0]["supported_providers"]

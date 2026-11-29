@@ -235,8 +235,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/generator_registry.py": {
-    "mtime": 1795925605.6262298,
-    "ast_hash": "2bb1b5dbfbcd08b4b2704f1962b060e0",
+    "mtime": 1795991998.1692715,
+    "ast_hash": "a22a84076c41ab3e68fa7a89abc40c7e",
     "semantic_hash": ""
   },
   "Backend/Core/independent_solver.py": {
@@ -1180,8 +1180,8 @@
     "semantic_hash": ""
   },
   "Resources/generator-registry.json": {
-    "mtime": 1795949581.0985634,
-    "ast_hash": "5a6caad47931a4bd55a2003783d4f2b5",
+    "mtime": 1795991997.8830664,
+    "ast_hash": "5e4cbbb6bdc256ece00f70c53609772a",
     "semantic_hash": ""
   },
   "Resources/layout-master-runtime.json": {
@@ -1235,8 +1235,8 @@
     "semantic_hash": "9089fa356046b0e497da7729dfba8605"
   },
   "Resources/repository-inventory.json": {
-    "mtime": 1795991080.0597372,
-    "ast_hash": "3ceaaf5c5c9945f8c4da2d8ed9f16815",
+    "mtime": 1795992015.23,
+    "ast_hash": "c55d6b712300661f9110bd94a504f121",
     "semantic_hash": ""
   },
   "bridge.py": {
@@ -1470,8 +1470,8 @@
     "semantic_hash": ""
   },
   "tests/test_french_framework.py": {
-    "mtime": 1795925605.805271,
-    "ast_hash": "b2ce57a2e50e2daa5635d67548d0788f",
+    "mtime": 1795991998.169018,
+    "ast_hash": "a1d18bccba1ccf7fd660e693efdcec73",
     "semantic_hash": ""
   },
   "tests/test_french_provider.py": {
@@ -3870,7 +3870,7 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1795991620.2563035,
+    "mtime": 1795991954.1882384,
     "ast_hash": "0a799e68c511b8fdcb30a47c0eaff40c",
     "semantic_hash": ""
   },
@@ -5010,8 +5010,8 @@
     "semantic_hash": ""
   },
   "tests/test_apple_intelligence_provider.py": {
-    "mtime": 1795925605.7882361,
-    "ast_hash": "4d4e4669af44e04e4491457d52fb648c",
+    "mtime": 1795991997.8849502,
+    "ast_hash": "6db8d97a3e717ddd2b5902efbf8e4486",
     "semantic_hash": ""
   },
   "tests/test_solver_reasoning_budget.py": {
@@ -6537,6 +6537,11 @@
   "docs/quality/aqa-economics-context-scheme-and-diagram-review.md": {
     "mtime": 1795968053.361045,
     "ast_hash": "001338a1e7df3a8557d5945333ebfef0",
+    "semantic_hash": ""
+  },
+  "Resources/france/nsi/research-frameworks.json": {
+    "mtime": 1795991997.8804455,
+    "ast_hash": "a384a1f14b2d393762d88a502e1cabf4",
     "semantic_hash": ""
   }
 }
