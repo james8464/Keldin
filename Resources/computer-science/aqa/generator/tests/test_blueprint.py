@@ -25,6 +25,7 @@ from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     identity_for_blueprint,
 )
+from Backend.Core.computer_science_authoring import authoring_route
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.subjects.computer_science import truth_table
 from tests.support.solver_responses import complete_solver_response
@@ -37,6 +38,46 @@ def test_blueprint_is_deterministic_for_seed():
     second = build_paper2_blueprint(syllabus, seed=123)
 
     assert first.model_dump() == second.model_dump()
+
+
+def test_paper1_decomposition_rejects_a_stem_that_gives_away_the_answer():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[1]
+    leaked = question.model_copy(
+        update={
+            "stem": "A student breaks a task into smaller, more specific steps. "
+            + question.parts[0].prompt
+        }
+    )
+    assert not question.stem
+    with pytest.raises(ValueError, match="immutable source-coupled question"):
+        _validate_ai_question(question, leaked)
+    _validate_ai_question(question, question)
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+    assert question.total_marks == 2
+
+
+def test_paper1_timing_locks_runner_names_and_aligns_equal_means():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[3]
+    renamed = question.model_copy(
+        update={
+            "stem": "SortA and SortB sort the same input. SortA is O(n log n) "
+            "and SortB is O(n²)."
+        }
+    )
+    with pytest.raises(ValueError, match="immutable source-coupled question"):
+        _validate_ai_question(question, renamed)
+    _validate_ai_question(question, question)
+    task = question.parts[0]
+    assert "run_X(data) runs algorithm X" in task.prompt
+    assert "run_Y(data) runs algorithm Y" in task.prompt
+    assert "report a tie if the means are equal" in task.prompt
+    assert any(
+        "report a tie if the means are equal" in point for point in task.marking.points
+    )
+    assert "high-resolution" not in " ".join(task.marking.points)
+    assert question.total_marks == 13 and paper.total_marks == 100
 
 
 def test_four_mark_boolean_tasks_have_equivalent_explicit_working():

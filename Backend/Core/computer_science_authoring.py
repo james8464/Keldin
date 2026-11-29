@@ -43,6 +43,8 @@ AQA_CS_VISIBLE_SOURCE_POLICY = "aqa-cs-visible-source-v2-whole-table"
 def authoring_route(question: dict[str, Any]) -> str:
     if question.get("stimulus") is not None or question.get("style_id") in {
         "adapt_program",
+        "complexity",
+        "decomposition",
         "extend_program",
     }:
         return "reviewed-fixed"

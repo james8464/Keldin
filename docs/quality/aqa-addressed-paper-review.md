@@ -37,3 +37,19 @@ question and mark-scheme pages were rendered and inspected.
 The file-level ledger carries forward the existing reviewed baselines with
 the current compact-review and hashing deltas. This is a scoped code review,
 not a fresh whole-file audit or complete live-paper qualification.
+
+## Paper 1 definition and timing tasks
+
+The subsequent 4K source trial and checkpoint continuation reviewed all 12
+questions but stopped on memory pressure before the reference checks finished.
+It published no paper. Its private preview showed Q2 giving away part of the
+definition before asking for it. Q4 used different names for the algorithms in
+its scenario and programming instructions.
+
+Q2 now keeps its source definition task without an explanatory stem. Q4 keeps
+the X/Y scenario and states which supplied function runs each algorithm. The
+task and marking agree on equal mean times, and the scheme requires only the
+monotonic timer described in the question. Other authoring routes are unchanged.
+The current validators reject those two saved items and retain the other ten
+under their existing evidence. This is checkpoint revalidation, not a live
+paper pass or a check that the named helpers are executable.

@@ -1345,18 +1345,24 @@ def _align_paper1_structure(
             _paper1_part(
                 "1",
                 12,
-                "Write a program that compares two implementations for a supplied input size n. The functions run_X(data), run_Y(data), make_data(n) and timer() are available; timer() returns a monotonic time in seconds. Execute five comparable trials of each implementation, using fresh copies of the same data. Calculate each mean elapsed time and output the faster implementation and both means. Use a programming language or unambiguous executable pseudocode.",
+                "Write a program to compare algorithms X and Y for a supplied input size n. "
+                "The function run_X(data) runs algorithm X and run_Y(data) runs algorithm Y. "
+                "The function make_data(n) supplies the input, and timer() returns a monotonic "
+                "time in seconds. Run five comparable trials of each algorithm, using fresh "
+                "copies of the same data. Output both mean elapsed times and identify the faster "
+                "algorithm, or report a tie if the means are equal. Use a programming language "
+                "or unambiguous executable pseudocode.",
                 [
                     "Accept or receive the input size;",
                     "Generate equivalent input data for both algorithms;",
-                    "Use a monotonic high-resolution timer;",
+                    "Use the supplied monotonic timer;",
                     "Record the start time immediately before execution;",
                     "Record the end time immediately after execution;",
                     "Calculate elapsed time;",
                     "Repeat exactly five trials for each implementation;",
                     "Use the same data or equivalent copies;",
                     "Calculate each arithmetic mean as its sum of elapsed times divided by five;",
-                    "Select the algorithm with the lower measured time;",
+                    "Select the algorithm with the lower mean time, or report a tie if the means are equal;",
                     "Return or display the selection and evidence;",
                     "Algorithm is complete, unambiguous and terminates;",
                 ],
