@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 from collections.abc import Callable
 from pathlib import Path
 
@@ -366,7 +367,11 @@ def main(argv: list[str] | None = None) -> int:
         message="Backend ready",
     )
     handler: Callable[[argparse.Namespace], int] = args.handler
-    return handler(args)
+    try:
+        return handler(args)
+    except KeyboardInterrupt:
+        emit("error", message="Backend operation cancelled.")
+        return 128 + signal.SIGINT
 
 
 if __name__ == "__main__":
