@@ -737,6 +737,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     private func startFrenchLLMGeneration(_ request: FrenchLLMAssessmentRequest) {
+        let endpoint = ollamaURL
         progressEntries.removeAll()
         lastQualityReport = nil
         lastFrenchDraftQualityReport = nil
@@ -769,6 +770,8 @@ final class ApplicationCoordinator: ObservableObject {
                 subject: "Baccalauréat général · NSI", paper: "Partie écrite · 2027", workingFolder: request.output),
             model: request.model, retryTarget: generationRetryTarget
         )
+        activeRun?.watchesLocalMemory = request.provider == .ollama
+            && LocalPaperMemoryMonitor.watches(endpoint: endpoint)
         do {
             try generationCoordinator.begin(record)
             activeRun?.ownedJobID = record.id
@@ -776,10 +779,10 @@ final class ApplicationCoordinator: ObservableObject {
                 configuration: record.configuration, recentRuns: recentDocumentStore.records
             )
             startEstimateTimer()
-            let process = try backend.run(arguments: request.arguments + ["--ollama-url", ollamaURL], environment: environment) { [weak self] event in
+            let process = try backend.run(arguments: request.arguments + ["--ollama-url", endpoint], environment: environment) { [weak self] event in
                 self?.apply(event, from: session)
             } onFinish: { [weak self] result in self?.finishRun(result, from: session) }
-            if activeRun?.id == session { activeRun?.process = process }
+            attachPaperProcess(process, to: session)
             sendNotification(.paperStarted(subject: "NSI", paper: "Baccalauréat général · 2027"))
         } catch { finishRun(.failure(error), from: session) }
     }
@@ -1318,13 +1321,7 @@ final class ApplicationCoordinator: ObservableObject {
             } onFinish: { [weak self] result in
                 self?.finishRun(result, from: session)
             }
-            if activeRun?.id == session { activeRun?.process = process }
-            if watchesMemory, activeRun?.id == session, activeRun?.receivedCompletion == false,
-               activeRun?.backendErrorMessage == nil {
-                localPaperMemoryMonitor.start { [weak self] in
-                    self?.stopGenerationForMemoryPressure(session: session)
-                }
-            }
+            attachPaperProcess(process, to: session)
             notifyStarted(for: .generation)
         } catch {
             finishRun(.failure(error), from: session)
@@ -1614,14 +1611,11 @@ final class ApplicationCoordinator: ObservableObject {
     func canRemoveGeneratedFile(_ file: GeneratedFile) -> Bool {
         guard let run = activeRun, run.intent.operation == .generation else { return true }
         let path = file.url.standardizedFileURL.path
-        return !generatedFiles.contains {
-            run.documents.fileIDs.contains($0.id) && $0.url.standardizedFileURL.path == path
-        }
+        return !run.stagedFiles.contains { $0.url.standardizedFileURL.path == path }
     }
 
     func removeGeneratedFile(_ file: GeneratedFile) {
-        // Recents is also the active publication collection. Hiding an owned
-        // path (even via a stale identity) must not discard a run's inputs.
+        // Do not hide an in-flight output through a matching older entry.
         guard canRemoveGeneratedFile(file) else { return }
         let path = file.url.standardizedFileURL.path
         var hidden = hiddenRecentPaths
@@ -1946,9 +1940,9 @@ final class ApplicationCoordinator: ObservableObject {
                     ?? "\(selectedBoard.subjectTitle) \(selectedBoard.shortTitle)",
                 paper: activeRun?.documents.paper ?? completedDocuments.paper ?? selectedPaper.title
             )
-            if var run = activeRun, run.watchesLocalMemory {
-                // Provisional files must not evict earlier documents if the
-                // local helper stops before it can publish them.
+            if var run = activeRun, run.intent == .paper {
+                // The helper can still fail, even after emitting a PDF.
+                // Keep the current library unchanged until the job is saved.
                 run.stagedFiles.removeAll { $0.url == file.url }
                 run.stagedFiles.insert(file, at: 0)
                 if run.stagedFiles.count > 60 { run.stagedFiles.removeLast() }
@@ -2016,6 +2010,16 @@ final class ApplicationCoordinator: ObservableObject {
         }
     }
 
+    private func attachPaperProcess(_ process: Process, to session: UUID) {
+        guard let run = activeRun, run.id == session else { return }
+        activeRun?.process = process
+        guard run.watchesLocalMemory, run.phase == .running, !run.receivedCompletion,
+              run.backendErrorMessage == nil else { return }
+        localPaperMemoryMonitor.start { [weak self] in
+            self?.stopGenerationForMemoryPressure(session: session)
+        }
+    }
+
     private func stopGenerationForMemoryPressure(session: UUID) {
         guard var run = activeRun, run.id == session, run.phase == .running,
               !run.receivedCompletion, run.backendErrorMessage == nil,
@@ -2049,10 +2053,6 @@ final class ApplicationCoordinator: ObservableObject {
         generationEstimate = nil
         switch run.intent {
         case .paper:
-            if run.watchesLocalMemory, run.phase == .running,
-               case .success(0) = result, run.backendErrorMessage == nil {
-                for file in run.stagedFiles.reversed() { showReceivedFile(file) }
-            }
             finishGeneration(result, run: run)
         case .referencePreparation, .reviewRecord:
             finishMaintenance(result, run: run)
@@ -2131,20 +2131,21 @@ final class ApplicationCoordinator: ObservableObject {
                     pendingGenerationSeed = nil
                     return
                 }
+                let published: [GeneratedFile]
                 do {
                     if generationCoordinator.activeJob?.configuration.assessmentID != FrenchAssessmentRequest.assessmentID {
                         // Every UK component, including banks, declares this
                         // primary PDF. Private records or support files alone
                         // must not turn a zero exit into a completed paper.
-                        guard currentGenerationFiles.contains(where: {
+                        guard run.stagedFiles.contains(where: {
                             $0.role == "question_paper" && canPreviewGeneratedFile($0)
                         }) else { throw CocoaError(.fileReadNoSuchFile) }
                     }
                     if let configuration = generationCoordinator.activeJob?.configuration,
                        configuration.authoringVersion == "v36" {
-                        try FrenchLLMAssessmentRequest.validatePublication(artifacts: currentGenerationFiles, configuration: configuration)
+                        try FrenchLLMAssessmentRequest.validatePublication(artifacts: run.stagedFiles, configuration: configuration)
                     }
-                    try moveGeneratedFilesToOutputFolderIfNeeded(documents: run.documents)
+                    published = try exportedPaperFiles(run.stagedFiles, documents: run.documents)
                 } catch {
                     let message = "The paper was created, but it could not be saved to the selected folder: \(error.localizedDescription)"
                     setError(message)
@@ -2158,7 +2159,7 @@ final class ApplicationCoordinator: ObservableObject {
                 generationEstimate = nil
                 do {
                     let frenchPolicy: FrenchAssessmentRequest.PracticePolicy = run.documents.frameworkID == FrenchAssessmentRequest.assessmentID && run.model == FrenchAssessmentRequest.modelID ? .repeatPractice : .strict
-                    try generationCoordinator.complete(expectedJobID: jobID, artifacts: currentGenerationFiles, expectedFrenchPolicy: frenchPolicy)
+                    try generationCoordinator.complete(expectedJobID: jobID, artifacts: published, expectedFrenchPolicy: frenchPolicy)
                     if run.documents.frameworkID == FrenchAssessmentRequest.assessmentID, run.model == FrenchAssessmentRequest.modelID {
                         _ = try savedFrenchFamilies()
                     }
@@ -2170,8 +2171,9 @@ final class ApplicationCoordinator: ObservableObject {
                     pendingGenerationSeed = nil
                     return
                 }
+                for file in published.reversed() { showReceivedFile(file) }
                 persistRecentDocuments()
-                if let questionPaper = currentGenerationFiles.first(where: { $0.role == "question_paper" }) {
+                if let questionPaper = published.first(where: { $0.role == "question_paper" }) {
                     previewedFileID = questionPaper.id
                     sidebarSelection = .documents
                 }
@@ -2266,28 +2268,27 @@ final class ApplicationCoordinator: ObservableObject {
         }
     }
 
-    private func moveGeneratedFilesToOutputFolderIfNeeded(documents: RunDocuments) throws {
+    private func exportedPaperFiles(_ files: [GeneratedFile], documents: RunDocuments) throws -> [GeneratedFile] {
         // Technical records and their original relative-path artifacts stay private.
         // Only usable documents are copied to the selected output folder.
-        guard currentGenerationFiles.contains(where: { $0.role != "teacher_review" }) else { return }
+        guard files.contains(where: { $0.role != "teacher_review" }) else { return files }
         guard let workingFolder = documents.workingFolder?.standardizedFileURL else {
             throw CocoaError(.fileReadInvalidFileName)
         }
         let destinationFolder = outputFolder.standardizedFileURL
-        guard workingFolder != destinationFolder else { return }
+        guard workingFolder != destinationFolder else { return files }
 
         if documents.frameworkID == FrenchAssessmentRequest.assessmentID,
-           let first = currentGenerationFiles.first {
+           let first = files.first {
             let source = first.url.deletingLastPathComponent().standardizedFileURL
             guard source.deletingLastPathComponent() == workingFolder,
-                  currentGenerationFiles.allSatisfy({ $0.url.deletingLastPathComponent().standardizedFileURL == source }) else {
+                  files.allSatisfy({ $0.url.deletingLastPathComponent().standardizedFileURL == source }) else {
                 throw CocoaError(.fileReadInvalidFileName)
             }
-            try publishUKGeneratedFiles(from: source, to: destinationFolder)
-            return
+            return try copyPaperFiles(files, from: source, to: destinationFolder)
         }
 
-        try publishUKGeneratedFiles(from: workingFolder, to: destinationFolder)
+        return try copyPaperFiles(files, from: workingFolder, to: destinationFolder)
     }
 
     func publishUKGeneratedFiles(
@@ -2295,8 +2296,16 @@ final class ApplicationCoordinator: ObservableObject {
         to destinationFolder: URL,
         publisher: UKArtifactPublisher = UKArtifactPublisher()
     ) throws {
-        let files = currentGenerationFiles
-        guard !files.isEmpty else { return }
+        let files = try copyPaperFiles(currentGenerationFiles, from: workingFolder, to: destinationFolder, publisher: publisher)
+        let byID = Dictionary(uniqueKeysWithValues: files.map { ($0.id, $0) })
+        generatedFiles = generatedFiles.map { file in byID[file.id] ?? file }
+    }
+
+    private func copyPaperFiles(
+        _ files: [GeneratedFile], from workingFolder: URL, to destinationFolder: URL,
+        publisher: UKArtifactPublisher = UKArtifactPublisher()
+    ) throws -> [GeneratedFile] {
+        guard !files.isEmpty else { return files }
         guard files.allSatisfy({
             $0.url.deletingLastPathComponent().standardizedFileURL == workingFolder.standardizedFileURL
         }) else {
@@ -2304,9 +2313,6 @@ final class ApplicationCoordinator: ObservableObject {
         }
         let published = try publisher.publishUserDocuments(files, to: destinationFolder)
         let byID = Dictionary(uniqueKeysWithValues: published.map { ($0.id, $0) })
-        generatedFiles = generatedFiles.map { file in
-            byID[file.id] ?? file
-        }
         var couldNotRememberAccess = false
         for file in published where file.url.pathExtension.lowercased() == "pdf" {
             if case .failure = pdfDocumentAccess.rememberReadablePDF(file.url) {
@@ -2319,6 +2325,7 @@ final class ApplicationCoordinator: ObservableObject {
                 language: presentationLanguage
             )))
         }
+        return files.map { byID[$0.id] ?? $0 }
     }
 
     @discardableResult

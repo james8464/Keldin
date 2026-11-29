@@ -55,6 +55,106 @@ final class RunIsolationTests: XCTestCase {
     }
 
     @MainActor
+    func testFrenchLocalMemoryPressureDoesNotPublishPartialDocuments() throws {
+        let backend = ControlledRunBackend()
+        let monitor = ControlledMemoryMonitor()
+        let application = application(backend: backend, localPaperMemoryMonitor: monitor)
+        prepareFrenchOllama(application)
+        // The UK preview choice does not make this separate French route offline.
+        application.setDryRun(true)
+        application.generateFrenchPaper(largePrint: false)
+
+        let process = try XCTUnwrap(backend.lastProcess)
+        let request = try XCTUnwrap(backend.requests.first)
+        XCTAssertEqual(request.arguments.first, "generate-assessment")
+        let job = try XCTUnwrap(application.generationCoordinator.activeJob)
+        XCTAssertEqual(job.configuration.assessmentID, FrenchAssessmentRequest.assessmentID)
+        let signal = try XCTUnwrap(monitor.signals.first)
+        let existing = GeneratedFile(role: "question_paper", url: URL(fileURLWithPath: "/private/tmp/prior-french-memory-test.pdf"))
+        application.generatedFiles = [existing]
+        request.onEvent(.file(role: "question_paper", path: "/private/tmp/provisional-french-memory-test.pdf"))
+        XCTAssertEqual(application.generatedFiles, [existing])
+
+        signal()
+        signal()
+        application.generateFrenchPaper(largePrint: false)
+        XCTAssertEqual(backend.requests.count, 1)
+        XCTAssertEqual(backend.cancelledProcessIDs, [ObjectIdentifier(process)])
+        XCTAssertTrue(application.isRunning)
+        XCTAssertTrue(application.errorMessage.contains("memory pressure"))
+        request.onFinish(.success(0))
+        XCTAssertFalse(application.isRunning)
+        XCTAssertEqual(application.generatedFiles, [existing])
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
+        let failed = try XCTUnwrap(application.recentDocumentStore.records.first { $0.id == job.id })
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertTrue(failed.artifacts.isEmpty)
+    }
+
+    @MainActor
+    func testFrenchZeroExitWithIncompleteArtifactsDoesNotExposeThem() throws {
+        for endpoint in [AppDefaults.ollamaURL, "https://ollama.example.invalid"] {
+            let backend = ControlledRunBackend()
+            let history = try temporaryHistoryURL()
+            let application = application(backend: backend, historyDirectory: history)
+            application.ollamaURL = endpoint
+            prepareFrenchOllama(application)
+            let output = history.deletingLastPathComponent().appendingPathComponent("export")
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            application.outputFolder = output
+            application.generateFrenchPaper(largePrint: false)
+
+            let request = try XCTUnwrap(backend.requests.first)
+            let jobID = try XCTUnwrap(application.generationCoordinator.activeJob?.id)
+            let flag = try XCTUnwrap(request.arguments.firstIndex(of: "--output"))
+            let root = URL(fileURLWithPath: request.arguments[flag + 1])
+            let bundle = root.appendingPathComponent("incomplete")
+            try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+            let question = bundle.appendingPathComponent("sujet.pdf")
+            let document = PDFDocument()
+            document.insert(PDFPage(), at: 0)
+            try XCTUnwrap(document.dataRepresentation()).write(to: question)
+            let saved = GeneratedFile(role: "question_paper", url: URL(fileURLWithPath: "/private/tmp/already-saved-nsi-paper.pdf"))
+            application.generatedFiles = [saved]
+
+            request.onEvent(.file(role: "question_paper", path: question.path))
+            XCTAssertEqual(application.generatedFiles, [saved], endpoint)
+            request.onEvent(.done(message: "Done"))
+            request.onFinish(.success(0))
+
+            XCTAssertEqual(application.generatedFiles, [saved], endpoint)
+            XCTAssertTrue(application.currentGenerationFiles.isEmpty)
+            XCTAssertTrue(application.showError)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: output.path), [])
+            let failed = try XCTUnwrap(application.recentDocumentStore.records.first { $0.id == jobID })
+            XCTAssertEqual(failed.state, .failed)
+            XCTAssertTrue(failed.artifacts.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testFrenchRemoteOllamaDoesNotSubscribeToLocalMemoryPressure() {
+        let backend = ControlledRunBackend()
+        let monitor = ControlledMemoryMonitor()
+        let application = application(backend: backend, localPaperMemoryMonitor: monitor)
+        application.ollamaURL = "https://ollama.example.invalid"
+        prepareFrenchOllama(application)
+        application.generateFrenchPaper(largePrint: true)
+
+        XCTAssertEqual(backend.requests.first?.arguments.first, "generate-assessment")
+        XCTAssertTrue(application.isRunning)
+        XCTAssertTrue(monitor.signals.isEmpty)
+        application.cancelGeneration()
+    }
+
+    @MainActor
+    private func prepareFrenchOllama(_ application: ApplicationCoordinator) {
+        application.aiProvider = .ollama
+        application.ollamaState = .init(installed: true, running: true, command: "ollama", message: "Available")
+        application.modelCoordinator.receiveModels([application.selectedModel])
+    }
+
+    @MainActor
     func testPreviewDoesNotSubscribeToLocalMemoryPressure() throws {
         let backend = ControlledRunBackend()
         let monitor = ControlledMemoryMonitor()
@@ -437,7 +537,7 @@ final class RunIsolationTests: XCTestCase {
     }
 
     @MainActor
-    func testRemovingStreamedRecentCannotDropAPaperFromSuccessfulPublication() throws {
+    func testRemovingAnOlderRecentCannotDropAPaperFromSuccessfulPublication() throws {
         let backend = ControlledRunBackend()
         let defaults = isolatedDefaults()
         let history = try temporaryHistoryURL()
@@ -461,7 +561,7 @@ final class RunIsolationTests: XCTestCase {
         let manifest = working.appendingPathComponent("manifest.json")
         try Data("{}".utf8).write(to: manifest)
         request.onEvent(.file(role: "package_manifest", path: manifest.path))
-        let owned = application.currentGenerationFiles
+        let owned = application.generationCoordinator.generatedFiles
         let question = try XCTUnwrap(owned.first { $0.role == "question_paper" })
         let active = try XCTUnwrap(application.generationCoordinator.activeJob)
 
@@ -474,7 +574,8 @@ final class RunIsolationTests: XCTestCase {
         application.removeGeneratedFile(alias)
 
         XCTAssertFalse(application.generatedFiles.contains { $0.url == older.url })
-        XCTAssertEqual(application.currentGenerationFiles, owned)
+        XCTAssertEqual(application.generationCoordinator.generatedFiles, owned)
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
         XCTAssertEqual(application.generationCoordinator.activeJob, active)
         XCTAssertTrue(application.isRunning)
         XCTAssertFalse((defaults.stringArray(forKey: AppStorageKey.hiddenRecentDocumentPaths) ?? []).contains(question.url.standardizedFileURL.path))
@@ -565,15 +666,17 @@ final class RunIsolationTests: XCTestCase {
         let request = try XCTUnwrap(backend.requests.first)
         request.onEvent(.file(role: "question_paper", path: "/fixture/streamed-question.pdf"))
         request.onEvent(.file(role: "mark_scheme", path: "/fixture/streamed-scheme.pdf"))
-        let files = application.currentGenerationFiles
+        let files = application.generationCoordinator.generatedFiles
         XCTAssertEqual(files.count, 2)
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
         let active = application.generationCoordinator.activeJob
 
         for file in record.artifacts {
             application.openHistoryPDF(from: [record.id], fileID: file.id)
         }
 
-        XCTAssertEqual(application.currentGenerationFiles, files)
+        XCTAssertEqual(application.generationCoordinator.generatedFiles, files)
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
         XCTAssertEqual(application.generatedFiles.count, 60)
         XCTAssertEqual(application.previewedFileID, record.artifacts.last?.id)
         XCTAssertEqual(application.generationCoordinator.activeJob, active)
@@ -583,7 +686,7 @@ final class RunIsolationTests: XCTestCase {
     }
 
     @MainActor
-    func testHistoryOpeningOwnedURLKeepsTheStreamedArtifactIdentity() throws {
+    func testHistoryOpeningOwnedURLKeepsTheCompletedArtifactVisible() throws {
         let backend = ControlledRunBackend()
         let application = application(backend: backend)
         let historical = GeneratedFile(role: "question_paper", url: URL(fileURLWithPath: "/fixture/shared.pdf"))
@@ -595,16 +698,17 @@ final class RunIsolationTests: XCTestCase {
         let request = try XCTUnwrap(backend.requests.first)
         request.onEvent(.file(role: "question_paper", path: historical.url.path))
         request.onEvent(.file(role: "mark_scheme", path: "/fixture/owned-scheme.pdf"))
-        let files = application.currentGenerationFiles
+        let files = application.generationCoordinator.generatedFiles
         let owned = try XCTUnwrap(files.first { $0.url == historical.url })
         XCTAssertNotEqual(owned.id, historical.id)
         let active = application.generationCoordinator.activeJob
 
         application.openHistoryPDF(from: [record.id], fileID: historical.id)
 
-        XCTAssertEqual(application.previewedFileID, owned.id)
-        XCTAssertEqual(application.currentGenerationFiles, files)
-        XCTAssertEqual(application.generatedFiles.filter { $0.url == historical.url }, [owned])
+        XCTAssertEqual(application.previewedFileID, historical.id)
+        XCTAssertEqual(application.generationCoordinator.generatedFiles, files)
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
+        XCTAssertEqual(application.generatedFiles.filter { $0.url == historical.url }, [historical])
         XCTAssertEqual(application.generationCoordinator.activeJob, active)
         XCTAssertTrue(application.isRunning)
         application.cancelGeneration()
