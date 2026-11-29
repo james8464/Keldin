@@ -157,19 +157,11 @@ def test_help_containers_keep_localisable_resources_and_stable_identity():
     )
 
 
-def test_french_help_explains_internal_review_without_fabricated_attestation():
+def test_help_no_longer_offers_the_retired_assessment():
     source = (APP / "Features/Onboarding/WelcomeHelpViews.swift").read_text()
-    french = source.split("private var frenchBaccalaureat:", 1)[1].split(
-        "private var", 1
-    )[0]
-    assert '"Work through the paper"' in french
-    assert '"Record teacher review"' not in french
-    key = (
-        "Difficulty and completion time are uncalibrated. An optional teacher-review "
-        "record can be attached to the exact artifact hashes; the app does not invent one."
-    )
-    assert key in french
-    assert "facultative" in translated(key)
+    assert "HelpTopic.allCases.filter { $0 != .frenchBaccalaureat }" in source
+    assert "private var frenchBaccalaureat:" not in source
+    assert "French NSI generation is coming soon" not in source
 
 
 def test_generic_alert_and_model_warning_do_not_use_stale_names():

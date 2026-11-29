@@ -3280,8 +3280,8 @@
     "semantic_hash": ""
   },
   "tests/test_french_interface_copy.py": {
-    "mtime": 1795925605.8072603,
-    "ast_hash": "675646b83bf63bfbf53da5b587fc2872",
+    "mtime": 1795992357.2288077,
+    "ast_hash": "0868dafd57e59b7c1c855d4bd4f34407",
     "semantic_hash": ""
   },
   "Backend/Core/legacy_migration.py": {
@@ -3870,8 +3870,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1795991954.1882384,
-    "ast_hash": "0a799e68c511b8fdcb30a47c0eaff40c",
+    "mtime": 1795992056.0504863,
+    "ast_hash": "2acf96ecaa22e96ef057265b17836222",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -4680,8 +4680,8 @@
     "semantic_hash": ""
   },
   "tests/test_native_model_quality_guidance.py": {
-    "mtime": 1795925605.8206723,
-    "ast_hash": "4a99ebad338c943a8f782eef1c4752cc",
+    "mtime": 1795992378.5729222,
+    "ast_hash": "23d8b6613f81f713cf17fe0ab7a42f25",
     "semantic_hash": ""
   },
   "tools/french_model_capability.py": {
