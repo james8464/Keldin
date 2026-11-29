@@ -345,7 +345,7 @@ def test_aqa_cs_topic_bank_has_the_same_distinct_topic_on_both_covers(
 
 
 @pytest.mark.parametrize(
-    ("topic_id", "seed", "rules_count", "needs_new_page"),
+    ("topic_id", "seed", "rules_count", "marker_on_spare_page"),
     [
         ("4.2", 26080110, 108, True),
         ("4.10", 26080111, 109, False),
@@ -353,7 +353,7 @@ def test_aqa_cs_topic_bank_has_the_same_distinct_topic_on_both_covers(
     ],
 )
 def test_aqa_cs_bank_end_marker_respects_available_space_after_the_last_answer(
-    tmp_path, topic_id, seed, rules_count, needs_new_page
+    tmp_path, topic_id, seed, rules_count, marker_on_spare_page
 ):
     from cspapergen.generator import build_topic_question_bank
     from cspapergen.render_pdf import render_question_paper
@@ -383,17 +383,25 @@ def test_aqa_cs_bank_end_marker_respects_available_space_after_the_last_answer(
         assert len(rules) == rules_count
         ((page_no, marker),) = markers
         last_answer_page, last_rule = rules[-1]
-        assert page_no == last_answer_page + needs_new_page
+        assert page_no == last_answer_page + marker_on_spare_page
         total_boxes = [
             d["rect"]
             for d in paper[last_answer_page].get_drawings()
             if abs(d["rect"].x0 - 547) < 0.1 and abs(d["rect"].height - 42) < 0.1
         ]
         assert total_boxes
-        if not needs_new_page:
+        if marker_on_spare_page:
+            assert page_no == spare_pages[0]
+            (spare_heading,) = paper[page_no].search_for("Additional page, if required")
+            assert marker.y1 < spare_heading.y0
+        else:
             assert marker.y0 > max(last_rule.y1, max(box.y1 for box in total_boxes))
         assert marker.y1 < 765
-        assert spare_pages == [page_no + 1, page_no + 2, page_no + 3]
+        assert spare_pages == [
+            last_answer_page + 1,
+            last_answer_page + 2,
+            last_answer_page + 3,
+        ]
 
 
 def test_ocr_question_cover_uses_ocr_identity_and_materials_grid(tmp_path):
