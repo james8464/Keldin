@@ -113,6 +113,49 @@ final class CoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testUKLayoutPreviewDoesNotSendSelectedProviderOrCredentials() throws {
+        for provider in [AIProvider.deepSeek, .openAI, .anthropic] {
+            let defaults = isolatedDefaults()
+            defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
+            defaults.set(false, forKey: AppStorageKey.notificationsEnabled)
+            let backend = ControlledRunBackend()
+            let app = isolatedApplication(defaults: defaults, backend: backend)
+            app.selectBoard(try XCTUnwrap(
+                ExamCatalog.readyBoards.first { $0.backendSubject == "business_aqa" }
+            ))
+            app.selectPaperID("3")
+            app.setDryRun(true)
+            app.aiProvider = provider
+            XCTAssertTrue(app.canGenerate, provider.title)
+            app.generate()
+
+            let request = try XCTUnwrap(backend.requests.first)
+            XCTAssertTrue(request.arguments.contains("--dry-run"))
+            XCTAssertEqual(value(after: "--provider", in: request.arguments), "ollama")
+            XCTAssertEqual(value(after: "--model", in: request.arguments), "")
+            // Empty values mask credentials inherited from a development shell.
+            for key in ["KELDIN_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY"] {
+                XCTAssertEqual(request.environment[key], "", key)
+            }
+            XCTAssertEqual(app.aiProvider, provider)
+            let job = try XCTUnwrap(app.generationCoordinator.activeJob)
+            XCTAssertEqual(job.configuration.provider, provider.backendID)
+            XCTAssertEqual(job.provenance.provider, "application-owned")
+            XCTAssertEqual(job.provenance.model, "")
+            XCTAssertTrue(job.provenanceSummary.contains("Offline layout preview"))
+            XCTAssertFalse(job.provenanceSummary.contains(provider.title))
+            request.onFinish(.success(1))
+        }
+    }
+
+    private func value(after flag: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else {
+            return nil
+        }
+        return arguments[index + 1]
+    }
+
+    @MainActor
     func testExplicitGenerationQualityRefusalsShowRecoveryCopyWithoutLosingDetails() throws {
         let english = "The model's work did not pass the paper quality checks. Try again or choose a stronger model in Settings. You can copy diagnostics from Tools."
         let french = "Le résultat du modèle ne passe pas les contrôles de qualité du sujet. Réessayez ou choisissez un modèle plus performant dans Réglages. Les détails peuvent être copiés depuis Outils."

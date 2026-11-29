@@ -156,7 +156,7 @@ final class DeepSeekProviderTests: XCTestCase {
     }
 
     @MainActor
-    func testDeepSeekCannotGenerateUKEvenInPreviewAndRejectsOtherModelNames() {
+    func testDeepSeekCannotGenerateUKLiveAndRejectsOtherModelNames() {
         let defaults = isolatedDefaults()
         defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
         defaults.set(AppDefaults.deepSeekConsentVersion, forKey: AppStorageKey.deepSeekConsentVersion)
@@ -164,7 +164,7 @@ final class DeepSeekProviderTests: XCTestCase {
         let app = isolatedApplication(defaults: defaults, backend: backend)
         app.aiProvider = .deepSeek
         app.deepSeekAPIKey = "fixture-only-key"
-        app.setDryRun(true)
+        app.setDryRun(false)
         XCTAssertFalse(app.canGenerate)
         XCTAssertTrue(app.generationBlocker?.contains("French") == true)
         app.generate()
