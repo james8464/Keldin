@@ -134,7 +134,7 @@ def test_other_digest_does_not_grant_warm_credit(machine):
 
 @pytest.mark.parametrize("reported_context", [4096, 32768, None, True, "16384"])
 def test_unproven_context_reuse_charges_cold_load_before_chat(
-    machine, monkeypatch, reported_context
+    machine, reported_context
 ):
     loaded = resident()
     if reported_context is None:
@@ -143,13 +143,13 @@ def test_unproven_context_reuse_charges_cold_load_before_chat(
         loaded["context_length"] = reported_context
     machine.update(free=3 * GIB, ps=[loaded])
 
-    def forbidden(*args, **kwargs):
-        pytest.fail("Inference must not start when model context reuse is unverified")
+    def metadata_only(url, *_args, **_kwargs):
+        assert url.endswith("/show"), "unverified residency must not start inference"
+        return io.BytesIO(b"{}")
 
-    monkeypatch.setattr(providers.OllamaClient, "_ollama_thinking_policy", forbidden)
     with pytest.raises(admission.ResourceAdmissionError, match="headroom"):
         providers.OllamaClient("http://localhost:11434", "fixture")._ollama(
-            "unchanged", schema={"type": "object"}, request_function=forbidden
+            "unchanged", schema={"type": "object"}, request_function=metadata_only
         )
 
 
@@ -185,17 +185,36 @@ def test_pressure_refuses_before_metadata(machine):
     assert machine["calls"] == []
 
 
-def test_resource_refusal_prevents_thinking_and_chat_post(machine, monkeypatch):
+def test_resource_refusal_prevents_chat_post(machine):
     machine["free"] = GIB
 
-    def forbidden(*args, **kwargs):
-        pytest.fail("Resource refusal must precede thinking or chat")
+    def metadata_only(url, *_args, **_kwargs):
+        assert url.endswith("/show"), "resource refusal must prevent token generation"
+        return io.BytesIO(b"{}")
 
-    monkeypatch.setattr(providers.OllamaClient, "_ollama_thinking_policy", forbidden)
     with pytest.raises(admission.ResourceAdmissionError):
         providers.OllamaClient("http://localhost:11434", "fixture")._ollama(
-            "unchanged", schema={"type": "object"}, request_function=forbidden
+            "unchanged", schema={"type": "object"}, request_function=metadata_only
         )
+
+
+def test_matching_declared_smaller_resident_context_uses_warm_headroom(machine):
+    machine.update(free=3 * GIB, ps=[{**resident(), "context_length": 8192}])
+
+    def send(url, data, *_args, **_kwargs):
+        if url.endswith("/show"):
+            return io.BytesIO(b'{"parameters":"num_ctx 8192"}')
+        assert url.endswith("/chat")
+        assert json.loads(data)["options"]["num_ctx"] == 8192
+        return io.BytesIO(
+            b'{"done":true,"done_reason":"stop","prompt_eval_count":50,'
+            b'"eval_count":12,"message":{"content":"{}"}}'
+        )
+
+    client = providers.OllamaClient("http://localhost:11434", "fixture")
+    assert (
+        client._ollama("Full prompt.", output_budget=200, request_function=send) == {}
+    )
 
 
 def test_headroom_sensor_timeout_is_typed(machine, monkeypatch):

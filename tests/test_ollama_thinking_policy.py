@@ -360,6 +360,96 @@ def test_policy_changes_only_control_not_schema_or_token_limits(
         assert sent[0]["truncate"] is sent[0]["shift"] is False
 
 
+@pytest.mark.parametrize(
+    "input_tokens, output_tokens, budget, success",
+    [
+        (7000, 12, 1192, True),
+        (7001, 12, 1192, False),
+        (None, 12, 1192, False),
+        (7000, 0, 1192, False),
+    ],
+)
+def test_smaller_local_context_controls_admission_and_wire_budget(
+    monkeypatch, input_tokens, output_tokens, budget, success
+):
+    admissions = []
+    chats = []
+    prompt = "Solve using both fully supplied tables."
+    monkeypatch.setattr(
+        "Backend.Core.providers.require_local_ollama_capacity",
+        lambda *request: admissions.append(request),
+    )
+
+    def send(url, data, headers, **settings):
+        if url.endswith("/show"):
+            return io.BytesIO(
+                json.dumps({"parameters": "num_ctx 8192\nnum_predict 1000"}).encode()
+            )
+        chats.append(json.loads(data))
+        return io.BytesIO(
+            json.dumps(
+                {
+                    "done": True,
+                    "done_reason": "stop",
+                    "prompt_eval_count": input_tokens,
+                    "eval_count": output_tokens,
+                    "message": {"content": "{}"},
+                }
+            ).encode()
+        )
+
+    client = HostedLLMClient(provider="ollama", model="owned", api_key="")
+    if success:
+        assert client._ollama(prompt, output_budget=budget, request_function=send) == {}
+    else:
+        with pytest.raises(ValueError, match="context"):
+            client._ollama(prompt, output_budget=budget, request_function=send)
+    assert admissions == [("http://localhost:11434", "owned", 8192)]
+    assert len(chats) == 1
+    transmitted = chats[0]
+    assert transmitted["messages"] == [{"role": "user", "content": prompt}]
+    assert transmitted["options"]["num_ctx"] == 8192
+    assert transmitted["options"]["num_predict"] == budget
+    assert transmitted["truncate"] is transmitted["shift"] is False
+
+
+def test_reduced_context_cannot_spend_whole_window_on_output():
+    def send(url, data, headers, **settings):
+        assert url.endswith("/show"), "an impossible budget must not start inference"
+        return io.BytesIO(b'{"parameters":"num_ctx 8192"}')
+
+    client = HostedLLMClient(provider="ollama", model="owned", api_key="")
+    with pytest.raises(ValueError, match="context"):
+        client._ollama("Full owned input.", output_budget=8192, request_function=send)
+
+
+def test_duplicate_metadata_cannot_hide_a_cloud_route():
+    def send(url, *_args, **_kwargs):
+        assert url.endswith("/show"), "ambiguous model metadata must stop inference"
+        return io.BytesIO(
+            b'{"remote_model":"upstream","parameters":"num_ctx 16384",'
+            b'"parameters":"num_ctx 8192"}'
+        )
+
+    client = HostedLLMClient(provider="ollama", model="owned", api_key="")
+    with pytest.raises(RuntimeError, match="invalid JSON response envelope"):
+        client._ollama("Full prompt.", output_budget=200, request_function=send)
+
+
+def test_duplicate_reduced_context_telemetry_cannot_prove_complete_reply():
+    def send(url, *_args, **_kwargs):
+        if url.endswith("/show"):
+            return io.BytesIO(b'{"parameters":"num_ctx 8192"}')
+        return io.BytesIO(
+            b'{"done":true,"done_reason":"stop","prompt_eval_count":100,'
+            b'"eval_count":0,"eval_count":10,"message":{"content":"{}"}}'
+        )
+
+    client = HostedLLMClient(provider="ollama", model="owned", api_key="")
+    with pytest.raises(RuntimeError, match="invalid JSON response envelope"):
+        client._ollama("Full prompt.", output_budget=200, request_function=send)
+
+
 def test_parallel_lookup_is_once_per_model_and_returns_copies():
     calls = []
 
