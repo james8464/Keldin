@@ -1174,14 +1174,23 @@ def urllib_request(
             interruption = _transport_interruption(error)
             if interruption is not None:
                 raise interruption from error
+            timed_out = isinstance(error, TimeoutError) or (
+                isinstance(error, urllib.error.URLError)
+                and isinstance(error.reason, TimeoutError)
+            )
             last_error = error
             if attempt == attempts - 1:
                 raise RuntimeError(
-                    f"Could not reach the provider API after {attempts} attempts."
+                    f"Provider timed out after {attempts} attempts."
+                    if timed_out
+                    else f"Could not reach the provider API after {attempts} attempts."
                 ) from error
             delay = _retry_delay(attempt, None)
+            retry_reason = (
+                "Provider timed out" if timed_out else "Provider connection interrupted"
+            )
             emit_progress(
-                f"Provider connection interrupted; retrying in {delay:g} seconds",
+                f"{retry_reason}; retrying in {delay:g} seconds",
                 stage="provider_retry",
             )
             time.sleep(delay)
