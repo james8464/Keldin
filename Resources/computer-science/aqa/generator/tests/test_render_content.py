@@ -1,6 +1,6 @@
 import pytest
 from cspapergen.cli import generate_package
-from cspapergen.generator import build_paper2_blueprint
+from cspapergen.generator import build_paper2_blueprint, build_topic_question_bank
 from cspapergen.render_pdf import (
     FONT,
     _logic_gate_names,
@@ -117,6 +117,37 @@ def test_question_paper_page_two_has_aqa_answer_all_questions_header(tmp_path):
     text = _pdf_text(output)
 
     assert "Answer all questions." in text
+
+
+@pytest.mark.parametrize(
+    "prompt_end",
+    ["when descending left links before visiting nodes.", "including the diagonal."],
+)
+def test_topic_bank_keeps_short_part_with_its_answer_rules(tmp_path, prompt_end):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=270208)
+    output = tmp_path / "bank.pdf"
+    render_question_paper(bank, output)
+
+    with pymupdf.open(output) as document:
+        assert len(document) == 12
+        hits = [
+            (page.number, match)
+            for page in document
+            for match in page.search_for(prompt_end)
+        ]
+        assert len(hits) == 1
+        page_index, prompt = hits[0]
+        rules_after_prompt = [
+            draw["rect"]
+            for draw in document[page_index].get_drawings()
+            if abs(draw["rect"].x0 - 118) < 0.1
+            and abs(draw["rect"].x1 - 534) < 0.1
+            and draw["rect"].height < 0.1
+            and draw["rect"].y0 > prompt.y1
+        ]
+        assert len(rules_after_prompt) == 7
 
 
 def test_logic_renderer_recognises_all_six_aqa_boolean_operations():

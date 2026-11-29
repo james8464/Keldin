@@ -3500,6 +3500,12 @@
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
     },
     {
+      "path": "docs/quality/aqa-topic-bank-answer-flow-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
       "path": "docs/quality/assessment-checkpoint-admission-review-2026-11-02.md",
       "classification": "historical-evidence",
       "status": "excluded",

@@ -50,6 +50,7 @@ TOP = 770
 BOTTOM = 76
 RAIL_X = 516
 LINE_GAP = 20
+ANSWER_RULE_FOOTER_RESERVE = 60
 AQA_CS_ANSWER_RULES = SolidRuleStyle(
     left=118,
     right=534,
@@ -925,13 +926,32 @@ def _render_part(
     show_answer_space: bool = True,
 ) -> _QuestionRenderState:
     line_count = _answer_line_count(part)
-    state = _ensure_space(pdf, state, 92)
+    wrap_width = 58 if draw_reference else 70
+    prompt_lines = _wrap(
+        part.prompt.replace("{q}", f"{question.number:02d}"), wrap_width
+    )
+    response_is_in_stimulus = (
+        question.style_id == "software_classification" and part.label == "1"
+    )
+    minimum_space = 92
+    if (
+        state.blueprint.assessment_kind == "question-bank"
+        and show_answer_space
+        and line_count
+        and not response_is_in_stimulus
+    ):
+        # Avoid putting a prompt on one page and every answer rule on the
+        # next. Preserve normal continuations when at least one rule fits.
+        minimum_space = max(
+            minimum_space,
+            14 * len(prompt_lines) + 12 + LINE_GAP + ANSWER_RULE_FOOTER_RESERVE,
+        )
+    state = _ensure_space(pdf, state, minimum_space)
     if draw_reference:
         _draw_question_ref(pdf, 52, state.y + 1, question.number, part.label)
     pdf.setFont(FONT, 11)
     prompt_y = state.y
-    wrap_width = 58 if draw_reference else 70
-    for line in _wrap(part.prompt.replace("{q}", f"{question.number:02d}"), wrap_width):
+    for line in prompt_lines:
         pdf.drawString(118, prompt_y, line)
         prompt_y -= 14
     pdf.setFont(FONT_BOLD, 10)
@@ -939,9 +959,6 @@ def _render_part(
         534, prompt_y + 14, f"[{part.marks} mark{'s' if part.marks != 1 else ''}]"
     )
     state.y = prompt_y - 12
-    response_is_in_stimulus = (
-        question.style_id == "software_classification" and part.label == "1"
-    )
     if part.options:
         for option in part.options:
             _lozenge(pdf, 124, state.y + 1)
@@ -1475,7 +1492,7 @@ def _answer_lines_paginated(
 ) -> _QuestionRenderState:
     remaining = count
     while remaining:
-        available = int((state.y - (BOTTOM + 60)) // LINE_GAP)
+        available = int((state.y - (BOTTOM + ANSWER_RULE_FOOTER_RESERVE)) // LINE_GAP)
         if available <= 0:
             state = _new_question_page(pdf, state)
             continue
