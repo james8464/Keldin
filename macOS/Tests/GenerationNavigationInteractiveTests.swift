@@ -82,20 +82,26 @@ final class GenerationNavigationInteractiveTests: XCTestCase {
         application.selectBoard(try XCTUnwrap(ExamCatalog.board(id: "economics-aqa")))
         application.outputFolder = folder
         let olderURL = folder.appendingPathComponent("older-controlled.pdf")
+        let previousURL = folder.appendingPathComponent("previous-controlled.pdf")
         let currentURL = folder.appendingPathComponent("current-controlled.pdf")
-        for url in [olderURL, currentURL] {
+        for url in [olderURL, previousURL, currentURL] {
             let pdf = PDFDocument()
             pdf.insert(PDFPage(), at: 0)
             XCTAssertTrue(pdf.write(to: url))
         }
-        application.generatedFiles = [GeneratedFile(role: "mark_scheme", url: olderURL,
-            subject: "Older controlled paper", paper: "Saved before this run")]
+        application.generatedFiles = [
+            GeneratedFile(role: "mark_scheme", url: olderURL,
+                subject: "Older controlled paper", paper: "Saved before this run"),
+            GeneratedFile(role: "question_paper", url: previousURL,
+                subject: "Previous controlled paper", paper: "Saved before this run"),
+        ]
         application.setDryRun(true)
         application.generate()
         let request = try XCTUnwrap(backend.requests.first)
         request.onEvent(.file(role: "question_paper", path: currentURL.path))
         request.onEvent(.progress(stage: "review", message: "Checking reference demand", progress: 0.8))
-        XCTAssertEqual(application.recentPDFDocuments.count, 2)
+        // A file event is not publication. Only the two saved PDFs belong in this list.
+        XCTAssertEqual(Set(application.recentPDFDocuments.map(\.url)), Set([olderURL, previousURL]))
 
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1_000, height: 760),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -143,7 +149,7 @@ final class GenerationNavigationInteractiveTests: XCTestCase {
         print("Expand Recent Documents, then press Measure recent rows and finish. No document deletion or model request is needed.")
         await fulfillment(of: [measured], timeout: 300)
         XCTAssertTrue(application.isRunning)
-        XCTAssertEqual(application.recentPDFDocuments.count, 2)
+        XCTAssertEqual(Set(application.recentPDFDocuments.map(\.url)), Set([olderURL, previousURL]))
         XCTAssertTrue(FileManager.default.fileExists(atPath: olderURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: currentURL.path))
     }
