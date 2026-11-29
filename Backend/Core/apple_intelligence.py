@@ -199,7 +199,9 @@ def solver_schema_mode(operation: str, schema: dict[str, Any]) -> str:
     """Choose once, before inference; unknown constraints stay in text mode."""
     nodes = 0
 
-    def supported(value: object, depth: int = 0) -> bool:
+    def supported(
+        value: object, depth: int = 0, *, nonempty_solver_answer: bool = False
+    ) -> bool:
         nonlocal nodes
         nodes += 1
         if not isinstance(value, dict) or depth > 16 or nodes > 512:
@@ -228,7 +230,16 @@ def solver_schema_mode(operation: str, schema: dict[str, Any]) -> str:
                 and all(isinstance(key, str) for key in required)
                 and len(set(required)) == len(required)
                 and set(required) <= set(properties)
-                and all(supported(child, depth + 1) for child in properties.values())
+                and all(
+                    supported(
+                        child,
+                        depth + 1,
+                        nonempty_solver_answer=(
+                            operation == "solver" and depth == 0 and key == "answer"
+                        ),
+                    )
+                    for key, child in properties.items()
+                )
             )
         if kind == "array":
             minimum = value.get("minItems", 0)
@@ -243,8 +254,20 @@ def solver_schema_mode(operation: str, schema: dict[str, Any]) -> str:
         if kind == "string":
             maximum = value.get("maxLength", 131072)
             choices = value.get("enum")
+            string_keys = common | {"enum", "maxLength"}
+            if "minLength" in value and nonempty_solver_answer:
+                # The helper omits this decoder-only restriction; the original
+                # JSON Schema still rejects empty answers after generation.
+                if (
+                    type(value["minLength"]) is not int
+                    or value["minLength"] != 1
+                    or type(maximum) is not int
+                    or maximum < 1
+                ):
+                    return False
+                string_keys.add("minLength")
             return (
-                set(value) <= common | {"enum", "maxLength"}
+                set(value) <= string_keys
                 and type(maximum) is int
                 and 0 <= maximum <= 131072
                 and (

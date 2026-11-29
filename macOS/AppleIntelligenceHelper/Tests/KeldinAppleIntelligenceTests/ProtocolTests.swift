@@ -1,11 +1,11 @@
 import Foundation
 import Testing
 
+@testable import KeldinAppleIntelligence
+
 #if canImport(FoundationModels) && KELDIN_FOUNDATION_MODELS_CAPABLE
   import FoundationModels
 #endif
-
-@testable import KeldinAppleIntelligence
 
 @Test func systemModelReadinessRequiresKnownContextCapacity() {
   #expect(usableSystemContext(modelAvailable: true, reportedCapacity: 8192) == 8192)
@@ -256,7 +256,7 @@ import Testing
     #expect(orderedPropertyNames(required: [], properties: ["z", "a"]) == ["a", "z"])
   }
 
-  @Test @available(macOS 26.0, *) func postvalidatedGuidanceDelegatesOnlyStringMaximumLength()
+  @Test @available(macOS 26.0, *) func postvalidatedGuidanceDelegatesStringMaximumLength()
     throws
   {
     let original = try JSONValue.decode(
@@ -283,6 +283,26 @@ import Testing
       #expect(throws: HelperFailure.self) {
         try makeGenerationSchema(projectPostvalidatedSchema(invalid))
       }
+    }
+  }
+
+  @Test @available(macOS 26.0, *) func postvalidatedSolverKeepsOriginalNonemptyAnswer()
+    throws
+  {
+    let original = try JSONValue.decode(
+      Data(
+        #"{"type":"object","additionalProperties":false,"required":["answer"],"properties":{"answer":{"type":"string","minLength":1,"maxLength":2400}}}"#
+          .utf8))
+    let projected = try projectPostvalidatedSchema(original)
+    _ = try makeGenerationSchema(projected)
+    #expect(projected.object?["properties"]?.object?["answer"]?.object?["minLength"] == nil)
+    #expect(original.object?["properties"]?.object?["answer"]?.object?["minLength"] == .number(1))
+    for bounds in [#""minLength":2"#, #""minLength":true"#, #""minLength":1,"maxLength":0"#] {
+      let raw =
+        #"{"type":"object","additionalProperties":false,"required":["answer"],"properties":{"answer":{"type":"string",BOUNDS}}}"#
+      let invalid = try JSONValue.decode(
+        Data(raw.replacingOccurrences(of: "BOUNDS", with: bounds).utf8))
+      #expect(throws: HelperFailure.self) { try projectPostvalidatedSchema(invalid) }
     }
   }
 #endif
