@@ -369,8 +369,9 @@ def test_policy_changes_only_control_not_schema_or_token_limits(
         (7000, 0, 1192, False),
     ],
 )
+@pytest.mark.parametrize("french_nsi", [False, True])
 def test_smaller_local_context_controls_admission_and_wire_budget(
-    monkeypatch, input_tokens, output_tokens, budget, success
+    monkeypatch, input_tokens, output_tokens, budget, success, french_nsi
 ):
     admissions = []
     chats = []
@@ -399,11 +400,17 @@ def test_smaller_local_context_controls_admission_and_wire_budget(
         )
 
     client = HostedLLMClient(provider="ollama", model="owned", api_key="")
+
+    def generate():
+        return client._ollama(
+            prompt, output_budget=budget, request_function=send, french_nsi=french_nsi
+        )
+
     if success:
-        assert client._ollama(prompt, output_budget=budget, request_function=send) == {}
+        assert generate() == {}
     else:
         with pytest.raises(ValueError, match="context"):
-            client._ollama(prompt, output_budget=budget, request_function=send)
+            generate()
     assert admissions == [("http://localhost:11434", "owned", 8192)]
     assert len(chats) == 1
     transmitted = chats[0]
@@ -413,14 +420,24 @@ def test_smaller_local_context_controls_admission_and_wire_budget(
     assert transmitted["truncate"] is transmitted["shift"] is False
 
 
-def test_reduced_context_cannot_spend_whole_window_on_output():
+@pytest.mark.parametrize("french_nsi", [False, True])
+def test_reduced_context_cannot_spend_whole_window_on_output(monkeypatch, french_nsi):
+    monkeypatch.setattr(
+        "Backend.Core.providers.require_local_ollama_capacity", lambda *args: None
+    )
+
     def send(url, data, headers, **settings):
         assert url.endswith("/show"), "an impossible budget must not start inference"
         return io.BytesIO(b'{"parameters":"num_ctx 8192"}')
 
     client = HostedLLMClient(provider="ollama", model="owned", api_key="")
     with pytest.raises(ValueError, match="context"):
-        client._ollama("Full owned input.", output_budget=8192, request_function=send)
+        client._ollama(
+            "Full owned input.",
+            output_budget=8192,
+            request_function=send,
+            french_nsi=french_nsi,
+        )
 
 
 def test_duplicate_metadata_cannot_hide_a_cloud_route():

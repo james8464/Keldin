@@ -323,7 +323,7 @@ class HostedLLMClient:
                 f"French NSI output budget must be from 1 to {PAPER_OLLAMA_CONTEXT_TOKENS}."
             )
         require_local_ollama_route(self.base_url, self.model)
-        use_model_context = respect_model_context and not french_nsi
+        use_model_context = respect_model_context
         if not use_model_context:
             require_local_ollama_capacity(self.base_url, self.model)
         thinking_policy = self._ollama_thinking_policy(request_function)
@@ -338,7 +338,9 @@ class HostedLLMClient:
         checked_context = french_nsi or reduced_context
         if reduced_context and (type(budget) is not int or not 1 <= budget < context):
             raise GenerationEvidenceError(
-                "The full output allowance cannot fit in this Ollama model's context. No request was sent.",
+                "La réserve de sortie ne tient pas dans le contexte de ce modèle Ollama. Aucun appel de génération n'a été envoyé."
+                if french_nsi
+                else "The full output allowance cannot fit in this Ollama model's context. No request was sent.",
                 details={
                     "kind": "context_capacity",
                     "provider": "ollama",
