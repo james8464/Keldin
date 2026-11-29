@@ -89,15 +89,28 @@ CANONICAL_COGNITIVE_OPERATIONS: tuple[CanonicalCognitiveOperation, ...] = (
 class PublicTaskOperationEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    schema_version: Literal[1] = 1
-    source: Literal["deterministic-public-task-v1"] = "deterministic-public-task-v1"
+    schema_version: Literal[1, 2] = 1
+    source: Literal["deterministic-public-task-v1", "deterministic-chart-task-v2"] = (
+        "deterministic-public-task-v1"
+    )
     candidate_task_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     candidate_authors_declarative_sql: bool
     declarative_sql_statement_kind: Literal["SELECT", "INSERT"] | None
     verified_operations: list[CanonicalCognitiveOperation]
 
     @model_validator(mode="after")
-    def validate_sql_operation_evidence(self) -> PublicTaskOperationEvidence:
+    def validate_operation_evidence(self) -> PublicTaskOperationEvidence:
+        if self.schema_version == 2:
+            if (
+                self.source != "deterministic-chart-task-v2"
+                or self.candidate_authors_declarative_sql
+                or self.declarative_sql_statement_kind is not None
+                or self.verified_operations != ["contextualise"]
+            ):
+                raise ValueError("verified operations must match the public chart task")
+            return self
+        if self.source != "deterministic-public-task-v1":
+            raise ValueError("invalid public task operation evidence version")
         expected_kind = self.declarative_sql_statement_kind is not None
         if self.candidate_authors_declarative_sql != expected_kind:
             raise ValueError("SQL authorship and statement kind must agree")
@@ -635,7 +648,70 @@ def _candidate_task_facts(candidate: Any) -> dict[str, object]:
             evidence.candidate_authors_declarative_sql
         ),
         "declarative_sql_statement_kind": evidence.declarative_sql_statement_kind,
+        **(
+            {"source_bound_chart_calculation": True}
+            if evidence.schema_version == 2
+            else {}
+        ),
     }
+
+
+def _bound_index_chart(task: dict, source: object) -> dict | None:
+    if (
+        not isinstance(source, dict)
+        or task.get("source_dependency") != "figure"
+        or task.get("task_operation") != "transform"
+        or str(task.get("command_word", "")).casefold() != "calculate"
+    ):
+        return None
+    context = task.get("authoring_context")
+    if (
+        not isinstance(context, dict)
+        or context.get("preserve_prompt") is not True
+        or context.get("preserve_mark_scheme") is not True
+        or context.get("calculation_expression") != "(end - start) / start * 100"
+    ):
+        return None
+    title, name = source.get("chart_title"), source.get("title")
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or title != f"Business sales index for {name}"
+    ):
+        return None
+    match = re.fullmatch(
+        rf"Using the {re.escape(title)}, calculate the percentage change from "
+        r"([0-9]{4}) to ([0-9]{4})\. Give your answer to one decimal place\.",
+        str(task.get("prompt", "")),
+        flags=re.IGNORECASE,
+    )
+    labels, values = source.get("chart_labels"), source.get("chart_values")
+    if (
+        match is None
+        or match[1] >= match[2]
+        or not isinstance(labels, list)
+        or not isinstance(values, list)
+        or not 2 <= len(labels) == len(values) <= 32
+        or not all(
+            isinstance(year, str) and re.fullmatch(r"[0-9]{4}", year) for year in labels
+        )
+        or len(set(labels)) != len(labels)
+        or not all(
+            type(value) in {int, float} and 0 < value <= 10**12 for value in values
+        )
+    ):
+        return None
+    by_year = dict(zip(labels, values, strict=True))
+    if match[1] not in by_year or match[2] not in by_year:
+        return None
+    variables = context.get("calculation_variables")
+    if (
+        not isinstance(variables, dict)
+        or not all(type(value) in {int, float} for value in variables.values())
+        or variables != {"start": by_year[match[1]], "end": by_year[match[2]]}
+    ):
+        return None
+    return {"chart_title": title, "chart_labels": labels, "chart_values": values}
 
 
 # Bind bounded verified operations to the exact public task projection.
@@ -646,6 +722,8 @@ def _public_task_operation_evidence(candidate: Any) -> PublicTaskOperationEviden
     raw_operation = task.get("task_operation", "") if isinstance(task, dict) else ""
     prompt = raw_prompt if isinstance(raw_prompt, str) else ""
     operation = raw_operation if isinstance(raw_operation, str) else ""
+    source = payload.get("parent_source") if isinstance(payload, dict) else None
+    chart = _bound_index_chart(task, source) if isinstance(task, dict) else None
     statement = re.match(
         r"^\s*Write\s+(?:one\s+)?(SELECT|INSERT)\b",
         prompt,
@@ -656,12 +734,25 @@ def _public_task_operation_evidence(candidate: Any) -> PublicTaskOperationEviden
     )
     projection_sha256 = hashlib.sha256(
         json.dumps(
-            {"prompt": prompt, "task_operation": operation},
+            {
+                "prompt": prompt,
+                "task_operation": operation,
+                **({"chart": chart} if chart is not None else {}),
+            },
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,
         ).encode("utf-8")
     ).hexdigest()
+    if chart is not None:
+        return PublicTaskOperationEvidence(
+            schema_version=2,
+            source="deterministic-chart-task-v2",
+            candidate_task_sha256=projection_sha256,
+            candidate_authors_declarative_sql=False,
+            declarative_sql_statement_kind=None,
+            verified_operations=["contextualise"],
+        )
     return PublicTaskOperationEvidence(
         candidate_task_sha256=projection_sha256,
         candidate_authors_declarative_sql=authors_declarative_sql,

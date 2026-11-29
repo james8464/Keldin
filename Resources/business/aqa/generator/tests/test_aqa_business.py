@@ -25,6 +25,7 @@ from pypdf import PdfReader
 from Backend.Core.ai_assessment import (
     GenerationPolicy,
     _candidate_question,
+    _demand_item,
     _difficulty_candidate,
     _Task,
     _tasks,
@@ -37,6 +38,12 @@ from Backend.Core.exam_blueprints import (
     validate_rule,
 )
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.model_review import (
+    _public_task_operation_evidence,
+    require_difficulty_review,
+    validate_saved_difficulty_evidence,
+)
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.subjects.selected_response import solve_selected_response
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +63,80 @@ def test_fixed_business_calculation_reviewer_receives_its_printed_chart():
     assert source["chart_labels"] == task.option.chart_labels
     assert source["chart_values"] == task.option.chart_values
     assert f"{task.option.id}:chart" in {row["id"] for row in source["evidence"]}
+
+
+@pytest.mark.parametrize(
+    "change", ["none", "years", "source", "standalone", "unlocked"]
+)
+def test_bound_index_calculation_proves_contextualisation(change):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    content = candidate_review_content(_difficulty_candidate(task, task.question))
+    if change == "years":
+        content["part"]["prompt"] = content["part"]["prompt"].replace("2021", "2022")
+    elif change == "source":
+        content["parent_source"]["chart_values"][0] = 100
+    elif change == "standalone":
+        content["part"]["source_dependency"] = "none"
+    elif change == "unlocked":
+        content["part"]["authoring_context"]["preserve_prompt"] = False
+
+    result = _public_task_operation_evidence(content)
+    assert result.verified_operations == (["contextualise"] if change == "none" else [])
+    assert result.schema_version == (2 if change == "none" else 1)
+
+
+def test_chart_evidence_preserves_reviewer_decision_and_rechecks_the_source():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    candidate = _difficulty_candidate(task, task.question)
+    target = build_item_demand_target(
+        _demand_item(task), profile_for("aqa/business", "2")
+    )
+    assert set(target.required_cognitive_operations) == {"transform", "contextualise"}
+    response = {
+        "approved": True,
+        "estimated_demand": target.demand_band,
+        "reasoning_steps": target.minimum_reasoning_steps,
+        "tariff_fit": True,
+        "command_word_fit": True,
+        "context_fit": True,
+        "profile_fit": True,
+        "observed_cognitive_operations": ["transform"],
+        "cognitive_operations_fit": True,
+        "reasoning_range_fit": True,
+        "shortcut_resistant": True,
+        "timing_fit": True,
+        "scaffolding_fit": True,
+        "estimated_minutes": target.expected_minutes_min,
+        "issues": [],
+    }
+
+    def check():
+        return require_difficulty_review(
+            SimpleNamespace(generate_json=lambda _prompt: response.copy()),
+            item_id=task.id,
+            subject="AQA A-level Business",
+            target=target,
+            candidate=candidate,
+            specification={},
+        )
+
+    result = check()
+    assert result.observed_cognitive_operations == ["transform"]
+    receipt = result.model_dump(mode="json")
+    validate_saved_difficulty_evidence(
+        receipt, target, item_id=task.id, candidate=candidate
+    )
+    changed = candidate.model_copy(deep=True)
+    changed.review_content["parent_source"]["chart_values"][0] = 100
+    with pytest.raises(ValueError, match="does not match the current candidate"):
+        validate_saved_difficulty_evidence(
+            receipt, target, item_id=task.id, candidate=changed
+        )
+    response["context_fit"] = False
+    with pytest.raises(ValueError, match="context check failed"):
+        check()
 
 
 def _marks(paper_id: str) -> list[int]:
