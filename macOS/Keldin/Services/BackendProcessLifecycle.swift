@@ -2,7 +2,47 @@
 
 import AppKit
 import Darwin
+import Dispatch
 import Synchronization
+
+@MainActor
+protocol LocalPaperMemoryMonitoring: AnyObject {
+    func start(_ onPressure: @escaping @MainActor @Sendable () -> Void)
+    func stop()
+}
+
+@MainActor
+final class LocalPaperMemoryMonitor: LocalPaperMemoryMonitoring {
+    private var source: (any DispatchSourceMemoryPressure)?
+
+    func start(_ onPressure: @escaping @MainActor @Sendable () -> Void) {
+        stop()
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { MainActor.assumeIsolated { onPressure() } }
+        self.source = source
+        source.activate()
+    }
+
+    func stop() {
+        source?.cancel()
+        source = nil
+    }
+
+    static func watches(endpoint: String) -> Bool {
+        guard let url = URLComponents(string: endpoint), url.user == nil, url.password == nil,
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased() else { return false }
+        if host == "localhost" { return true }
+        var ipv4 = in_addr()
+        if inet_pton(AF_INET, host, &ipv4) == 1 {
+            return UInt32(bigEndian: ipv4.s_addr) >> 24 == 127
+        }
+        let unbracketed = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+        var ipv6 = in6_addr()
+        guard inet_pton(AF_INET6, unbracketed, &ipv6) == 1 else { return false }
+        return withUnsafeBytes(of: ipv6) { $0.last == 1 && $0.dropLast().allSatisfy { $0 == 0 } }
+    }
+}
 
 protocol BackendProcessControl: AnyObject, Sendable {
     var isRunning: Bool { get }

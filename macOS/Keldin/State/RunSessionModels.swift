@@ -53,6 +53,9 @@ struct BackendRun {
     var ownedJobID: UUID?
     var process: Process?
     var phase = BackendRunPhase.running
+    var receivedCompletion = false
+    var watchesLocalMemory = false
+    var stagedFiles: [GeneratedFile] = []
     var backendErrorMessage: String?
     var failureKind: GenerationFailureKind = .generationFailed
     var mlxDownloadInfo: MLXDownloadInfo?
