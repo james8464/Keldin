@@ -786,6 +786,7 @@
           "id": "2",
           "title": "Paper 2",
           "detail": "Algorithms and programming",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",

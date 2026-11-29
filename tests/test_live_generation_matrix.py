@@ -104,6 +104,7 @@ def jobs():
     return matrix_jobs(json.loads(REGISTRY_PATH.read_text(encoding="utf-8")))
 
 
+@pytest.mark.parametrize("restricted_job", ["business_aqa:3", "computer_science_ocr:2"])
 @pytest.mark.parametrize(
     ("provider", "dry_run", "expect_blocked"),
     [
@@ -113,10 +114,10 @@ def jobs():
     ],
 )
 def test_matrix_reports_unavailable_provider_routes_without_dispatch(
-    tmp_path, monkeypatch, provider, dry_run, expect_blocked
+    tmp_path, monkeypatch, provider, dry_run, expect_blocked, restricted_job
 ):
     by_id = {job.id: job for job in jobs()}
-    selected = [by_id["business_aqa:3"], by_id["economics_aqa:2"]]
+    selected = [by_id[restricted_job], by_id["economics_aqa:2"]]
     commands = []
 
     def simulate(command, **_kwargs):
@@ -149,19 +150,20 @@ def test_matrix_reports_unavailable_provider_routes_without_dispatch(
     ] == (
         [("economics_aqa", "2")]
         if expect_blocked
-        else [("business_aqa", "3"), ("economics_aqa", "2")]
+        else [tuple(restricted_job.split(":")), ("economics_aqa", "2")]
     )
     assert commands[-1][commands[-1].index("--seed") + 1] == str(
         42 + selected[-1].seed_offset
     )
     assert report["expected_jobs"] == (1 if expect_blocked else 2)
-    assert report["excluded_jobs"] == (["business_aqa:3"] if expect_blocked else [])
+    assert report["excluded_jobs"] == ([restricted_job] if expect_blocked else [])
     manifest = json.loads((tmp_path / "qualification-run-manifest.json").read_text())
     assert manifest["excluded_jobs"] == report["excluded_jobs"]
     assert report["summary"]["failed"] == report["expected_jobs"]
     if expect_blocked:
-        assert "business_aqa:3" in matrix_markdown(report)
-        assert not (tmp_path / "business_aqa" / "paper-3").exists()
+        subject, paper = restricted_job.split(":")
+        assert restricted_job in matrix_markdown(report)
+        assert not (tmp_path / subject / f"paper-{paper}").exists()
 
 
 def file_event_stream(files: dict[str, str]) -> str:
