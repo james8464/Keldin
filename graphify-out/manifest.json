@@ -240,8 +240,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/independent_solver.py": {
-    "mtime": 1795935791.5327914,
-    "ast_hash": "9b5018c5eb8b373f8c95faaba94a273a",
+    "mtime": 1795936073.4387183,
+    "ast_hash": "1e22c55fb8d72b4abc00b8c03c931df0",
     "semantic_hash": ""
   },
   "Backend/Core/layout_conformance.py": {
@@ -440,8 +440,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/subjects/computer_science_contracts.py": {
-    "mtime": 1795935750.8572614,
-    "ast_hash": "258d8fe74b1eb7b7061b983f974e091a",
+    "mtime": 1795936073.567672,
+    "ast_hash": "57d0c8ec812d606c0b7864b10892329c",
     "semantic_hash": ""
   },
   "Backend/Core/subjects/economics_contracts.py": {
@@ -735,8 +735,8 @@
     "semantic_hash": "b4d4b9bbf9a5e2a6be23e27386e2db55"
   },
   "Resources/computer-science/aqa/generator/tests/test_finite_response_slots.py": {
-    "mtime": 1795935750.8572605,
-    "ast_hash": "9db71533afcc81aaad3b0974e54f2a5d",
+    "mtime": 1795936073.5676718,
+    "ast_hash": "37b8412626053c1096338decd9a606d8",
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/tests/test_mark_scheme.py": {
@@ -3875,8 +3875,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1795935032.917303,
-    "ast_hash": "5a5689ddb4952666e3872fa2c08e89fc",
+    "mtime": 1795935891.6476998,
+    "ast_hash": "4d69645a76218f20c90b04056e5a6747",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -6225,8 +6225,8 @@
     "semantic_hash": ""
   },
   "docs/quality/cs1-recursion-marking-review.md": {
-    "mtime": 1795912431.9046216,
-    "ast_hash": "980197245bc409e540495ca8c1fa16a2",
+    "mtime": 1795936102.257319,
+    "ast_hash": "5c38a4e25902ca2dc3be692ba45ddf41",
     "semantic_hash": ""
   },
   "docs/quality/cs1-report-instructions-review-2026-11-10.md": {

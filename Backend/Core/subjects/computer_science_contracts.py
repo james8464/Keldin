@@ -22,6 +22,7 @@ from Backend.Core.numeric_integrity import (
 AQA_ADJACENCY_MATRIX_SCOPE = "aqa-adjacency-matrix-rows"
 AQA_ADJACENCY_MATRIX_CELLS_SCOPE = "aqa-adjacency-matrix-cells"
 AQA_RECURSIVE_TRACE_SCOPE = "aqa-recursive-trace"
+AQA_RECURSIVE_CALLS_SCOPE = "aqa-recursive-call-arguments"
 _PAPER_MATRIX_PROMPT = (
     "Complete every cell of the adjacency matrix for the graph represented by AL. "
     "Use 1 for an edge and 0 otherwise."
@@ -47,6 +48,13 @@ _TRACE_SLOTS = (
     "called-current-vertices-in-order",
     "visited-additions-in-order",
     "result",
+)
+_CALL_TASK = "State the first two recursive calls made when evaluating the supplied function for n = "
+_CALL_SLOTS = ("first-call-n", "second-call-n")
+_VALUE_AST = ast.dump(
+    ast.parse(
+        "def value(n):\n    if n == 1:\n        return 2\n    return n + value(n - 1)"
+    )
 )
 _MATRIX_STEM = (
     r"An undirected graph has vertices ([A-Z], [A-Z], [A-Z]) and ([A-Z])\. "
@@ -334,6 +342,54 @@ def aqa_recursive_trace(item: dict[str, Any]) -> RecursiveTrace | None:
     return RecursiveTrace(target, tuple(calls), tuple(additions), found)
 
 
+def _paper_recursive_calls(item: dict[str, Any]) -> dict[str, str] | None:
+    prompt = item.get("prompt")
+    if (
+        item.get("subject") != "AQA Computer Science"
+        or item.get("kind") != "recursion"
+        or not isinstance(prompt, str)
+        or not prompt.startswith(_CALL_TASK)
+    ):
+        return None
+    match = re.fullmatch(re.escape(_CALL_TASK) + r"([56])\.", prompt)
+    stimulus = item.get("stimulus")
+    code = stimulus.get("code") if isinstance(stimulus, dict) else None
+    if (
+        not match
+        or item.get("response_slots") != list(_CALL_SLOTS)
+        or not isinstance(code, str)
+        or len(code) > 1024
+        or stimulus.get("kind") != "code"
+        or any(
+            stimulus.get(key)
+            for key in ("diagram", "headers", "rows", "lines", "sql_contract")
+        )
+    ):
+        raise ValueError("unsupported recursive call function or public inputs")
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as error:
+        raise ValueError("unsupported recursive call function syntax") from error
+    if ast.dump(tree) != _VALUE_AST:
+        raise ValueError("unsupported recursive call function in the printed listing")
+    n = int(match[1])
+    return {_CALL_SLOTS[0]: str(n - 1), _CALL_SLOTS[1]: str(n - 2)}
+
+
+def aqa_published_recursive_calls(points: list[str]) -> dict[str, str] | None:
+    if len(points) != 2:
+        return None
+    first = re.fullmatch(
+        r"The initial call makes the recursive call value\(([1-5])\);", points[0]
+    )
+    second = re.fullmatch(
+        r"That call then makes the recursive call value\(([1-5])\);", points[1]
+    )
+    if first is None or second is None:
+        return None
+    return {_CALL_SLOTS[0]: first[1], _CALL_SLOTS[1]: second[1]}
+
+
 class Inputs(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
@@ -471,6 +527,17 @@ def _floating_encoding(source: FloatingEncode) -> str:
 
 
 def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | None:
+    calls = _paper_recursive_calls(item)
+    if calls is not None:
+        return {
+            "answer": calls,
+            "mark_points": dict(calls),
+            "steps": [
+                "Read the starting n and use n - 1 for the first call.",
+                "Apply n - 1 again in that call; neither starting argument is the base case.",
+            ],
+            "verified_scope": AQA_RECURSIVE_CALLS_SCOPE,
+        }
     trace = aqa_recursive_trace(item)
     if trace is not None:
         answers = trace.answer_slots()

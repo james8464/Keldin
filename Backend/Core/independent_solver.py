@@ -47,8 +47,10 @@ from Backend.Core.subjects.accounting import (
 from Backend.Core.subjects.computer_science_contracts import (
     AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
     AQA_ADJACENCY_MATRIX_SCOPE,
+    AQA_RECURSIVE_CALLS_SCOPE,
     AQA_RECURSIVE_TRACE_SCOPE,
     aqa_published_adjacency_rows,
+    aqa_published_recursive_calls,
     solve_computer_science_contract,
 )
 from Backend.Core.subjects.economics_contracts import solve_economics_contract
@@ -824,7 +826,9 @@ def reconcile_solution(
     source_bound_matrix = solution.verified_scope == AQA_ADJACENCY_MATRIX_SCOPE
     source_bound_cells = solution.verified_scope == AQA_ADJACENCY_MATRIX_CELLS_SCOPE
     source_bound_trace = solution.verified_scope == AQA_RECURSIVE_TRACE_SCOPE
-    if (source_bound_cells or source_bound_trace) and (
+    source_bound_calls = solution.verified_scope == AQA_RECURSIVE_CALLS_SCOPE
+    source_bound_slots = source_bound_cells or source_bound_trace or source_bound_calls
+    if source_bound_slots and (
         solution.solution_source != "deterministic-candidate-inputs"
         or solution.numeric_checks
         or solution.text_checks
@@ -833,6 +837,16 @@ def reconcile_solution(
             ReconciliationIssue(
                 field="answer",
                 message="printed graph answer is not bound to the public source",
+            )
+        )
+    if source_bound_calls and (
+        aqa_published_recursive_calls([_rubric_text(point) for point in points])
+        != solution.answer_slots
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="printed recursive calls disagree with the public function",
             )
         )
     if source_bound_matrix:
@@ -870,7 +884,7 @@ def reconcile_solution(
                 },
                 **{check.role: [check.value] for check in solution.text_checks},
             }
-            if not (source_bound_cells or source_bound_trace)
+            if not source_bound_slots
             and (solution.numeric_checks or solution.text_checks)
             else raw.get("closed_answers")
         )
@@ -891,7 +905,7 @@ def reconcile_solution(
                 )
             )
         else:
-            matches_slot = all if source_bound_matrix or source_bound_trace else any
+            matches_slot = all if source_bound_matrix or source_bound_slots else any
             for slot in solution.response_slots:
                 alternatives = accepted[slot]
                 if source_bound_cells:

@@ -26,3 +26,16 @@ and practice data. Only mark-scheme page 8 changed; it was inspected
 separately. The two point lines show `value(4)` and `value(3)` for the
 preview's `n = 5`. No hosted or local model was called. This is a scoped
 layout and answer-key repair, not fresh live quality or full print acceptance.
+
+## Independent check on the printed function
+
+A live 4K Ollama continuation with seed 270248 passed the graph trace and
+both timing questions, then stopped at Q5.1. The model's two argument values
+disagreed with the key, and no PDFs were published. Memory pressure was normal.
+
+The solver now matches the bounded printed `value` listing and reads the
+starting argument from the question. It derives both decrements without
+executing the listing. The structured key and the two printed credit lines
+must agree with the computed arguments. Tests cover both source variants
+(`n = 5` and `n = 6`), a changed function, and contradictory marking. The
+candidate content, renderer and difficulty review are unchanged.
