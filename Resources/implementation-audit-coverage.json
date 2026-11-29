@@ -1592,10 +1592,10 @@
       "path": "Backend/Core/model_review.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Carries forward the reviewed baseline at b9b090a985e664f51c7a4aa6591953084acdff51f9192f0b86a1d249491459c7 and applies the reviewed stem-only packet delta. Exact field reconstruction and unchanged default review are checked; no paper-level acceptance.",
-      "source_sha256": "4ac7a0b5dd40533a507ac0f9b07ac8a2e156e1b44d3b4d5e2843f9b6fca997a2",
+      "reason": "Carries forward the reviewed baseline with compact review packets for identical and stem-replacement candidates. Both retain all fields and strict editorial review; no paper-level acceptance.",
+      "source_sha256": "f3d3a24e0f9e05d0da2387f2a1e87c51c3543de264cbb6d3c6827ab724201771",
       "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
-      "review_evidence_sha256": "5a4be252e36bbfc9a6d7186de9618c0753890e1eee393ae4c54fe8c4d4cd2c74"
+      "review_evidence_sha256": "7a4b5b9b29e5ce4fbe21fe4253e9aa428ea3e145f75917c5378a50aa90be9f4d"
     },
     {
       "path": "Backend/Core/numeric_integrity.py",
@@ -2300,7 +2300,7 @@
       "reason": "Carries forward the reviewed generator baseline with scoped Q1 rehashing and Q4 timing task and marking deltas. Preview and saved-item validation checked; no complete paper qualification.",
       "source_sha256": "44d6fbf50e1ac51b01ef8c4816ac80d14618f1250d251cda3d01e51046022a1c",
       "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
-      "review_evidence_sha256": "5a4be252e36bbfc9a6d7186de9618c0753890e1eee393ae4c54fe8c4d4cd2c74"
+      "review_evidence_sha256": "7a4b5b9b29e5ce4fbe21fe4253e9aa428ea3e145f75917c5378a50aa90be9f4d"
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/models.py",

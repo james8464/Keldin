@@ -53,3 +53,11 @@ monotonic timer described in the question. Other authoring routes are unchanged.
 The current validators reject those two saved items and retain the other ten
 under their existing evidence. This is checkpoint revalidation, not a live
 paper pass or a check that the named helpers are executable.
+
+The first follow-up live review mistook Q2's empty scenario for missing text.
+The compact review now identifies exact, unchanged candidates separately from
+stem replacements. It sends all original fields once, retains strict independent
+review, and accepts an empty scenario only when the prompt gives the complete
+task. In the next 4K checkpoint continuation, both corrected items passed
+editorial review and the run advanced to reference-demand checks. Passing item
+review does not establish full-paper qualification.

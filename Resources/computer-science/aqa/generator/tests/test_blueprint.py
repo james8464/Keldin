@@ -800,12 +800,15 @@ def test_local_generation_does_not_retry_a_context_capacity_refusal() -> None:
     assert client.reviews[0]["candidate_stem"].startswith("A coastal research service")
 
 
-def test_fixed_source_local_question_is_reviewed_without_duplicating_it() -> None:
+@pytest.mark.parametrize("question_index", [1, 3, 5])
+def test_fixed_source_local_question_is_reviewed_without_duplicating_it(
+    question_index: int,
+) -> None:
     import json
 
     syllabus = load_syllabus()
     blueprint, _ = build_paper1_blueprint(syllabus, seed=270248)
-    question = blueprint.questions[5]
+    question = blueprint.questions[question_index]
     blueprint = blueprint.model_copy(update={"questions": [question]})
 
     class FixedQuestionClient:
@@ -816,9 +819,10 @@ def test_fixed_source_local_question_is_reviewed_without_duplicating_it() -> Non
             assert "second-pass UK A-level assessment editor" in prompt
             packet = json.loads(prompt.rsplit("\n", 1)[1])
             assert "candidate" not in packet
-            assert {**packet["blueprint"], "stem": packet["candidate_stem"]} == (
-                question.model_dump(mode="json")
-            )
+            assert "candidate_stem" not in packet
+            assert packet["candidate_is_blueprint"] is True
+            assert packet["blueprint"] == question.model_dump(mode="json")
+            assert "An empty stem is valid" in prompt
             return {
                 "approved": True,
                 "factual_issues": [],

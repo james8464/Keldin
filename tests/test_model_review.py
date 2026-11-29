@@ -66,6 +66,28 @@ def test_scenario_review_refuses_changes_to_immutable_fields() -> None:
     assert client.prompt == ""
 
 
+def test_unchanged_candidate_still_requires_a_positive_review() -> None:
+    original = {"stem": "", "parts": [{"prompt": "Define decomposition."}]}
+    client = ReviewClient(
+        ReviewResult(
+            approved=False, marking_issues=["Credit is ambiguous"]
+        ).model_dump()
+    )
+    with pytest.raises(ValueError, match="Credit is ambiguous"):
+        require_independent_review(
+            client,
+            item_id="question-2",
+            subject="AQA A-level Computer Science",
+            blueprint=original,
+            candidate=original,
+            specification={},
+            candidate_stem_only=True,
+        )
+    assert (
+        json.loads(client.prompt.rsplit("\n", 1)[1])["candidate_is_blueprint"] is True
+    )
+
+
 @pytest.mark.parametrize("field", list(ReviewResult.model_fields))
 @pytest.mark.parametrize("mutation", ["missing", "null", "wrong_type"])
 def test_live_content_review_requires_every_explicit_strict_check(field, mutation):

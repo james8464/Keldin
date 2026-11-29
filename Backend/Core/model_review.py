@@ -227,11 +227,18 @@ def independent_review(
             or {**original, "stem": stem} != revised
         ):
             raise ValueError(f"{item_id} changed fields other than the stem")
-        representation = {"candidate_stem": stem}
-        scenario_instruction = (
-            "For the candidate, replace the blueprint's stem with candidate_stem. "
-            "All other fields are exactly as given in the blueprint. "
-        )
+        if original == revised:
+            representation = {"candidate_is_blueprint": True}
+            scenario_instruction = (
+                "The blueprint is the candidate as printed. Review it as written. "
+                "An empty stem is valid when the prompt itself gives the complete task. "
+            )
+        else:
+            representation = {"candidate_stem": stem}
+            scenario_instruction = (
+                "For the candidate, replace the blueprint's stem with candidate_stem. "
+                "All other fields are exactly as given in the blueprint. "
+            )
     prompt = (
         "Act as a second-pass UK A-level assessment editor. Review the candidate "
         f"{subject} item against its immutable blueprint and specification. "
