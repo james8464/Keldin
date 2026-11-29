@@ -7,3 +7,24 @@ For the supported AQA topic-bank format, the solver builds the four-row adjacenc
 The signed follow-up cleared Q4.1 and stopped two checks later at Q4.3. The model's row and column disagreed with the key for a newly added isolated vertex. Memory pressure stayed normal and the run did not publish a PDF.
 
 The same source check now handles the supported isolated-vertex prompt. It adds the new vertex without introducing any edges, derives the row and column including the diagonal, and reconciles both against the printed marking and every keyed alternative. It rejects an existing vertex or mismatched slots. Both retained live questions pass the production solve and reconciliation path without a model call. This still does not qualify the whole bank.
+
+## Paper 1's six-vertex matrix
+
+A 4K Ollama continuation for seed 270248 reached reference-demand item 12
+of 39. At Q3.3 the model disagreed with the marking key at three cells.
+Memory pressure stayed normal and no PDF was published. The qualification
+runner also reported a source-identity change because audit metadata was
+updated while it ran. That attempt is diagnostic evidence, not acceptance.
+
+The Paper 1 path now reads the literal `AL` assignment from the printed
+listing without executing any code. It requires six distinct vertices, a
+simple undirected graph, and a response slot for each of the 36 cells. It
+derives each cell in the same 1-to-6 order used by the answer grid. A missing,
+wrong or additional marking value fails reconciliation. The graph source,
+printed content, marking and separate difficulty check are unchanged.
+
+The retained live Q3.3 passed the production projection and reconciliation
+without a model call. Tests compare all 36 rendered cells with source-derived
+values and reject a stale key after a graph change, invalid adjacency data,
+missing slots and a second top-level assignment. This proves the matrix task,
+not the rest of Paper 1.

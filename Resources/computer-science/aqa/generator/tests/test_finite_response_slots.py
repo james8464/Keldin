@@ -153,12 +153,70 @@ def test_paper1_matrix_keys_do_not_reveal_which_cells_contain_one():
     assert "1 for an edge and 0 otherwise" in part.prompt.casefold()
     assert "record only" not in part.prompt.casefold()
     assert set(part.response_slots) == set(answers)
-    assert reconcile_solution(
-        solve(question, part, answers), part.marking.model_dump()
-    ).passed
+    solution = IndependentSolver().solve(_part_solver_item(question, part), [])
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.answer_slots == answers
+    marking = part.marking.model_dump()
+    assert reconcile_solution(solution, marking).passed
     assert not reconcile_solution(
-        solve(question, part, {**answers, "r1c2": "0"}), part.marking.model_dump()
+        solution.model_copy(update={"solution_source": "independent-model"}), marking
     ).passed
+    for bad in (["0"], ["1", "0"], ["1", "1"]):
+        wrong_key = {**marking["closed_answers"], "r1c2": bad}
+        assert not reconcile_solution(
+            solution, {**marking, "closed_answers": wrong_key}
+        ).passed
+
+
+def test_paper1_matrix_changes_when_the_printed_graph_changes() -> None:
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    part = question.parts[2]
+    code = question.stimulus.code.replace("1:[2,4]", "1:[4]").replace(
+        "2:[1,3,5]", "2:[3,5]"
+    )
+    changed = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    solution = IndependentSolver().solve(_part_solver_item(changed, part), [])
+    assert solution.answer_slots["r1c2"] == solution.answer_slots["r2c1"] == "0"
+    assert len(solution.answer_slots) == 36
+    assert not reconcile_solution(solution, part.marking.model_dump()).passed
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    ["1:[4]", "1:[1,2,4]", "1:[2,2,4]", "1:[2,4,7]", "1:neighbors()", "1:[2,4], 1:[]"],
+)
+def test_paper1_matrix_refuses_invalid_printed_lists(replacement: str) -> None:
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    code = question.stimulus.code.replace("1:[2,4]", replacement)
+    changed = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    with pytest.raises(ValueError, match="adjacency matrix"):
+        IndependentSolver().solve(_part_solver_item(changed, question.parts[2]), [])
+
+
+def test_paper1_matrix_refuses_an_incomplete_cell_contract() -> None:
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    part = question.parts[2]
+    incomplete = part.model_copy(update={"response_slots": part.response_slots[:-1]})
+    with pytest.raises(ValueError, match="a slot for every printed cell"):
+        IndependentSolver().solve(_part_solver_item(question, incomplete), [])
+
+
+def test_paper1_matrix_refuses_a_second_printed_assignment() -> None:
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    code = question.stimulus.code + "\nAL = {}"
+    changed = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    with pytest.raises(ValueError, match="adjacency matrix"):
+        IndependentSolver().solve(_part_solver_item(changed, question.parts[2]), [])
 
 
 @pytest.mark.parametrize("vertex", ["E", "F"])

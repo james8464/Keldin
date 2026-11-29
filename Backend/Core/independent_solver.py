@@ -45,6 +45,7 @@ from Backend.Core.subjects.accounting import (
     solve_accounting_calculation,
 )
 from Backend.Core.subjects.computer_science_contracts import (
+    AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
     AQA_ADJACENCY_MATRIX_SCOPE,
     aqa_published_adjacency_rows,
     solve_computer_science_contract,
@@ -820,6 +821,18 @@ def reconcile_solution(
             )
         )
     source_bound_matrix = solution.verified_scope == AQA_ADJACENCY_MATRIX_SCOPE
+    source_bound_cells = solution.verified_scope == AQA_ADJACENCY_MATRIX_CELLS_SCOPE
+    if source_bound_cells and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or solution.numeric_checks
+        or solution.text_checks
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="printed adjacency matrix cells are not bound to the public graph",
+            )
+        )
     if source_bound_matrix:
         published = aqa_published_adjacency_rows(
             [_rubric_text(point) for point in points]
@@ -855,7 +868,8 @@ def reconcile_solution(
                 },
                 **{check.role: [check.value] for check in solution.text_checks},
             }
-            if solution.numeric_checks or solution.text_checks
+            if not source_bound_cells
+            and (solution.numeric_checks or solution.text_checks)
             else raw.get("closed_answers")
         )
         if not isinstance(accepted, dict) or set(accepted) != set(
@@ -878,6 +892,15 @@ def reconcile_solution(
             matches_slot = all if source_bound_matrix else any
             for slot in solution.response_slots:
                 alternatives = accepted[slot]
+                if source_bound_cells:
+                    if alternatives != [solution.answer_slots[slot]]:
+                        issues.append(
+                            ReconciliationIssue(
+                                field="answer",
+                                message=f"printed adjacency matrix disagrees at slot {slot}",
+                            )
+                        )
+                    continue
                 if (
                     not isinstance(alternatives, list)
                     or not alternatives

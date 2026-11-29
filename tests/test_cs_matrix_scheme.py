@@ -5,20 +5,14 @@ from copy import deepcopy
 import pymupdf
 import pytest
 from cspapergen.generator import build_paper1_blueprint
-from cspapergen.ollama_client import _part_solver_item
+from cspapergen.ollama_client import _part_solver_projection, _solve_and_reconcile_part
 from cspapergen.render_pdf import _full_cell_matrix, render_mark_scheme
 from cspapergen.syllabus import load_syllabus
 
-from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
-from tests.support.solver_responses import complete_solver_response
 
-
-def solve(question, part, answers):
-    class Client:
-        def generate_json(self, _prompt):
-            return complete_solver_response({"answer": answers, "mark_points": answers})
-
-    return IndependentSolver(Client()).solve(_part_solver_item(question, part), [])
+class NoModel:
+    def generate_json(self, _prompt):
+        pytest.fail("the matrix is determined by the printed adjacency list")
 
 
 def test_full_cell_contract_prints_exactly_one_complete_answer_grid(tmp_path):
@@ -50,32 +44,28 @@ def test_full_cell_contract_prints_exactly_one_complete_answer_grid(tmp_path):
             for row in range(1, 7)
             for column in range(1, 7)
         }
-        expected = {
-            key: values[0] for key, values in part.marking.closed_answers.items()
-        }
-        assert actual == expected
+        solution, _ = _solve_and_reconcile_part(
+            NoModel(), part, _part_solver_projection(question, part)
+        )
+        assert actual == solution.answer_slots
         assert set(actual) == set(part.response_slots)
         assert "all and only the listed edges" in page.get_text()
     assert blueprint.model_dump(mode="json") == before
 
 
-def test_full_cell_solver_still_refuses_partial_and_incorrect_responses():
+@pytest.mark.parametrize("bad_key", [None, ["0"], ["1", "0"]])
+def test_full_cell_solver_refuses_wrong_printed_credit(bad_key):
     blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=270100)
     question = blueprint.questions[2]
     part = question.parts[2]
-    answers = {key: values[0] for key, values in part.marking.closed_answers.items()}
-    assert reconcile_solution(
-        solve(question, part, answers), part.marking.model_dump()
-    ).passed
-    with pytest.raises(ValueError, match="every slot"):
-        solve(
-            question,
-            part,
-            {key: value for key, value in answers.items() if key != "r1c1"},
+    if bad_key is None:
+        del part.marking.closed_answers["r1c2"]
+    else:
+        part.marking.closed_answers["r1c2"] = bad_key
+    with pytest.raises(ValueError, match=r"slot key|disagrees at slot r1c2"):
+        _solve_and_reconcile_part(
+            NoModel(), part, _part_solver_projection(question, part)
         )
-    assert not reconcile_solution(
-        solve(question, part, {**answers, "r1c2": "0"}), part.marking.model_dump()
-    ).passed
 
 
 @pytest.mark.parametrize("change", ["missing", "extra", "nonbinary", "duplicate_slot"])

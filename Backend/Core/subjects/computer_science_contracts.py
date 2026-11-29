@@ -4,6 +4,7 @@
 # the independent solver derives every requested output from these typed inputs.
 from __future__ import annotations
 
+import ast
 import re
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Annotated, Any, Literal
@@ -18,6 +19,11 @@ from Backend.Core.numeric_integrity import (
 )
 
 AQA_ADJACENCY_MATRIX_SCOPE = "aqa-adjacency-matrix-rows"
+AQA_ADJACENCY_MATRIX_CELLS_SCOPE = "aqa-adjacency-matrix-cells"
+_PAPER_MATRIX_PROMPT = (
+    "Complete every cell of the adjacency matrix for the graph represented by AL. "
+    "Use 1 for an edge and 0 otherwise."
+)
 _MATRIX_STEM = (
     r"An undirected graph has vertices ([A-Z], [A-Z], [A-Z]) and ([A-Z])\. "
     r"Each listed edge joins two distinct vertices\."
@@ -148,6 +154,91 @@ def aqa_published_adjacency_rows(points: list[str]) -> dict[str, str] | None:
                 return None
             rows[slot] = row
     return rows
+
+
+def _paper_matrix_vertex(node: ast.expr | None) -> int:
+    if (
+        isinstance(node, ast.Constant)
+        and type(node.value) is int
+        and 1 <= node.value <= 6
+    ):
+        return node.value
+    raise ValueError("adjacency matrix vertex must be an integer from 1 to 6")
+
+
+def _paper_matrix_cells(item: dict[str, Any]) -> dict[str, str] | None:
+    if (
+        item.get("subject") != "AQA Computer Science"
+        or item.get("kind") != "recursive_graph_traversal"
+        or item.get("prompt") != _PAPER_MATRIX_PROMPT
+    ):
+        return None
+    stimulus = item.get("stimulus")
+    code = stimulus.get("code") if isinstance(stimulus, dict) else None
+    if (
+        not isinstance(code, str)
+        or len(code) > 4096
+        or stimulus.get("kind") != "code"
+        or any(
+            stimulus.get(key)
+            for key in ("diagram", "headers", "rows", "lines", "sql_contract")
+        )
+    ):
+        raise ValueError("adjacency matrix lacks the printed adjacency list")
+    # The first, literal AL assignment defines the graph. Never execute the listing.
+    try:
+        statements = ast.parse(code).body
+    except SyntaxError as error:
+        raise ValueError("adjacency matrix has a malformed listing") from error
+    if len(statements) != 2:
+        raise ValueError(
+            "adjacency matrix requires one AL assignment and its traversal"
+        )
+    statement, traversal = statements
+    if (
+        not isinstance(statement, ast.Assign)
+        or len(statement.targets) != 1
+        or not isinstance(target := statement.targets[0], ast.Name)
+        or target.id != "AL"
+        or not isinstance(statement.value, ast.Dict)
+        or not isinstance(traversal, ast.FunctionDef)
+        or traversal.name != "reachable"
+        or traversal.decorator_list
+    ):
+        raise ValueError("adjacency matrix requires a literal AL dictionary")
+    adjacency: dict[int, set[int]] = {}
+    literal = statement.value
+    for key, value in zip(literal.keys, literal.values, strict=True):
+        vertex = _paper_matrix_vertex(key)
+        if vertex in adjacency or not isinstance(value, ast.List):
+            raise ValueError("adjacency matrix requires one neighbour list per vertex")
+        neighbours = {_paper_matrix_vertex(node) for node in value.elts}
+        if vertex in neighbours or len(neighbours) != len(value.elts):
+            raise ValueError("adjacency matrix has a loop or repeated neighbour")
+        adjacency[vertex] = neighbours
+    order = range(1, 7)
+    if set(adjacency) != set(order) or any(
+        vertex not in adjacency[neighbour]
+        for vertex in order
+        for neighbour in adjacency[vertex]
+    ):
+        raise ValueError(
+            "adjacency matrix requires all six vertices and symmetric edges"
+        )
+    cells = {
+        f"r{row}c{column}": "1" if column in adjacency[row] else "0"
+        for row in order
+        for column in order
+    }
+    slots = item.get("response_slots")
+    if (
+        not isinstance(slots, list)
+        or len(slots) != len(cells)
+        or not all(isinstance(slot, str) for slot in slots)
+        or set(slots) != set(cells)
+    ):
+        raise ValueError("adjacency matrix requires a slot for every printed cell")
+    return cells
 
 
 class Inputs(BaseModel):
@@ -287,6 +378,16 @@ def _floating_encoding(source: FloatingEncode) -> str:
 
 
 def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | None:
+    cells = _paper_matrix_cells(item)
+    if cells is not None:
+        return {
+            "answer": cells,
+            "mark_points": dict(cells),
+            "steps": [
+                "Mark each cell from the printed adjacency list in vertex order 1 to 6."
+            ],
+            "verified_scope": AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
+        }
     matrix = aqa_adjacency_matrix_rows(item)
     if matrix is not None:
         steps = (
