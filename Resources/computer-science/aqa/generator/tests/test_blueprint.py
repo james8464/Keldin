@@ -25,6 +25,7 @@ from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     identity_for_blueprint,
 )
+from Backend.Core.computer_science_authoring import authoring_route
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.subjects.computer_science import truth_table
 from tests.support.solver_responses import complete_solver_response
@@ -37,6 +38,46 @@ def test_blueprint_is_deterministic_for_seed():
     second = build_paper2_blueprint(syllabus, seed=123)
 
     assert first.model_dump() == second.model_dump()
+
+
+def test_paper1_decomposition_rejects_a_stem_that_gives_away_the_answer():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[1]
+    leaked = question.model_copy(
+        update={
+            "stem": "A student breaks a task into smaller, more specific steps. "
+            + question.parts[0].prompt
+        }
+    )
+    assert not question.stem
+    with pytest.raises(ValueError, match="immutable source-coupled question"):
+        _validate_ai_question(question, leaked)
+    _validate_ai_question(question, question)
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+    assert question.total_marks == 2
+
+
+def test_paper1_timing_locks_runner_names_and_aligns_equal_means():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[3]
+    renamed = question.model_copy(
+        update={
+            "stem": "SortA and SortB sort the same input. SortA is O(n log n) "
+            "and SortB is O(n²)."
+        }
+    )
+    with pytest.raises(ValueError, match="immutable source-coupled question"):
+        _validate_ai_question(question, renamed)
+    _validate_ai_question(question, question)
+    task = question.parts[0]
+    assert "run_X(data) runs algorithm X" in task.prompt
+    assert "run_Y(data) runs algorithm Y" in task.prompt
+    assert "report a tie if the means are equal" in task.prompt
+    assert any(
+        "report a tie if the means are equal" in point for point in task.marking.points
+    )
+    assert "high-resolution" not in " ".join(task.marking.points)
+    assert question.total_marks == 13 and paper.total_marks == 100
 
 
 def test_four_mark_boolean_tasks_have_equivalent_explicit_working():
@@ -371,13 +412,14 @@ def test_queue_reversal_keeps_the_printed_in_place_operation() -> None:
         _validate_ai_question(question, contradictory)
 
 
-def test_only_aqa_topic_banks_enable_staged_paper_evidence() -> None:
+def test_aqa_paper_one_enables_bounded_staged_evidence() -> None:
     from cspapergen.cli import ADAPTER
 
     mode = ADAPTER.staged_paper_review
     assert mode is not None
     assert all(mode(paper) for paper in ("bank-4.2", "bank-4.10", "bank-4.12"))
-    assert not any(mode(paper) for paper in ("1", "2"))
+    assert mode("1").payload_bytes == 8_000
+    assert not mode("2")
 
 
 def test_topic_question_bank_rejects_an_unsupported_topic() -> None:
@@ -716,6 +758,84 @@ def test_local_generation_retries_only_the_rejected_question():
     assert client.authoring_calls == 2
     assert improved.questions[0].parts == original.parts
     assert improved.questions[0].provenance == "ai-authored"
+
+
+def test_local_generation_does_not_retry_a_context_capacity_refusal() -> None:
+    import json
+
+    from Backend.Core.generation_diagnostics import GenerationEvidenceError
+
+    syllabus = load_syllabus()
+    full_blueprint = build_paper1_blueprint(syllabus, seed=7)[0]
+    blueprint = full_blueprint.model_copy(
+        update={"questions": full_blueprint.questions[:2]}
+    )
+    refusal = GenerationEvidenceError(
+        "Review exceeds model context", details={"kind": "context_capacity"}
+    )
+
+    class CapacityLimitedClient:
+        provider = "ollama"
+        supports_parallel_generation = False
+
+        def __init__(self) -> None:
+            self.authoring_calls = 0
+            self.reviews = []
+
+        def generate_json(self, prompt: str) -> dict[str, object]:
+            if "second-pass UK A-level assessment editor" in prompt:
+                self.reviews.append(json.loads(prompt.rsplit("\n", 1)[1]))
+                raise refusal
+            self.authoring_calls += 1
+            return {
+                "stem": "A coastal research service is planning a new software system.",
+                "parts": [],
+            }
+
+    client = CapacityLimitedClient()
+    with pytest.raises(GenerationEvidenceError) as caught:
+        improve_questions_with_ollama(client, blueprint, syllabus)
+    assert caught.value is refusal
+    assert client.authoring_calls == 1
+    assert len(client.reviews) == 1
+    assert client.reviews[0]["candidate_stem"].startswith("A coastal research service")
+
+
+@pytest.mark.parametrize("question_index", [1, 3, 5])
+def test_fixed_source_local_question_is_reviewed_without_duplicating_it(
+    question_index: int,
+) -> None:
+    import json
+
+    syllabus = load_syllabus()
+    blueprint, _ = build_paper1_blueprint(syllabus, seed=270248)
+    question = blueprint.questions[question_index]
+    blueprint = blueprint.model_copy(update={"questions": [question]})
+
+    class FixedQuestionClient:
+        provider = "ollama"
+        supports_parallel_generation = False
+
+        def generate_json(self, prompt: str) -> dict[str, object]:
+            assert "second-pass UK A-level assessment editor" in prompt
+            packet = json.loads(prompt.rsplit("\n", 1)[1])
+            assert "candidate" not in packet
+            assert "candidate_stem" not in packet
+            assert packet["candidate_is_blueprint"] is True
+            assert packet["blueprint"] == question.model_dump(mode="json")
+            assert "An empty stem is valid" in prompt
+            return {
+                "approved": True,
+                "factual_issues": [],
+                "marking_issues": [],
+                "source_issues": [],
+                "difficulty_issues": [],
+                "ambiguity_issues": [],
+            }
+
+    improved = improve_questions_with_ollama(FixedQuestionClient(), blueprint, syllabus)
+    assert improved.questions[0].parts == question.parts
+    assert improved.questions[0].provenance == "reviewed-fixed"
 
 
 def test_local_generation_stops_before_queued_question_after_failure() -> None:

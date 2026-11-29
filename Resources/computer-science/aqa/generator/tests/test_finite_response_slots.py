@@ -113,16 +113,6 @@ def test_finite_outputs_are_keyed_and_reject_a_changed_value(
         (0, 7, {"passes": "79"}),
         (5, 0, {"S2-input-0": "S1", "S2-input-1": "S2"}),
         (5, 4, {"answer": "no"}),
-        (4, 0, {"first-call-n": "4", "second-call-n": "3"}),
-        (
-            2,
-            4,
-            {
-                "called-current-vertices-in-order": "3,2,1,4,5,6",
-                "visited-additions-in-order": "3,2,1,4,5",
-                "result": "True",
-            },
-        ),
     ],
 )
 def test_paper1_finite_outputs_are_checked_exhaustively(
@@ -139,6 +129,99 @@ def test_paper1_finite_outputs_are_checked_exhaustively(
         solve(question, part, dict(list(answers.items())[1:]))
 
 
+def test_paper1_recursive_trace_is_recomputed_from_the_listing():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    part = question.parts[4]
+    solution = IndependentSolver().solve(_part_solver_item(question, part), [])
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    expected = {
+        "called-current-vertices-in-order": "3,2,1,4,5,6",
+        "visited-additions-in-order": "3,2,1,4,5",
+        "result": "True",
+    }
+    assert solution.answer_slots == expected
+    marking = part.marking.model_dump()
+    assert reconcile_solution(solution, marking).passed
+    marking["closed_answers"]["visited-additions-in-order"].append("3,2,1,4,5,6")
+    assert not reconcile_solution(solution, marking).passed
+
+
+def test_paper1_recursive_trace_respects_neighbour_order():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    code = question.stimulus.code.replace("3:[2,6]", "3:[6,2]")
+    revised = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    part = revised.parts[4]
+    solution = IndependentSolver().solve(_part_solver_item(revised, part), [])
+    assert solution.answer_slots == {
+        "called-current-vertices-in-order": "3,6",
+        "visited-additions-in-order": "3",
+        "result": "True",
+    }
+    assert not reconcile_solution(solution, part.marking.model_dump()).passed
+
+
+def test_paper1_recursive_trace_refuses_a_different_printed_algorithm():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    code = question.stimulus.code.replace(
+        "if current == target", "if current != target"
+    )
+    revised = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    with pytest.raises(ValueError, match="unsupported recursive trace algorithm"):
+        IndependentSolver().solve(_part_solver_item(revised, revised.parts[4]), [])
+
+
+@pytest.mark.parametrize(("n", "seed"), [(5, 270248), (6, 26080108)])
+def test_paper1_recursive_call_arguments_are_checked_against_the_printed_key(n, seed):
+    import re
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=seed)
+    question = paper.questions[4]
+    original = question.parts[0]
+    part = original.model_copy(
+        update={"prompt": re.sub(r"n = [56]", f"n = {n}", original.prompt)}
+    )
+    item = _part_solver_item(question, part)
+    solution = IndependentSolver().solve(item, [])
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.answer_slots == {
+        "first-call-n": str(n - 1),
+        "second-call-n": str(n - 2),
+    }
+    marking = original.marking.model_dump()
+    marking["closed_answers"] = {
+        key: [value] for key, value in solution.answer_slots.items()
+    }
+    marking["points"] = [
+        f"The initial call makes the recursive call value({n - 1});",
+        f"That call then makes the recursive call value({n - 2});",
+    ]
+    assert reconcile_solution(solution, marking).passed
+    wrong_key = {**marking["closed_answers"], "second-call-n": [str(n - 3)]}
+    assert not reconcile_solution(
+        solution, {**marking, "closed_answers": wrong_key}
+    ).passed
+    marking["points"][1] = f"That call then makes the recursive call value({n - 3});"
+    assert not reconcile_solution(solution, marking).passed
+
+
+def test_paper1_recursive_call_arguments_reject_a_different_function():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[4]
+    code = question.stimulus.code.replace("value(n - 1)", "value(n - 2)")
+    revised = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    with pytest.raises(ValueError, match="unsupported recursive call function"):
+        IndependentSolver().solve(_part_solver_item(revised, revised.parts[0]), [])
+
+
 def test_paper1_matrix_keys_do_not_reveal_which_cells_contain_one():
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=7)
     question = paper.questions[2]
@@ -153,12 +236,70 @@ def test_paper1_matrix_keys_do_not_reveal_which_cells_contain_one():
     assert "1 for an edge and 0 otherwise" in part.prompt.casefold()
     assert "record only" not in part.prompt.casefold()
     assert set(part.response_slots) == set(answers)
-    assert reconcile_solution(
-        solve(question, part, answers), part.marking.model_dump()
-    ).passed
+    solution = IndependentSolver().solve(_part_solver_item(question, part), [])
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.answer_slots == answers
+    marking = part.marking.model_dump()
+    assert reconcile_solution(solution, marking).passed
     assert not reconcile_solution(
-        solve(question, part, {**answers, "r1c2": "0"}), part.marking.model_dump()
+        solution.model_copy(update={"solution_source": "independent-model"}), marking
     ).passed
+    for bad in (["0"], ["1", "0"], ["1", "1"]):
+        wrong_key = {**marking["closed_answers"], "r1c2": bad}
+        assert not reconcile_solution(
+            solution, {**marking, "closed_answers": wrong_key}
+        ).passed
+
+
+def test_paper1_matrix_changes_when_the_printed_graph_changes() -> None:
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    part = question.parts[2]
+    code = question.stimulus.code.replace("1:[2,4]", "1:[4]").replace(
+        "2:[1,3,5]", "2:[3,5]"
+    )
+    changed = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    solution = IndependentSolver().solve(_part_solver_item(changed, part), [])
+    assert solution.answer_slots["r1c2"] == solution.answer_slots["r2c1"] == "0"
+    assert len(solution.answer_slots) == 36
+    assert not reconcile_solution(solution, part.marking.model_dump()).passed
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    ["1:[4]", "1:[1,2,4]", "1:[2,2,4]", "1:[2,4,7]", "1:neighbors()", "1:[2,4], 1:[]"],
+)
+def test_paper1_matrix_refuses_invalid_printed_lists(replacement: str) -> None:
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    code = question.stimulus.code.replace("1:[2,4]", replacement)
+    changed = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    with pytest.raises(ValueError, match="adjacency matrix"):
+        IndependentSolver().solve(_part_solver_item(changed, question.parts[2]), [])
+
+
+def test_paper1_matrix_refuses_an_incomplete_cell_contract() -> None:
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    part = question.parts[2]
+    incomplete = part.model_copy(update={"response_slots": part.response_slots[:-1]})
+    with pytest.raises(ValueError, match="a slot for every printed cell"):
+        IndependentSolver().solve(_part_solver_item(question, incomplete), [])
+
+
+def test_paper1_matrix_refuses_a_second_printed_assignment() -> None:
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    code = question.stimulus.code + "\nAL = {}"
+    changed = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    with pytest.raises(ValueError, match="adjacency matrix"):
+        IndependentSolver().solve(_part_solver_item(changed, question.parts[2]), [])
 
 
 @pytest.mark.parametrize("vertex", ["E", "F"])

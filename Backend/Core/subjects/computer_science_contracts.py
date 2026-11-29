@@ -4,7 +4,9 @@
 # the independent solver derives every requested output from these typed inputs.
 from __future__ import annotations
 
+import ast
 import re
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Annotated, Any, Literal
 
@@ -18,6 +20,42 @@ from Backend.Core.numeric_integrity import (
 )
 
 AQA_ADJACENCY_MATRIX_SCOPE = "aqa-adjacency-matrix-rows"
+AQA_ADJACENCY_MATRIX_CELLS_SCOPE = "aqa-adjacency-matrix-cells"
+AQA_RECURSIVE_TRACE_SCOPE = "aqa-recursive-trace"
+AQA_RECURSIVE_CALLS_SCOPE = "aqa-recursive-call-arguments"
+_PAPER_MATRIX_PROMPT = (
+    "Complete every cell of the adjacency matrix for the graph represented by AL. "
+    "Use 1 for an edge and 0 otherwise."
+)
+_PAPER_TRACE_PROMPT = re.compile(
+    r"Trace the call reachable\(([1-6]), ([1-6]), set\(\)\)\. "
+    r"The third argument is an initially empty set\. Record, in order, every recursive "
+    r"call and every change made to visited\."
+)
+_REACHABLE_SOURCE = """
+def reachable(current, target, visited):
+    if current == target:
+        return True
+    visited.add(current)
+    for neighbour in AL[current]:
+        if neighbour not in visited:
+            if reachable(neighbour, target, visited):
+                return True
+    return False
+"""
+_REACHABLE_AST = ast.dump(ast.parse(_REACHABLE_SOURCE).body[0])
+_TRACE_SLOTS = (
+    "called-current-vertices-in-order",
+    "visited-additions-in-order",
+    "result",
+)
+_CALL_TASK = "State the first two recursive calls made when evaluating the supplied function for n = "
+_CALL_SLOTS = ("first-call-n", "second-call-n")
+_VALUE_AST = ast.dump(
+    ast.parse(
+        "def value(n):\n    if n == 1:\n        return 2\n    return n + value(n - 1)"
+    )
+)
 _MATRIX_STEM = (
     r"An undirected graph has vertices ([A-Z], [A-Z], [A-Z]) and ([A-Z])\. "
     r"Each listed edge joins two distinct vertices\."
@@ -148,6 +186,208 @@ def aqa_published_adjacency_rows(points: list[str]) -> dict[str, str] | None:
                 return None
             rows[slot] = row
     return rows
+
+
+def _paper_matrix_vertex(node: ast.expr | None) -> int:
+    if (
+        isinstance(node, ast.Constant)
+        and type(node.value) is int
+        and 1 <= node.value <= 6
+    ):
+        return node.value
+    raise ValueError("adjacency matrix vertex must be an integer from 1 to 6")
+
+
+def _printed_paper_graph(
+    item: dict[str, Any],
+) -> tuple[dict[int, tuple[int, ...]], ast.FunctionDef]:
+    stimulus = item.get("stimulus")
+    code = stimulus.get("code") if isinstance(stimulus, dict) else None
+    if (
+        not isinstance(code, str)
+        or len(code) > 4096
+        or stimulus.get("kind") != "code"
+        or any(
+            stimulus.get(key)
+            for key in ("diagram", "headers", "rows", "lines", "sql_contract")
+        )
+    ):
+        raise ValueError("adjacency matrix lacks the printed adjacency list")
+    # The first, literal AL assignment defines the graph. Never execute the listing.
+    try:
+        statements = ast.parse(code).body
+    except SyntaxError as error:
+        raise ValueError("adjacency matrix has a malformed listing") from error
+    if len(statements) != 2:
+        raise ValueError(
+            "adjacency matrix requires one AL assignment and its traversal"
+        )
+    statement, traversal = statements
+    if (
+        not isinstance(statement, ast.Assign)
+        or len(statement.targets) != 1
+        or not isinstance(target := statement.targets[0], ast.Name)
+        or target.id != "AL"
+        or not isinstance(statement.value, ast.Dict)
+        or not isinstance(traversal, ast.FunctionDef)
+        or traversal.name != "reachable"
+        or traversal.decorator_list
+    ):
+        raise ValueError("adjacency matrix requires a literal AL dictionary")
+    adjacency: dict[int, tuple[int, ...]] = {}
+    literal = statement.value
+    for key, value in zip(literal.keys, literal.values, strict=True):
+        vertex = _paper_matrix_vertex(key)
+        if vertex in adjacency or not isinstance(value, ast.List):
+            raise ValueError("adjacency matrix requires one neighbour list per vertex")
+        neighbours = tuple(_paper_matrix_vertex(node) for node in value.elts)
+        if vertex in neighbours or len(set(neighbours)) != len(neighbours):
+            raise ValueError("adjacency matrix has a loop or repeated neighbour")
+        adjacency[vertex] = neighbours
+    order = range(1, 7)
+    if set(adjacency) != set(order) or any(
+        vertex not in adjacency[neighbour]
+        for vertex in order
+        for neighbour in adjacency[vertex]
+    ):
+        raise ValueError(
+            "adjacency matrix requires all six vertices and symmetric edges"
+        )
+    return adjacency, traversal
+
+
+def _paper_matrix_cells(item: dict[str, Any]) -> dict[str, str] | None:
+    if (
+        item.get("subject") != "AQA Computer Science"
+        or item.get("kind") != "recursive_graph_traversal"
+        or item.get("prompt") != _PAPER_MATRIX_PROMPT
+    ):
+        return None
+    adjacency, _ = _printed_paper_graph(item)
+    order = range(1, 7)
+    cells = {
+        f"r{row}c{column}": "1" if column in adjacency[row] else "0"
+        for row in order
+        for column in order
+    }
+    slots = item.get("response_slots")
+    if (
+        not isinstance(slots, list)
+        or len(slots) != len(cells)
+        or not all(isinstance(slot, str) for slot in slots)
+        or set(slots) != set(cells)
+    ):
+        raise ValueError("adjacency matrix requires a slot for every printed cell")
+    return cells
+
+
+@dataclass(frozen=True)
+class RecursiveTrace:
+    target: int
+    calls: tuple[int, ...]
+    additions: tuple[int, ...]
+    found: bool
+
+    def answer_slots(self) -> dict[str, str]:
+        return dict(
+            zip(
+                _TRACE_SLOTS,
+                (
+                    ",".join(map(str, self.calls)),
+                    ",".join(map(str, self.additions)),
+                    str(self.found),
+                ),
+                strict=True,
+            )
+        )
+
+
+def aqa_recursive_trace(item: dict[str, Any]) -> RecursiveTrace | None:
+    prompt = item.get("prompt")
+    if (
+        item.get("subject") != "AQA Computer Science"
+        or item.get("kind") != "recursive_graph_traversal"
+        or not isinstance(prompt, str)
+        or not prompt.startswith("Trace the call reachable(")
+    ):
+        return None
+    match = _PAPER_TRACE_PROMPT.fullmatch(prompt)
+    if not match or item.get("response_slots") != list(_TRACE_SLOTS):
+        raise ValueError("recursive trace task or response slots are unsupported")
+    adjacency, traversal = _printed_paper_graph(item)
+    if ast.dump(traversal) != _REACHABLE_AST:
+        raise ValueError("unsupported recursive trace algorithm in the printed listing")
+    start, target = map(int, match.groups())
+    calls: list[int] = []
+    visited: set[int] = set()
+    additions: list[int] = []
+
+    def visit(current: int) -> bool:
+        calls.append(current)
+        if current == target:
+            return True
+        visited.add(current)
+        additions.append(current)
+        return any(
+            visit(neighbour)
+            for neighbour in adjacency[current]
+            if neighbour not in visited
+        )
+
+    found = visit(start)
+    if not additions:
+        raise ValueError(
+            "recursive trace task must visit at least one non-target vertex"
+        )
+    return RecursiveTrace(target, tuple(calls), tuple(additions), found)
+
+
+def _paper_recursive_calls(item: dict[str, Any]) -> dict[str, str] | None:
+    prompt = item.get("prompt")
+    if (
+        item.get("subject") != "AQA Computer Science"
+        or item.get("kind") != "recursion"
+        or not isinstance(prompt, str)
+        or not prompt.startswith(_CALL_TASK)
+    ):
+        return None
+    match = re.fullmatch(re.escape(_CALL_TASK) + r"([56])\.", prompt)
+    stimulus = item.get("stimulus")
+    code = stimulus.get("code") if isinstance(stimulus, dict) else None
+    if (
+        not match
+        or item.get("response_slots") != list(_CALL_SLOTS)
+        or not isinstance(code, str)
+        or len(code) > 1024
+        or stimulus.get("kind") != "code"
+        or any(
+            stimulus.get(key)
+            for key in ("diagram", "headers", "rows", "lines", "sql_contract")
+        )
+    ):
+        raise ValueError("unsupported recursive call function or public inputs")
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as error:
+        raise ValueError("unsupported recursive call function syntax") from error
+    if ast.dump(tree) != _VALUE_AST:
+        raise ValueError("unsupported recursive call function in the printed listing")
+    n = int(match[1])
+    return {_CALL_SLOTS[0]: str(n - 1), _CALL_SLOTS[1]: str(n - 2)}
+
+
+def aqa_published_recursive_calls(points: list[str]) -> dict[str, str] | None:
+    if len(points) != 2:
+        return None
+    first = re.fullmatch(
+        r"The initial call makes the recursive call value\(([1-5])\);", points[0]
+    )
+    second = re.fullmatch(
+        r"That call then makes the recursive call value\(([1-5])\);", points[1]
+    )
+    if first is None or second is None:
+        return None
+    return {_CALL_SLOTS[0]: first[1], _CALL_SLOTS[1]: second[1]}
 
 
 class Inputs(BaseModel):
@@ -287,6 +527,40 @@ def _floating_encoding(source: FloatingEncode) -> str:
 
 
 def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | None:
+    calls = _paper_recursive_calls(item)
+    if calls is not None:
+        return {
+            "answer": calls,
+            "mark_points": dict(calls),
+            "steps": [
+                "Read the starting n and use n - 1 for the first call.",
+                "Apply n - 1 again in that call; neither starting argument is the base case.",
+            ],
+            "verified_scope": AQA_RECURSIVE_CALLS_SCOPE,
+        }
+    trace = aqa_recursive_trace(item)
+    if trace is not None:
+        answers = trace.answer_slots()
+        return {
+            "answer": answers,
+            "mark_points": dict(answers),
+            "steps": [
+                "Record the call before checking whether the current vertex is the target.",
+                "For each non-target vertex, add it to visited and try unvisited neighbours in printed order.",
+                "Stop when a call reaches the target; otherwise return False after all reachable vertices are tried.",
+            ],
+            "verified_scope": AQA_RECURSIVE_TRACE_SCOPE,
+        }
+    cells = _paper_matrix_cells(item)
+    if cells is not None:
+        return {
+            "answer": cells,
+            "mark_points": dict(cells),
+            "steps": [
+                "Mark each cell from the printed adjacency list in vertex order 1 to 6."
+            ],
+            "verified_scope": AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
+        }
     matrix = aqa_adjacency_matrix_rows(item)
     if matrix is not None:
         steps = (

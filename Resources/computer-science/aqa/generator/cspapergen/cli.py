@@ -18,6 +18,7 @@ from Backend.Core.family_adapter import (
 )
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
+from Backend.Core.paper_review_contract import BoundedStagedReview
 from cspapergen.generator import (
     TOPIC_QUESTION_BANK_PLANS,
     build_paper1_blueprint,
@@ -112,7 +113,11 @@ ADAPTER = FamilyAdapter(
         blueprint, syllabus
     ),
     improve=_improve,
-    staged_paper_review=lambda paper: paper.startswith("bank-"),
+    staged_paper_review=lambda paper: (
+        BoundedStagedReview(payload_bytes=8_000)
+        if paper == "1"
+        else paper.startswith("bank-")
+    ),
     repair_whole_paper_item=repair_aqa_cs_question,
     calibrate_difficulty=lambda blueprint, syllabus, _paper, client, progress, store: (
         review_blueprint_difficulty(

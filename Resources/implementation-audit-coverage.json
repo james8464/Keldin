@@ -1592,10 +1592,10 @@
       "path": "Backend/Core/model_review.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Recorded whole-file baseline plus reviewed chart-evidence delta; reviewer verdict and complete live qualification remain separate.",
-      "source_sha256": "b9b090a985e664f51c7a4aa6591953084acdff51f9192f0b86a1d249491459c7",
-      "review_evidence": "docs/quality/business-chart-review-evidence.md",
-      "review_evidence_sha256": "0918d9f8797d08e4033038e3eeb2923e4777744f8ec471180768a8820a156f38"
+      "reason": "Carries forward the reviewed baseline with compact review packets for identical and stem-replacement candidates. Both retain all fields and strict editorial review; no paper-level acceptance.",
+      "source_sha256": "f3d3a24e0f9e05d0da2387f2a1e87c51c3543de264cbb6d3c6827ab724201771",
+      "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
+      "review_evidence_sha256": "7a4b5b9b29e5ce4fbe21fe4253e9aa428ea3e145f75917c5378a50aa90be9f4d"
     },
     {
       "path": "Backend/Core/numeric_integrity.py",
@@ -2297,10 +2297,10 @@
       "path": "Resources/computer-science/aqa/generator/cspapergen/generator.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Existing complete generator baseline plus prior report-contract review and exact recital of the entire current recursion-credit delta. Scoped PDF and answer-key parity does not qualify live paper content.",
-      "source_sha256": "a4891a59d79b85cd270784d985f68a62dda82ac413716d2aa36dcc68ec628393",
-      "review_evidence": "docs/quality/cs1-recursion-marking-review.md",
-      "review_evidence_sha256": "aa47454a171cc093df0ad962e3adf18e75dfb95f422539d07a76ae0384e985f8"
+      "reason": "Carries forward the reviewed generator baseline with scoped Q1 rehashing and Q4 timing task and marking deltas. Preview and saved-item validation checked; no complete paper qualification.",
+      "source_sha256": "44d6fbf50e1ac51b01ef8c4816ac80d14618f1250d251cda3d01e51046022a1c",
+      "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
+      "review_evidence_sha256": "7a4b5b9b29e5ce4fbe21fe4253e9aa428ea3e145f75917c5378a50aa90be9f4d"
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/models.py",
@@ -7052,10 +7052,10 @@
       "path": "tests/test_cs_matrix_scheme.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Full source read through EOF with bounded semantic review and focused evidence; not whole-app or live-paper qualification.",
-      "source_sha256": "bc733353a39439ae63434098a55b7b11636abba9a1d1a352997a841ce26595ba",
-      "review_evidence": "docs/quality/nov2-cli-and-cs-publication-review-2026-11-02.md",
-      "review_evidence_sha256": "97e8cd949c71fe95684e0f9c960e0eae3ad23a191ad227e7c820505244702e46"
+      "reason": "Reviewed through EOF: compares printed matrix cells with source-derived answers, verifies lossless matrix review evidence and checks that trace printing follows the adjacency order; no full-paper qualification.",
+      "source_sha256": "bb4cdf7ab6f3a88619d6927b0a06908681a2810bf3c16491056b8fed1f28f97f",
+      "review_evidence": "docs/quality/aqa-adjacency-matrix-source-review.md",
+      "review_evidence_sha256": "16c4b02170af0ae4f03e05007158e00235c576d248d1f9fa66e7b13fffcf3a61"
     },
     {
       "path": "tests/test_cs_notes_cache_integrity.py",

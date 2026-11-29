@@ -24,6 +24,7 @@ from Backend.Core.computer_science_authoring import (
     validate_question_review,
 )
 from Backend.Core.events import GenerationUpdate
+from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.generation_requests import OutputContract, make_request, request_json
 from Backend.Core.independent_solver import (
     CanonicalSolution,
@@ -49,6 +50,9 @@ from Backend.Core.review_workers import (
     local_generation_workers,
     map_hosted_jobs,
     map_reviews,
+)
+from Backend.Core.subjects.computer_science_contracts import (
+    AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
 )
 from Backend.Core.subjects.sql_contracts import (
     SQL_VALIDATION_VERSION,
@@ -95,6 +99,7 @@ def improve_questions_with_ollama(
     )
     max_workers = max(1, min(total, 4)) if supports_parallel else 1
     local_workers = local_generation_workers(client)
+    compact_local_review = getattr(client, "provider", None) == "ollama"
 
     def _improve(
         index: int, question: Question, checkpoint_store=checkpoint_store
@@ -134,6 +139,7 @@ def improve_questions_with_ollama(
                 blueprint=question,
                 candidate=question,
                 specification=topic,
+                candidate_stem_only=compact_local_review,
             )
             candidate = question.model_copy(
                 update=reviewed_question_metadata(
@@ -199,6 +205,7 @@ def improve_questions_with_ollama(
                     blueprint=question,
                     candidate=candidate,
                     specification=topic,
+                    candidate_stem_only=scenario_only and compact_local_review,
                 )
                 candidate = candidate.model_copy(
                     update=reviewed_question_metadata(
@@ -214,6 +221,10 @@ def improve_questions_with_ollama(
                 )
                 break
             except ValueError as error:
+                if isinstance(error, GenerationEvidenceError) and error.details.get(
+                    "kind"
+                ) in {"context_capacity", "provider_capability"}:
+                    raise
                 failure = str(error)
                 if attempt == 3:
                     raise ValueError(
@@ -465,12 +476,21 @@ def _difficulty_candidate(question: Question, part: QuestionPart) -> object:
     )
 
 
-# Keep independent work for demand review, never its private CPU contract.
-def _difficulty_solution(solution: object) -> dict[str, object]:
-    public_solution = solution.model_dump(mode="json")
-    public_solution.pop("open_credit_contract", None)
-    public_solution.pop("program_first_failure", None)
-    return public_solution
+def _difficulty_solution(solution: CanonicalSolution) -> dict[str, object]:
+    excluded = {"open_credit_contract", "program_first_failure"}
+    if solution.verified_scope != AQA_ADJACENCY_MATRIX_CELLS_SCOPE:
+        return solution.model_dump(mode="json", exclude=excluded)
+    # For a full matrix, answer_slots already contains all responses in order.
+    if solution.response_slots != list(
+        solution.answer_slots
+    ) or solution.answer != json.dumps(solution.answer_slots, ensure_ascii=False):
+        raise ValueError("inconsistent matrix answer slots in difficulty evidence")
+    return {
+        **solution.model_dump(
+            mode="json", exclude=excluded | {"answer", "response_slots"}
+        ),
+        "answer_slot_encoding": "complete-answer-slots-v1",
+    }
 
 
 def _prompt(

@@ -185,6 +185,7 @@ def require_independent_review(
     blueprint: Any,
     candidate: Any,
     specification: Any,
+    candidate_stem_only: bool = False,
 ) -> ReviewResult:
     result = independent_review(
         client,
@@ -193,6 +194,7 @@ def require_independent_review(
         blueprint=blueprint,
         candidate=candidate,
         specification=specification,
+        candidate_stem_only=candidate_stem_only,
     )
     if not result.approved:
         raise ValueError(
@@ -210,10 +212,37 @@ def independent_review(
     blueprint: Any,
     candidate: Any,
     specification: Any,
+    candidate_stem_only: bool = False,
 ) -> ReviewResult:
+    original = _serialise(blueprint)
+    revised = _serialise(candidate)
+    representation = {"candidate": revised}
+    scenario_instruction = ""
+    if candidate_stem_only:
+        if (
+            not isinstance(original, dict)
+            or not isinstance(revised, dict)
+            or not isinstance(original.get("stem"), str)
+            or not isinstance(stem := revised.get("stem"), str)
+            or {**original, "stem": stem} != revised
+        ):
+            raise ValueError(f"{item_id} changed fields other than the stem")
+        if original == revised:
+            representation = {"candidate_is_blueprint": True}
+            scenario_instruction = (
+                "The blueprint is the candidate as printed. Review it as written. "
+                "An empty stem is valid when the prompt itself gives the complete task. "
+            )
+        else:
+            representation = {"candidate_stem": stem}
+            scenario_instruction = (
+                "For the candidate, replace the blueprint's stem with candidate_stem. "
+                "All other fields are exactly as given in the blueprint. "
+            )
     prompt = (
         "Act as a second-pass UK A-level assessment editor. Review the candidate "
         f"{subject} item against its immutable blueprint and specification. "
+        f"{scenario_instruction}"
         f"{objective_policy_for(subject).guidance()} Check "
         "factual correctness, source/numeric consistency, command-word demand, "
         "ambiguity, distractors, answer correctness, mark coverage, "
@@ -235,11 +264,12 @@ def independent_review(
         + json.dumps(
             {
                 "item_id": item_id,
-                "blueprint": _serialise(blueprint),
-                "candidate": _serialise(candidate),
+                "blueprint": original,
+                **representation,
                 "specification": _serialise(specification),
             },
             ensure_ascii=False,
+            separators=(",", ":") if candidate_stem_only else None,
         )
     )
     raw = request_json(client, make_request(prompt, OutputContract("review")))
