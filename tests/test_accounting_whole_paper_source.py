@@ -168,18 +168,101 @@ def test_decision_cases_only_expose_their_published_inputs(paper):
     assert "subscription increases" not in items["17"]
 
 
+def test_paper_two_review_uses_each_printed_decision_case_without_unprinted_extracts():
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270101)
+    blueprint = _stored_blueprint(paper)
+    option = blueprint["sections"][2]["options"][0]
+    option["stimulus"] = ["Unprinted trader planning extract."]
+    family = {"subject": "accounting_aqa", "paper_number": "2"}
+    items = {
+        item.id.split("@", 1)[0]: "\n".join(item.context)
+        for item in packages.whole_paper_review_items(blueprint, **family)
+    }
+    assert "sole trader" in items["16"]
+    assert "subscription increases" in items["16"]
+    assert "Ashdown Packaging plc" in items["17"]
+    assert "Northbridge plc" in items["17"]
+    assert "Bracken Retail" not in items["17"]
+    assert "Unprinted trader planning extract." not in items["16"]
+    assert "Unprinted trader planning extract." not in items["17"]
+    legacy = packages.whole_paper_review_items(
+        blueprint, **family, policy="whole-paper-review-v2"
+    )
+    assert "Unprinted trader planning extract." in legacy[-1].context
+
+
+def test_new_paper_two_blueprint_has_no_unprinted_section_c_extracts():
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270101)
+    assert paper.sections[2].options[0].stimulus == []
+
+
+@pytest.mark.parametrize(("section_index", "number"), [(0, "11"), (1, "15.2")])
+def test_paper_two_review_limits_old_blueprints_to_printed_extracts(
+    section_index, number
+):
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270101)
+    blueprint = _stored_blueprint(paper)
+    stimulus = blueprint["sections"][section_index]["options"][0]["stimulus"]
+    printed = stimulus[0]
+    unprinted = "Unprinted second extract."
+    stimulus[:] = [printed, unprinted]
+    family = {"subject": "accounting_aqa", "paper_number": "2"}
+    current = packages.whole_paper_review_items(blueprint, **family)
+    legacy = packages.whole_paper_review_items(
+        blueprint, **family, policy="whole-paper-review-v2"
+    )
+    current_item = next(item for item in current if item.id.startswith(f"{number}@"))
+    legacy_item = next(item for item in legacy if item.id.startswith(f"{number}@"))
+    assert current_item.context == (printed,)
+    assert legacy_item.context == (f"{printed} {unprinted}",)
+    assert next(item for item in current if item.id.startswith("01@")).context == ()
+
+
+def test_new_paper_two_stores_only_the_printed_sections_a_and_b_extracts():
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270101)
+    for section in paper.sections[:2]:
+        option = section.options[0]
+        (printed,) = option.stimulus
+        assert printed.startswith(f"Extract 1. {option.title} ")
+        for question in option.questions:
+            source = question.authoring_context.get("candidate_source", {})
+            if source.get("source_type") == "accounting_printed_section_extract_v1":
+                assert source["printed_extract"] == printed
+
+
+@pytest.mark.parametrize(
+    ("paper_number", "old_policy"),
+    [("1", WHOLE_PAPER_REVIEW_V1), ("2", "whole-paper-review-v2")],
+)
 def test_package_receipt_requires_current_source_for_current_publication(
-    paper, tmp_path, monkeypatch
+    paper, tmp_path, monkeypatch, paper_number, old_policy
 ):
     # This seeded fixture does not use live model difficulty calibration.
     monkeypatch.setattr(packages, "_reference_demand_audit", lambda **kwargs: None)
     path = tmp_path / "receipt.json"
-    family = {"subject": "accounting_aqa", "paper_number": "1"}
+    if paper_number == "2":
+        syllabus = _LIVE_ADAPTER.load_syllabus(
+            Path("Resources/accounting/aqa/generator/data/syllabus.json")
+        )
+        paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270101)
+    family = {"subject": "accounting_aqa", "paper_number": paper_number}
     identity = dict(**family, preview=False, provider="fixture", model="fixture")
     current = ReviewedPaper(packages.whole_paper_review_items(paper, **family), ())
     legacy = ReviewedPaper(
         packages.whole_paper_review_items(
-            _stored_blueprint(paper), **family, policy=WHOLE_PAPER_REVIEW_V1
+            _stored_blueprint(paper), **family, policy=old_policy
         ),
         (),
     )
@@ -193,7 +276,7 @@ def test_package_receipt_requires_current_source_for_current_publication(
     )
     document = json.loads(path.read_text(encoding="utf-8"))
     receipt = document["whole_paper_review"]
-    assert receipt["policy"] != WHOLE_PAPER_REVIEW_V1
+    assert receipt["policy"] != old_policy
     packages.validate_assessment_package(
         path, **identity, require_whole_paper_review=True
     )
@@ -202,7 +285,7 @@ def test_package_receipt_requires_current_source_for_current_publication(
         document["whole_paper_review"] = value
         path.write_text(json.dumps(document), encoding="utf-8")
 
-    write_receipt(legacy.receipt())
+    write_receipt(legacy.receipt(policy=old_policy))
     original = path.read_bytes()
     packages.validate_assessment_package(path, **identity)
     assert path.read_bytes() == original
@@ -214,7 +297,9 @@ def test_package_receipt_requires_current_source_for_current_publication(
         {**receipt, "policy": "unknown"},
         {
             **receipt,
-            "reviewed_content_sha256": legacy.receipt()["reviewed_content_sha256"],
+            "reviewed_content_sha256": legacy.receipt(policy=old_policy)[
+                "reviewed_content_sha256"
+            ],
         },
     ):
         write_receipt(altered)

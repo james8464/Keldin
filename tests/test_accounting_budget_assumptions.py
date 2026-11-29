@@ -160,13 +160,54 @@ def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None
         "1": "1eecc968af212c412561c9ce4265634c9560c08908acf3b3e09d50716fad7c0d",
         "2": "95e3518cb9c7bd1d00c1596efa67ba58f94d2649d91395c60b6a375aa382ea4d",
     }
+    old_second_extracts = {
+        "A": "Extract 2. The directors are considering investment of £575000, financed over 8 years. Staff turnover is 12% and a customer survey response rate was 19%. The accountant has warned that forecasts depend on demand, cost inflation and the chosen treatment of overheads. Section A decisions should therefore use both financial and non-financial evidence.",
+        "B": "Extract 2. The directors are considering investment of £600000, financed over 7 years. Staff turnover is 12% and a customer survey response rate was 33%. The accountant has warned that forecasts depend on demand, cost inflation and the chosen treatment of overheads. Section B decisions should therefore use both financial and non-financial evidence.",
+    }
     for component in ("1", "2"):
         raw = build_paper(RULES[f"paper_{component}"], SYLLABUS, 270100).model_dump(
             mode="json"
         )
         for section in raw["sections"]:
             for option in section["options"]:
+                if component == "2" and section["id"] in old_second_extracts:
+                    assert len(option["stimulus"]) == 1
+                    option["stimulus"].append(old_second_extracts[section["id"]])
+                if component == "2" and section["id"] == "C":
+                    assert option["stimulus"] == []
+                    # Restore the exact unprinted legacy planning data only for
+                    # this whole-blueprint historical digest at seed 270100.
+                    option["stimulus"] = [
+                        "Extract 1. Glenmore Trading reported revenue of £340000 and profit for the year of £45000. Current assets were £300000 and current liabilities were £380000. Management expects sales volume to change by -3% next year. The figures are provisional and include estimates for inventory and doubtful debts.",
+                        "Extract 2. The directors are considering investment of £525000, financed over 3 years. Staff turnover is 13% and a customer survey response rate was 10%. The accountant has warned that forecasts depend on demand, cost inflation and the chosen treatment of overheads. Section C decisions should therefore use both financial and non-financial evidence.",
+                    ]
                 for question in option["questions"]:
+                    if component == "2" and question["rule_id"] == "decision_2":
+                        context = question["authoring_context"]
+                        company = "Westmere Systems plc"
+                        trader = "Glenmore Trading"
+                        prefix = "Advise the investor whether the shares in "
+                        assert question["prompt"].startswith(
+                            f"{prefix}{company} should "
+                        )
+                        question["prompt"] = question["prompt"].replace(
+                            f"{prefix}{company} should ", f"{prefix}{trader} should ", 1
+                        )
+                        for key in ("candidate_source", "source_data"):
+                            source = context[key]
+                            assert source["business"] == company
+                            source["business"] = trader
+                            prefix = "An investor owns shares in "
+                            assert source["investment_context"].startswith(
+                                f"{prefix}{company} and "
+                            )
+                            source["investment_context"] = source[
+                                "investment_context"
+                            ].replace(
+                                f"{prefix}{company} and ", f"{prefix}{trader} and ", 1
+                            )
+                        assert context["max_prompt_words"] == 28
+                        context["max_prompt_words"] = 27
                     if question["rule_id"] == "costing_1":
                         restore_prior_abc_working(
                             question, question["authoring_context"]

@@ -107,7 +107,7 @@ def test_section_c_decisions_share_complete_candidate_visible_cases(
         option.title, option.chart_values
     )
     expected_shareholder = ShareholderCase.from_chart_values(
-        f"{option.title} plc" if paper_id == "paper_1" else option.title,
+        shareholder.authoring_context["candidate_source"]["business"],
         option.chart_values,
     )
 
