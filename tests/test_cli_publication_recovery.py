@@ -1,10 +1,25 @@
 """A failed CLI commit must not replace only part of an accepted paper set."""
 
+import json
 from argparse import Namespace
 
 import pytest
 
-from Backend.Core import generation
+from Backend.Core import cli, generation
+
+
+def test_generation_interrupt_reports_cancellation(monkeypatch, capsys):
+    def interrupt(_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "handle_generate", interrupt)
+
+    assert (
+        cli.main(["generate", "--subject", "computer_science", "--paper", "1"]) == 130
+    )
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [event["type"] for event in events] == ["hello", "error"]
+    assert events[-1]["message"] == "Backend operation cancelled."
 
 
 @pytest.fixture
