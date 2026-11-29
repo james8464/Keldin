@@ -6406,11 +6406,8 @@
     {
       "path": "macOS/Tests/PreviousDataImportInteractiveTests.swift",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Prior complete 213-line EOF plus complete startup-mode and fake-checker deltas reviewed; current 243 lines. Controlled gates, isolated defaults, async teardown ordering, byte/mapping assertions and failed-versus-passed opt-in coverage limits checked.",
-      "source_sha256": "064271c970a5964126969af95dada24d5f14a47b11cbe9a188595b6b47228ae5",
-      "review_evidence": "docs/quality/native-startup-import-review-2026-11-02.md",
-      "review_evidence_sha256": "3be606ce9a37c34aae59be0dbe2cac0a1b6aad389ea3ade09cd64323500681fb"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Tests/RunIsolationTests.swift",
