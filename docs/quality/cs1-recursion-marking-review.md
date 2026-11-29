@@ -39,3 +39,18 @@ executing the listing. The structured key and the two printed credit lines
 must agree with the computed arguments. Tests cover both source variants
 (`n = 5` and `n = 6`), a changed function, and contradictory marking. The
 candidate content, renderer and difficulty review are unchanged.
+
+## Assembled paper review
+
+The same controlled continuation then passed all 39 reference-demand checks
+but stopped before publishing. One assembled-review request needed 3,388
+input tokens and 1,024 reserved output tokens, beyond the verified 4,096
+available. No truncation or shortened output allowance was used.
+
+Paper 1 now uses the staged paper reviewer with packets capped at 8,000
+UTF-8 bytes. It still checks answer leakage, duplicate demand, contradictions,
+and marking consistency. Tests check that narrowing the packets preserves
+every applicable pair of evidence references. The retained generated paper
+plans five within-item and 24 cross-item requests; the largest packet contains
+7,686 bytes. This byte limit is not a provider-token estimate. Transport still
+refuses any request whose complete token allowance cannot be verified.

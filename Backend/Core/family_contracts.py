@@ -8,7 +8,7 @@ from pathlib import Path
 
 from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
 from Backend.Core.json_client import JSONGenerationClient
-from Backend.Core.paper_review_contract import PaperFinding
+from Backend.Core.paper_review_contract import BoundedStagedReview, PaperFinding
 
 ProgressCallback = Callable[[str], None]
 
@@ -87,7 +87,7 @@ class FamilyAdapter[Syllabus, Rule, Assessment, Context]:
         | None
     ) = None
     output_order: tuple[str, ...] = ()
-    staged_paper_review: Callable[[Rule], bool] | None = None
+    staged_paper_review: Callable[[Rule], bool | BoundedStagedReview] | None = None
     repair_whole_paper_item: (
         Callable[
             [

@@ -626,7 +626,8 @@ def test_single_oversized_item_cannot_pass_without_review():
     assert len(reviewer.prompts) == 1
 
 
-def test_within_item_plan_covers_every_source_to_credit_pair():
+@pytest.mark.parametrize("payload_bytes", [8_000, 12_000])
+def test_within_item_plan_covers_every_source_to_credit_pair(payload_bytes):
     controller = _controller()
     items = (
         controller.ReviewItem(
@@ -642,12 +643,12 @@ def test_within_item_plan_covers_every_source_to_credit_pair():
     _, expected_refs = controller._addressed_payload(items)
     assert len(controller._addressed_payload(items[:1])[0].encode()) > 12_000
 
-    windows = controller._within_item_windows(items)
+    windows = controller._within_item_windows(items, payload_bytes=payload_bytes)
 
     seen = {}
     actual_pairs = set()
     for window in windows:
-        assert len(window.payload.encode()) <= 12_000
+        assert len(window.payload.encode()) <= payload_bytes
         seen.update(window.references)
         visible = {
             ref
@@ -705,7 +706,8 @@ def test_within_item_plan_batches_short_items_without_permitting_cross_item_find
     assert not validator.is_valid(finding("answer_leakage", "K2.1"))
 
 
-def test_cross_item_plan_covers_each_relevant_pair_within_byte_budget():
+@pytest.mark.parametrize("payload_bytes", [8_000, 12_000])
+def test_cross_item_plan_covers_each_relevant_pair_within_byte_budget(payload_bytes):
     controller = _controller()
     items = tuple(
         controller.ReviewItem(
@@ -718,9 +720,9 @@ def test_cross_item_plan_covers_each_relevant_pair_within_byte_budget():
         for i in range(3)
     )
     _, refs = controller._addressed_payload(items)
-    windows = controller._cross_item_windows(items)
+    windows = controller._cross_item_windows(items, payload_bytes=payload_bytes)
     for window in windows:
-        assert len(window.payload.encode()) <= 12_000
+        assert len(window.payload.encode()) <= payload_bytes
         assert "self_answer_leakage" not in window.kinds
 
     for kind in ("answer_leakage", "duplicate_demand", "contradiction"):

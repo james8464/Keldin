@@ -18,10 +18,14 @@ from Backend.Core.france.generation_budget import (
 )
 from Backend.Core.generation_requests import GenerationRequest, request_json
 from Backend.Core.json_client import JSONGenerationClient
-from Backend.Core.paper_review_contract import FindingKind
+from Backend.Core.paper_review_contract import (
+    MAX_PAPER_REVIEW_PAYLOAD_BYTES,
+    BoundedStagedReview,
+    FindingKind,
+)
 from Backend.Core.paper_review_contract import PaperFinding as PaperFinding
 
-_REQUEST_BYTES = 12_000
+_REQUEST_BYTES = MAX_PAPER_REVIEW_PAYLOAD_BYTES
 _REVIEW_OUTPUT_TOKENS = 1024
 _MAX_GROUPS = 7
 _MAX_ITEM_WINDOWS = 128
@@ -169,15 +173,17 @@ def _pack_references(
     return groups
 
 
-def _fragment_budget(items: tuple[ReviewItem, ...]) -> int:
+def _fragment_budget(items: tuple[ReviewItem, ...], payload_bytes: int) -> int:
     envelope = _compact_json(
         {"marks": {item.id: item.marks for item in items}, "references": []},
     )
-    return (_REQUEST_BYTES - len(envelope.encode())) // 2
+    return (payload_bytes - len(envelope.encode())) // 2
 
 
 def _within_item_windows(
     items: tuple[ReviewItem, ...],
+    *,
+    payload_bytes: int = _REQUEST_BYTES,
 ) -> tuple[_ItemReviewWindow, ...]:
     """Plan within-item evidence requests without dispatching or truncating."""
     _, references = _addressed_payload(items)
@@ -186,7 +192,7 @@ def _within_item_windows(
         by_owner[source.item_id][ref] = source
 
     plans: list[dict[str, _SourceReference]] = []
-    half_budget = _fragment_budget(items)
+    half_budget = _fragment_budget(items, payload_bytes)
     for item in items:
         refs = by_owner[item.id]
         visible = _pack_references(
@@ -212,15 +218,19 @@ def _within_item_windows(
         for visible_group in visible:
             for key_group in keys:
                 plans.append(visible_group | key_group)
-    return _batch_review_windows(items, plans, frozenset(_SAME_ITEM_EVIDENCE))
+    return _batch_review_windows(
+        items, plans, frozenset(_SAME_ITEM_EVIDENCE), payload_bytes=payload_bytes
+    )
 
 
-def _cross_item_windows(items: tuple[ReviewItem, ...]) -> tuple[_ItemReviewWindow, ...]:
+def _cross_item_windows(
+    items: tuple[ReviewItem, ...], *, payload_bytes: int = _REQUEST_BYTES
+) -> tuple[_ItemReviewWindow, ...]:
     """Keep cross-item answer and prompt coverage independent of local credit."""
     if len(items) < 2:
         return ()
     _, references = _addressed_payload(items)
-    half_budget = _fragment_budget(items)
+    half_budget = _fragment_budget(items, payload_bytes)
     visible = _pack_references(
         (
             (ref, source)
@@ -265,9 +275,17 @@ def _cross_item_windows(items: tuple[ReviewItem, ...]) -> tuple[_ItemReviewWindo
         if cross_owner(left, right)
     )
     return (
-        *_batch_review_windows(items, leak_plans, frozenset({"answer_leakage"})),
         *_batch_review_windows(
-            items, prompt_plans, frozenset({"duplicate_demand", "contradiction"})
+            items,
+            leak_plans,
+            frozenset({"answer_leakage"}),
+            payload_bytes=payload_bytes,
+        ),
+        *_batch_review_windows(
+            items,
+            prompt_plans,
+            frozenset({"duplicate_demand", "contradiction"}),
+            payload_bytes=payload_bytes,
         ),
     )
 
@@ -276,6 +294,8 @@ def _batch_review_windows(
     items: tuple[ReviewItem, ...],
     plans: Iterable[dict[str, _SourceReference]],
     kinds: frozenset[str],
+    *,
+    payload_bytes: int,
 ) -> tuple[_ItemReviewWindow, ...]:
     marks = {item.id: item.marks for item in items}
 
@@ -295,14 +315,14 @@ def _batch_review_windows(
     batches: list[dict[str, _SourceReference]] = []
     for plan in plans:
         trial = (batches[-1] | plan) if batches else plan
-        if batches and len(encode(trial).encode()) <= _REQUEST_BYTES:
+        if batches and len(encode(trial).encode()) <= payload_bytes:
             batches[-1] = trial
         else:
             batches.append(plan)
     windows = []
     for batch in batches:
         payload = encode(batch)
-        if len(payload.encode()) > _REQUEST_BYTES:
+        if len(payload.encode()) > payload_bytes:
             raise ValueError("staged paper review exceeds the request budget")
         windows.append(
             _ItemReviewWindow(
@@ -616,7 +636,7 @@ def _findings(
     *,
     french_transport: bool,
     reference_evidence: bool,
-    staged_evidence: bool,
+    staged_evidence: bool | BoundedStagedReview,
     window_checkpoint: AssessmentCheckpointStore | None,
 ) -> tuple[PaperFinding, ...]:
     unique: dict[tuple[str, ...], PaperFinding] = {}
@@ -631,7 +651,15 @@ def _findings(
 
     def scan_staged():
         # Plan all byte/count and schema limits before the first model call.
-        plan = (*_within_item_windows(items), *_cross_item_windows(items))
+        budget = (
+            staged_evidence.payload_bytes
+            if isinstance(staged_evidence, BoundedStagedReview)
+            else _REQUEST_BYTES
+        )
+        plan = (
+            *_within_item_windows(items, payload_bytes=budget),
+            *_cross_item_windows(items, payload_bytes=budget),
+        )
         preflight(len(plan))
         for window in plan:
             presented = {
@@ -883,7 +911,7 @@ def review_and_repair_paper(
     owner: Callable[[str], str] | None = None,
     french_transport: bool = False,
     reference_evidence: bool = False,
-    staged_evidence: bool = False,
+    staged_evidence: bool | BoundedStagedReview = False,
     window_checkpoint: AssessmentCheckpointStore | None = None,
 ) -> ReviewedPaper:
     """Review bounded item windows; allow at most one targeted repair round."""

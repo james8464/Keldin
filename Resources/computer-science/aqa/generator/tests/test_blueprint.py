@@ -412,13 +412,14 @@ def test_queue_reversal_keeps_the_printed_in_place_operation() -> None:
         _validate_ai_question(question, contradictory)
 
 
-def test_only_aqa_topic_banks_enable_staged_paper_evidence() -> None:
+def test_aqa_paper_one_enables_bounded_staged_evidence() -> None:
     from cspapergen.cli import ADAPTER
 
     mode = ADAPTER.staged_paper_review
     assert mode is not None
     assert all(mode(paper) for paper in ("bank-4.2", "bank-4.10", "bank-4.12"))
-    assert not any(mode(paper) for paper in ("1", "2"))
+    assert mode("1").payload_bytes == 8_000
+    assert not mode("2")
 
 
 def test_topic_question_bank_rejects_an_unsupported_topic() -> None:
