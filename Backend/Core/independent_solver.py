@@ -47,6 +47,7 @@ from Backend.Core.subjects.accounting import (
 from Backend.Core.subjects.computer_science_contracts import (
     AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
     AQA_ADJACENCY_MATRIX_SCOPE,
+    AQA_RECURSIVE_TRACE_SCOPE,
     aqa_published_adjacency_rows,
     solve_computer_science_contract,
 )
@@ -822,7 +823,8 @@ def reconcile_solution(
         )
     source_bound_matrix = solution.verified_scope == AQA_ADJACENCY_MATRIX_SCOPE
     source_bound_cells = solution.verified_scope == AQA_ADJACENCY_MATRIX_CELLS_SCOPE
-    if source_bound_cells and (
+    source_bound_trace = solution.verified_scope == AQA_RECURSIVE_TRACE_SCOPE
+    if (source_bound_cells or source_bound_trace) and (
         solution.solution_source != "deterministic-candidate-inputs"
         or solution.numeric_checks
         or solution.text_checks
@@ -830,7 +832,7 @@ def reconcile_solution(
         issues.append(
             ReconciliationIssue(
                 field="answer",
-                message="printed adjacency matrix cells are not bound to the public graph",
+                message="printed graph answer is not bound to the public source",
             )
         )
     if source_bound_matrix:
@@ -868,7 +870,7 @@ def reconcile_solution(
                 },
                 **{check.role: [check.value] for check in solution.text_checks},
             }
-            if not source_bound_cells
+            if not (source_bound_cells or source_bound_trace)
             and (solution.numeric_checks or solution.text_checks)
             else raw.get("closed_answers")
         )
@@ -889,7 +891,7 @@ def reconcile_solution(
                 )
             )
         else:
-            matches_slot = all if source_bound_matrix else any
+            matches_slot = all if source_bound_matrix or source_bound_trace else any
             for slot in solution.response_slots:
                 alternatives = accepted[slot]
                 if source_bound_cells:
@@ -1105,6 +1107,15 @@ def _route_vertices(value: str) -> tuple[str, ...] | None:
 
 
 def _closed_slot_equal(slot: str, left: str, right: str) -> bool:
+    if slot in {"called-current-vertices-in-order", "visited-additions-in-order"}:
+
+        def sequence(text: str) -> str:
+            value = _closed_normalise(text)
+            return (
+                value[1:-1] if value.startswith("[") and value.endswith("]") else value
+            )
+
+        return sequence(left) == sequence(right)
     if slot == "route-in-order":
         vertices = _route_vertices(left)
         return vertices is not None and vertices == _route_vertices(right)

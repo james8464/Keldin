@@ -11,7 +11,11 @@ from cspapergen.ollama_client import (
     _part_solver_projection,
     _solve_and_reconcile_part,
 )
-from cspapergen.render_pdf import _full_cell_matrix, render_mark_scheme
+from cspapergen.render_pdf import (
+    _draw_mark_scheme_answer_artifact,
+    _full_cell_matrix,
+    render_mark_scheme,
+)
 from cspapergen.syllabus import load_syllabus
 
 
@@ -90,6 +94,44 @@ def test_full_cell_contract_prints_exactly_one_complete_answer_grid(tmp_path):
         assert set(actual) == set(part.response_slots)
         assert "all and only the listed edges" in page.get_text()
     assert blueprint.model_dump(mode="json") == before
+
+
+def test_recursive_trace_answer_grid_uses_the_printed_neighbour_order():
+    blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = blueprint.questions[2]
+    code = question.stimulus.code.replace("3:[2,6]", "3:[6,2]")
+    revised = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+
+    class Recorder:
+        def __init__(self):
+            self.text: list[str] = []
+
+        def drawString(self, _x, _y, value):
+            self.text.append(value)
+
+        def setFont(self, *_args):
+            pass
+
+        def setFillColor(self, *_args):
+            pass
+
+        def rect(self, *_args, **_kwargs):
+            pass
+
+    recorder = Recorder()
+    _draw_mark_scheme_answer_artifact(recorder, revised, revised.parts[4], 700)
+    assert recorder.text[4:] == [
+        "3 / 6",
+        "{}",
+        "{3}",
+        "",
+        "6 / 6",
+        "{3}",
+        "{3}",
+        "True",
+    ]
 
 
 @pytest.mark.parametrize("bad_key", [None, ["0"], ["1", "0"]])

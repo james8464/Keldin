@@ -13,6 +13,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas
 
 from Backend.Core.branding import PDF_WORDMARK, PDF_WORDMARK_DETAIL
+from Backend.Core.computer_science_authoring import aqa_cs_solver_item
 from Backend.Core.computer_science_reference_solutions import (
     paper1_reference_code as _paper1_reference_code,
 )
@@ -33,6 +34,10 @@ from Backend.Core.generation_date import (
 )
 from Backend.Core.open_credit import printed_credit_points
 from Backend.Core.preview_presentation import preview_copy
+from Backend.Core.subjects.computer_science_contracts import (
+    RecursiveTrace,
+    aqa_recursive_trace,
+)
 from Backend.Core.subjects.sql_contracts import render_sql_schema
 from cspapergen.models import PaperBlueprint, Question, QuestionPart, Stimulus
 
@@ -1836,7 +1841,13 @@ def _draw_mark_scheme_answer_artifact(
             pdf, y - 5, matrix=_full_cell_matrix(part)
         )
     if question.style_id == "recursive_graph_traversal" and part.label == "5":
-        return _draw_recursive_trace_answer(pdf, y - 5)
+        item = aqa_cs_solver_item(
+            question.model_dump(mode="json"),
+            part.model_dump(mode="json"),
+            candidate_stimulus_data(question.stimulus),
+        )
+        trace = aqa_recursive_trace(item)
+        return _draw_recursive_trace_answer(pdf, y - 5, trace) if trace else y
     if question.style_id == "finite_state_machine" and part.label == "1":
         return _draw_transition_table_answer(pdf, y - 5)
     return y
@@ -1920,14 +1931,20 @@ def _draw_adjacency_matrix_answers(
     return cursor - 4
 
 
-def _draw_recursive_trace_answer(pdf: canvas.Canvas, y: float) -> float:
+def _draw_recursive_trace_answer(
+    pdf: canvas.Canvas, y: float, trace: RecursiveTrace
+) -> float:
+    def visited(count: int) -> str:
+        return "{" + ", ".join(map(str, sorted(trace.additions[:count]))) + "}"
+
     rows = [
-        ("3 / 6", "{}", "{3}", ""),
-        ("2 / 6", "{3}", "{2, 3}", ""),
-        ("1 / 6", "{2, 3}", "{1, 2, 3}", ""),
-        ("4 / 6", "{1, 2, 3}", "{1, 2, 3, 4}", ""),
-        ("5 / 6", "{1, 2, 3, 4}", "{1, 2, 3, 4, 5}", ""),
-        ("6 / 6", "{1, 2, 3, 4, 5}", "{1, 2, 3, 4, 5}", "True"),
+        (
+            f"{current} / {trace.target}",
+            visited(index),
+            visited(index + 1),
+            str(trace.found) if index == len(trace.calls) - 1 else "",
+        )
+        for index, current in enumerate(trace.calls)
     ]
     widths = [90, 110, 125, 50]
     headers = ["Current / target", "visited on entry", "visited after step", "Result"]

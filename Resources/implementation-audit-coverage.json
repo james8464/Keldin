@@ -7052,10 +7052,10 @@
       "path": "tests/test_cs_matrix_scheme.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Full source read through EOF with bounded semantic review and focused evidence; not whole-app or live-paper qualification.",
-      "source_sha256": "bc733353a39439ae63434098a55b7b11636abba9a1d1a352997a841ce26595ba",
-      "review_evidence": "docs/quality/nov2-cli-and-cs-publication-review-2026-11-02.md",
-      "review_evidence_sha256": "97e8cd949c71fe95684e0f9c960e0eae3ad23a191ad227e7c820505244702e46"
+      "reason": "Reviewed through EOF: compares printed matrix cells with source-derived answers, verifies lossless matrix review evidence and checks that trace printing follows the adjacency order; no full-paper qualification.",
+      "source_sha256": "bb4cdf7ab6f3a88619d6927b0a06908681a2810bf3c16491056b8fed1f28f97f",
+      "review_evidence": "docs/quality/aqa-adjacency-matrix-source-review.md",
+      "review_evidence_sha256": "16c4b02170af0ae4f03e05007158e00235c576d248d1f9fa66e7b13fffcf3a61"
     },
     {
       "path": "tests/test_cs_notes_cache_integrity.py",

@@ -37,3 +37,22 @@ list reconstructed from those keys, and rejects contradictory evidence instead
 of compressing it. The canonical solution and review requirements are unchanged.
 The retained Q3.3 then passed the production 4K difficulty check in a scoped
 live probe. That probe did not generate or qualify a paper.
+
+## Ordered recursive trace
+
+The next full continuation cleared Q3.3 and Q3.4. It stopped at Q3.5 when
+the model's trace and marking points disagreed. The failure remained closed
+with normal memory pressure and no published PDFs.
+
+The trace checker now matches the printed function against the supported
+traversal syntax and simulates it on the same parsed adjacency lists as the
+matrix checker. It does not execute the listing. The call order preserves
+the printed neighbour order, and a successful target call returns before
+adding the target to `visited`. Every keyed alternative must agree with the
+computed calls, visited additions and result. The answer table uses that
+same source result, instead of repeating a fixed table in the renderer.
+
+Tests exercise changed neighbour order, stale alternatives and a changed
+algorithm. All 17 mark-scheme pages for the unchanged seed 270248 preview
+match the preceding rendering pixel for pixel. This does not qualify the
+complete live paper.

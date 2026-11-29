@@ -114,15 +114,6 @@ def test_finite_outputs_are_keyed_and_reject_a_changed_value(
         (5, 0, {"S2-input-0": "S1", "S2-input-1": "S2"}),
         (5, 4, {"answer": "no"}),
         (4, 0, {"first-call-n": "4", "second-call-n": "3"}),
-        (
-            2,
-            4,
-            {
-                "called-current-vertices-in-order": "3,2,1,4,5,6",
-                "visited-additions-in-order": "3,2,1,4,5",
-                "result": "True",
-            },
-        ),
     ],
 )
 def test_paper1_finite_outputs_are_checked_exhaustively(
@@ -137,6 +128,54 @@ def test_paper1_finite_outputs_are_checked_exhaustively(
     ).passed
     with pytest.raises(ValueError, match="every slot"):
         solve(question, part, dict(list(answers.items())[1:]))
+
+
+def test_paper1_recursive_trace_is_recomputed_from_the_listing():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    part = question.parts[4]
+    solution = IndependentSolver().solve(_part_solver_item(question, part), [])
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    expected = {
+        "called-current-vertices-in-order": "3,2,1,4,5,6",
+        "visited-additions-in-order": "3,2,1,4,5",
+        "result": "True",
+    }
+    assert solution.answer_slots == expected
+    marking = part.marking.model_dump()
+    assert reconcile_solution(solution, marking).passed
+    marking["closed_answers"]["visited-additions-in-order"].append("3,2,1,4,5,6")
+    assert not reconcile_solution(solution, marking).passed
+
+
+def test_paper1_recursive_trace_respects_neighbour_order():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    code = question.stimulus.code.replace("3:[2,6]", "3:[6,2]")
+    revised = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    part = revised.parts[4]
+    solution = IndependentSolver().solve(_part_solver_item(revised, part), [])
+    assert solution.answer_slots == {
+        "called-current-vertices-in-order": "3,6",
+        "visited-additions-in-order": "3",
+        "result": "True",
+    }
+    assert not reconcile_solution(solution, part.marking.model_dump()).passed
+
+
+def test_paper1_recursive_trace_refuses_a_different_printed_algorithm():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[2]
+    code = question.stimulus.code.replace(
+        "if current == target", "if current != target"
+    )
+    revised = question.model_copy(
+        update={"stimulus": question.stimulus.model_copy(update={"code": code})}
+    )
+    with pytest.raises(ValueError, match="unsupported recursive trace algorithm"):
+        IndependentSolver().solve(_part_solver_item(revised, revised.parts[4]), [])
 
 
 def test_paper1_matrix_keys_do_not_reveal_which_cells_contain_one():
