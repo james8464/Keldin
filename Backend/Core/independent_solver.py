@@ -232,7 +232,9 @@ class IndependentSolver:
                 ),
                 item_id=item_id,
                 derived_context=derived_context,
-                output_contract=solver_output_contract(solver_item, response_slots),
+                output_contract=solver_output_contract(
+                    solver_item, response_slots, sources
+                ),
             )
             is_model_choice = (
                 raw_item.get("kind") == "multiple_choice"

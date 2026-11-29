@@ -110,7 +110,9 @@ def build_solver_prompt(
 
 
 def solver_output_contract(
-    solver_item: dict[str, Any], response_slots: list[str]
+    solver_item: dict[str, Any],
+    response_slots: list[str],
+    sources: Sequence[EvidenceRecord] = (),
 ) -> OutputContract:
     return OutputContract(
         "solver",
@@ -124,4 +126,5 @@ def solver_output_contract(
         else (),
         kind=solver_item.get("kind"),
         marks=solver_item.get("marks"),
+        source_ids=tuple(dict.fromkeys(source.id for source in sources)),
     )

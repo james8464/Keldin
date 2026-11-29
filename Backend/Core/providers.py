@@ -1323,6 +1323,15 @@ def _ollama_json_schema(
         "maxItems": 6,
     }
     object_items = {"type": "object", "additionalProperties": True}
+    evidence_ids = text_list
+    if contract is not None and contract.source_ids is not None:
+        # Bind citations to supplied public sources, not to IDs invented by the
+        # model. Source-free questions must return an empty citations array.
+        evidence_ids = (
+            {**text_list, "items": {**short_text, "enum": list(contract.source_ids)}}
+            if contract.source_ids
+            else {**text_list, "maxItems": 0}
+        )
     solver_item = contract.solver_item if contract is not None else {}
     if contract is None and prompt.startswith("Independently solve") and "\n" in prompt:
         try:
@@ -1351,7 +1360,7 @@ def _ollama_json_schema(
                     "steps": {"type": "array", "items": reasoning_step, "maxItems": 16},
                     "answer": answers,
                     "mark_points": answers,
-                    "evidence_ids": text_list,
+                    "evidence_ids": evidence_ids,
                     "alternatives": text_list,
                     "partial_credit_boundaries": text_list,
                     "follow_through_rules": text_list,
@@ -1372,7 +1381,7 @@ def _ollama_json_schema(
             "steps": {"type": "array", "items": reasoning_step, "maxItems": 16},
             "answer": {"type": "string", "minLength": 1, "maxLength": 2400},
             "mark_points": {"type": "array", "items": short_text, "maxItems": 16},
-            "evidence_ids": text_list,
+            "evidence_ids": evidence_ids,
             "alternatives": {**text_list, "maxItems": 8},
             "partial_credit_boundaries": {**text_list, "maxItems": 8},
             "follow_through_rules": {**text_list, "maxItems": 8},

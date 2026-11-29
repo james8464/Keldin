@@ -83,12 +83,15 @@ class OutputContract:
     scenario_only: bool = False
     credit_allocations: tuple[tuple[str, int, int], ...] = ()
     authoring_shapes: tuple[tuple[str, str], ...] = ()
+    source_ids: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.operation, str) or self.operation not in OPERATIONS:
             raise ValueError("unsupported generation operation")
         for name in ("identifiers", "response_slots", "choices"):
             _strings(getattr(self, name), name)
+        if self.source_ids is not None:
+            _strings(self.source_ids, "source_ids")
         if self.operation in {"authoring", "batch_review"}:
             if not 1 <= len(self.identifiers) <= 6 or any(
                 re.fullmatch(r"\d+/\d+/\d+", identifier) is None
@@ -128,6 +131,7 @@ class OutputContract:
         if self.operation != "solver" and (
             self.response_slots
             or self.choices
+            or self.source_ids is not None
             or self.kind is not None
             or self.marks is not None
         ):
