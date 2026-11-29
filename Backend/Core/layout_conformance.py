@@ -47,7 +47,7 @@ REGISTRY_PATH = REPO_ROOT / "Resources" / "layout-master-runtime.json"
 EDEXCEL_SCHEME_PAGINATION = "generated-edexcel-mark-scheme-content-v1"
 AQA_CS_SCHEME_PAGINATION = "generated-aqa-cs-paper2-mark-scheme-content-v1"
 AQA_CS_PAPER1_SCHEME_PAGINATION = "generated-aqa-cs-paper1-mark-scheme-content-v1"
-AQA_ECONOMICS_CONTEXT_SCHEME = "generated-aqa-economics-context-scheme-content-v1"
+AQA_ECONOMICS_SCHEME = "generated-aqa-economics-mark-scheme-content-v1"
 
 
 # Generated-content policy is not an observed reference-count range.
@@ -464,7 +464,7 @@ class _ContentPolicy:
     family: str
     subject: str
     role: str
-    paper: str | tuple[str, ...] | None
+    paper: str | None
     check: Callable[[_RenderedDocument], _ContentReport | None]
     mismatch: str
 
@@ -472,11 +472,7 @@ class _ContentPolicy:
         return (
             self.family == family
             and self.role == role
-            and (
-                self.paper is None
-                or self.paper == paper
-                or (isinstance(self.paper, tuple) and paper in self.paper)
-            )
+            and (self.paper is None or self.paper == paper)
         )
 
 
@@ -553,16 +549,20 @@ def _check_edexcel_scheme(document: _RenderedDocument) -> _ContentReport:
 _CS_MISMATCH = "CS scheme pagination policy cannot apply to this document"
 
 
-def _check_aqa_economics_context_scheme(document: _RenderedDocument) -> _ContentReport:
+def _check_aqa_economics_scheme(document: _RenderedDocument) -> _ContentReport:
     from aqaecongen.render_pdf import render_mark_scheme
 
     from Backend.Core.assessment_package import _extract_items
     from Backend.Core.exam_blueprints import GeneratedPaper
     from Backend.Core.preview_presentation import preview_presentation
 
+    item_count, minimum_pages = {"1": (14, 19), "2": (14, 19), "3": (33, 11)}[
+        document.paper
+    ]
+
     def fingerprints(path: Path) -> list[bytes]:
         with fitz.open(path) as pdf:
-            if not 19 <= pdf.page_count <= 21:
+            if not minimum_pages <= pdf.page_count <= 64:
                 raise LayoutConformanceError(
                     "Unexpected Economics marking content page count"
                 )
@@ -585,7 +585,7 @@ def _check_aqa_economics_context_scheme(document: _RenderedDocument) -> _Content
         or package.get("paper") != document.paper
         or type(package.get("preview")) is not bool
         or blueprint.get("paper_id") != f"paper_{document.paper}"
-        or len(items) != 14
+        or len(items) != item_count
         or items != package.get("items")
     ):
         raise LayoutConformanceError(
@@ -603,22 +603,22 @@ def _check_aqa_economics_context_scheme(document: _RenderedDocument) -> _Content
             )
     document.apply_boxes(strict=False)
     return {
-        "policy": AQA_ECONOMICS_CONTEXT_SCHEME,
+        "policy": AQA_ECONOMICS_SCHEME,
         "reference_page_count": document.reference_count,
         "actual_page_count": len(actual),
         "checked_parts": len(items),
-        "complete_printed_credit": True,
+        "rendered_scheme_matches_blueprint": True,
     }
 
 
 _CONTENT_POLICIES: Mapping[str, _ContentPolicy] = {
-    AQA_ECONOMICS_CONTEXT_SCHEME: _ContentPolicy(
+    AQA_ECONOMICS_SCHEME: _ContentPolicy(
         "aqa-economics",
         "economics_aqa",
         "mark_scheme",
-        ("1", "2"),
-        _check_aqa_economics_context_scheme,
-        "AQA Economics context policy cannot apply to this document",
+        None,
+        _check_aqa_economics_scheme,
+        "AQA Economics scheme policy cannot apply to this document",
     ),
     AQA_CS_PAPER1_QUESTION_PAGINATION: _ContentPolicy(
         "aqa-computer-science",

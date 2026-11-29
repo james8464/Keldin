@@ -2649,9 +2649,9 @@
       "classification": "maintained-source",
       "status": "reviewed",
       "reason": "Prior EOF review plus reviewed context-scheme pagination and diagram fit changes with rendered witnesses; not a fresh whole-file read.",
-      "source_sha256": "5dfd37828babbb0e90ae9f530c5752d52863915f4fa10550d31234c338935c42",
+      "source_sha256": "e7bbff095aad881fae52513a9f9c4950bbc5e4c2197740b05c3d51f8173ee0a3",
       "review_evidence": "docs/quality/aqa-economics-context-scheme-and-diagram-review.md",
-      "review_evidence_sha256": "5fc5407c3853ee7be9e9e8905c1373c3bf5e1d7fe6e1695e0eddecf71d85a786"
+      "review_evidence_sha256": "df107fcbc8d8aac27311ad7064124e8e12b2ffc08971cdf68553ce17bd138f69"
     },
     {
       "path": "Resources/economics/aqa/generator/aqaecongen/syllabus.py",
@@ -2667,9 +2667,9 @@
       "classification": "maintained-source",
       "status": "reviewed",
       "reason": "Prior EOF review plus reviewed diagram outcome changes across all profiles; not a fresh whole-file read.",
-      "source_sha256": "9705b4aa7214b701a3af86450e2d7e1a9ffae6dd84d4399f9a25a99a3240bf51",
+      "source_sha256": "488cf33a68547d0d48bc341f06fbb57522366bf42892f121c7b75eb849049808",
       "review_evidence": "docs/quality/aqa-economics-context-scheme-and-diagram-review.md",
-      "review_evidence_sha256": "5fc5407c3853ee7be9e9e8905c1373c3bf5e1d7fe6e1695e0eddecf71d85a786"
+      "review_evidence_sha256": "df107fcbc8d8aac27311ad7064124e8e12b2ffc08971cdf68553ce17bd138f69"
     },
     {
       "path": "Resources/economics/aqa/generator/data/difficulty-calibration.json",

@@ -680,8 +680,11 @@ def _written_question(
         authoring_context.update(
             {
                 "written_diagram_contract": dict(task_profile.diagram_contract),
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
                 "required_prompt_terms": [
                     task_profile.diagram_contract["cause"],
+                    task_profile.diagram_contract["outcomes"],
                     "diagram",
                 ],
             }

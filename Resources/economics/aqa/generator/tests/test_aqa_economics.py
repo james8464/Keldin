@@ -243,7 +243,7 @@ def test_written_diagram_renderer_prints_the_declared_economic_structure() -> No
     required_by_kind = {
         "ppf_shift": {"PPF1", "PPF2"},
         "lorenz_shift": {"Line of equality", "Lorenz 1", "Lorenz 2"},
-        "externality": {"MSC", "MPC", "MSB", "Qm", "Q*"},
+        "externality": {"MSC1", "MSC2", "MPC", "MSB", "Qm", "Qs1", "Qs2"},
         "market_shift": {"E1", "E2"},
         "labour_market_shift": {"DL1", "DL2", "SL", "E1", "E2"},
         "aggregate_shift": {"E1", "E2"},

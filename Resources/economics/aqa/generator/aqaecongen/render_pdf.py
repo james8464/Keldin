@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import math
 import re
 from functools import partial
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from reportlab.graphics.shapes import Drawing, Line, PolyLine, Rect, String
 from reportlab.lib import colors
@@ -266,44 +266,39 @@ def _paper_one_two_mark_scheme_pages(
     ]
     for option in context_section.options:
         questions = option.questions
+        opening = [
+            *_scheme_question_page(questions[0], heading=option.title, total_marks=40),
+            Spacer(1, 5 * mm),
+            *_scheme_question_page(questions[1]),
+        ]
+        if _scheme_page_fits(opening):
+            pages.append(opening)
+        else:
+            pages.extend(
+                _scheme_question_pages(
+                    questions[0], heading=option.title, total_marks=40
+                )
+            )
+            pages.extend(_scheme_question_pages(questions[1]))
         pages.extend(
-            [
-                [
-                    *_scheme_question_page(
-                        questions[0], heading=option.title, total_marks=40
-                    ),
-                    Spacer(1, 5 * mm),
-                    *_scheme_question_page(questions[1]),
-                ],
-                _scheme_question_page(
-                    questions[2],
-                    segment=1,
-                    segment_count=2,
-                    include_level_table=False,
-                    compact_content=True,
-                ),
-                _scheme_question_page(
-                    questions[2],
-                    segment=2,
-                    segment_count=2,
-                    include_level_table=False,
-                    compact_content=True,
-                ),
-            ]
+            _scheme_question_pages(
+                questions[2],
+                minimum_segments=2,
+                include_level_table=False,
+                compact_content=True,
+            )
         )
         evaluation = questions[3]
         segment_count = (
             2 if len(_scheme_points(evaluation, include_level_table=False)) > 4 else 1
         )
         pages.extend(
-            _scheme_question_page(
+            _scheme_question_pages(
                 evaluation,
-                segment=segment,
-                segment_count=segment_count,
+                minimum_segments=segment_count,
                 include_level_table=False,
                 compact_content=True,
             )
-            for segment in range(1, segment_count + 1)
         )
     pages.append(
         _section_levels_page(
@@ -315,8 +310,8 @@ def _paper_one_two_mark_scheme_pages(
     )
     for option in essay_section.options:
         for question_index, question in enumerate(option.questions):
-            pages.append(
-                _scheme_question_page(
+            pages.extend(
+                _scheme_question_pages(
                     question,
                     heading=option.title if question_index == 0 else None,
                     total_marks=40 if question_index == 0 else None,
@@ -337,24 +332,60 @@ def _paper_three_mark_scheme_pages(
         _levels_page((10, 15, 25)),
     ]
     for question, page_count in zip(questions, (3, 2, 2), strict=True):
-        for segment in range(1, page_count + 1):
-            pages.append(
-                _scheme_question_page(
-                    question,
-                    segment=segment,
-                    segment_count=page_count,
-                    heading=(
-                        "Section B · Investigation"
-                        if question.number == "31" and segment == 1
-                        else None
-                    ),
-                    total_marks=50
-                    if question.number == "31" and segment == 1
-                    else None,
-                    compact_content=question.number in {"32", "33"},
-                )
+        is_investigation = question.number == "31"
+        pages.extend(
+            _scheme_question_pages(
+                question,
+                minimum_segments=page_count,
+                heading="Section B · Investigation" if is_investigation else None,
+                total_marks=50 if is_investigation else None,
+                compact_content=not is_investigation,
             )
+        )
     return pages
+
+
+def _scheme_page_fits(flowables: list[Flowable]) -> bool:
+    # Mark schemes use 16/17 mm horizontal and 18/15 mm vertical margins.
+    # The frame adds six points of padding on each edge.
+    width = PAGE_WIDTH - 33 * mm - 12
+    height = PAGE_HEIGHT - 33 * mm - 12
+    needed = sum(
+        item.wrap(width, height)[1] + item.getSpaceBefore() + item.getSpaceAfter()
+        for item in flowables
+    )
+    return needed <= height
+
+
+def _scheme_question_pages(
+    question: GeneratedQuestion,
+    *,
+    minimum_segments: int = 1,
+    heading: str | None = None,
+    total_marks: int | None = None,
+    include_level_table: bool = True,
+    compact_content: bool = False,
+) -> list[list[Flowable]]:
+    point_count = len(_scheme_points(question, include_level_table=include_level_table))
+    max_segments = max(minimum_segments, min(point_count, 12))
+    for count in range(minimum_segments, max_segments + 1):
+        pages = [
+            _scheme_question_page(
+                question,
+                segment=segment,
+                segment_count=count,
+                heading=heading if segment == 1 else None,
+                total_marks=total_marks if segment == 1 else None,
+                include_level_table=include_level_table,
+                compact_content=compact_content,
+            )
+            for segment in range(1, count + 1)
+        ]
+        if all(_scheme_page_fits(page) for page in pages):
+            return pages
+    raise ValueError(
+        f"Economics marking guidance for question {question.number} exceeds the page budget"
+    )
 
 
 def _general_marking_page() -> list[Flowable]:
@@ -554,9 +585,9 @@ def _scheme_question_page(
     visible_points = _scheme_points(question, include_level_table=include_level_table)
     answer_width = 142 * mm
     cell_padding = 5
-    chunk_size = max(1, math.ceil(len(visible_points) / segment_count))
-    start = (segment - 1) * chunk_size
-    points = visible_points[start : start + chunk_size]
+    chunk_size, remainder = divmod(len(visible_points), segment_count)
+    start = (segment - 1) * chunk_size + min(segment - 1, remainder)
+    points = visible_points[start : start + chunk_size + (segment <= remainder)]
     title = (
         f"{heading} · Total: {total_marks} marks"
         if heading and total_marks is not None
@@ -667,20 +698,29 @@ def _scheme_question_page(
 
 # Keep awarded and item-specific rows; common guidance is printed once up front.
 def _visible_scheme_points(question: GeneratedQuestion) -> list[str]:
-
     if not question.structured_mark_scheme:
         return question.mark_scheme
-    return [
-        point.text
-        for point in question.structured_mark_scheme
-        if point.marks > 0
-        or point.credit_type in {"point", "level"}
-        or (
-            point.credit_type == "guidance"
-            and point.text != "Indicative content"
-            and point.text not in COMMON_MARKING_GUIDANCE
-        )
-    ]
+    rows: list[str] = []
+    for point in question.structured_mark_scheme:
+        if (
+            point.marks > 0
+            or point.credit_type in {"point", "level"}
+            or (
+                point.credit_type == "guidance"
+                and point.text != "Indicative content"
+                and point.text not in COMMON_MARKING_GUIDANCE
+            )
+        ):
+            rows.append(point.text)
+        for label, values in (
+            ("Accept", point.alternatives),
+            ("Allow", point.allow),
+            ("Do not accept", point.do_not_accept),
+            ("Ignore", point.ignore),
+            ("Depends on", point.depends_on),
+        ):
+            rows.extend(f"{label}: {escape(value)}" for value in values)
+    return rows
 
 
 def _is_level_descriptor(text: str) -> bool:
@@ -1330,42 +1370,33 @@ def _economic_diagram(
 
     if visual_kind == "externality":
         msb = [x0 + 45, y0 + 102, x0 + 280, y0 + 18]
-        mpc = [x0 + 45, y0 + 16, x0 + 280, y0 + 94]
-        msc = [x0 + 45, y0 + 42, x0 + 280, y0 + 120]
+        mpc = [x0 + 45, y0 + 16, x0 + 280, y0 + 83]
+        original_msc = [x0 + 45, y0 + 30, x0 + 280, y0 + 97]
+        new_msc = [x0 + 45, y0 + 45, x0 + 280, y0 + 112]
         drawing.add(PolyLine(msb, strokeColor=BLACK, strokeWidth=1.1))
         drawing.add(
             PolyLine(mpc, strokeColor=MID_GREY, strokeWidth=1.0, strokeDashArray=[4, 3])
         )
-        drawing.add(PolyLine(msc, strokeColor=BLACK, strokeWidth=1.2))
+        drawing.add(PolyLine(original_msc, strokeColor=MID_GREY, strokeWidth=1.0))
+        drawing.add(PolyLine(new_msc, strokeColor=BLACK, strokeWidth=1.2))
         drawing.add(String(x0 + 283, y0 + 12, "MSB", fontName=FONT, fontSize=8))
-        drawing.add(String(x0 + 283, y0 + 91, "MPC", fontName=FONT, fontSize=8))
-        drawing.add(String(x0 + 283, y0 + 112, "MSC", fontName=FONT_BOLD, fontSize=8))
-        social_x, social_y = _line_intersection(msb, msc)
-        market_x, market_y = _line_intersection(msb, mpc)
-        drawing.add(
-            Line(
-                social_x,
-                y0,
-                social_x,
-                social_y,
-                strokeColor=MID_GREY,
-                strokeWidth=0.7,
-                strokeDashArray=[3, 3],
+        drawing.add(String(x0 + 283, y0 + 80, "MPC", fontName=FONT, fontSize=8))
+        drawing.add(String(x0 + 283, y0 + 94, "MSC1", fontName=FONT, fontSize=8))
+        drawing.add(String(x0 + 283, y0 + 109, "MSC2", fontName=FONT_BOLD, fontSize=8))
+        for label, cost in (("Qs2", new_msc), ("Qs1", original_msc), ("Qm", mpc)):
+            quantity, intersection_y = _line_intersection(msb, cost)
+            drawing.add(
+                Line(
+                    quantity,
+                    y0,
+                    quantity,
+                    intersection_y,
+                    strokeColor=MID_GREY,
+                    strokeWidth=0.7,
+                    strokeDashArray=[3, 3],
+                )
             )
-        )
-        drawing.add(
-            Line(
-                market_x,
-                y0,
-                market_x,
-                market_y,
-                strokeColor=MID_GREY,
-                strokeWidth=0.7,
-                strokeDashArray=[3, 3],
-            )
-        )
-        drawing.add(String(social_x - 7, y0 - 12, "Q*", fontName=FONT_BOLD, fontSize=8))
-        drawing.add(String(market_x - 7, y0 - 12, "Qm", fontName=FONT, fontSize=8))
+            drawing.add(String(quantity - 7, y0 - 12, label, fontName=FONT, fontSize=8))
         drawing.add(String(x0 - 44, y0 + height, y_axis, fontName=FONT, fontSize=8))
         drawing.add(String(x0 + width - 20, y0 - 14, x_axis, fontName=FONT, fontSize=8))
         return drawing
