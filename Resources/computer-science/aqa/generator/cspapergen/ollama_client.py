@@ -24,6 +24,7 @@ from Backend.Core.computer_science_authoring import (
     validate_question_review,
 )
 from Backend.Core.events import GenerationUpdate
+from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.generation_requests import OutputContract, make_request, request_json
 from Backend.Core.independent_solver import (
     CanonicalSolution,
@@ -95,6 +96,7 @@ def improve_questions_with_ollama(
     )
     max_workers = max(1, min(total, 4)) if supports_parallel else 1
     local_workers = local_generation_workers(client)
+    compact_local_review = getattr(client, "provider", None) == "ollama"
 
     def _improve(
         index: int, question: Question, checkpoint_store=checkpoint_store
@@ -134,6 +136,7 @@ def improve_questions_with_ollama(
                 blueprint=question,
                 candidate=question,
                 specification=topic,
+                candidate_stem_only=compact_local_review,
             )
             candidate = question.model_copy(
                 update=reviewed_question_metadata(
@@ -199,6 +202,7 @@ def improve_questions_with_ollama(
                     blueprint=question,
                     candidate=candidate,
                     specification=topic,
+                    candidate_stem_only=scenario_only and compact_local_review,
                 )
                 candidate = candidate.model_copy(
                     update=reviewed_question_metadata(
@@ -214,6 +218,10 @@ def improve_questions_with_ollama(
                 )
                 break
             except ValueError as error:
+                if isinstance(error, GenerationEvidenceError) and error.details.get(
+                    "kind"
+                ) in {"context_capacity", "provider_capability"}:
+                    raise
                 failure = str(error)
                 if attempt == 3:
                     raise ValueError(

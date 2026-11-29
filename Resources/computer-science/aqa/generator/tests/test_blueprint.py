@@ -718,6 +718,80 @@ def test_local_generation_retries_only_the_rejected_question():
     assert improved.questions[0].provenance == "ai-authored"
 
 
+def test_local_generation_does_not_retry_a_context_capacity_refusal() -> None:
+    import json
+
+    from Backend.Core.generation_diagnostics import GenerationEvidenceError
+
+    syllabus = load_syllabus()
+    full_blueprint = build_paper1_blueprint(syllabus, seed=7)[0]
+    blueprint = full_blueprint.model_copy(
+        update={"questions": full_blueprint.questions[:2]}
+    )
+    refusal = GenerationEvidenceError(
+        "Review exceeds model context", details={"kind": "context_capacity"}
+    )
+
+    class CapacityLimitedClient:
+        provider = "ollama"
+        supports_parallel_generation = False
+
+        def __init__(self) -> None:
+            self.authoring_calls = 0
+            self.reviews = []
+
+        def generate_json(self, prompt: str) -> dict[str, object]:
+            if "second-pass UK A-level assessment editor" in prompt:
+                self.reviews.append(json.loads(prompt.rsplit("\n", 1)[1]))
+                raise refusal
+            self.authoring_calls += 1
+            return {
+                "stem": "A coastal research service is planning a new software system.",
+                "parts": [],
+            }
+
+    client = CapacityLimitedClient()
+    with pytest.raises(GenerationEvidenceError) as caught:
+        improve_questions_with_ollama(client, blueprint, syllabus)
+    assert caught.value is refusal
+    assert client.authoring_calls == 1
+    assert len(client.reviews) == 1
+    assert client.reviews[0]["candidate_stem"].startswith("A coastal research service")
+
+
+def test_fixed_source_local_question_is_reviewed_without_duplicating_it() -> None:
+    import json
+
+    syllabus = load_syllabus()
+    blueprint, _ = build_paper1_blueprint(syllabus, seed=270248)
+    question = blueprint.questions[5]
+    blueprint = blueprint.model_copy(update={"questions": [question]})
+
+    class FixedQuestionClient:
+        provider = "ollama"
+        supports_parallel_generation = False
+
+        def generate_json(self, prompt: str) -> dict[str, object]:
+            assert "second-pass UK A-level assessment editor" in prompt
+            packet = json.loads(prompt.rsplit("\n", 1)[1])
+            assert "candidate" not in packet
+            assert {**packet["blueprint"], "stem": packet["candidate_stem"]} == (
+                question.model_dump(mode="json")
+            )
+            return {
+                "approved": True,
+                "factual_issues": [],
+                "marking_issues": [],
+                "source_issues": [],
+                "difficulty_issues": [],
+                "ambiguity_issues": [],
+            }
+
+    improved = improve_questions_with_ollama(FixedQuestionClient(), blueprint, syllabus)
+    assert improved.questions[0].parts == question.parts
+    assert improved.questions[0].provenance == "reviewed-fixed"
+
+
 def test_local_generation_stops_before_queued_question_after_failure() -> None:
     syllabus = load_syllabus()
     full_blueprint = build_paper1_blueprint(syllabus, seed=7)[0]

@@ -1208,12 +1208,14 @@ def _align_paper1_structure(
             _paper1_part(
                 "2",
                 4,
-                "Describe the steps required to add a record to a hash table that resolves collisions using chaining.",
+                "On a collision, this fixed-size hash table rehashes by trying the next "
+                "slot, wrapping to the first slot after the last. Describe how to insert a new "
+                "record, including what happens if all slots are occupied.",
                 [
-                    "Apply the hash function to the record's key;",
-                    "Use the result to select the table position;",
-                    "Detect that the position already contains a record or chain;",
-                    "Add the new record to the chain at that position;",
+                    "Use the hash of the key as the starting index;",
+                    "If a slot is occupied, probe each successive slot with wraparound;",
+                    "Store the record in the first empty slot;",
+                    "Report that the table is full if every slot has been checked and none is empty;",
                 ],
                 6,
                 "AO2",
@@ -1221,8 +1223,8 @@ def _align_paper1_structure(
             _paper1_part(
                 "3",
                 1,
-                "Explain why the time needed to retrieve a record may increase as the hash table becomes full.",
-                ["More collisions create longer chains or require more probes;"],
+                "Explain why looking up a record may take longer as this hash table fills.",
+                ["More occupied slots can mean more probes before reaching the key;"],
                 2,
                 "AO2",
             ),

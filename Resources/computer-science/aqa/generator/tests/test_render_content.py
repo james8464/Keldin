@@ -1,6 +1,10 @@
 import pytest
 from cspapergen.cli import generate_package
-from cspapergen.generator import build_paper2_blueprint, build_topic_question_bank
+from cspapergen.generator import (
+    build_paper1_blueprint,
+    build_paper2_blueprint,
+    build_topic_question_bank,
+)
 from cspapergen.render_pdf import (
     FONT,
     _logic_gate_names,
@@ -35,6 +39,31 @@ def test_mark_scheme_contains_aqa_style_table_headings(tmp_path):
     assert "Marking guidance" in data
     assert "Total" in data
     assert "marks" in data
+
+
+def test_paper1_prints_the_rehash_rule_and_credits_its_full_table_case(tmp_path):
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    question = paper.questions[0]
+    assert question.total_marks == 11
+    assert [part.marks for part in question.parts[:3]] == [1, 4, 1]
+    subject = tmp_path / "paper.pdf"
+    scheme = tmp_path / "scheme.pdf"
+    render_question_paper(paper, subject)
+    render_mark_scheme(paper, scheme)
+
+    subject_text = " ".join(extract_pdf_text(subject).split())
+    scheme_text = " ".join(extract_pdf_text(scheme).split())
+    assert (
+        "trying the next slot, wrapping to the first slot after the last"
+        in subject_text
+    )
+    assert "all slots are occupied" in subject_text
+    assert "Use the hash of the key as the starting index" in scheme_text
+    assert "Report that the table is full if every slot has been checked" in scheme_text
+    assert (
+        "More occupied slots can mean more probes before reaching the key"
+        in scheme_text
+    )
 
 
 @pytest.mark.parametrize(

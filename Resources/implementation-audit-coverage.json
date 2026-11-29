@@ -1592,10 +1592,10 @@
       "path": "Backend/Core/model_review.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Recorded whole-file baseline plus reviewed chart-evidence delta; reviewer verdict and complete live qualification remain separate.",
-      "source_sha256": "b9b090a985e664f51c7a4aa6591953084acdff51f9192f0b86a1d249491459c7",
-      "review_evidence": "docs/quality/business-chart-review-evidence.md",
-      "review_evidence_sha256": "0918d9f8797d08e4033038e3eeb2923e4777744f8ec471180768a8820a156f38"
+      "reason": "Carries forward the reviewed baseline at b9b090a985e664f51c7a4aa6591953084acdff51f9192f0b86a1d249491459c7 and applies the reviewed stem-only packet delta. Exact field reconstruction and unchanged default review are checked; no paper-level acceptance.",
+      "source_sha256": "4ac7a0b5dd40533a507ac0f9b07ac8a2e156e1b44d3b4d5e2843f9b6fca997a2",
+      "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
+      "review_evidence_sha256": "3c590954f3cb358adcdd8c52ee86850b58f553b50c7063156cc6d93278f23311"
     },
     {
       "path": "Backend/Core/numeric_integrity.py",
@@ -2297,10 +2297,10 @@
       "path": "Resources/computer-science/aqa/generator/cspapergen/generator.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Existing complete generator baseline plus prior report-contract review and exact recital of the entire current recursion-credit delta. Scoped PDF and answer-key parity does not qualify live paper content.",
-      "source_sha256": "a4891a59d79b85cd270784d985f68a62dda82ac413716d2aa36dcc68ec628393",
-      "review_evidence": "docs/quality/cs1-recursion-marking-review.md",
-      "review_evidence_sha256": "aa47454a171cc093df0ad962e3adf18e75dfb95f422539d07a76ae0384e985f8"
+      "reason": "Carries forward the reviewed baseline at a4891a59d79b85cd270784d985f68a62dda82ac413716d2aa36dcc68ec628393 and applies the scope of the Q1 rehashing task and marking delta. Preview checked; no complete paper qualification.",
+      "source_sha256": "48718bc6d64e1391a28613faba31ebf01b0096a7fad844fbfe6db40f919651fb",
+      "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
+      "review_evidence_sha256": "3c590954f3cb358adcdd8c52ee86850b58f553b50c7063156cc6d93278f23311"
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/models.py",

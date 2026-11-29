@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 
 import pytest
@@ -22,6 +23,47 @@ class ReviewClient:
     def generate_json(self, prompt: str) -> dict[str, object]:
         self.prompt = prompt
         return self.response
+
+
+def test_scenario_review_sends_a_lossless_stem_override() -> None:
+    original = {"stem": "A library stores books.", "parts": [{"marks": 4}]}
+    revised = {**original, "stem": "An archive stores documents."}
+    client = ReviewClient(ReviewResult(approved=True).model_dump())
+    result = require_independent_review(
+        client,
+        item_id="question-1",
+        subject="AQA A-level Computer Science",
+        blueprint=original,
+        candidate=revised,
+        specification={"topic": "data structures"},
+        candidate_stem_only=True,
+    )
+    packet = json.loads(client.prompt.rsplit("\n", 1)[1])
+
+    assert result.approved
+    assert packet == {
+        "item_id": "question-1",
+        "blueprint": original,
+        "candidate_stem": revised["stem"],
+        "specification": {"topic": "data structures"},
+    }
+    assert {**packet["blueprint"], "stem": packet["candidate_stem"]} == revised
+    assert "All other fields are exactly as given in the blueprint" in client.prompt
+
+
+def test_scenario_review_refuses_changes_to_immutable_fields() -> None:
+    client = ReviewClient(ReviewResult(approved=True).model_dump())
+    with pytest.raises(ValueError, match="changed fields other than the stem"):
+        require_independent_review(
+            client,
+            item_id="question-1",
+            subject="AQA A-level Computer Science",
+            blueprint={"stem": "A library.", "parts": [{"marks": 4}]},
+            candidate={"stem": "An archive.", "parts": [{"marks": 3}]},
+            specification={},
+            candidate_stem_only=True,
+        )
+    assert client.prompt == ""
 
 
 @pytest.mark.parametrize("field", list(ReviewResult.model_fields))
