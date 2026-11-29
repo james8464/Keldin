@@ -371,6 +371,15 @@ def test_queue_reversal_keeps_the_printed_in_place_operation() -> None:
         _validate_ai_question(question, contradictory)
 
 
+def test_only_aqa_topic_banks_enable_staged_paper_evidence() -> None:
+    from cspapergen.cli import ADAPTER
+
+    mode = ADAPTER.staged_paper_review
+    assert mode is not None
+    assert all(mode(paper) for paper in ("bank-4.2", "bank-4.10", "bank-4.12"))
+    assert not any(mode(paper) for paper in ("1", "2"))
+
+
 def test_topic_question_bank_rejects_an_unsupported_topic() -> None:
     with pytest.raises(ValueError, match="No question bank is available"):
         build_topic_question_bank(load_syllabus(), topic_id="4.99", seed=42)
