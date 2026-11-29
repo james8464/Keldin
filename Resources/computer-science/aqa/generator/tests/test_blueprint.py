@@ -353,6 +353,24 @@ def test_topic_question_banks_are_focused_and_mark_complete(
     assert {question.style_id for question in bank.questions} == expected_styles
 
 
+def test_queue_reversal_keeps_the_printed_in_place_operation() -> None:
+    from Backend.Core.computer_science_authoring import authoring_route
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=270208)
+    question = bank.questions[4]
+    assert bank.total_marks == 30
+    assert question.stimulus is not None
+    assert question.stimulus.lines == ["The same queue may be emptied and refilled."]
+    assert "same queue" in question.parts[0].prompt
+    assert "same queue" in question.parts[0].marking.points[1]
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+    contradictory = question.model_copy(
+        update={"stem": "The result must not change the original queue."}
+    )
+    with pytest.raises(ValueError, match="immutable source-coupled"):
+        _validate_ai_question(question, contradictory)
+
+
 def test_topic_question_bank_rejects_an_unsupported_topic() -> None:
     with pytest.raises(ValueError, match="No question bank is available"):
         build_topic_question_bank(load_syllabus(), topic_id="4.99", seed=42)

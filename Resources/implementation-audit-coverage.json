@@ -2368,11 +2368,8 @@
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/topic_bank.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "All 573 lines. The three advertised bank routes, topic membership, instance data, answer ownership and mark construction were inspected. Models, objective calibration and syllabus modules were also read; generator, validation, SQL construction and existing tests were scoped rather than universally reread. No concrete valid-input defect was established.",
-      "source_sha256": "ca34e41de156cd76cec6da1185d6245e3692ff47ff4c9e61d7282e70b2a225ba",
-      "review_evidence": "docs/quality/implementation-audit-reconciliation-2026-11-10.md",
-      "review_evidence_sha256": "799d0c38f8fce9352aa3b7697bae3e7e9bd9ccf480cafc45c12e94e6d1582c10"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/validation.py",
@@ -3495,6 +3492,12 @@
     },
     {
       "path": "docs/quality/aqa-economics-source-authority-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/aqa-queue-operation-contract-review.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
