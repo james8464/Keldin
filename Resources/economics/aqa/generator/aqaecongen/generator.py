@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from aqaecongen.configs import PAPER3_VISUAL_QUESTION_NUMBERS
+from aqaecongen.investigation import InvestigationEvidence, investigation_for
 from aqaecongen.level_policy import level_guidance
 from aqaecongen.syllabus import Syllabus, Topic
 from aqaecongen.written_tasks import WrittenTaskProfile, profile_for
@@ -445,6 +446,9 @@ def _build_written_option(
     for change in changes:
         values.append(round(max(20, values[-1] * (1 + change / 100)), 1))
     identifier = rng.randint(1000, 9999)
+    investigation = (
+        investigation_for(topic.id, identifier) if rule.id == "paper_3" else None
+    )
     title = (
         f"Context {option_index}: {context_name.title()} ({identifier})"
         if is_data
@@ -459,6 +463,7 @@ def _build_written_option(
             rng,
             expanded=rule.id == "paper_3",
             task_profile=task_profile,
+            investigation=investigation,
         )
         if is_data
         else [
@@ -484,6 +489,7 @@ def _build_written_option(
                 is_data=is_data,
                 paper_id=rule.id,
                 task_profile=task_profile,
+                investigation=investigation,
             )
         )
     return (
@@ -512,6 +518,7 @@ def _written_question(
     is_data: bool,
     paper_id: str,
     task_profile: WrittenTaskProfile,
+    investigation: InvestigationEvidence | None = None,
 ) -> GeneratedQuestion:
     point = task_profile.focus_terms[0]
     change = _percentage_change_display(values[0], values[-1])
@@ -545,11 +552,16 @@ def _written_question(
             "Assess the extent to which the data in the source insert support the "
             f"claim that {task_profile.data_mechanism} in {context_name}."
         )
+        first, second, limitation = (
+            investigation or investigation_for(topic.id, identifier)
+        ).marking_points
         scheme = [
             f"Define the relevant concept: {task_profile.focus_terms[0]}.",
-            "Compare at least two relevant indicators from the source insert, quoting values and directions accurately.",
-            "Analyse why the indicators measure different dimensions and may give conflicting signals.",
-            f"Reach a supported judgement about whether {task_profile.data_mechanism}.",
+            f"{first} {second}",
+            f"Explain the economic mechanism: {task_profile.data_mechanism}. "
+            "Link the changes in the indicators to that mechanism.",
+            f"Reach a supported judgement about whether {task_profile.data_mechanism}. "
+            f"{limitation}",
         ]
     elif rule.marks <= 10:
         if rule.kind == "diagram_analysis":
@@ -606,6 +618,7 @@ def _written_question(
                 values,
                 point,
                 include_evaluation=rule.marks >= 20,
+                include_activity_context=rule.kind == "data_interpretation",
             )
         )
     matched_focus_terms = [
@@ -757,35 +770,36 @@ def _paper_three_indicative_content(
     focus: str,
     *,
     include_evaluation: bool,
+    include_activity_context: bool = True,
 ) -> list[str]:
-    start, end = values[0], values[-1]
-    change = _percentage_change_display(start, end)
-    peak = max(values)
-    trough = min(values)
     first, second, *remaining = topic.points
     third = remaining[0] if remaining else first
-    analysis = [
-        f"Use the change in the activity index from {start:.1f} to {end:.1f}, "
-        f"equivalent to {change}, and state whether it supports the proposition.",
-        f"Compare the peak of {peak:.1f} with the trough of {trough:.1f}; the path "
-        "matters because a start-to-end comparison can conceal volatility.",
-        "The index shows relative change from a base year, not the absolute level of "
-        "output, income, welfare or the distribution of gains.",
-        f"Evidence about {context_name} should be linked directly to {focus}; a "
-        "quotation without an explained economic mechanism is not application.",
-        f"Define {first} accurately and identify the economic agents whose incentives "
-        f"or constraints change in case {identifier}.",
-        f"Analyse one channel through which {first} changes prices, output, employment "
-        "or welfare, identifying each intermediate step.",
-        f"Develop a separate analytical route using {second}; reward it only where it "
-        "adds a distinct mechanism rather than repeating the first chain.",
-        "Distinguish a movement along a curve from a shift of the curve and require "
-        "correct axis labels, curve labels and the direction of any change.",
-        "Where an aggregate-demand and aggregate-supply diagram is used, distinguish "
-        "the short-run effect on real output and the price level from long-run capacity.",
-        "Where a market diagram is used, distinguish private and social costs or "
-        "benefits and identify the relevant equilibrium quantity.",
-    ]
+    analysis = []
+    if include_activity_context:
+        start, end = values[0], values[-1]
+        change = _percentage_change_display(start, end)
+        analysis.append(
+            f"The activity index changed from {start:.1f} to {end:.1f}, "
+            f"equivalent to {change}, but gives background rather than testing this claim by itself."
+        )
+    analysis.extend(
+        [
+            f"Evidence about {context_name} should be linked directly to {focus}; a "
+            "quotation without an explained economic mechanism is not application.",
+            f"Define {first} accurately and identify the economic agents whose incentives "
+            f"or constraints change in case {identifier}.",
+            f"Analyse one channel through which {first} changes prices, output, employment "
+            "or welfare, identifying each intermediate step.",
+            f"Develop a separate analytical route using {second}; reward it only where it "
+            "adds a distinct mechanism rather than repeating the first chain.",
+            "Distinguish a movement along a curve from a shift of the curve and require "
+            "correct axis labels, curve labels and the direction of any change.",
+            "Where an aggregate-demand and aggregate-supply diagram is used, distinguish "
+            "the short-run effect on real output and the price level from long-run capacity.",
+            "Where a market diagram is used, distinguish private and social costs or "
+            "benefits and identify the relevant equilibrium quantity.",
+        ]
+    )
     if not include_evaluation:
         return analysis
     return [
@@ -1172,6 +1186,7 @@ def _stimulus(
     *,
     expanded: bool,
     task_profile: WrittenTaskProfile,
+    investigation: InvestigationEvidence | None = None,
 ) -> list[str]:
     sample_size = rng.randrange(900, 4200, 50)
     support = rng.randint(38, 76)
@@ -1192,6 +1207,20 @@ def _stimulus(
             "the reliability of the evidence",
         )
     ]
+    extract_b = (
+        f"Extract B: Evidence and indicators. {investigation.source_text} "
+        f"The investigation considers whether {task_profile.data_mechanism}. "
+        "Compare the direction and scale of the indicators before drawing a conclusion."
+        if investigation is not None
+        else (
+            f"Extract B: Economic mechanism. Economists investigating {context_name} propose "
+            f"the following chain: {task_profile.data_mechanism}. This claim must be supported "
+            "by the direction and scale of the data, not by correlation alone. Its strength "
+            "depends on the responses of the relevant households, firms, workers or government, "
+            "and on whether the adjustment occurs in the short run or the long run. "
+            + depth[1]
+        )
+    )
     return [
         (
             f"Extract A: Evidence for case {identifier}. The activity index for {context_name} "
@@ -1201,14 +1230,7 @@ def _stimulus(
             "The index records relative activity rather than welfare and does not show how "
             "the change is distributed between groups. " + depth[0]
         ),
-        (
-            f"Extract B: Economic mechanism. Economists investigating {context_name} propose "
-            f"the following chain: {task_profile.data_mechanism}. This claim must be supported "
-            "by the direction and scale of the data, not by correlation alone. Its strength "
-            "depends on the responses of the relevant households, firms, workers or government, "
-            "and on whether the adjustment occurs in the short run or the long run. "
-            + depth[1]
-        ),
+        extract_b,
         (
             f"Extract C: Policy proposal. Policymakers are considering {task_profile.recommendation}. "
             f"A survey of {sample_size:,} affected people and organisations found that {support}% "

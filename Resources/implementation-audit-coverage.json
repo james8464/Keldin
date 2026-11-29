@@ -2630,6 +2630,12 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Resources/economics/aqa/generator/aqaecongen/investigation.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Resources/economics/aqa/generator/aqaecongen/level_policy.py",
       "classification": "maintained-source",
       "status": "reviewed",
@@ -2692,11 +2698,8 @@
     {
       "path": "Resources/economics/aqa/generator/tests/test_source_authority.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Complete new regression test independently reviewed; owned source, public artifact, blueprint and raster controls remain separate from release/live-model qualification.",
-      "source_sha256": "5d9b0f202cda96d3ba83f4b3df5be7acc70f2cdc58d96c022fd8f67ab00144df",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/cambridge-international/generator/data/syllabus.json",
@@ -3510,6 +3513,12 @@
     },
     {
       "path": "docs/quality/aqa-cs-reference-recovery-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/aqa-economics-investigation-evidence-review.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."

@@ -4,17 +4,91 @@ import random
 from copy import deepcopy
 from pathlib import Path
 
+import pymupdf as fitz
 import pytest
 from aqaecongen import generator, render_pdf
+from aqaecongen.cli import generate_package
 from aqaecongen.configs import RULES
+from aqaecongen.investigation import investigation_for
 from aqaecongen.syllabus import load_syllabus
 from aqaecongen.written_tasks import PROFILES
 from reportlab.graphics.shapes import Line, PolyLine, String
 
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.layout_conformance import conform_generated_documents
 
-SYLLABUS = load_syllabus(Path(__file__).parents[1] / "data/syllabus.json")
+SYLLABUS_PATH = Path(__file__).parents[1] / "data/syllabus.json"
+SYLLABUS = load_syllabus(SYLLABUS_PATH)
+
+
+def test_income_inequality_investigation_has_two_relevant_comparisons():
+    paper = generator.build_paper(RULES["paper_3"], SYLLABUS, seed=1422981550)
+    case = next(section.options[0] for section in paper.sections if section.id == "B")
+    question = case.questions[0]
+    assert question.number == "31"
+    assert "disposable-income inequality" in question.prompt
+    extract_b = case.stimulus[1]
+    credit = "\n".join(question.mark_scheme)
+    for indicator in ("Gini coefficient", "poorest fifth"):
+        assert indicator in extract_b
+        assert indicator in credit
+    assert "does not by itself demonstrate causation" in credit
+    assert "and state whether it supports the proposition" not in credit
+    assert "and state whether it supports the proposition" not in "\n".join(
+        case.questions[1].mark_scheme
+    )
+
+
+@pytest.mark.parametrize("seed", [3, 11, 29])
+@pytest.mark.parametrize("topic", SYLLABUS.topics, ids=lambda topic: topic.id)
+def test_every_investigation_owns_its_printed_comparisons_and_credit(topic, seed):
+    rule = RULES["paper_3"]
+    section = next(section for section in rule.sections if section.id == "B")
+    case, next_number = generator._build_written_option(
+        rule,
+        generator.resolve_question_rules(section, 1),
+        section.id,
+        1,
+        31,
+        topic,
+        random.Random(seed),
+    )
+    case_id = int(case.title.rsplit("(", maxsplit=1)[1][:-1])
+    expected = investigation_for(topic.id, case_id)
+    assert next_number == 34
+    assert len(set(expected.observations)) == 2
+    assert expected.source_text in case.stimulus[1]
+    assert all(
+        point in " ".join(case.questions[0].mark_scheme)
+        for point in expected.marking_points
+    )
+    assert all(
+        "activity index changed" not in " ".join(q.mark_scheme)
+        for q in case.questions[1:]
+    )
+    assert [q.marks for q in case.questions] == [10, 15, 25]
+    awarded = {
+        p.assessment_objective: p.text
+        for p in case.questions[0].structured_mark_scheme
+        if p.marks
+    }
+    assert all(observation in awarded["AO2"] for observation in expected.observations)
+    assert "Explain the economic mechanism" in awarded["AO3"]
+    assert "Reach a supported judgement" in awarded["AO4"]
+
+
+def test_income_inequality_comparisons_are_printed_in_insert_and_scheme(tmp_path):
+    paths = generate_package(
+        paper="3", output_dir=tmp_path, syllabus_path=SYLLABUS_PATH, seed=1422981550
+    )
+    conform_generated_documents("economics_aqa", "3", paths)
+    evidence = investigation_for("4.1.7", 4874)
+    for role in ("source_booklet", "mark_scheme"):
+        with fitz.open(paths[role]) as document:
+            text = " ".join(" ".join(page.get_text() for page in document).split())
+            assert all(observation in text for observation in evidence.observations)
+            assert evidence.limitation in text
 
 
 def test_seeded_public_calculation_agrees_with_its_output_contract():
