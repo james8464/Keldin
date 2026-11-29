@@ -7,6 +7,118 @@ import XCTest
 
 final class RunIsolationTests: XCTestCase {
     @MainActor
+    func testLocalMemoryPressureCancelsOnlyItsOwnGenerationAndWaitsForExit() throws {
+        let backend = ControlledRunBackend()
+        let monitor = ControlledMemoryMonitor()
+        let application = application(backend: backend, localPaperMemoryMonitor: monitor)
+        application.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.usesAI && $0.supports(.ollama) }))
+        application.aiProvider = .ollama
+        application.ollamaState = .init(installed: true, running: true, command: "ollama", message: "Available")
+        application.modelCoordinator.receiveModels([application.selectedModel])
+        application.setDryRun(false)
+        application.generate()
+
+        let firstProcess = try XCTUnwrap(backend.lastProcess)
+        let firstRequest = try XCTUnwrap(backend.requests.first)
+        let firstJob = try XCTUnwrap(application.generationCoordinator.activeJob)
+        let signal = try XCTUnwrap(monitor.signals.first)
+        let existing = (1...60).map {
+            GeneratedFile(role: "question_paper", url: URL(fileURLWithPath: "/private/tmp/prior-memory-test-\($0).pdf"))
+        }
+        application.generatedFiles = existing
+        firstRequest.onEvent(.file(role: "question_paper", path: "/private/tmp/staged-memory-test.pdf"))
+        XCTAssertEqual(application.generatedFiles, existing)
+        signal()
+        signal()
+        application.cancelGeneration()
+        XCTAssertEqual(backend.cancelledProcessIDs, [ObjectIdentifier(firstProcess)])
+        XCTAssertTrue(application.isRunning)
+        XCTAssertTrue(application.errorMessage.contains("memory pressure"))
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
+        XCTAssertEqual(application.generatedFiles, existing)
+        firstRequest.onFinish(.success(0))
+        XCTAssertFalse(application.isRunning)
+        XCTAssertTrue(application.errorMessage.contains("memory pressure"))
+        let failed = try XCTUnwrap(application.recentDocumentStore.records.first { $0.id == firstJob.id })
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertTrue(failed.artifacts.isEmpty)
+
+        application.generate()
+        let secondRequest = try XCTUnwrap(backend.requests.last)
+        XCTAssertEqual(monitor.signals.count, 2)
+        signal()
+        secondRequest.onEvent(.done(message: "Done"))
+        monitor.signals.last?()
+        XCTAssertEqual(backend.cancelledProcessIDs, [ObjectIdentifier(firstProcess)])
+        XCTAssertTrue(application.isRunning)
+        secondRequest.onFinish(.success(1))
+    }
+
+    @MainActor
+    func testPreviewDoesNotSubscribeToLocalMemoryPressure() throws {
+        let backend = ControlledRunBackend()
+        let monitor = ControlledMemoryMonitor()
+        let application = application(backend: backend, localPaperMemoryMonitor: monitor)
+        application.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.usesAI && $0.supports(.ollama) }))
+        application.setDryRun(true)
+        application.generate()
+        XCTAssertTrue(application.isRunning)
+        XCTAssertTrue(monitor.signals.isEmpty)
+        application.cancelGeneration()
+    }
+
+    @MainActor
+    func testLiveRemoteOllamaDoesNotSubscribeToLocalMemoryPressure() throws {
+        let backend = ControlledRunBackend()
+        let monitor = ControlledMemoryMonitor()
+        let application = application(backend: backend, localPaperMemoryMonitor: monitor)
+        application.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.usesAI && $0.supports(.ollama) }))
+        application.aiProvider = .ollama
+        application.ollamaURL = "https://ollama.example.invalid"
+        application.ollamaState = .init(installed: true, running: true, command: "ollama", message: "Available")
+        application.modelCoordinator.receiveModels([application.selectedModel])
+        application.setDryRun(false)
+        application.generate()
+        XCTAssertTrue(application.isRunning)
+        XCTAssertTrue(monitor.signals.isEmpty)
+        application.cancelGeneration()
+    }
+
+    @MainActor
+    func testMemoryMonitoringRecognisesLoopbackWithoutMistakingRemoteHosts() {
+        for endpoint in ["http://localhost:11434", "http://127.0.0.2:1234", "http://[::1]:11434", "http://[0:0:0:0:0:0:0:1]:11434"] {
+            XCTAssertTrue(LocalPaperMemoryMonitor.watches(endpoint: endpoint), endpoint)
+        }
+        for endpoint in ["http://127.0.0.1.example.invalid", "https://localhost@ollama.example.invalid", "file://localhost/"] {
+            XCTAssertFalse(LocalPaperMemoryMonitor.watches(endpoint: endpoint), endpoint)
+        }
+    }
+
+    @MainActor
+    func testMemoryPressureDoesNotCancelAnExitedHelperWithQueuedCompletion() throws {
+        let backend = ControlledRunBackend()
+        let monitor = ControlledMemoryMonitor()
+        let application = application(backend: backend, localPaperMemoryMonitor: monitor)
+        application.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.usesAI && $0.supports(.ollama) }))
+        application.aiProvider = .ollama
+        application.ollamaState = .init(installed: true, running: true, command: "ollama", message: "Available")
+        application.modelCoordinator.receiveModels([application.selectedModel])
+        application.setDryRun(false)
+        application.generate()
+
+        let request = try XCTUnwrap(backend.requests.last)
+        let process = try XCTUnwrap(backend.lastProcess as? ControlledProcess)
+        let signal = try XCTUnwrap(monitor.signals.first)
+        process.reportsRunning = false
+        signal()
+        XCTAssertTrue(backend.cancelledProcessIDs.isEmpty)
+        XCTAssertFalse(application.errorMessage.contains("memory pressure"))
+        request.onEvent(.done(message: "Done"))
+        XCTAssertEqual(application.generationProgress, 1)
+        request.onFinish(.success(1))
+    }
+
+    @MainActor
     func testGenerationCancellationUsesTheOwningBackend() throws {
         let backend = ControlledRunBackend()
         let application = application(backend: backend)
@@ -88,19 +200,25 @@ final class RunIsolationTests: XCTestCase {
     @MainActor
     func testCurrentQuestionPaperStillCompletesFullBankAndSourceRoutes() throws {
         let cases = [
-            ("accounting_aqa", "2", ["question_paper"]),
-            ("accounting_aqa", "2", ["question_paper", "mark_scheme"]),
-            ("computer_science", "bank-4.2", ["question_paper", "mark_scheme"]),
-            ("economics_aqa", "3", ["question_paper", "mark_scheme", "source_booklet"]),
+            ("accounting_aqa", "2", ["question_paper"], true),
+            ("accounting_aqa", "2", ["question_paper", "mark_scheme"], true),
+            ("computer_science", "bank-4.2", ["question_paper", "mark_scheme"], true),
+            ("economics_aqa", "3", ["question_paper", "mark_scheme", "source_booklet"], true),
+            ("economics_aqa", "3", ["question_paper", "mark_scheme", "source_booklet"], false),
         ]
-        for (subject, paper, roles) in cases {
+        for (subject, paper, roles, preview) in cases {
             let backend = ControlledRunBackend()
             let history = try temporaryHistoryURL()
             let application = application(backend: backend, historyDirectory: history)
             application.outputFolder = history.deletingLastPathComponent().appendingPathComponent("exports")
             application.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == subject }))
             application.selectPaperID(paper)
-            application.setDryRun(true)
+            if !preview {
+                application.aiProvider = .ollama
+                application.ollamaState = .init(installed: true, running: true, command: "ollama", message: "Available")
+                application.modelCoordinator.receiveModels([application.selectedModel])
+            }
+            application.setDryRun(preview)
             application.generate()
             let request = try XCTUnwrap(backend.requests.first)
             let job = try XCTUnwrap(application.generationCoordinator.activeJob)
@@ -115,6 +233,7 @@ final class RunIsolationTests: XCTestCase {
                 request.onEvent(.file(role: role, path: file.path))
             }
             request.onEvent(.done(message: "Done"))
+            if !preview { XCTAssertTrue(application.generatedFiles.isEmpty) }
             request.onFinish(.success(0))
             XCTAssertFalse(application.isRunning)
             XCTAssertFalse(application.showError, application.errorMessage)
@@ -2449,6 +2568,7 @@ final class RunIsolationTests: XCTestCase {
     private func application(
         backend: any BackendRunning, defaults: UserDefaults? = nil, historyDirectory: URL? = nil,
         secrets: any SecretStoring = RunIsolationSecrets(),
+        localPaperMemoryMonitor: any LocalPaperMemoryMonitoring = ControlledMemoryMonitor(),
         outputFolderBookmark: @escaping (URL) throws -> Data = { url in
             try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
         }
@@ -2460,7 +2580,7 @@ final class RunIsolationTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: history) }
         return ApplicationCoordinator(
             defaults: defaults, secrets: secrets, historyDirectory: history, backend: backend,
-            outputFolderBookmark: outputFolderBookmark
+            outputFolderBookmark: outputFolderBookmark, localPaperMemoryMonitor: localPaperMemoryMonitor
         )
     }
 
@@ -2533,8 +2653,17 @@ final class ControlledRunBackend: BackendRunning, @unchecked Sendable {
     }
 }
 
+@MainActor
+private final class ControlledMemoryMonitor: LocalPaperMemoryMonitoring {
+    private(set) var signals: [@MainActor @Sendable () -> Void] = []
+    func start(_ onPressure: @escaping @MainActor @Sendable () -> Void) { signals.append(onPressure) }
+    func stop() {}
+}
+
 private final class ControlledProcess: Process, @unchecked Sendable {
     private(set) var terminationRequests = 0
+    var reportsRunning = true
+    override var isRunning: Bool { reportsRunning }
     override func terminate() { terminationRequests += 1 }
 }
 

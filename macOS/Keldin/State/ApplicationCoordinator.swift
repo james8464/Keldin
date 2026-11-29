@@ -98,6 +98,7 @@ final class ApplicationCoordinator: ObservableObject {
     let distributionMode: DistributionMode
 
     private let backend: any BackendRunning
+    private let localPaperMemoryMonitor: any LocalPaperMemoryMonitoring
     private let defaults: UserDefaults
     private let outputFolderBookmark: (URL) throws -> Data
     private let pdfDocumentAccess: PDFDocumentAccess
@@ -372,10 +373,12 @@ final class ApplicationCoordinator: ObservableObject {
             try FileManager.default.removeItem(at: url)
         },
         startupImportPlan: KeldinMigration.StartupPlan? = nil,
-        startupCopyFiles: (@Sendable ([URL], URL) async -> KeldinMigration.StartupCopyResult)? = nil
+        startupCopyFiles: (@Sendable ([URL], URL) async -> KeldinMigration.StartupCopyResult)? = nil,
+        localPaperMemoryMonitor: any LocalPaperMemoryMonitoring = LocalPaperMemoryMonitor()
     ) {
         self.defaults = defaults
         self.backend = backend
+        self.localPaperMemoryMonitor = localPaperMemoryMonitor
         self.distributionMode = distributionMode
         self.appleIntelligenceChecker = appleIntelligenceChecker
         self.outputFolderBookmark = outputFolderBookmark
@@ -1270,6 +1273,8 @@ final class ApplicationCoordinator: ObservableObject {
         ]
 
         let effectiveProvider = selectedBoard.usesAI ? backendProvider : .ollama
+        let watchesMemory = !dryRun && selectedBoard.usesAI && effectiveProvider == .ollama
+            && LocalPaperMemoryMonitor.watches(endpoint: ollamaURL)
         var backendEnvironment = BackendEnvironment.make(
             provider: effectiveProvider,
             distributionMode: distributionMode,
@@ -1304,6 +1309,7 @@ final class ApplicationCoordinator: ObservableObject {
             ),
             model: backendModel
         )
+        activeRun?.watchesLocalMemory = watchesMemory
         do {
             try generationCoordinator.begin(record)
             activeRun?.ownedJobID = record.id
@@ -1313,6 +1319,12 @@ final class ApplicationCoordinator: ObservableObject {
                 self?.finishRun(result, from: session)
             }
             if activeRun?.id == session { activeRun?.process = process }
+            if watchesMemory, activeRun?.id == session, activeRun?.receivedCompletion == false,
+               activeRun?.backendErrorMessage == nil {
+                localPaperMemoryMonitor.start { [weak self] in
+                    self?.stopGenerationForMemoryPressure(session: session)
+                }
+            }
             notifyStarted(for: .generation)
         } catch {
             finishRun(.failure(error), from: session)
@@ -1412,7 +1424,8 @@ final class ApplicationCoordinator: ObservableObject {
 
     func cancelGeneration() {
         pendingFrenchLargePrint = nil
-        guard var run = activeRun else { return }
+        guard var run = activeRun, run.phase == .running else { return }
+        localPaperMemoryMonitor.stop()
         ollamaRefreshRevision = UUID()
         run.phase = .cancelling
         let operation = run.intent.operation
@@ -1870,6 +1883,15 @@ final class ApplicationCoordinator: ObservableObject {
             return
         }
         guard activeRun?.id == session, activeRun?.phase == .running else { return }
+        switch event {
+        case .done:
+            activeRun?.receivedCompletion = true
+            localPaperMemoryMonitor.stop()
+        case .error:
+            localPaperMemoryMonitor.stop()
+        default:
+            break
+        }
         apply(event)
     }
 
@@ -1917,9 +1939,6 @@ final class ApplicationCoordinator: ObservableObject {
                 }
                 activeRun = run
             }
-            var hidden = hiddenRecentPaths
-            hidden.remove(URL(fileURLWithPath: path).standardizedFileURL.path)
-            defaults.set(hidden.sorted(), forKey: AppStorageKey.hiddenRecentDocumentPaths)
             let file = GeneratedFile(
                 role: role,
                 url: URL(fileURLWithPath: path),
@@ -1927,17 +1946,15 @@ final class ApplicationCoordinator: ObservableObject {
                     ?? "\(selectedBoard.subjectTitle) \(selectedBoard.shortTitle)",
                 paper: activeRun?.documents.paper ?? completedDocuments.paper ?? selectedPaper.title
             )
-            // UK exports can replace an existing filename. Give each new
-            // revision a fresh identity so previews reload the actual output.
-            generatedFiles.removeAll { $0.url == file.url }
-            generatedFiles.insert(file, at: 0)
-            generatedFiles = Array(generatedFiles.prefix(60))
-            currentGenerationFileIDs.insert(file.id)
-            if role == "package_manifest" {
-                lastQualityReport = GenerationQualityReport.load(from: file.url)
-            }
-            if role == "assessment_package" {
-                lastFrenchDraftQualityReport = FrenchDraftQualityReport.load(from: file.url)
+            if var run = activeRun, run.watchesLocalMemory {
+                // Provisional files must not evict earlier documents if the
+                // local helper stops before it can publish them.
+                run.stagedFiles.removeAll { $0.url == file.url }
+                run.stagedFiles.insert(file, at: 0)
+                if run.stagedFiles.count > 60 { run.stagedFiles.removeLast() }
+                activeRun = run
+            } else {
+                showReceivedFile(file)
             }
         case let .done(message):
             status = GenerationPresentation.completion(message, language: presentationLanguage)
@@ -1982,9 +1999,49 @@ final class ApplicationCoordinator: ObservableObject {
         }
     }
 
+    private func showReceivedFile(_ file: GeneratedFile) {
+        var hidden = hiddenRecentPaths
+        hidden.remove(file.url.standardizedFileURL.path)
+        defaults.set(hidden.sorted(), forKey: AppStorageKey.hiddenRecentDocumentPaths)
+        // A fresh identity makes previews reload a replaced file.
+        generatedFiles.removeAll { $0.url == file.url }
+        generatedFiles.insert(file, at: 0)
+        generatedFiles = Array(generatedFiles.prefix(60))
+        currentGenerationFileIDs.insert(file.id)
+        if file.role == "package_manifest" {
+            lastQualityReport = GenerationQualityReport.load(from: file.url)
+        }
+        if file.role == "assessment_package" {
+            lastFrenchDraftQualityReport = FrenchDraftQualityReport.load(from: file.url)
+        }
+    }
+
+    private func stopGenerationForMemoryPressure(session: UUID) {
+        guard var run = activeRun, run.id == session, run.phase == .running,
+              !run.receivedCompletion, run.backendErrorMessage == nil,
+              let jobID = run.ownedJobID, generationCoordinator.activeJob?.id == jobID,
+              run.watchesLocalMemory, let process = run.process, process.isRunning else { return }
+
+        let message = InterfaceText.resolve(
+            "Keldin stopped local generation because memory pressure rose. Close other apps, choose a smaller model, or try another provider. No paper was saved.",
+            language: presentationLanguage
+        )
+        // Keep ownership until this helper exits. A queued callback cannot
+        // cancel a replacement job or publish this run's staged documents.
+        run.phase = .cancelling
+        run.backendErrorMessage = message
+        run.stagedFiles.removeAll()
+        activeRun = run
+        localPaperMemoryMonitor.stop()
+        setError(message)
+        notifyFailure(for: .generation, message: message)
+        backend.cancel(process)
+    }
+
     private func finishRun(_ result: Result<Int32, Error>, from session: UUID) {
         cancelledFrenchRuns.removeValue(forKey: session)
         guard let run = activeRun, run.id == session else { return }
+        localPaperMemoryMonitor.stop()
         completedDocuments = run.documents
         activeRun = nil
         etaTimer?.cancel()
@@ -1992,6 +2049,10 @@ final class ApplicationCoordinator: ObservableObject {
         generationEstimate = nil
         switch run.intent {
         case .paper:
+            if run.watchesLocalMemory, run.phase == .running,
+               case .success(0) = result, run.backendErrorMessage == nil {
+                for file in run.stagedFiles.reversed() { showReceivedFile(file) }
+            }
             finishGeneration(result, run: run)
         case .referencePreparation, .reviewRecord:
             finishMaintenance(result, run: run)
@@ -2054,6 +2115,12 @@ final class ApplicationCoordinator: ObservableObject {
         }
 
         defer { pendingFrenchLargePrint = nil }
+
+        if run.phase == .cancelling, let message = run.backendErrorMessage, let jobID = run.ownedJobID {
+            try? generationCoordinator.fail(message: message, failureKind: run.failureKind, expectedJobID: jobID)
+            pendingGenerationSeed = nil
+            return
+        }
 
         switch result {
         case let .success(code):
