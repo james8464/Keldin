@@ -319,3 +319,10 @@ def test_french_pdf_uses_measured_bac_page_geometry(tmp_path):
         assert "Exercice 1, question" not in text
         assert text.count("Réponse attendue") == 4
         assert text.count("Barème indicatif") >= 4
+
+
+def test_archived_assessment_is_not_in_the_shipped_generator_registry():
+    from Backend.Core.generator_registry import REGISTRY_PATH
+    from Backend.Core.json_io import read_json
+
+    assert "assessment_frameworks" not in read_json(REGISTRY_PATH)

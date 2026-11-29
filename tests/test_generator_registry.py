@@ -300,10 +300,10 @@ def test_backend_bundle_includes_pymupdf_runtime_data() -> None:
     assert "--collect-data pymupdf" in script
 
 
-def test_backend_bundle_keeps_source_used_in_french_corrections() -> None:
+def test_backend_bundle_does_not_ship_archived_french_correction_source() -> None:
     script = (REPO_ROOT / "macOS" / "scripts" / "build_backend.sh").read_text()
-    assert '--add-data "$french_source:Backend/Core/france"' in script
-    assert 'find "$ROOT_DIR/Backend/Core/france" -maxdepth 1 -type f' in script
+    assert ":Backend/Core/france" not in script
+    assert ":Resources/france" not in script
 
 
 def test_build_and_test_use_the_same_qualified_pdf_engine() -> None:

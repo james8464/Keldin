@@ -772,7 +772,10 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertFalse(app.isRunning)
         XCTAssertFalse(app.showHostedAIConsent)
         XCTAssertTrue(backend.requests.isEmpty)
-        XCTAssertTrue(DistributionMode.direct.canGenerateFrenchNSI)
+        let direct = isolatedApplication(defaults: isolatedDefaults(), backend: backend, distributionMode: .direct, enablesArchivedFrenchFixtures: false)
+        direct.generateFrenchPaper(largePrint: false)
+        XCTAssertFalse(direct.isRunning)
+        XCTAssertTrue(backend.requests.isEmpty)
     }
 
     @MainActor
@@ -784,6 +787,15 @@ final class CoordinatorTests: XCTestCase {
         let restored = CatalogStore(subjects: ExamCatalog.subjects, defaults: defaults)
         XCTAssertEqual(restored.sidebarSelection, .admissionsTests)
         XCTAssertEqual(restored.selectedBoardID, board)
+    }
+
+    @MainActor
+    func testRetiredFrenchSelectionRestoresToSelectedALevelBoard() {
+        let defaults = isolatedDefaults()
+        let store = CatalogStore(subjects: ExamCatalog.subjects, defaults: defaults)
+        defaults.set("france:nsi", forKey: AppStorageKey.sidebarSelection)
+        let restored = CatalogStore(subjects: ExamCatalog.subjects, defaults: defaults)
+        XCTAssertEqual(restored.sidebarSelection, .board(store.selectedBoardID))
     }
 
     @MainActor
@@ -1008,10 +1020,11 @@ final class CoordinatorTests: XCTestCase {
         let store = RecentDocumentStore(directory: temporaryDirectory, retentionLimit: 2)
         XCTAssertEqual(store.duplicateConfiguration(of: record).configuration, record.configuration)
         let model = isolatedApplication()
+        let originalSelection = model.sidebarSelection
         model.duplicateConfiguration(record)
-        XCTAssertEqual(model.sidebarSelection, .frenchBaccalaureat)
-        XCTAssertEqual(model.pendingGenerationSeed, 55)
-        XCTAssertEqual(model.selectedModel, "fixture")
+        XCTAssertEqual(model.sidebarSelection, originalSelection)
+        XCTAssertNil(model.pendingGenerationSeed)
+        XCTAssertNotEqual(model.selectedModel, "fixture")
     }
 
     @MainActor
@@ -1028,9 +1041,10 @@ final class CoordinatorTests: XCTestCase {
         )
         let model = isolatedApplication()
         model.selectedModel = "uk-model"
+        let originalSelection = model.sidebarSelection
         model.duplicateConfiguration(record)
-        XCTAssertEqual(model.sidebarSelection, .frenchBaccalaureat)
-        XCTAssertEqual(model.pendingGenerationSeed, 270101)
+        XCTAssertEqual(model.sidebarSelection, originalSelection)
+        XCTAssertNil(model.pendingGenerationSeed)
         XCTAssertEqual(model.selectedModel, "uk-model")
     }
 

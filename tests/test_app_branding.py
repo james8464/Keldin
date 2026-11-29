@@ -104,15 +104,6 @@ def test_model_availability_buttons_show_the_existing_import_guard():
 
 def test_panel_actions_signal_that_more_input_is_needed():
     for source, label in (
-        (
-            "Features/Generation/FrenchAssessmentWorkspace.swift",
-            "Choose output folder…",
-        ),
-        (
-            "Features/Generation/FrenchAssessmentWorkspace.swift",
-            "Record a teacher review…",
-        ),
-        ("Features/Generation/FrenchAssessmentWorkspace.swift", "Save review…"),
         ("Features/Documents/DocumentPreviewView.swift", "Print…"),
         ("Features/Settings/SettingsPane.swift", "Choose…"),
     ):
@@ -358,7 +349,7 @@ def test_external_links_use_the_text_tint_without_retinting_native_controls():
                     == '.foregroundStyle(Color("ForegroundAccent"))'
                 ), path
                 count += 1
-    assert count == 8
+    assert count == 5
 
 
 def test_benchmark_data_stroke_uses_the_foreground_role_not_the_control_fill():

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import signal
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -121,6 +122,9 @@ def build_parser() -> argparse.ArgumentParser:
     generate.add_argument("--dry-run", action="store_true")
     generate.add_argument("--notes", default="")
     generate.set_defaults(handler=handle_generate)
+
+    if getattr(sys, "frozen", False):
+        return parser
 
     assessment = subparsers.add_parser(
         "generate-assessment", help="Generate a national-framework practice assessment"
@@ -282,7 +286,7 @@ def handle_french_review(args: argparse.Namespace) -> int:
     return handle_record_review(args)
 
 
-# Check dynamic UK imports and render every public French case family.
+# Check the shipped UK generators. Source runs also probe the research archive.
 def handle_bundle_check(_args: argparse.Namespace) -> int:
     loaded: list[str] = []
     errors: list[str] = []
@@ -305,42 +309,11 @@ def handle_bundle_check(_args: argparse.Namespace) -> int:
             errors.append(f"{capability.backend_subject}: {error}")
     french_families = 0
     french_version = None
-    try:
-        from Backend.Core.france.database_case_authoring import (
-            catalogue_digest as database_digest,
-        )
-        from Backend.Core.france.database_case_prose import render_case
-        from Backend.Core.france.system_case_authoring import (
-            catalogue_digest as system_digest,
-        )
-        from Backend.Core.france.system_case_prose import render_case as render_system
-        from Backend.Core.france.tree_case_authoring import (
-            catalogue_digest as tree_digest,
-        )
-        from Backend.Core.france.tree_case_prose import render_case as render_tree
-
-        # Import success alone cannot detect missing correction source in a
-        # frozen helper. Render all three families without touching user data.
-        for seed in range(270100, 270103):
-            render_tree(seed)
-            render_case(seed)
-            render_system(seed)
-        for catalogue in (tree_digest, database_digest, system_digest):
-            catalogue()
-        from Backend.Core.france import expanded_pipeline
-        from Backend.Core.france.nsi import NSIExercise
-
-        # Keep historical probes above, then check every currently public family.
-        # This also exercises inspected correction code and byte-bound sources.
-        french_version = expanded_pipeline.VERSION
-        for seed in range(270100, 270100 + expanded_pipeline.FAMILY_COUNT):
-            _, _, exercises = expanded_pipeline._source(seed)
-            for exercise in exercises:
-                NSIExercise.model_validate(exercise)
-            french_families += 1
-        expanded_pipeline._catalogue()
-    except Exception as error:
-        errors.append(f"French NSI: {error}")
+    if not getattr(sys, "frozen", False):
+        try:
+            french_families, french_version = _check_archived_french_catalogue()
+        except Exception as error:
+            errors.append(f"French NSI: {error}")
     emit(
         "bundle_status",
         healthy=not errors,
@@ -355,6 +328,44 @@ def handle_bundle_check(_args: argparse.Namespace) -> int:
         ),
     )
     return 0 if not errors else 1
+
+
+def _check_archived_french_catalogue() -> tuple[int, str]:
+    french_families = 0
+    from Backend.Core.france.database_case_authoring import (
+        catalogue_digest as database_digest,
+    )
+    from Backend.Core.france.database_case_prose import render_case
+    from Backend.Core.france.system_case_authoring import (
+        catalogue_digest as system_digest,
+    )
+    from Backend.Core.france.system_case_prose import render_case as render_system
+    from Backend.Core.france.tree_case_authoring import (
+        catalogue_digest as tree_digest,
+    )
+    from Backend.Core.france.tree_case_prose import render_case as render_tree
+
+    # Import success alone cannot detect missing correction source in a
+    # frozen helper. Render all three families without touching user data.
+    for seed in range(270100, 270103):
+        render_tree(seed)
+        render_case(seed)
+        render_system(seed)
+    for catalogue in (tree_digest, database_digest, system_digest):
+        catalogue()
+    from Backend.Core.france import expanded_pipeline
+    from Backend.Core.france.nsi import NSIExercise
+
+    # Keep historical probes above, then check every currently public family.
+    # This also exercises inspected correction code and byte-bound sources.
+    french_version = expanded_pipeline.VERSION
+    for seed in range(270100, 270100 + expanded_pipeline.FAMILY_COUNT):
+        _, _, exercises = expanded_pipeline._source(seed)
+        for exercise in exercises:
+            NSIExercise.model_validate(exercise)
+        french_families += 1
+    expanded_pipeline._catalogue()
+    return french_families, french_version
 
 
 def main(argv: list[str] | None = None) -> int:

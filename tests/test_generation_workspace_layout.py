@@ -29,9 +29,8 @@ def test_recent_documents_are_collapsed_by_default_and_height_bounded():
     assert "maxHeight: .infinity" not in recent
 
 
-def test_french_and_uk_use_the_same_visible_progress_component():
+def test_generation_uses_a_single_visible_progress_component():
     root = (ROOT / "macOS/Keldin/Navigation/ContentView.swift").read_text()
-    french = (GENERATION / "FrenchAssessmentWorkspace.swift").read_text()
     uk = (GENERATION / "GeneratorWorkspaceView.swift").read_text()
     # A native split view can extend into an inset; progress needs real space.
     assert ".safeAreaInset(edge: .bottom)" not in root
@@ -41,7 +40,6 @@ def test_french_and_uk_use_the_same_visible_progress_component():
         "if application.isRunning"
     )
     assert root.count("GenerationProgress()") == 1
-    assert "GenerationProgress()" not in french
     assert "GenerationProgress()" not in uk
     progress = (GENERATION / "GenerationProgress.swift").read_text()
     assert "application.generationProgress" in progress

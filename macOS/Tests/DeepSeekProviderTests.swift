@@ -115,15 +115,15 @@ final class DeepSeekProviderTests: XCTestCase {
     }
 
     @MainActor
-    func testSavedDeepSeekChoiceIsPreservedWithoutReplacingOtherModelsOrConsent() {
+    func testRetiredDeepSeekChoiceFallsBackWithoutReplacingOtherModelsOrConsent() {
         let defaults = isolatedDefaults()
         defaults.set(AIProvider.deepSeek.rawValue, forKey: AppStorageKey.aiProvider)
         defaults.set("deepseek-v4-pro", forKey: AppStorageKey.deepSeekModel)
         defaults.set("my-openai-model", forKey: AppStorageKey.openAIModel)
         defaults.set("my-anthropic-model", forKey: AppStorageKey.anthropicModel)
         let app = isolatedApplication(defaults: defaults)
-        XCTAssertEqual(app.aiProvider, .deepSeek)
-        XCTAssertEqual(app.activeModelName, "deepseek-v4-pro")
+        XCTAssertEqual(app.aiProvider, .ollama)
+        XCTAssertEqual(app.deepSeekModel, "deepseek-v4-pro")
         XCTAssertEqual(app.openAIModel, "my-openai-model")
         XCTAssertEqual(app.anthropicModel, "my-anthropic-model")
         XCTAssertFalse(app.hasHostedAIConsent)

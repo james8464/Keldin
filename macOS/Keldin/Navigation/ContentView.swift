@@ -38,17 +38,6 @@ struct ContentView: View {
                         }
                     case .benchmark:
                         BenchmarkWorkspace()
-                    case .frenchBaccalaureat:
-                        if application.distributionMode.canGenerateFrenchNSI {
-                            FrenchAssessmentWorkspace()
-                        } else {
-                            ContentUnavailableView(
-                                "French NSI generation is coming soon.",
-                                systemImage: "graduationcap",
-                                description: Text("We’re still checking the questions, corrections and printable papers. Saved papers remain available in Documents.")
-                            )
-                            .navigationTitle("French Baccalauréat · NSI")
-                        }
                     case .admissionsTests:
                         Form {
                             Section("Official preparation resources") {

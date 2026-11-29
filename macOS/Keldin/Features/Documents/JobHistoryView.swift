@@ -55,10 +55,11 @@ struct JobHistoryView: View {
                         Button("Duplicate Configuration") {
                             application.duplicateConfiguration(record)
                         }
+                        .disabled(!canReuse(record))
                         Button("Create Again with New Questions") {
                             application.createAgainWithNewSeed(record)
                         }
-                        .disabled(application.isImportingPreviousData)
+                        .disabled(!canReuse(record))
                         Divider()
                         Button("Remove from History", role: .destructive) {
                             application.removeHistory(record)
@@ -101,20 +102,25 @@ struct JobHistoryView: View {
                         application.duplicateConfiguration(record)
                     }
                 }
-                .disabled(selectedRecord == nil)
+                .disabled(!canReuse(selectedRecord))
 
                 Button("Create Again with New Questions", systemImage: "arrow.clockwise") {
                     if let record = selectedRecord {
                         application.createAgainWithNewSeed(record)
                     }
                 }
-                .disabled(selectedRecord == nil || application.isImportingPreviousData)
+                .disabled(!canReuse(selectedRecord))
             }
         }
     }
 
     private var selectedRecord: GenerationJobRecord? {
         store.records.first { $0.id == selection }
+    }
+
+    private func canReuse(_ record: GenerationJobRecord?) -> Bool {
+        guard let record, !application.isImportingPreviousData else { return false }
+        return record.configuration.assessmentID != FrenchAssessmentRequest.assessmentID
     }
 
     private func openPDFAction(for record: GenerationJobRecord?) -> some View {

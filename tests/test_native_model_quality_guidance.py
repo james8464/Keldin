@@ -32,22 +32,11 @@ def test_uk_model_accessibility_refresh_is_scoped_to_the_read_only_row():
     assert ".formStyle(.grouped)\n        .disabled(application.isRunning)" in workspace
 
 
-def test_uk_provider_picker_labels_deepseek_without_making_it_selectable():
+def test_uk_provider_picker_does_not_advertise_retired_deepseek():
     workspace = (APP / "Features/Generation/GeneratorWorkspaceView.swift").read_text()
-    selected_only = workspace.split("if application.aiProvider == .deepSeek {", 1)[
-        1
-    ].split("ForEach(board.supportedProviders)", 1)[0]
-    assert 'Label("DeepSeek (French NSI only)"' in selected_only
-    compact_selected_only = " ".join(selected_only.split())
-    assert ".tag(AIProvider.deepSeek) .selectionDisabled(true)" in compact_selected_only
+    assert "DeepSeek" not in workspace
+    assert ".tag(AIProvider.deepSeek)" not in workspace
     assert "ForEach(board.supportedProviders)" in workspace
-    catalog = json.loads((APP / "Localizable.xcstrings").read_text())["strings"]
-    assert (
-        catalog["DeepSeek (French NSI only)"]["localizations"]["fr"]["stringUnit"][
-            "value"
-        ]
-        == "DeepSeek (NSI française uniquement)"
-    )
 
 
 def test_hosted_provider_label_and_disclosure_summary_have_french_copy():
