@@ -2648,10 +2648,10 @@
       "path": "Resources/economics/aqa/generator/aqaecongen/render_pdf.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Complete prior EOF read plus complete independently reviewed rendering repair and relevant identity/source callers; not a new whole-file read after the delta.",
-      "source_sha256": "636ef8f86931815ca5c6103e63ae5e890ff43cd644ecb73bc56d9f525202aac9",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "reason": "Prior EOF review plus reviewed context-scheme pagination and diagram fit changes with rendered witnesses; not a fresh whole-file read.",
+      "source_sha256": "e7bbff095aad881fae52513a9f9c4950bbc5e4c2197740b05c3d51f8173ee0a3",
+      "review_evidence": "docs/quality/aqa-economics-context-scheme-and-diagram-review.md",
+      "review_evidence_sha256": "df107fcbc8d8aac27311ad7064124e8e12b2ffc08971cdf68553ce17bd138f69"
     },
     {
       "path": "Resources/economics/aqa/generator/aqaecongen/syllabus.py",
@@ -2666,10 +2666,10 @@
       "path": "Resources/economics/aqa/generator/aqaecongen/written_tasks.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Complete unchanged file read through EOF with exact source pin. Bounded static review, not executed model/paper qualification.",
-      "source_sha256": "5bfabc72dc4a42f19ec40f606f66df9f8c8cec853e5fd6e0483575ad202a0f08",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "reason": "Prior EOF review plus reviewed diagram outcome changes across all profiles; not a fresh whole-file read.",
+      "source_sha256": "488cf33a68547d0d48bc341f06fbb57522366bf42892f121c7b75eb849049808",
+      "review_evidence": "docs/quality/aqa-economics-context-scheme-and-diagram-review.md",
+      "review_evidence_sha256": "df107fcbc8d8aac27311ad7064124e8e12b2ffc08971cdf68553ce17bd138f69"
     },
     {
       "path": "Resources/economics/aqa/generator/data/difficulty-calibration.json",
@@ -3513,6 +3513,12 @@
     },
     {
       "path": "docs/quality/aqa-cs-reference-recovery-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/aqa-economics-context-scheme-and-diagram-review.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."

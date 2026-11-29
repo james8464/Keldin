@@ -14,12 +14,116 @@ from aqaecongen.syllabus import load_syllabus
 from aqaecongen.written_tasks import PROFILES
 from reportlab.graphics.shapes import Line, PolyLine, String
 
-from Backend.Core.assessment_package import _extract_items
+from Backend.Core.assessment_package import _extract_items, write_assessment_package
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.layout_conformance import conform_generated_documents
+from Backend.Core.layout_master import LayoutConformanceError
+from Backend.Core.preview_presentation import preview_presentation
 
 SYLLABUS_PATH = Path(__file__).parents[1] / "data/syllabus.json"
 SYLLABUS = load_syllabus(SYLLABUS_PATH)
+
+
+@pytest.mark.parametrize(
+    ("seed", "topic", "affected_outcomes", "marking_evidence"),
+    [
+        (1, "4.1.4", "equilibrium price and quantity", "both equilibria"),
+        (1, "4.1.7", "the distribution of disposable income", "line of equality"),
+        (3, "4.1.1", "production possibilities", "both frontiers"),
+    ],
+)
+def test_diagram_task_asks_for_the_outcome_its_scheme_assesses(
+    seed, topic, affected_outcomes, marking_evidence
+):
+    paper = generator.build_paper(RULES["paper_1"], SYLLABUS, seed=seed)
+    question = next(
+        option.questions[2]
+        for option in paper.sections[0].options
+        if option.questions[2].topic_id == topic
+    )
+    assert f"is likely to affect {affected_outcomes}" in question.prompt
+    assert question.authoring_context["preserve_prompt"] is True
+    assert question.authoring_context["preserve_mark_scheme"] is True
+    top_level = next(point for point in question.mark_scheme if "top level" in point)
+    assert marking_evidence in top_level
+    if topic != "4.1.4":
+        assert "equilibria" not in top_level
+
+
+def test_price_comparison_source_justifies_the_consumer_demand_shift():
+    paper = generator.build_paper(RULES["paper_1"], SYLLABUS, seed=0)
+    option = next(
+        option
+        for option in paper.sections[0].options
+        if option.questions[2].topic_id == "4.1.2"
+    )
+    assert "better value than buyers previously believed" in " ".join(option.stimulus)
+    assert "favourable new information about value" in option.questions[2].prompt
+
+
+@pytest.mark.parametrize("paper_id", ["paper_1", "paper_3"])
+def test_mark_scheme_paginates_long_item_guidance(tmp_path, paper_id):
+    paper = generator.build_paper(RULES[paper_id], SYLLABUS, seed=72)
+    question = paper.sections[1].options[0].questions[-1]
+    expected = []
+    for index, credit in enumerate(question.structured_mark_scheme[:8]):
+        for field, label in (("allow", "Allow"), ("do_not_accept", "Do not accept")):
+            instruction = (
+                f"Evidence marker {index} {label}. "
+                "The argument must distinguish the transmission channel and compare "
+                "distributional effects with the short-run aggregate outcome. "
+                "The final judgement should be supported by evidence from the case."
+            )
+            setattr(credit, field, [instruction])
+            expected.append(f"{label}: {instruction}")
+    assert len(expected) == 16
+    path = tmp_path / "scheme.pdf"
+    with preview_presentation(True):
+        render_pdf.render_mark_scheme(paper, path)
+    with fitz.open(path) as document:
+        text = " ".join(" ".join(page.get_text() for page in document).split())
+        page_count = document.page_count
+    assert all(instruction in text for instruction in expected)
+    paper_number = paper_id[-1]
+    package = write_assessment_package(
+        paper,
+        tmp_path / "assessment.json",
+        subject="economics_aqa",
+        paper_number=paper_number,
+        preview=True,
+        provider=None,
+        model=None,
+    )
+    report = conform_generated_documents(
+        "economics_aqa",
+        paper_number,
+        {"mark_scheme": path, "assessment_package": package},
+    )["mark_scheme"]
+    assert report["actual_page_count"] == page_count
+    assert report["rendered_scheme_matches_blueprint"] is True
+
+
+def test_marker_instructions_on_structured_credit_are_printed(tmp_path):
+    paper = generator.build_paper(RULES["paper_1"], SYLLABUS, seed=72)
+    question = paper.sections[0].options[0].questions[3]
+    credit = question.structured_mark_scheme[0]
+    credit.alternatives = ["An evidence-based rival policy."]
+    credit.allow = ["Use the output band <Q> & show evidence."]
+    credit.do_not_accept = ["An unsupported claim about all consumers."]
+    credit.ignore = ["A repeated example without further analysis."]
+    credit.depends_on = ["A causal explanation grounded in the extract."]
+    path = tmp_path / "scheme.pdf"
+    render_pdf.render_mark_scheme(paper, path)
+    with fitz.open(path) as document:
+        text = " ".join(" ".join(page.get_text() for page in document).split())
+    for instruction in (
+        "Accept: An evidence-based rival policy.",
+        "Allow: Use the output band <Q> & show evidence.",
+        "Do not accept: An unsupported claim about all consumers.",
+        "Ignore: A repeated example without further analysis.",
+        "Depends on: A causal explanation grounded in the extract.",
+    ):
+        assert instruction in text
 
 
 def test_income_inequality_investigation_has_two_relevant_comparisons():
@@ -89,6 +193,64 @@ def test_income_inequality_comparisons_are_printed_in_insert_and_scheme(tmp_path
             text = " ".join(" ".join(page.get_text() for page in document).split())
             assert all(observation in text for observation in evidence.observations)
             assert evidence.limitation in text
+
+
+@pytest.mark.parametrize("paper", ["1", "2"])
+def test_context_mark_scheme_has_no_empty_guidance_continuations(tmp_path, paper):
+    paths = generate_package(
+        paper=paper, output_dir=tmp_path, syllabus_path=SYLLABUS_PATH, seed=72
+    )
+    with fitz.open(paths["mark_scheme"]) as document:
+        pages = [" ".join(page.get_text().split()) for page in document]
+    continuations = [page for page in pages if "Guidance page 2 of 2." in page]
+    assert sum("Expected diagram" in page for page in continuations) == 2
+    assert all("Expected diagram" in page or "•" in page for page in continuations)
+    report = conform_generated_documents("economics_aqa", paper, paths)
+    assert report["mark_scheme"]["checked_parts"] == 14
+
+
+def test_context_mark_scheme_rejects_a_duplicated_page(tmp_path):
+    paths = generate_package(
+        paper="1", output_dir=tmp_path, syllabus_path=SYLLABUS_PATH, seed=72
+    )
+    tampered = tmp_path / "tampered.pdf"
+    with fitz.open(paths["mark_scheme"]) as document:
+        document.delete_page(7)
+        document.copy_page(4, to=7)
+        document.save(tampered)
+    paths["mark_scheme"] = tampered
+    with pytest.raises(LayoutConformanceError, match="marking content"):
+        conform_generated_documents("economics_aqa", "1", paths)
+
+
+@pytest.mark.parametrize("paper", ["1", "2"])
+def test_expected_diagram_stays_inside_the_answer_column(tmp_path, paper):
+    paths = generate_package(
+        paper=paper, output_dir=tmp_path, syllabus_path=SYLLABUS_PATH, seed=123
+    )
+    with fitz.open(paths["mark_scheme"]) as document:
+        diagrams = [page for page in document if "Expected diagram" in page.get_text()]
+        assert len(diagrams) == 2
+        for page in diagrams:
+            paths = page.get_drawings()
+            vertical_grid = sorted(
+                {
+                    path["rect"].x0
+                    for path in paths
+                    if path["width"] == 0.5
+                    and path["rect"].width == 0
+                    and path["rect"].height > 100
+                }
+            )
+            assert len(vertical_grid) == 4
+            answer_right = vertical_grid[-2]
+            axes = [
+                path["rect"]
+                for path in paths
+                if path["rect"].height == 0 and 200 < path["rect"].width < 400
+            ]
+            assert axes
+            assert all(axis.x1 < answer_right for axis in axes)
 
 
 def test_seeded_public_calculation_agrees_with_its_output_contract():
@@ -164,27 +326,35 @@ def _on_curve(point, curve):
     assert min(y1, y2) <= y <= max(y1, y2)
 
 
-def test_externality_guides_end_at_both_actual_drawn_curves():
+def test_externality_guides_show_original_and_new_social_optima():
     contract = deepcopy(PROFILES["4.1.8"].diagram_contract)
     before = deepcopy(contract)
     drawing = render_pdf._economic_diagram("4.1.8", "3", contract)
-    msb, mpc, msc = [item for item in drawing.contents if isinstance(item, PolyLine)]
+    msb, mpc, original_msc, new_msc = [
+        item for item in drawing.contents if isinstance(item, PolyLine)
+    ]
     guides = [
         item
         for item in drawing.contents
         if isinstance(item, Line) and item.strokeDashArray == [3, 3]
     ]
-    assert len(guides) == 2
-    social, market = guides
-    assert social.x1 == social.x2 < market.x1 == market.x2
-    assert social.y1 == market.y1 == 28
-    for guide, cost in ((social, msc), (market, mpc)):
+    assert len(guides) == 3
+    new_social, original_social, market = guides
+    assert new_social.x1 < original_social.x1 < market.x1
+    for guide, cost in (
+        (new_social, new_msc),
+        (original_social, original_msc),
+        (market, mpc),
+    ):
+        assert guide.x1 == guide.x2
+        assert guide.y1 == 28
         _on_curve((guide.x2, guide.y2), msb)
         _on_curve((guide.x2, guide.y2), cost)
     labels = {item.text: item for item in drawing.contents if isinstance(item, String)}
-    assert labels["Q*"].x + 7 == social.x1
+    assert labels["Qs2"].x + 7 == new_social.x1
+    assert labels["Qs1"].x + 7 == original_social.x1
     assert labels["Qm"].x + 7 == market.x1
-    assert {"MSB", "MPC", "MSC", "Q*", "Qm"} <= labels.keys()
+    assert {"MSB", "MPC", "MSC1", "MSC2", "Qs1", "Qs2", "Qm"} <= labels.keys()
     assert contract == before
 
 
@@ -210,7 +380,7 @@ def test_generated_expected_diagram_uses_the_bound_source_without_mutation(monke
         for item in captured[0].contents
         if isinstance(item, Line) and item.strokeDashArray == [3, 3]
     ]
-    for guide, cost in zip(guides, (curves[2], curves[1]), strict=True):
+    for guide, cost in zip(guides, (curves[3], curves[2], curves[1]), strict=True):
         _on_curve((guide.x2, guide.y2), curves[0])
         _on_curve((guide.x2, guide.y2), cost)
     assert paper.model_dump(mode="json") == before

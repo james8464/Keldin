@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pymupdf as fitz
@@ -46,6 +47,7 @@ REGISTRY_PATH = REPO_ROOT / "Resources" / "layout-master-runtime.json"
 EDEXCEL_SCHEME_PAGINATION = "generated-edexcel-mark-scheme-content-v1"
 AQA_CS_SCHEME_PAGINATION = "generated-aqa-cs-paper2-mark-scheme-content-v1"
 AQA_CS_PAPER1_SCHEME_PAGINATION = "generated-aqa-cs-paper1-mark-scheme-content-v1"
+AQA_ECONOMICS_SCHEME = "generated-aqa-economics-mark-scheme-content-v1"
 
 
 # Generated-content policy is not an observed reference-count range.
@@ -545,7 +547,79 @@ def _check_edexcel_scheme(document: _RenderedDocument) -> _ContentReport:
 
 
 _CS_MISMATCH = "CS scheme pagination policy cannot apply to this document"
+
+
+def _check_aqa_economics_scheme(document: _RenderedDocument) -> _ContentReport:
+    from aqaecongen.render_pdf import render_mark_scheme
+
+    from Backend.Core.assessment_package import _extract_items
+    from Backend.Core.exam_blueprints import GeneratedPaper
+    from Backend.Core.preview_presentation import preview_presentation
+
+    item_count, minimum_pages = {"1": (14, 19), "2": (14, 19), "3": (33, 11)}[
+        document.paper
+    ]
+
+    def fingerprints(path: Path) -> list[bytes]:
+        with fitz.open(path) as pdf:
+            if not minimum_pages <= pdf.page_count <= 64:
+                raise LayoutConformanceError(
+                    "Unexpected Economics marking content page count"
+                )
+            return [
+                hashlib.sha256(page.get_pixmap(dpi=72, alpha=False).samples).digest()
+                for page in pdf
+            ]
+
+    if document.assessment_path is None:
+        raise LayoutConformanceError(
+            "Economics marking content requires its assessment package"
+        )
+    package = read_json(document.assessment_path)
+    blueprint = package.get("blueprint") or {}
+    items = _extract_items(
+        blueprint, subject="economics_aqa", paper_number=document.paper
+    )
+    if (
+        package.get("subject") != "economics_aqa"
+        or package.get("paper") != document.paper
+        or type(package.get("preview")) is not bool
+        or blueprint.get("paper_id") != f"paper_{document.paper}"
+        or len(items) != item_count
+        or items != package.get("items")
+    ):
+        raise LayoutConformanceError(
+            "Economics marking content requires matching assessed items"
+        )
+    paper = GeneratedPaper.model_validate(blueprint)
+    actual = fingerprints(document.path)
+    with TemporaryDirectory(prefix="keldin-economics-scheme-") as directory:
+        expected = Path(directory) / "scheme.pdf"
+        with preview_presentation(package["preview"]):
+            render_mark_scheme(paper, expected)
+        if fingerprints(expected) != actual:
+            raise LayoutConformanceError(
+                "Economics marking content differs from its assessed blueprint"
+            )
+    document.apply_boxes(strict=False)
+    return {
+        "policy": AQA_ECONOMICS_SCHEME,
+        "reference_page_count": document.reference_count,
+        "actual_page_count": len(actual),
+        "checked_parts": len(items),
+        "rendered_scheme_matches_blueprint": True,
+    }
+
+
 _CONTENT_POLICIES: Mapping[str, _ContentPolicy] = {
+    AQA_ECONOMICS_SCHEME: _ContentPolicy(
+        "aqa-economics",
+        "economics_aqa",
+        "mark_scheme",
+        None,
+        _check_aqa_economics_scheme,
+        "AQA Economics scheme policy cannot apply to this document",
+    ),
     AQA_CS_PAPER1_QUESTION_PAGINATION: _ContentPolicy(
         "aqa-computer-science",
         "computer_science",

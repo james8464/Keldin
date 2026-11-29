@@ -566,15 +566,21 @@ def _written_question(
     elif rule.marks <= 10:
         if rule.kind == "diagram_analysis":
             diagram = task_profile.diagram_contract
+            diagram_evidence = {
+                "ppf_shift": "both frontiers",
+                "lorenz_shift": "both Lorenz curves and the line of equality",
+                "externality": "market output and socially efficient output",
+            }.get(diagram["visual_kind"], "both equilibria")
             prompt = (
                 "With the help of a correctly labelled diagram and using "
                 f"{context}, explain how {diagram['cause']} is likely to affect "
-                f"{task_profile.focus_terms[0]} in {context_name}."
+                f"{diagram['outcomes']} in {context_name}."
             )
             scheme = [
                 f"Define and apply {point} to the evidence about {context_name}.",
                 f"Show {diagram['effect']}.",
-                "Award the top level only when axes, curves, both equilibria and the direction of change are accurate and used in the explanation.",
+                "Award the top level only when the axes, curves, "
+                f"{diagram_evidence} and direction of change are accurate and used in the explanation.",
                 "Develop a causal chain from the stated change through the diagram to the final economic effect.",
             ]
         else:
@@ -674,8 +680,11 @@ def _written_question(
         authoring_context.update(
             {
                 "written_diagram_contract": dict(task_profile.diagram_contract),
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
                 "required_prompt_terms": [
                     task_profile.diagram_contract["cause"],
+                    task_profile.diagram_contract["outcomes"],
                     "diagram",
                 ],
             }
