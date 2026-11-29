@@ -206,12 +206,12 @@ MCQ_TASKS = {
         ),
         (
             "accounting-12",
-            "Which cost driver is most suitable for a purchase-order processing cost pool?",
-            "Number of purchase orders",
+            "Which description identifies a blanket production overhead absorption rate?",
+            "A single rate used for all production cost centres",
             [
-                "Number of employees in sales",
-                "Value of finished goods sold",
-                "Number of ordinary shareholders",
+                "A separate rate for each production cost centre",
+                "A separate rate for each support activity",
+                "A fixed overhead charge for every product line regardless of activity",
             ],
         ),
         (
@@ -892,10 +892,10 @@ def _written(
         }
     elif rule.id == "costing_2":
         prompt = (
-            f"State one suitable cost driver for {business}'s purchase-order "
-            "processing cost pool."
+            f"{business} inspects finished goods one batch at a time before dispatch. "
+            "State one suitable cost driver for the inspection cost pool."
         )
-        scheme = ["Number of purchase orders processed."]
+        scheme = ["Number of batches inspected. Accept number of batch inspections."]
         authoring_context = {
             "preserve_prompt": True,
             "preserve_mark_scheme": True,

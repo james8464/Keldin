@@ -427,11 +427,8 @@
     {
       "path": "Backend/Core/document_dsl/reportlab_flowables.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file semantic review within the documented scope, with exact-byte evidence; remaining release gates and broader project audit are separate.",
-      "source_sha256": "110a0065f9dc8bca72865420a28d54e459cc7003159ee561182d22e16a32cdfa",
-      "review_evidence": "docs/quality/release-safety-python-review-2026-10-29.md",
-      "review_evidence_sha256": "b997baa2bc32df2ea3571e6453175065c54bad7174c67d459bb54cfb53af9809"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/document_dsl/text_layout.py",
@@ -3486,6 +3483,12 @@
     },
     {
       "path": "docs/quality/aqa-adjacency-matrix-source-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/aqa-compound-label-and-accounting-costing-2026-11-29.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
@@ -7156,11 +7159,8 @@
     {
       "path": "tests/test_document_dsl.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Complete-file semantic review within the documented scope, with exact-byte evidence; remaining release gates and broader project audit are separate.",
-      "source_sha256": "178a0d45d74bd7589d952ce3d5b3f99aa90ff8c409f7ad725d5bb0868298829a",
-      "review_evidence": "docs/quality/release-safety-python-review-2026-10-29.md",
-      "review_evidence_sha256": "b997baa2bc32df2ea3571e6453175065c54bad7174c67d459bb54cfb53af9809"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_document_paginator.py",

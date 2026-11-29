@@ -39,6 +39,79 @@ def selected_task(number, seed=270101):
     )
 
 
+@pytest.mark.parametrize("seed", [17, 270100, 270101])
+def test_costing_choice_and_written_item_assess_different_operations(seed):
+    tasks = {
+        task.question.number: task.question
+        for task in accounting_tasks("paper_2", seed)
+    }
+    choice = tasks["07"]
+    calculation = tasks["15.1"]
+    written = tasks["15.2"]
+    assert "blanket" in choice.prompt.casefold()
+    assert "all production cost centres" in choice.choices[choice.correct_choice]
+    assert "purchase order" not in " ".join(choice.choices).casefold()
+    assert "inspection cost pool" in written.prompt.casefold()
+    assert "purchase-order" not in written.prompt.casefold()
+    assert "number of batches inspected" in " ".join(written.mark_scheme).casefold()
+    assert "inspected" not in calculation.prompt.casefold()
+    assert choice.marks == written.marks == 1
+    assert choice.assessment_objectives == {"AO1": 1}
+    assert written.assessment_objectives == {"AO2": 1}
+
+
+def restore_prior_costing_demands(question, business):
+    """Reverse only the two intentional wording changes for historical digests."""
+    match question["rule_id"]:
+        case "mcq_7":
+            prior_choices = {
+                "A single rate used for all production cost centres": "Number of purchase orders",
+                "A separate rate for each production cost centre": "Number of employees in sales",
+                "A separate rate for each support activity": "Value of finished goods sold",
+                "A fixed overhead charge for every product line regardless of activity": "Number of ordinary shareholders",
+            }
+            assert question["prompt"] == (
+                "Which description identifies a blanket production overhead absorption rate?"
+            )
+            question["prompt"] = (
+                "Which cost driver is most suitable for a purchase-order processing cost pool?"
+            )
+            key = question["correct_choice"]
+            label = "ABCD"[key]
+            new_credit = f"Option {label}: {question['choices'][key]}."
+            question["choices"] = [
+                prior_choices[option] for option in question["choices"]
+            ]
+            old_credit = f"Option {label}: {question['choices'][key]}."
+        case "costing_2":
+            assert question["prompt"] == (
+                f"{business} inspects finished goods one batch at a time before dispatch. "
+                "State one suitable cost driver for the inspection cost pool."
+            )
+            question["prompt"] = (
+                f"State one suitable cost driver for {business}'s purchase-order processing cost pool."
+            )
+            new_credit = (
+                "Number of batches inspected. Accept number of batch inspections."
+            )
+            old_credit = "Number of purchase orders processed."
+            if context := question.get("authoring_context"):
+                assert context["accounting_source_content"] == [
+                    {"role": "indicative", "text": new_credit}
+                ]
+                assert context["observable_mark_points"] == [new_credit]
+                assert context["max_prompt_words"] == 24
+                context["accounting_source_content"][0]["text"] = old_credit
+                context["observable_mark_points"][0] = old_credit
+                context["max_prompt_words"] = 14
+        case _:
+            return
+    assert question["mark_scheme"][0] == new_credit
+    assert question["structured_mark_scheme"][0]["text"] == new_credit
+    question["mark_scheme"][0] = old_credit
+    question["structured_mark_scheme"][0]["text"] = old_credit
+
+
 class NoModelClient:
     provider = "fixture"
     model = "unused"
@@ -67,7 +140,7 @@ def test_numeric_choices_are_bound_to_public_facts_not_private_keys(number, oper
 
 
 def _pre_binding_content_digest():
-    def original_projection(question, trader_name):
+    def original_projection(question, business, trader_name):
         projection = {
             key: value
             for key, value in question.model_dump(mode="json").items()
@@ -77,6 +150,7 @@ def _pre_binding_content_digest():
             restore_prior_abc_working(projection, question.authoring_context)
         elif question.rule_id == "costing_3":
             restore_prior_scarce_hour_working(projection, question.authoring_context)
+        restore_prior_costing_demands(projection, business)
         # The later equal-priority fix intentionally changes one scheme sentence.
         # Reverse only that exact delta when checking the earlier binding's RNG
         # and content baseline; dedicated tie tests require the corrected text.
@@ -119,7 +193,10 @@ def _pre_binding_content_digest():
         rows.append(
             [
                 seed,
-                [original_projection(task.question, trader_name) for task in tasks],
+                [
+                    original_projection(task.question, task.option.title, trader_name)
+                    for task in tasks
+                ],
             ]
         )
     return hashlib.sha256(

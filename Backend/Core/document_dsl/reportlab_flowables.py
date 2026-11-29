@@ -140,11 +140,16 @@ class AQAQuestionHeaderFactory:
         )
 
     def question_reference(self, number: str) -> Table:
-        compact = "".join(character for character in number if character.isdigit())
-        cells = list(compact.zfill(2)) if len(compact) <= 2 else [number]
+        if number.isascii() and number.isdecimal() and len(number) <= 2:
+            cells = list(number.zfill(2))
+            widths = [5.5 * mm, 5.5 * mm]
+        else:
+            # Keep compound labels intact within the same total header width.
+            cells = [number]
+            widths = [11 * mm]
         return self.table_class(
             [cells],
-            colWidths=[5.5 * mm] * len(cells),
+            colWidths=widths,
             rowHeights=[5.5 * mm],
             style=TableStyle(
                 [
