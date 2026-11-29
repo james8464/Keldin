@@ -834,12 +834,19 @@ def test_authoring_grammar_exposes_the_taxonomy_and_contract_keys():
     assert list(Draft202012Validator(schema).iter_errors(raw))
 
 
-def test_one_structural_regeneration_does_not_patch_answers_or_relax_marks(tmp_path):
+@pytest.mark.parametrize("defect", ["topic", "echoed_answer"])
+def test_one_structural_regeneration_does_not_patch_answers_or_relax_marks(
+    tmp_path, defect
+):
     class Retry(Client):
         def generate_request(self, request):
             result = super().generate_request(request)
             if "id" in request.schema["properties"] and request.attempt == 1:
-                result["topics"] = ["SD-LINEAIRE"]
+                if defect == "topic":
+                    result["topics"] = ["SD-LINEAIRE"]
+                else:
+                    question = result["questions"][0]
+                    question["answer"] = "  " + question["prompt"].upper() + "  "
             return result
 
     client = Retry()
@@ -865,6 +872,22 @@ def test_second_invalid_structural_response_stops_without_review_or_catalogue(tm
     assert len(client.requests) == 2
     assert len(failure.value.details["attempts"]) == 2
     assert isinstance(failure.value.__cause__, SchemaValidationError)
+
+
+def test_repeated_answer_echo_stops_before_independent_review(tmp_path):
+    from Backend.Core.generation_diagnostics import GenerationEvidenceError
+
+    def echo(raw):
+        question = raw["questions"][0]
+        question["answer"] = question["prompt"]
+
+    client = Client(mutate=echo)
+    with pytest.raises(GenerationEvidenceError) as failure:
+        generate(tmp_path, client)
+    assert [request.attempt for request in client.requests] == [1, 2]
+    attempts = failure.value.details["attempts"]
+    assert len(attempts) == 2
+    assert all("répète l’énoncé" in attempt["issue"] for attempt in attempts)
 
 
 @pytest.mark.parametrize(
