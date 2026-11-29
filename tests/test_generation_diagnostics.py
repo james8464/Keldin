@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import stat
 from argparse import Namespace
+from dataclasses import replace
 
 import pytest
 
@@ -32,8 +33,14 @@ RESTRICTED_APPLE_PAPERS = (
     ("computer_science_ocr", "1"),
     ("computer_science_ocr", "2"),
     ("economics_aqa", "1"),
+    ("economics_aqa", "2"),
+    ("economics_aqa", "3"),
     ("economics_ocr", "1"),
+    ("economics_ocr", "2"),
+    ("economics_ocr", "3"),
     ("economics", "1"),
+    ("economics", "2"),
+    ("economics", "3"),
 )
 
 
@@ -105,9 +112,6 @@ def test_blocked_live_papers_refuse_before_staging(
         ("accounting_aqa", "1", "apple", False),
         ("accounting_aqa", "2", "ollama", False),
         ("accounting_aqa", "2", "openai", False),
-        ("economics_aqa", "2", "apple_intelligence", False),
-        ("economics_ocr", "2", "apple_intelligence", False),
-        ("economics", "2", "apple_intelligence", False),
     ],
 )
 def test_paper_provider_limit_does_not_change_other_routes(
@@ -164,6 +168,19 @@ def test_system_service_interruption_is_terminal_without_published_files(
         )
 
     monkeypatch.setattr("Backend.Core.generation._invoke_plugin", refuse)
+    # Exercise the handler for a future qualified route, independent of the
+    # current registry's temporary Apple Intelligence restrictions.
+    capability = generator_capability("economics_aqa")
+    qualified = replace(
+        capability,
+        paper_contracts={
+            **capability.paper_contracts,
+            "2": replace(capability.paper_for("2"), blocked_live_providers=()),
+        },
+    )
+    monkeypatch.setattr(
+        "Backend.Core.generation.generator_capability", lambda _: qualified
+    )
     request = Namespace(
         subject="economics_aqa",
         paper="2",

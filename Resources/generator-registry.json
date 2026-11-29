@@ -243,6 +243,7 @@
           "id": "2",
           "title": "Paper 2",
           "detail": "National and international economy",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -279,6 +280,7 @@
           "id": "3",
           "title": "Paper 3",
           "detail": "Economic principles and issues",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -913,6 +915,7 @@
           "id": "2",
           "title": "Paper 2",
           "detail": "Macroeconomics",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -949,6 +952,7 @@
           "id": "3",
           "title": "Paper 3",
           "detail": "Themes in economics",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -1082,6 +1086,7 @@
           "id": "2",
           "title": "Paper 2",
           "detail": "The national and global economy",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
@@ -1119,6 +1124,7 @@
           "id": "3",
           "title": "Paper 3",
           "detail": "Microeconomics and macroeconomics",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {
               "state": "passed",
