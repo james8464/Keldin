@@ -178,7 +178,7 @@ def test_distribution_contexts_are_economies_not_unrelated_industries() -> None:
         for question in distribution_option.questions
         if question.kind == "diagram_analysis"
     )
-    assert "income inequality" in diagram_question.prompt.casefold()
+    assert "distribution of disposable income" in diagram_question.prompt.casefold()
 
 
 def test_each_written_source_is_built_around_its_topic_specific_case() -> None:
@@ -1412,7 +1412,7 @@ def test_each_package_renders_readable_pdfs(tmp_path: Path) -> None:
         )
         assert all(page["safe_print"] for page in print_evidence["pages"])
         assert len(PdfReader(paths["mark_scheme"]).pages) == (
-            11 if paper == "3" else 21
+            11 if paper == "3" else 19
         )
         if paper == "3":
             assert len(PdfReader(paths["source_booklet"]).pages) == 8
@@ -1469,7 +1469,7 @@ def test_each_package_renders_readable_pdfs(tmp_path: Path) -> None:
             assert "Levels of response" in levels_page
             assert all(mark_range in levels_page for mark_range in ("7–9", "21–25"))
             assert "Highest" not in levels_page
-            essay_levels_page = scheme_pages[14].extract_text() or ""
+            essay_levels_page = scheme_pages[12].extract_text() or ""
             assert all(
                 mark_range in essay_levels_page for mark_range in ("11–15", "21–25")
             )

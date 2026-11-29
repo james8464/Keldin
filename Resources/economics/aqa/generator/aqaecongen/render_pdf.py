@@ -289,21 +289,21 @@ def _paper_one_two_mark_scheme_pages(
                     include_level_table=False,
                     compact_content=True,
                 ),
-                _scheme_question_page(
-                    questions[3],
-                    segment=1,
-                    segment_count=2,
-                    include_level_table=False,
-                    compact_content=True,
-                ),
-                _scheme_question_page(
-                    questions[3],
-                    segment=2,
-                    segment_count=2,
-                    include_level_table=False,
-                    compact_content=True,
-                ),
             ]
+        )
+        evaluation = questions[3]
+        segment_count = (
+            2 if len(_scheme_points(evaluation, include_level_table=False)) > 4 else 1
+        )
+        pages.extend(
+            _scheme_question_page(
+                evaluation,
+                segment=segment,
+                segment_count=segment_count,
+                include_level_table=False,
+                compact_content=True,
+            )
+            for segment in range(1, segment_count + 1)
         )
     pages.append(
         _section_levels_page(
@@ -551,7 +551,9 @@ def _scheme_question_page(
     include_level_table: bool = True,
     compact_content: bool = False,
 ) -> list[Flowable]:
-    visible_points = _visible_scheme_points(question)
+    visible_points = _scheme_points(question, include_level_table=include_level_table)
+    answer_width = 142 * mm
+    cell_padding = 5
     chunk_size = max(1, math.ceil(len(visible_points) / segment_count))
     start = (segment - 1) * chunk_size
     points = visible_points[start : start + chunk_size]
@@ -584,6 +586,11 @@ def _scheme_question_page(
             question.number,
             diagram_contract,
         )
+        # Drawings do not shrink automatically when placed inside a table cell.
+        scale = min(1.0, (answer_width - 2 * cell_padding) / diagram.width)
+        diagram.scale(scale, scale)
+        diagram.width *= scale
+        diagram.height *= scale
         answer.extend(
             [
                 Paragraph("<b>Expected diagram</b>", content_style),
@@ -596,12 +603,7 @@ def _scheme_question_page(
             ]
         )
     level_points = [point for point in points if _is_level_descriptor(point)]
-    content_points = [
-        point
-        for point in points
-        if point not in level_points
-        and point.casefold() not in {"indicative content", "levels-based marking"}
-    ]
+    content_points = [point for point in points if point not in level_points]
     answer.extend([Paragraph(f"• {point}", content_style) for point in content_points])
     if level_points and include_level_table:
         answer.extend(
@@ -641,7 +643,7 @@ def _scheme_question_page(
     ]
     table = Table(
         rows,
-        colWidths=[20 * mm, 142 * mm, 15 * mm],
+        colWidths=[20 * mm, answer_width, 15 * mm],
         repeatRows=1,
     )
     table.setStyle(
@@ -652,8 +654,8 @@ def _scheme_question_page(
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("ALIGN", (0, 0), (0, -1), "CENTER"),
                 ("ALIGN", (2, 0), (2, -1), "CENTER"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), cell_padding),
+                ("RIGHTPADDING", (0, 0), (-1, -1), cell_padding),
                 ("TOPPADDING", (0, 0), (-1, -1), 2),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
             ]
@@ -683,6 +685,17 @@ def _visible_scheme_points(question: GeneratedQuestion) -> list[str]:
 
 def _is_level_descriptor(text: str) -> bool:
     return bool(re.match(r"^Level (?:\d+|0) \([^)]+\):", text))
+
+
+def _scheme_points(
+    question: GeneratedQuestion, *, include_level_table: bool
+) -> list[str]:
+    return [
+        point
+        for point in _visible_scheme_points(question)
+        if point.casefold() not in {"indicative content", "levels-based marking"}
+        and (include_level_table or not _is_level_descriptor(point))
+    ]
 
 
 def _question_level_table(

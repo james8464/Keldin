@@ -17,9 +17,34 @@ from reportlab.graphics.shapes import Line, PolyLine, String
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.layout_conformance import conform_generated_documents
+from Backend.Core.layout_master import LayoutConformanceError
 
 SYLLABUS_PATH = Path(__file__).parents[1] / "data/syllabus.json"
 SYLLABUS = load_syllabus(SYLLABUS_PATH)
+
+
+@pytest.mark.parametrize(
+    ("seed", "topic", "affected_outcomes", "marking_evidence"),
+    [
+        (1, "4.1.4", "equilibrium price and quantity", "both equilibria"),
+        (1, "4.1.7", "the distribution of disposable income", "line of equality"),
+        (3, "4.1.1", "production possibilities", "both frontiers"),
+    ],
+)
+def test_diagram_task_asks_for_the_outcome_its_scheme_assesses(
+    seed, topic, affected_outcomes, marking_evidence
+):
+    paper = generator.build_paper(RULES["paper_1"], SYLLABUS, seed=seed)
+    question = next(
+        option.questions[2]
+        for option in paper.sections[0].options
+        if option.questions[2].topic_id == topic
+    )
+    assert f"is likely to affect {affected_outcomes}" in question.prompt
+    top_level = next(point for point in question.mark_scheme if "top level" in point)
+    assert marking_evidence in top_level
+    if topic != "4.1.4":
+        assert "equilibria" not in top_level
 
 
 def test_income_inequality_investigation_has_two_relevant_comparisons():
@@ -89,6 +114,64 @@ def test_income_inequality_comparisons_are_printed_in_insert_and_scheme(tmp_path
             text = " ".join(" ".join(page.get_text() for page in document).split())
             assert all(observation in text for observation in evidence.observations)
             assert evidence.limitation in text
+
+
+@pytest.mark.parametrize("paper", ["1", "2"])
+def test_context_mark_scheme_has_no_empty_guidance_continuations(tmp_path, paper):
+    paths = generate_package(
+        paper=paper, output_dir=tmp_path, syllabus_path=SYLLABUS_PATH, seed=72
+    )
+    with fitz.open(paths["mark_scheme"]) as document:
+        pages = [" ".join(page.get_text().split()) for page in document]
+    continuations = [page for page in pages if "Guidance page 2 of 2." in page]
+    assert sum("Expected diagram" in page for page in continuations) == 2
+    assert all("Expected diagram" in page or "•" in page for page in continuations)
+    report = conform_generated_documents("economics_aqa", paper, paths)
+    assert report["mark_scheme"]["checked_parts"] == 14
+
+
+def test_context_mark_scheme_rejects_a_duplicated_page(tmp_path):
+    paths = generate_package(
+        paper="1", output_dir=tmp_path, syllabus_path=SYLLABUS_PATH, seed=72
+    )
+    tampered = tmp_path / "tampered.pdf"
+    with fitz.open(paths["mark_scheme"]) as document:
+        document.delete_page(7)
+        document.copy_page(4, to=7)
+        document.save(tampered)
+    paths["mark_scheme"] = tampered
+    with pytest.raises(LayoutConformanceError, match="marking content"):
+        conform_generated_documents("economics_aqa", "1", paths)
+
+
+@pytest.mark.parametrize("paper", ["1", "2"])
+def test_expected_diagram_stays_inside_the_answer_column(tmp_path, paper):
+    paths = generate_package(
+        paper=paper, output_dir=tmp_path, syllabus_path=SYLLABUS_PATH, seed=123
+    )
+    with fitz.open(paths["mark_scheme"]) as document:
+        diagrams = [page for page in document if "Expected diagram" in page.get_text()]
+        assert len(diagrams) == 2
+        for page in diagrams:
+            paths = page.get_drawings()
+            vertical_grid = sorted(
+                {
+                    path["rect"].x0
+                    for path in paths
+                    if path["width"] == 0.5
+                    and path["rect"].width == 0
+                    and path["rect"].height > 100
+                }
+            )
+            assert len(vertical_grid) == 4
+            answer_right = vertical_grid[-2]
+            axes = [
+                path["rect"]
+                for path in paths
+                if path["rect"].height == 0 and 200 < path["rect"].width < 400
+            ]
+            assert axes
+            assert all(axis.x1 < answer_right for axis in axes)
 
 
 def test_seeded_public_calculation_agrees_with_its_output_contract():
