@@ -1070,7 +1070,8 @@ def test_paper_two_mark_scheme_breaks_do_not_create_empty_body_pages(
 
 def test_packages_render_current_page_geometry(tmp_path: Path) -> None:
     # Paper 2 no longer spends a physical page on a trailing section spacer.
-    expected_scheme_pages = {"1": 23, "2": 19, "3": 14}
+    # Fresh Paper 3 keeps its general guidance together on one page.
+    expected_scheme_pages = {"1": 23, "2": 19, "3": 12}
     for paper, expected_pages in (("1", 32), ("2", 24), ("3", 28)):
         paths = generate_package(
             paper=paper,
@@ -1103,6 +1104,9 @@ def test_packages_render_current_page_geometry(tmp_path: Path) -> None:
         assert "Independent practice material" in scheme_text[-1]
         if paper == "3":
             assert len(PdfReader(paths["source_booklet"]).pages) == 8
+            assert "Application and analysis" in scheme_text[1]
+            assert "Evaluation" in scheme_text[1]
+            assert "Section A" in scheme_text[2]
 
 
 def test_mark_schemes_print_task_owned_credit_once(tmp_path: Path) -> None:

@@ -1,4 +1,4 @@
-"""Opt-in, source-bound pagination checks for generated Business Paper 2 credit."""
+"""Opt-in, source-bound pagination checks for generated Business marking credit."""
 
 from __future__ import annotations
 
@@ -20,6 +20,13 @@ from Backend.Core.paths import REPO_ROOT
 from Backend.Core.preview_presentation import preview_presentation
 
 BUSINESS_SCHEME_PAGINATION = "generated-aqa-business-paper2-mark-scheme-content-v1"
+BUSINESS_PAPER_THREE_SCHEME_PAGINATION = (
+    "generated-aqa-business-paper3-mark-scheme-content-v1"
+)
+BUSINESS_SCHEME_POLICIES = {
+    "paper_2": BUSINESS_SCHEME_PAGINATION,
+    "paper_3": BUSINESS_PAPER_THREE_SCHEME_PAGINATION,
+}
 BUSINESS_SCHEME_MARKER = "business_mark_scheme_pagination"
 BUSINESS_SCHEME_DATE = "business_mark_scheme_generated_on"
 _MAX_PACKAGE_BYTES = 8 * 1024 * 1024
@@ -29,14 +36,13 @@ _MAX_PAGES = 128
 
 
 def uses_business_scheme_policy(paper: GeneratedPaper) -> bool:
+    policy = BUSINESS_SCHEME_POLICIES.get(paper.paper_id)
     questions = [q for s in paper.sections for o in s.options for q in o.questions]
     return (
-        paper.paper_id == "paper_2"
+        policy is not None
         and bool(questions)
         and all(
-            q.authoring_context.get(BUSINESS_SCHEME_MARKER)
-            == BUSINESS_SCHEME_PAGINATION
-            for q in questions
+            q.authoring_context.get(BUSINESS_SCHEME_MARKER) == policy for q in questions
         )
     )
 
@@ -105,7 +111,9 @@ def _fingerprints(path: Path) -> list[tuple[float, float, bytes]]:
         return result
 
 
-def _printed_credit(pdf_path: Path, questions: list[GeneratedQuestion]) -> int:
+def _printed_credit(
+    pdf_path: Path, questions: list[GeneratedQuestion], *, number_pattern: str
+) -> int:
     """Independently read table owners/credit, not the canonical PDF's text."""
     expected = {question.number: question for question in questions}
     by_question: dict[str, list[str]] = {number: [] for number in expected}
@@ -116,7 +124,9 @@ def _printed_credit(pdf_path: Path, questions: list[GeneratedQuestion]) -> int:
         for page in document:
             body = page.get_text(clip=_body(page))
             if (
-                re.search(r"Question\s+\d{2}\.\d\s+application and judgement", body)
+                re.search(
+                    rf"Question\s+{number_pattern}\s+application and judgement", body
+                )
                 or "Assessment objectives grid" in body
             ):
                 appendix_started = True
@@ -128,7 +138,7 @@ def _printed_credit(pdf_path: Path, questions: list[GeneratedQuestion]) -> int:
                     word
                     for word in words
                     if word[0] < 90
-                    and re.fullmatch(r"\d{2}\.\d", word[4])
+                    and re.fullmatch(number_pattern, word[4])
                     and any(
                         tariff[0] >= 496
                         and abs(tariff[1] - word[1]) < 6
@@ -200,7 +210,28 @@ def _printed_credit(pdf_path: Path, questions: list[GeneratedQuestion]) -> int:
 def verify_business_paper_two_scheme(
     pdf_path: Path, assessment_path: Path | None, reference_count: int
 ) -> dict | None:
+    return _verify_business_scheme(
+        pdf_path, assessment_path, reference_count, paper_number="2"
+    )
+
+
+def verify_business_paper_three_scheme(
+    pdf_path: Path, assessment_path: Path | None, reference_count: int
+) -> dict | None:
+    return _verify_business_scheme(
+        pdf_path, assessment_path, reference_count, paper_number="3"
+    )
+
+
+def _verify_business_scheme(
+    pdf_path: Path,
+    assessment_path: Path | None,
+    reference_count: int,
+    *,
+    paper_number: str,
+) -> dict | None:
     """Historical unmarked packages retain the exact measured reference count."""
+    policy = BUSINESS_SCHEME_POLICIES[f"paper_{paper_number}"]
     if assessment_path is None:
         raise LayoutConformanceError(
             "Business scheme policy requires its assessment package"
@@ -232,17 +263,15 @@ def verify_business_paper_two_scheme(
         ]
         if (
             package.get("subject") != "business_aqa"
-            or str(package.get("paper")) != "2"
+            or str(package.get("paper")) != paper_number
             or type(package.get("preview")) is not bool
         ):
             raise ValueError("Business scheme package identity or mode differs")
         if markers and all(marker is None for marker in markers):
             return None
-        if not markers or any(
-            marker != BUSINESS_SCHEME_PAGINATION for marker in markers
-        ):
+        if not markers or any(marker != policy for marker in markers):
             raise ValueError("missing, partial or unknown Business scheme marker")
-        items = _extract_items(raw, subject="business_aqa", paper_number="2")
+        items = _extract_items(raw, subject="business_aqa", paper_number=paper_number)
         if not items or items != package.get("items"):
             raise ValueError(
                 "Business scheme requires complete matching assessed items"
@@ -252,8 +281,9 @@ def verify_business_paper_two_scheme(
         syllabus = load_syllabus(
             REPO_ROOT / "Resources/business/aqa/generator/data/syllabus.json"
         )
-        validate_paper(paper, load_rule("2"), syllabus)
-        owned = build_paper(load_rule("2"), syllabus, paper.seed)
+        rule = load_rule(paper_number)
+        validate_paper(paper, rule, syllabus)
+        owned = build_paper(rule, syllabus, paper.seed)
         questions = []
         for section, baseline_section in zip(
             paper.sections, owned.sections, strict=True
@@ -293,9 +323,9 @@ def verify_business_paper_two_scheme(
                                 "Business immutable numeric credit or source contract differs"
                             )
                     questions.append(question)
-        if len(questions) != 11:
+        if len(questions) != (11 if paper_number == "2" else 6):
             raise ValueError(
-                "Business Paper 2 requires its complete assessed question set"
+                f"Business Paper {paper_number} requires its complete assessed question set"
             )
         public_text = [
             (q.prompt, q.mark_scheme, q.authoring_context.get("task_context"))
@@ -306,7 +336,11 @@ def verify_business_paper_two_scheme(
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise LayoutConformanceError(str(error)) from error
     actual = _fingerprints(pdf_path)
-    checked_credit = _printed_credit(pdf_path, questions)
+    checked_credit = _printed_credit(
+        pdf_path,
+        questions,
+        number_pattern=r"\d{2}\.\d" if paper_number == "2" else r"\d{2}",
+    )
     with TemporaryDirectory(prefix="keldin-business-scheme-") as temporary:
         canonical = Path(temporary) / "scheme.pdf"
         with preview_presentation(package["preview"]):
@@ -316,7 +350,7 @@ def verify_business_paper_two_scheme(
                 "Business scheme bodies differ from the complete published blueprint"
             )
     return {
-        "policy": BUSINESS_SCHEME_PAGINATION,
+        "policy": policy,
         "reference_page_count": reference_count,
         "actual_page_count": len(actual),
         "checked_parts": len(questions),

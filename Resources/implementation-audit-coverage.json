@@ -1541,10 +1541,10 @@
       "path": "Backend/Core/mark_scheme_front_matter.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Complete file-level review at the recorded source hash; scope and limits are in the linked note. Not whole-project or live-quality certification.",
-      "source_sha256": "33126b6f1232ba1d01ef775fb859394d943397c185ee827268fe88c951c80c33",
-      "review_evidence": "docs/quality/shared-generation-boundary-audit.md",
-      "review_evidence_sha256": "10afd18fa24faad1a480e60634761cb46ebf9d6d32668062f3ef2f4ed8f0426f"
+      "reason": "Complete file-level read-only review at the recorded hash; scope and limits are in the linked note.",
+      "source_sha256": "ab2ca0ca2dd17f38781caa973e9f6b66a8249d8ae808c412b06a712c9b87bf1a",
+      "review_evidence": "docs/quality/aqa-business-paper-three-flow-review.md",
+      "review_evidence_sha256": "4d8c093f3f669062f8422875d9d2dd68ed855e3787adb3416ce2dc74973fc5ea"
     },
     {
       "path": "Backend/Core/mark_scheme_quality.py",
@@ -3486,6 +3486,12 @@
     },
     {
       "path": "docs/quality/aqa-business-paper-three-analysis-2026-11-29.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/aqa-business-paper-three-flow-review.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
@@ -6905,10 +6911,10 @@
       "path": "tests/test_business_scheme_pagination.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Complete new helper/test file independently read to EOF; versioned printed-credit, body order, owned-date and historical-layout controls. No live-model or official-equivalence claim.",
-      "source_sha256": "f3c86cd21fc274a3d19c4b87c427910f746b7ebf0684efcd5401f656b86d08d0",
-      "review_evidence": "docs/quality/business-source-and-marking-review.md",
-      "review_evidence_sha256": "06e603c846a5c676e1b045434cf45573610b3a986ee084130e7d3839dea41af8"
+      "reason": "Complete test-file read-only review at the recorded hash; scope and limits are in the linked note.",
+      "source_sha256": "aaf08a3873dacf1c46516295e3d9bedfb3ddfbaf676c3bdbd61c6ffbf7877649",
+      "review_evidence": "docs/quality/aqa-business-paper-three-flow-review.md",
+      "review_evidence_sha256": "4d8c093f3f669062f8422875d9d2dd68ed855e3787adb3416ce2dc74973fc5ea"
     },
     {
       "path": "tests/test_business_strategic_rate_domain.py",

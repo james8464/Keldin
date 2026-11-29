@@ -54,6 +54,11 @@ provider. See [Privacy](#privacy) for what each provider receives.
 - Poppler for the PDF checks (`brew install poppler`).
 - A local model that fits the Mac, or an account and API key for a hosted provider.
 
+AQA A-level Business practice follows [specification 7132](https://www.aqa.org.uk/subjects/business/a-level/business-7132/assessment-resources),
+which has its last exams in 2027. Keldin does not yet support
+[specification 7138](https://www.aqa.org.uk/subjects/business/a-level/business-7138),
+which has its first A-level exams in 2028.
+
 ## French NSI prototype
 
 An isolated French Terminale NSI written-practice workflow is under development.
@@ -180,27 +185,26 @@ python3 -m tools.paper_fidelity_audit \
   --markdown output/pdf/perfection-audit-2026-07-27/fidelity-report.md
 ```
 
-To generate every advertised UK paper through the same backend used by the app,
-with resumable per-paper evidence:
+To test one UK paper through the same backend used by the app, set
+`OLLAMA_MODEL` to an installed model that fits your Mac. This records evidence
+for that model and paper; it does not establish quality for other configurations.
 
 ```bash
 python3 -m tools.live_generation_matrix \
   --output tmp/pdfs/live-matrix \
-  --model gemma4:12b \
+  --model "${OLLAMA_MODEL:?Set OLLAMA_MODEL to an installed model}" \
   --provider ollama \
+  --only business_aqa:3 \
   --resume
 ```
 
-The job list is derived from `generator-registry.json`; adding a conforming
-subject or exam board automatically adds its papers to this matrix.
+Omit `--only` to select the full UK catalogue from
+`generator-registry.json`. The runner excludes routes blocked for the selected
+provider. Apple Intelligence is currently blocked for live generation on every
+UK route, so a report with no failed jobs and no runs is not a pass.
 
-For Apple Intelligence on a supported Mac, use `--provider apple_intelligence`
-and point `--backend-executable` to `Contents/Resources/KeldinBackend/KeldinBackend`
-in the tested app bundle. The runner selects `apple-system-on-device` and records
-the bundled helper's hash, but the system model revision cannot be pinned, so
-`--resume` is unavailable. Use `--only SUBJECT:PAPER` to run one job, or `--dry-run`
-for an offline layout preview that does not exercise the model. French NSI needs
-its separate assessment route and is not covered by this UK matrix.
+Use `--dry-run` for an offline layout preview that does not exercise the model.
+French NSI has a separate assessment route and is not covered by this matrix.
 
 ## CLI
 

@@ -162,6 +162,7 @@ def render_mark_scheme(
             "business",
             heading_style=STYLES["kicker"],
             body_style=STYLES["body"],
+            compact=paper.paper_id == "paper_3" and uses_business_scheme_policy(paper),
         ),
     ]
     if paper.paper_id == "paper_1":

@@ -19,7 +19,9 @@ from Backend.Core.accounting_scheme_content import (
     verify_accounting_scheme,
 )
 from Backend.Core.business_scheme_content import (
+    BUSINESS_PAPER_THREE_SCHEME_PAGINATION,
     BUSINESS_SCHEME_PAGINATION,
+    verify_business_paper_three_scheme,
     verify_business_paper_two_scheme,
 )
 from Backend.Core.computer_science_question_content import (
@@ -577,6 +579,14 @@ _CONTENT_POLICIES: Mapping[str, _ContentPolicy] = {
         "2",
         _verify_before_boxes(verify_business_paper_two_scheme),
         "Business Paper 2 policy cannot apply to this document",
+    ),
+    BUSINESS_PAPER_THREE_SCHEME_PAGINATION: _ContentPolicy(
+        "aqa-business",
+        "business_aqa",
+        "mark_scheme",
+        "3",
+        _verify_before_boxes(verify_business_paper_three_scheme),
+        "Business Paper 3 policy cannot apply to this document",
     ),
     AQA_CS_PAPER1_SCHEME_PAGINATION: _ContentPolicy(
         "aqa-computer-science",

@@ -31,6 +31,17 @@ def test_registry_is_the_canonical_backend_subject_list() -> None:
     assert set(generator_capabilities()) == set(advertised)
 
 
+def test_aqa_business_labels_identify_the_outgoing_specification() -> None:
+    payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    business = next(
+        family for family in payload["families"] if family["id"] == "aqa/business"
+    )
+
+    assert [paper["detail"] for paper in business["papers"]] == [
+        f"Business {number} · 7132 · Exams through 2027" for number in (1, 2, 3)
+    ]
+
+
 @pytest.mark.parametrize(
     "blocked", [None, ["ollama", "ollama"], ["apple_intelligence"], ["deepseek"]]
 )
