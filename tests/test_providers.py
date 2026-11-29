@@ -836,6 +836,57 @@ def test_second_pass_review_is_deterministic() -> None:
     )
 
 
+@pytest.mark.parametrize("header", ["120", "Fri, 31 Dec 1999 23:59:59 GMT"])
+def test_provider_does_not_retry_before_a_long_server_cooldown(monkeypatch, header):
+    calls = []
+    sleeps = []
+
+    def rate_limited(*_args, **_kwargs):
+        calls.append(1)
+        raise urllib.error.HTTPError(
+            "https://example.invalid",
+            429,
+            "busy",
+            {"Retry-After": header},
+            io.BytesIO(b"busy"),
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", rate_limited)
+    monkeypatch.setattr("Backend.Core.providers.time.time", lambda: 946684679)
+    monkeypatch.setattr("Backend.Core.providers.time.sleep", sleeps.append)
+
+    with pytest.raises(RuntimeError, match=r"Try again in 120 seconds"):
+        urllib_request("https://example.invalid", b"{}", {}, attempts=3)
+
+    assert len(calls) == 1
+    assert sleeps == []
+
+
+def test_provider_retries_after_a_short_server_cooldown(monkeypatch):
+    calls = []
+    sleeps = []
+    response = io.BytesIO(b"ok")
+
+    def initially_busy(*_args, **_kwargs):
+        calls.append(1)
+        if not sleeps:
+            raise urllib.error.HTTPError(
+                "https://example.invalid",
+                503,
+                "busy",
+                {"Retry-After": "4"},
+                io.BytesIO(b"busy"),
+            )
+        return response
+
+    monkeypatch.setattr("urllib.request.urlopen", initially_busy)
+    monkeypatch.setattr("Backend.Core.providers.time.sleep", sleeps.append)
+
+    assert urllib_request("https://example.invalid", b"{}", {}, attempts=3) is response
+    assert sleeps == [4]
+    assert len(calls) == 2
+
+
 def test_offline_provider_retries_then_reports_plain_connection_error(
     monkeypatch,
 ) -> None:

@@ -10,6 +10,8 @@ import re
 import threading
 import time
 from copy import deepcopy
+from datetime import UTC
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -1156,15 +1158,24 @@ def urllib_request(
                 if secret:
                     detail = detail.replace(secret, "[redacted]")
             retryable = error.code in {408, 409, 429, 500, 502, 503, 504}
+            retry_after = (
+                error.headers.get("Retry-After") if error.headers is not None else None
+            )
+            delay = _retry_delay(attempt, retry_after)
+            if retryable and delay > 10:
+                advice = (
+                    f"Try again in {math.ceil(delay)} seconds."
+                    if math.isfinite(delay)
+                    else "Try again later."
+                )
+                raise RuntimeError(
+                    f"Provider requested a cooldown (HTTP {error.code}). {advice}"
+                ) from error
             if not retryable or attempt == attempts - 1:
                 raise RuntimeError(
                     f"Provider request failed with HTTP {error.code}: "
                     f"{_safe_provider_detail(detail)}"
                 ) from error
-            retry_after = (
-                error.headers.get("Retry-After") if error.headers is not None else None
-            )
-            delay = _retry_delay(attempt, retry_after)
             emit_progress(
                 f"Provider is busy; retrying in {delay:g} seconds",
                 stage="provider_retry",
@@ -2031,9 +2042,15 @@ def _read_json_response(
 
 def _retry_delay(attempt: int, retry_after: str | None) -> float:
     if retry_after:
+        value = retry_after.strip()
+        if value.isascii() and value.isdecimal():
+            return float(value)
         try:
-            return min(10.0, max(0.0, float(retry_after)))
-        except ValueError:
+            date = parsedate_to_datetime(value)
+            if date.tzinfo is None:
+                date = date.replace(tzinfo=UTC)
+            return max(0.0, date.timestamp() - time.time())
+        except (ValueError, OverflowError, OSError):
             pass
     return min(8.0, float(2**attempt))
 
