@@ -61,6 +61,7 @@ class MatrixJob:
     title: str
     detail: str
     expected_roles: tuple[str, ...]
+    blocked_live_providers: tuple[str, ...] = ()
 
     @property
     def id(self) -> str:
@@ -91,6 +92,7 @@ def matrix_jobs(payload: dict[str, Any]) -> list[MatrixJob]:
                 title=str(paper["title"]),
                 detail=str(paper["detail"]),
                 expected_roles=tuple(str(role) for role in outputs.get(paper_id, [])),
+                blocked_live_providers=tuple(paper.get("blocked_live_providers", ())),
             )
             if not job.expected_roles:
                 raise ValueError(f"{job.id} has no declared outputs")
@@ -126,6 +128,11 @@ def run_matrix(
             or _packaged_apple_system_helper(Path(command_prefix[0])) is None
         ):
             raise ValueError("Apple Intelligence requires an executable bundled helper")
+    excluded_jobs = [
+        job.id for job in jobs if not dry_run and provider in job.blocked_live_providers
+    ]
+    excluded = set(excluded_jobs)
+    jobs = [job for job in jobs if job.id not in excluded]
     output_root = output_root.resolve()
     output_root.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
@@ -135,6 +142,7 @@ def run_matrix(
         output_root=output_root,
         started=started,
         jobs=jobs,
+        excluded_jobs=excluded_jobs,
         model=model,
         provider=provider,
         dry_run=dry_run,
@@ -176,6 +184,7 @@ def run_matrix(
                     output_root=output_root,
                     started=started,
                     jobs=jobs,
+                    excluded_jobs=excluded_jobs,
                     model=model,
                     provider=provider,
                     dry_run=dry_run,
@@ -388,6 +397,7 @@ def run_matrix(
             output_root=output_root,
             started=started,
             jobs=jobs,
+            excluded_jobs=excluded_jobs,
             model=model,
             provider=provider,
             dry_run=dry_run,
@@ -401,6 +411,7 @@ def run_matrix(
         output_root=output_root,
         started=started,
         jobs=jobs,
+        excluded_jobs=excluded_jobs,
         model=model,
         provider=provider,
         dry_run=dry_run,
@@ -416,6 +427,7 @@ def _save_matrix_report(
     output_root: Path,
     started: float,
     jobs: list[MatrixJob],
+    excluded_jobs: list[str],
     model: str,
     provider: str,
     dry_run: bool,
@@ -461,6 +473,7 @@ def _save_matrix_report(
         "schema_version": 1,
         "complete": len(results) == len(jobs),
         "expected_jobs": len(jobs),
+        "excluded_jobs": excluded_jobs,
         "generated_at_unix": round(time.time()),
         "duration_seconds": round(time.time() - started, 2),
         "model": None if dry_run else model,
@@ -495,10 +508,18 @@ def matrix_markdown(report: dict[str, Any]) -> str:
         f"Model: `{report['model'] or 'preview mode'}`",
         f"Scope: {len(report['results'])}/{report.get('expected_jobs', len(report['results']))} routes completed; "
         + ("complete run." if report.get("complete", True) else "INCOMPLETE run."),
-        "",
-        "| Generator | Paper | Result | Time | Error |",
-        "|---|---:|---|---:|---|",
     ]
+    if excluded := report.get("excluded_jobs"):
+        rows.extend(
+            [
+                "",
+                "Unavailable for the selected live provider (not run): "
+                + ", ".join(f"`{job_id}`" for job_id in excluded),
+            ]
+        )
+    rows.extend(
+        ["", "| Generator | Paper | Result | Time | Error |", "|---|---:|---|---:|---|"]
+    )
     for result in report["results"]:
         error = "; ".join(result["errors"]) or "—"
         rows.append(
@@ -1067,6 +1088,7 @@ def _write_run_qualification_manifest(
         "summary": report["summary"],
         "complete": report["complete"],
         "expected_jobs": report["expected_jobs"],
+        "excluded_jobs": report["excluded_jobs"],
         "paper_manifests": paper_manifests,
     }
     path = output_root / "qualification-run-manifest.json"
@@ -1164,7 +1186,7 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         resume=args.resume,
     )
-    return 0 if report["summary"]["failed"] == 0 else 1
+    return 0 if report["expected_jobs"] and report["summary"]["failed"] == 0 else 1
 
 
 if __name__ == "__main__":
