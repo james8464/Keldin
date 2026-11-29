@@ -298,11 +298,93 @@ final class RunIsolationTests: XCTestCase {
     }
 
     @MainActor
-    func testCurrentQuestionPaperStillCompletesFullBankAndSourceRoutes() throws {
+    func testUKPublicationRejectsPaperWithoutItsCompanionDocuments() throws {
+        let fixtures: [(subject: String, paper: String, visibleRoles: [String])] = [
+            ("accounting_aqa", "2", ["question_paper"]),
+            ("economics_aqa", "3", ["question_paper", "mark_scheme"]),
+            ("computer_science", "1", ["question_paper", "mark_scheme"]),
+        ]
+        for fixture in fixtures {
+            let backend = ControlledRunBackend()
+            let history = try temporaryHistoryURL()
+            let application = application(backend: backend, historyDirectory: history)
+            application.outputFolder = history.deletingLastPathComponent().appendingPathComponent("exports")
+            application.selectBoard(
+                try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == fixture.subject })
+            )
+            application.selectPaperID(fixture.paper)
+            application.setDryRun(true)
+            application.generate()
+            let request = try XCTUnwrap(backend.requests.first)
+            let job = try XCTUnwrap(application.generationCoordinator.activeJob)
+            let index = try XCTUnwrap(request.arguments.firstIndex(of: "--output"))
+            let working = URL(fileURLWithPath: request.arguments[index + 1])
+            try FileManager.default.createDirectory(at: working, withIntermediateDirectories: true)
+            for role in fixture.visibleRoles {
+                let path = working.appendingPathComponent(role + ".pdf")
+                let pdf = PDFDocument()
+                pdf.insert(PDFPage(), at: 0)
+                XCTAssertTrue(pdf.write(to: path))
+                request.onEvent(.file(role: role, path: path.path))
+            }
+            request.onEvent(.done(message: "Done"))
+            request.onFinish(.success(0))
+
+            let record = try XCTUnwrap(application.recentDocumentStore.records.first { $0.id == job.id })
+            XCTAssertEqual(record.state, .failed, fixture.subject)
+            XCTAssertTrue(application.showError, fixture.subject)
+            XCTAssertTrue(application.generatedFiles.isEmpty, fixture.subject)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: application.outputFolder.path), fixture.subject)
+        }
+    }
+
+    @MainActor
+    func testUKPublicationRejectsInvalidPaperTraces() throws {
+        let roles = ["question_paper", "mark_scheme", "assessment_package", "package_manifest"]
+        for problem in ["no completion", "duplicate completion", "late file", "extra role", "duplicate role", "unreadable PDF", "wrong folder"] {
+            let backend = ControlledRunBackend()
+            let history = try temporaryHistoryURL()
+            let application = application(backend: backend, historyDirectory: history)
+            application.outputFolder = history.deletingLastPathComponent().appendingPathComponent("exports")
+            application.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "accounting_aqa" }))
+            application.selectPaperID("2")
+            application.setDryRun(true)
+            application.generate()
+            let run = try XCTUnwrap(backend.requests.first)
+            let job = try XCTUnwrap(application.generationCoordinator.activeJob)
+            let index = try XCTUnwrap(run.arguments.firstIndex(of: "--output"))
+            let working = URL(fileURLWithPath: run.arguments[index + 1], isDirectory: true)
+            if problem == "late file" { run.onEvent(.done(message: "Done")) }
+            if problem == "wrong folder" {
+                try run.emitPaperFixture(roles: roles.filter { $0 != "package_manifest" })
+                let outside = working.deletingLastPathComponent().appendingPathComponent("outside.json")
+                try Data("{}".utf8).write(to: outside)
+                run.onEvent(.file(role: "package_manifest", path: outside.path))
+            } else {
+                try run.emitPaperFixture(roles: roles)
+            }
+            if problem == "extra role" { try run.emitPaperFixture(roles: ["source_booklet"]) }
+            if problem == "duplicate role" { try run.emitPaperFixture(roles: ["mark_scheme"]) }
+            if problem == "unreadable PDF" {
+                try Data("not a PDF".utf8).write(to: working.appendingPathComponent("mark_scheme.pdf"))
+            }
+            if problem != "no completion" && problem != "late file" { run.onEvent(.done(message: "Done")) }
+            if problem == "duplicate completion" { run.onEvent(.done(message: "Done twice")) }
+            run.onFinish(.success(0))
+
+            XCTAssertEqual(application.recentDocumentStore.records.first { $0.id == job.id }?.state, .failed, problem)
+            XCTAssertTrue(application.showError, problem)
+            XCTAssertTrue(application.generatedFiles.isEmpty, problem)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: application.outputFolder.path), problem)
+        }
+    }
+
+    @MainActor
+    func testCompleteArtifactsPublishFullBankAndSourceRoutes() throws {
         let cases = [
-            ("accounting_aqa", "2", ["question_paper"], true),
             ("accounting_aqa", "2", ["question_paper", "mark_scheme"], true),
             ("computer_science", "bank-4.2", ["question_paper", "mark_scheme"], true),
+            ("computer_science", "1", ["question_paper", "mark_scheme", "preliminary_material", "electronic_answer_document", "skeleton_program", "data_file"], true),
             ("economics_aqa", "3", ["question_paper", "mark_scheme", "source_booklet"], true),
             ("economics_aqa", "3", ["question_paper", "mark_scheme", "source_booklet"], false),
         ]
@@ -322,16 +404,8 @@ final class RunIsolationTests: XCTestCase {
             application.generate()
             let request = try XCTUnwrap(backend.requests.first)
             let job = try XCTUnwrap(application.generationCoordinator.activeJob)
-            let index = try XCTUnwrap(request.arguments.firstIndex(of: "--output"))
-            let working = URL(fileURLWithPath: request.arguments[index + 1])
-            try FileManager.default.createDirectory(at: working, withIntermediateDirectories: true)
-            for role in roles {
-                let file = working.appendingPathComponent(role + ".pdf")
-                let pdf = PDFDocument()
-                pdf.insert(PDFPage(), at: 0)
-                XCTAssertTrue(pdf.write(to: file))
-                request.onEvent(.file(role: role, path: file.path))
-            }
+            let fullRoles = roles + ["assessment_package", "package_manifest"]
+            try request.emitPaperFixture(roles: fullRoles)
             request.onEvent(.done(message: "Done"))
             if !preview { XCTAssertTrue(application.generatedFiles.isEmpty) }
             request.onFinish(.success(0))
@@ -339,7 +413,7 @@ final class RunIsolationTests: XCTestCase {
             XCTAssertFalse(application.showError, application.errorMessage)
             let completed = try XCTUnwrap(application.recentDocumentStore.records.first { $0.id == job.id })
             XCTAssertEqual(completed.state, .completed)
-            XCTAssertEqual(Set(completed.artifacts.map(\.role)), Set(roles))
+            XCTAssertEqual(Set(completed.artifacts.map(\.role)), Set(fullRoles))
             XCTAssertEqual(application.sidebarSelection, .documents)
             XCTAssertEqual(application.generationProgress, 1)
         }
@@ -542,6 +616,8 @@ final class RunIsolationTests: XCTestCase {
         let defaults = isolatedDefaults()
         let history = try temporaryHistoryURL()
         let application = application(backend: backend, defaults: defaults, historyDirectory: history)
+        application.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "accounting_aqa" }))
+        application.selectPaperID("2")
         application.outputFolder = history.deletingLastPathComponent().appendingPathComponent("exports")
         let older = GeneratedFile(role: "question_paper", url: history.deletingLastPathComponent().appendingPathComponent("older.pdf"))
         application.apply(.file(role: older.role, path: older.url.path))
@@ -561,6 +637,7 @@ final class RunIsolationTests: XCTestCase {
         let manifest = working.appendingPathComponent("manifest.json")
         try Data("{}".utf8).write(to: manifest)
         request.onEvent(.file(role: "package_manifest", path: manifest.path))
+        try request.emitPaperFixture(roles: ["assessment_package"])
         let owned = application.generationCoordinator.generatedFiles
         let question = try XCTUnwrap(owned.first { $0.role == "question_paper" })
         let active = try XCTUnwrap(application.generationCoordinator.activeJob)
@@ -579,6 +656,7 @@ final class RunIsolationTests: XCTestCase {
         XCTAssertEqual(application.generationCoordinator.activeJob, active)
         XCTAssertTrue(application.isRunning)
         XCTAssertFalse((defaults.stringArray(forKey: AppStorageKey.hiddenRecentDocumentPaths) ?? []).contains(question.url.standardizedFileURL.path))
+        request.onEvent(.done(message: "Done"))
         request.onFinish(.success(0))
 
         XCTAssertFalse(application.showError, application.errorMessage)
@@ -1509,8 +1587,9 @@ final class RunIsolationTests: XCTestCase {
     func testPaperArtifactsKeepTheirLaunchTargetAfterSelectionChanges() throws {
         let backend = ControlledRunBackend()
         let application = application(backend: backend)
-        let board = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.usesAI })
+        let board = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "economics_aqa" })
         application.selectBoard(board)
+        application.selectPaperID("3")
         application.setDryRun(true)
         let originalPaper = application.selectedPaper
         application.generate()
@@ -1518,21 +1597,23 @@ final class RunIsolationTests: XCTestCase {
         let run = try XCTUnwrap(backend.requests.first)
         let outputIndex = try XCTUnwrap(run.arguments.firstIndex(of: "--output"))
         let workingFolder = URL(fileURLWithPath: run.arguments[outputIndex + 1])
-        try FileManager.default.createDirectory(at: workingFolder, withIntermediateDirectories: true)
-        let source = workingFolder.appendingPathComponent("current-paper.pdf")
-        try Data("controlled PDF fixture".utf8).write(to: source)
         application.outputFolder = workingFolder.deletingLastPathComponent().appendingPathComponent("exports")
         let other = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.id != board.id })
         // Exercise the ownership boundary directly; normal UI changes are locked.
         application.catalogStore.selectedBoardID = other.id
         application.catalogStore.selectedPaperID = try XCTUnwrap(other.papers.first).id
-        run.onEvent(.file(role: "question_paper", path: source.path))
+        try run.emitPaperFixture(roles: [
+            "question_paper", "mark_scheme", "source_booklet", "assessment_package", "package_manifest",
+        ])
+        run.onEvent(.done(message: "Done"))
         run.onFinish(.success(0))
 
-        let file = try XCTUnwrap(application.currentGenerationFiles.first)
+        let file = try XCTUnwrap(application.currentGenerationFiles.first { $0.role == "question_paper" })
         XCTAssertEqual(file.subject, "\(board.subjectTitle) \(board.shortTitle)")
         XCTAssertEqual(file.paper, originalPaper.title)
-        XCTAssertEqual(application.recentDocumentStore.records.first(where: { $0.id == job.id })?.artifacts, [file])
+        let saved = try XCTUnwrap(application.recentDocumentStore.records.first { $0.id == job.id })
+        XCTAssertEqual(saved.artifacts.first { $0.role == "question_paper" }, file)
+        XCTAssertEqual(saved.artifacts.count, 5)
         XCTAssertNil(application.generationCoordinator.activeJob)
         XCTAssertFalse(application.isRunning)
     }
@@ -2724,6 +2805,30 @@ final class ControlledRunBackend: BackendRunning, @unchecked Sendable {
         let environment: [String: String]
         let onEvent: @Sendable @MainActor (BackendEvent) -> Void
         let onFinish: @Sendable @MainActor (Result<Int32, Error>) -> Void
+
+        @MainActor
+        func emitPaperFixture(roles: [String]) throws {
+            let index = try XCTUnwrap(arguments.firstIndex(of: "--output"))
+            let root = URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            for role in roles {
+                let ext = switch role {
+                case "package_manifest", "assessment_package": "json"
+                case "skeleton_program": "py"
+                case "data_file": "txt"
+                default: "pdf"
+                }
+                let url = root.appendingPathComponent(role + "." + ext)
+                if ext == "pdf" {
+                    let document = PDFDocument()
+                    document.insert(PDFPage(), at: 0)
+                    XCTAssertTrue(document.write(to: url))
+                } else {
+                    try Data((ext == "json" ? "{}" : "fixture").utf8).write(to: url)
+                }
+                onEvent(.file(role: role, path: url.path))
+            }
+        }
     }
 
     private(set) var requests: [Request] = []

@@ -61,10 +61,14 @@ final class UKArtifactPublisherTests: XCTestCase {
             ]
             var bytes = try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
             try bytes.write(to: manifest)
-            for role in ["question_paper", "mark_scheme"] {
-                let pdf = source.appendingPathComponent(role + ".pdf")
-                try Data((role + " fixture").utf8).write(to: pdf)
-                run.onEvent(.file(role: role, path: pdf.path))
+            if french {
+                for role in ["question_paper", "mark_scheme"] {
+                    let pdf = source.appendingPathComponent(role + ".pdf")
+                    try Data((role + " fixture").utf8).write(to: pdf)
+                    run.onEvent(.file(role: role, path: pdf.path))
+                }
+            } else {
+                try run.emitPaperFixture(roles: ["question_paper", "mark_scheme", "assessment_package"])
             }
             if french {
                 let assessment = source.appendingPathComponent("assessment.json")
@@ -81,6 +85,7 @@ final class UKArtifactPublisherTests: XCTestCase {
                 run.onEvent(.file(role: "assessment_package", path: assessment.path))
             }
             run.onEvent(.file(role: "package_manifest", path: manifest.path))
+            run.onEvent(.done(message: "Done"))
             run.onFinish(.success(0))
 
             if requestedLarge != publishedLarge {

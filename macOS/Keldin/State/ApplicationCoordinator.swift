@@ -1308,7 +1308,7 @@ final class ApplicationCoordinator: ObservableObject {
             intent: .paper,
             documents: RunDocuments(
                 subject: "\(selectedBoard.subjectTitle) \(selectedBoard.shortTitle)", paper: selectedPaper.title,
-                workingFolder: processOutputFolder
+                workingFolder: processOutputFolder, requiredUKOutputRoles: selectedPaper.outputRoles
             ),
             model: backendModel
         )
@@ -1879,6 +1879,15 @@ final class ApplicationCoordinator: ObservableObject {
         guard activeRun?.id == session, activeRun?.phase == .running else { return }
         switch event {
         case .done:
+            if var run = activeRun, run.intent == .paper,
+               run.documents.requiredUKOutputRoles != nil, run.receivedCompletion {
+                let incomplete = InterfaceText.resolve("The paper is incomplete. No documents were saved.", language: presentationLanguage)
+                run.backendErrorMessage = incomplete
+                run.failureKind = .publicationFailed
+                activeRun = run
+                setError(incomplete)
+                return
+            }
             activeRun?.receivedCompletion = true
             localPaperMemoryMonitor.stop()
         case .error:
@@ -1922,13 +1931,17 @@ final class ApplicationCoordinator: ObservableObject {
         case let .file(role, path):
             // Setup and model-management output cannot become paper artifacts.
             if let intent = activeRun?.intent, intent == .mlxSetup || intent == .mlxDownloadInfo || intent == .modelPull { return }
-            if generationCoordinator.activeJob?.configuration.authoringVersion == "v36", var run = activeRun {
+            if var run = activeRun, run.intent == .paper,
+               run.documents.requiredUKOutputRoles != nil || generationCoordinator.activeJob?.configuration.authoringVersion == "v36" {
                 let inserted = run.receivedArtifactRoles.insert(role).inserted
-                if !inserted {
-                    let message = "The generation service returned duplicate document records. No paper was saved."
+                if !inserted || (run.documents.requiredUKOutputRoles != nil && run.receivedCompletion) {
+                    let message = inserted
+                        ? InterfaceText.resolve("The paper is incomplete. No documents were saved.", language: presentationLanguage)
+                        : InterfaceText.resolve("The generation service returned duplicate document records. No paper was saved.", language: presentationLanguage)
                     run.backendErrorMessage = message
+                    if run.documents.requiredUKOutputRoles != nil { run.failureKind = .publicationFailed }
                     activeRun = run
-                    setError(InterfaceText.resolve("The generation service returned duplicate document records. No paper was saved.", language: presentationLanguage))
+                    setError(message)
                     return
                 }
                 activeRun = run
@@ -2131,16 +2144,19 @@ final class ApplicationCoordinator: ObservableObject {
                     pendingGenerationSeed = nil
                     return
                 }
+                if let roles = run.documents.requiredUKOutputRoles {
+                    guard run.receivedCompletion, let working = run.documents.workingFolder,
+                          UKArtifactPublisher.hasCompletePaper(run.stagedFiles, generatorRoles: roles, workingFolder: working) else {
+                        let message = InterfaceText.resolve("The paper is incomplete. No documents were saved.", language: presentationLanguage)
+                        setError(message)
+                        notifyFailure(for: operation, message: message)
+                        try? generationCoordinator.fail(message: message, failureKind: .publicationFailed, expectedJobID: jobID)
+                        pendingGenerationSeed = nil
+                        return
+                    }
+                }
                 let published: [GeneratedFile]
                 do {
-                    if generationCoordinator.activeJob?.configuration.assessmentID != FrenchAssessmentRequest.assessmentID {
-                        // Every UK component, including banks, declares this
-                        // primary PDF. Private records or support files alone
-                        // must not turn a zero exit into a completed paper.
-                        guard run.stagedFiles.contains(where: {
-                            $0.role == "question_paper" && canPreviewGeneratedFile($0)
-                        }) else { throw CocoaError(.fileReadNoSuchFile) }
-                    }
                     if let configuration = generationCoordinator.activeJob?.configuration,
                        configuration.authoringVersion == "v36" {
                         try FrenchLLMAssessmentRequest.validatePublication(artifacts: run.stagedFiles, configuration: configuration)

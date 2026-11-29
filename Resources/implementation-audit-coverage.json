@@ -5021,6 +5021,12 @@
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
     },
     {
+      "path": "docs/quality/uk-paper-completion-contract-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
       "path": "docs/quality/uk-repeat-practice-policy-review-2026-10-29.md",
       "classification": "historical-evidence",
       "status": "excluded",
@@ -6176,10 +6182,10 @@
       "path": "macOS/Keldin/Services/UKArtifactPublisher.swift",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Complete-file internal publication, staging and hash-verification review; native interaction and general security assurance remain separate.",
-      "source_sha256": "3bae77bab523657c214c2d734c3ded751b89f793d42973bc2ba4cd1c07336303",
-      "review_evidence": "docs/quality/paper-conformance-file-review-2026-11-02.md",
-      "review_evidence_sha256": "5501a7e1c162767e464cdef4cffd7706adadb060b3a7188eb28fa36ea13cf0e3"
+      "reason": "Complete read-only file review at the recorded hash; scope and limits are in the linked note.",
+      "source_sha256": "0a55dbd17959aa432c43dafaaa051bc1e25866f4fc901500bcfe814987ba0bdd",
+      "review_evidence": "docs/quality/uk-paper-completion-contract-review.md",
+      "review_evidence_sha256": "0ad7156bff937e03acc7cdae0c7a44e597d9ed1e3f5aff3ddacc33e21376574b"
     },
     {
       "path": "macOS/Keldin/Services/WorkNotificationCenter.swift",

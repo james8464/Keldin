@@ -7063,6 +7063,16 @@
         }
       }
     },
+    "The paper is incomplete. No documents were saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le sujet est incomplet. Aucun document n’a été enregistré."
+          }
+        }
+      }
+    },
     "The initial corpus is incomplete. Its existence does not mean that every topic or exam session is covered." : {
       "extractionState" : "stale",
       "localizations" : {

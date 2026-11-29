@@ -338,6 +338,31 @@ final class KeldinTests: XCTestCase {
         }
     }
 
+    func testCurrentCatalogRequiresExactValidPaperOutputs() throws {
+        let catalog = Data(
+            #"{"qualification":"A-Level","subjects":[{"id":"economics","title":"Economics","system_image":"chart.line.uptrend.xyaxis","boards":[{"id":"aqa","title":"AQA"}]}]}"#.utf8
+        )
+        func load(_ outputField: String) throws -> [CatalogSubject] {
+            let registry = Data(
+                #"{"schema_version":5,"qualification":"a-level","families":[{"app_subject":"economics","app_board":"aqa","backend_subject":"economics_aqa","resource_path":"economics/aqa","content_mode":"ai-assisted","supported_providers":["ollama"],"advertised":true,"papers":[{"id":"1","title":"Paper 1","detail":"Markets"}]\#(outputField)}]}"#.utf8
+            )
+            return try CatalogLoader.load(catalogData: catalog, registryData: registry)
+        }
+        for field in [
+            "",
+            #","outputs_by_paper":{}"#,
+            #","outputs_by_paper":{"1":["question_paper","assessment_package"]}"#,
+            #","outputs_by_paper":{"1":["question_paper","mark_scheme","assessment_package","mark_scheme"]}"#,
+            #","outputs_by_paper":{"1":["question_paper","mark_scheme","assessment_package","unexpected"]}"#,
+            #","outputs_by_paper":{"1":["question_paper","mark_scheme","assessment_package"],"2":[]}"#,
+        ] {
+            XCTAssertThrowsError(try load(field), field)
+        }
+        let subjects = try load(#","outputs_by_paper":{"1":["question_paper","mark_scheme","assessment_package","source_booklet"]}"#)
+        XCTAssertEqual(subjects.first?.boards.first?.papers.first?.outputRoles,
+                       ["question_paper", "mark_scheme", "assessment_package", "source_booklet"])
+    }
+
     func testCatalogExposesQuestionBanksAsASeparateAssessmentKind() throws {
         let subjects = try CatalogLoader.load(bundle: .main)
         let board = try XCTUnwrap(
