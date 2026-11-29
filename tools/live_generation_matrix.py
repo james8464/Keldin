@@ -1088,7 +1088,7 @@ def _write_run_qualification_manifest(
         "summary": report["summary"],
         "complete": report["complete"],
         "expected_jobs": report["expected_jobs"],
-        "excluded_jobs": report["excluded_jobs"],
+        "excluded_jobs": report.get("excluded_jobs", []),
         "paper_manifests": paper_manifests,
     }
     path = output_root / "qualification-run-manifest.json"
