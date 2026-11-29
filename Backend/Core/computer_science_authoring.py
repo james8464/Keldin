@@ -22,6 +22,7 @@ from Backend.Core.open_credit import (
     validate_open_credit_contract,
     validate_open_credit_review,
 )
+from Backend.Core.subjects.computer_science_contracts import aqa_adjacency_matrix_rows
 from Backend.Core.subjects.sql_contracts import (
     SQL_VALIDATION_VERSION,
     SQLSourceContract,
@@ -193,7 +194,7 @@ def aqa_cs_solver_item(
                 ),
             }
         )
-    return {
+    item = {
         **part,
         "subject": "AQA Computer Science",
         "id": f"question-{question['number']}-{part['label']}",
@@ -206,6 +207,8 @@ def aqa_cs_solver_item(
         else part.get("response_slots", []),
         "authoring_context": authoring_context,
     }
+    aqa_adjacency_matrix_rows(item)
+    return item
 
 
 def reviewed_question_metadata(

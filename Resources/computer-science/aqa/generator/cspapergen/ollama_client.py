@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
@@ -25,10 +26,12 @@ from Backend.Core.computer_science_authoring import (
 from Backend.Core.events import GenerationUpdate
 from Backend.Core.generation_requests import OutputContract, make_request, request_json
 from Backend.Core.independent_solver import (
+    CanonicalSolution,
     IndependentSolver,
     SQLProgramAttemptAudit,
     require_solution_matches_scheme,
 )
+from Backend.Core.item_stage_checkpoints import checkpoint_stage
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_review import (
     assert_materially_new,
@@ -345,6 +348,8 @@ def review_blueprint_difficulty(
     blueprint: PaperBlueprint,
     syllabus: Syllabus,
     progress: Callable[[str], None] | None = None,
+    *,
+    checkpoint_store: AssessmentCheckpointStore | None = None,
 ) -> PaperBlueprint:
     emit = progress or (lambda _message: None)
     paper_id = (
@@ -358,6 +363,11 @@ def review_blueprint_difficulty(
     reviewed_questions: list[Question] = []
     for question in blueprint.questions:
         topic = syllabus.get_topic(question.topic_id)
+        evidence_identity = (
+            question_content_sha256(question.model_dump(mode="json"))
+            if checkpoint_store is not None
+            else ""
+        )
         reviewed_parts: list[QuestionPart] = []
         for part in question.parts:
             item_index += 1
@@ -367,45 +377,37 @@ def review_blueprint_difficulty(
                 f"0 {question.number:02d}({part.label})"
             )
             projection = _part_solver_projection(question, part)
-            solver_item = projection.item
-            solution = _solve_part_with_sql_validation(client, projection)
-            credit_review = (
-                review_open_credit(client, solver_item, solution)
-                if part.open_credit_contract
-                else {}
+            stage = f"aqa-cs-reference-v1:question-{question.number}-{part.label}"
+            # A replay may retry a corrupt cached response. Keep multi-call
+            # decisions outside it so they cannot get extra correction or credit
+            # votes on a resumed run.
+            solver_store = (
+                None
+                if projection.sql_contract is not None or part.open_credit_contract
+                else checkpoint_store
             )
-            require_solution_matches_scheme(
-                solution,
-                {
-                    "marks": part.marks,
-                    "mark_scheme": [*part.marking.points, *part.marking.levels],
-                    "assessment_objectives": part.marking.assessment_objectives,
-                    "alternatives": part.marking.accept,
-                    "closed_answers": part.marking.closed_answers,
-                    "credit_review_item": solver_item,
-                    "open_credit_review": credit_review,
-                },
-                expected_choice=(
-                    next(
-                        (
-                            o.text
-                            for o in part.options
-                            if o.label == part.correct_option
-                        ),
-                        "",
-                    )
-                    if part.options
-                    else None
+            solution, credit_review = checkpoint_stage(
+                solver_store,
+                stage,
+                "solver",
+                partial(_solve_and_reconcile_part, client, part, projection),
+                evidence_identity=evidence_identity,
+            )
+            evidence = checkpoint_stage(
+                checkpoint_store,
+                stage,
+                "difficulty",
+                partial(
+                    require_difficulty_review,
+                    client,
+                    item_id=f"question-{question.number}-{part.label}",
+                    subject="AQA A-level Computer Science",
+                    target=build_item_demand_target(item, profile),
+                    candidate=_difficulty_candidate(question, part),
+                    specification=topic,
+                    canonical_solution=_difficulty_solution(solution),
                 ),
-            )
-            evidence = require_difficulty_review(
-                client,
-                item_id=f"question-{question.number}-{part.label}",
-                subject="AQA A-level Computer Science",
-                target=build_item_demand_target(item, profile),
-                candidate=_difficulty_candidate(question, part),
-                specification=topic,
-                canonical_solution=_difficulty_solution(solution),
+                evidence_identity=evidence_identity,
             )
             reviewed_parts.append(
                 part.model_copy(
@@ -417,6 +419,43 @@ def review_blueprint_difficulty(
             )
         reviewed_questions.append(question.model_copy(update={"parts": reviewed_parts}))
     return blueprint.model_copy(update={"questions": reviewed_questions})
+
+
+def _solve_and_reconcile_part(
+    client: JSONGenerationClient, part: QuestionPart, projection: _SolverProjection
+) -> tuple[CanonicalSolution, dict[str, object]]:
+    solver_item = projection.item
+    solution = _solve_part_with_sql_validation(client, projection)
+    credit_review = (
+        review_open_credit(client, solver_item, solution)
+        if part.open_credit_contract
+        else {}
+    )
+    require_solution_matches_scheme(
+        solution,
+        {
+            "marks": part.marks,
+            "mark_scheme": [*part.marking.points, *part.marking.levels],
+            "assessment_objectives": part.marking.assessment_objectives,
+            "alternatives": part.marking.accept,
+            "closed_answers": part.marking.closed_answers,
+            "credit_review_item": solver_item,
+            "open_credit_review": credit_review,
+        },
+        expected_choice=(
+            next(
+                (
+                    option.text
+                    for option in part.options
+                    if option.label == part.correct_option
+                ),
+                "",
+            )
+            if part.options
+            else None
+        ),
+    )
+    return solution, credit_review
 
 
 def _difficulty_candidate(question: Question, part: QuestionPart) -> object:

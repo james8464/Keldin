@@ -465,7 +465,10 @@
             "type": "array",
             "items": {
               "type": "string",
-              "maxLength": 240
+              "maxLength": 240,
+              "enum": [
+                "source-1"
+              ]
             },
             "maxItems": 6
           },
@@ -505,7 +508,7 @@
           "follow_through_rules"
         ]
       },
-      "schema_sha256": "778b44eef12109b83cc631b26da67b966e77fabc66471b9084533dd576b3abfd"
+      "schema_sha256": "9a0a8c739df7e738c34a9f4a312f0f767e483b80ea40b3aaffcd6c720281402d"
     }
   },
   "solver_closed": {
@@ -575,7 +578,10 @@
             "type": "array",
             "items": {
               "type": "string",
-              "maxLength": 240
+              "maxLength": 240,
+              "enum": [
+                "source-1"
+              ]
             },
             "maxItems": 6
           },
@@ -615,7 +621,7 @@
         ],
         "additionalProperties": false
       },
-      "schema_sha256": "5c32e7f7372246c8a8857c8a16673ba2b91f5dc3f3abf41319c396888b8cca45"
+      "schema_sha256": "bfdb23924831956905890ad976bc9f811b42890ca4cc5fa720ccf1441cf28920"
     }
   },
   "solver_mcq": {
@@ -664,7 +670,10 @@
             "type": "array",
             "items": {
               "type": "string",
-              "maxLength": 240
+              "maxLength": 240,
+              "enum": [
+                "source-1"
+              ]
             },
             "maxItems": 6
           },
@@ -708,7 +717,7 @@
           "has_single_valid_choice"
         ]
       },
-      "schema_sha256": "57f37c2b88b9ede83b0e179e56dace894b481f74431c3b876bc86af9f60b529c"
+      "schema_sha256": "dfdce7650d37ebcb811019991c2975c75a53013e547d2cb7e404ec7c1800794a"
     }
   },
   "solver_sql_correction": {
@@ -751,7 +760,10 @@
             "type": "array",
             "items": {
               "type": "string",
-              "maxLength": 240
+              "maxLength": 240,
+              "enum": [
+                "source-1"
+              ]
             },
             "maxItems": 6
           },
@@ -791,7 +803,7 @@
           "follow_through_rules"
         ]
       },
-      "schema_sha256": "778b44eef12109b83cc631b26da67b966e77fabc66471b9084533dd576b3abfd"
+      "schema_sha256": "9a0a8c739df7e738c34a9f4a312f0f767e483b80ea40b3aaffcd6c720281402d"
     }
   }
 }

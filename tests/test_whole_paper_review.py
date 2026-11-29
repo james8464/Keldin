@@ -228,6 +228,48 @@ def test_staged_review_repairs_and_reviews_the_same_item_again():
     assert original.context[0] not in reviewer.prompts[1]
 
 
+def test_uk_staged_review_checkpoints_only_valid_addressed_evidence(tmp_path):
+    from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+    from tests.test_assessment_checkpoints import identity
+
+    controller = _controller()
+    item = controller.ReviewItem("1", "Name a sorting algorithm.", "Merge sort.")
+    path = tmp_path / "addressed-review.json"
+    with pytest.raises(ValueError, match="did not match the required source evidence"):
+        controller.review_and_repair_paper(
+            (item,),
+            ScriptedReviewer(
+                {
+                    "findings": [
+                        {
+                            "kind": "self_answer_leakage",
+                            "target_ref": "C9.1",
+                            "peer_ref": "K1.1",
+                            "reason": "Unowned evidence.",
+                        }
+                    ]
+                },
+            ),
+            repair=lambda *_: pytest.fail("Unowned evidence cannot trigger repair."),
+            staged_evidence=True,
+            window_checkpoint=AssessmentCheckpointStore(path, identity()),
+        )
+    assert not path.exists()
+
+    reviewer = ScriptedReviewer({"findings": []})
+    for _ in range(2):
+        result = controller.review_and_repair_paper(
+            (item,),
+            reviewer,
+            repair=lambda *_: pytest.fail("No valid finding was returned."),
+            staged_evidence=True,
+            window_checkpoint=AssessmentCheckpointStore(path, identity()),
+        )
+        assert result.items == (item,)
+    assert len(reviewer.prompts) == 1
+    assert json.loads(path.read_text())["items"]
+
+
 def test_apple_staged_review_resolves_numbered_evidence_and_rechecks_changed_item():
     from Backend.Core.apple_intelligence import solver_schema_mode
 

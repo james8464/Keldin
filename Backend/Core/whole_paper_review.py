@@ -889,9 +889,7 @@ def review_and_repair_paper(
     """Review bounded item windows; allow at most one targeted repair round."""
     if reference_evidence and staged_evidence:
         raise ValueError("choose only one addressed paper review mode")
-    if window_checkpoint is not None and (
-        french_transport or reference_evidence or staged_evidence
-    ):
+    if window_checkpoint is not None and (french_transport or reference_evidence):
         raise ValueError("window checkpoints require the standard UK paper review")
     by_id = {item.id: item for item in items}
     if (

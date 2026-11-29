@@ -154,6 +154,7 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
                 rule,
                 question_client,
                 progress,
+                checkpoint_store,
             )
         else:
             demand_profile = profile_for(adapter.id, paper)
@@ -247,6 +248,11 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
                 question_client,
                 repair=repair,
                 owner=owner,
+                staged_evidence=(
+                    adapter.staged_paper_review(rule)
+                    if adapter.staged_paper_review is not None
+                    else False
+                ),
                 window_checkpoint=checkpoint_store,
             )
         except PaperRepairRejected:

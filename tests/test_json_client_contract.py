@@ -102,8 +102,8 @@ def test_adapter_passes_the_same_minimal_client_without_requiring_metadata(
         factories.append((model, url))
         return client
 
-    def improve(assessment, _syllabus, _rule, actual, _progress, _checkpoint):
-        observed.append(actual)
+    def improve(assessment, _syllabus, _rule, actual, _progress, checkpoint):
+        observed.append((actual, checkpoint))
         return assessment
 
     adapter = FamilyAdapter(
@@ -130,8 +130,8 @@ def test_adapter_passes_the_same_minimal_client_without_requiring_metadata(
         artifacts=lambda *_: (),
         stem=lambda *_: "fixture",
         improve=improve,
-        calibrate_difficulty=lambda assessment, _syllabus, _rule, actual, _progress: (
-            observed.append(actual) or assessment
+        calibrate_difficulty=lambda assessment, _syllabus, _rule, actual, _progress, store: (
+            observed.append((actual, store)) or assessment
         ),
         client_factory=factory,
     )
@@ -151,9 +151,11 @@ def test_adapter_passes_the_same_minimal_client_without_requiring_metadata(
         model="fixture-model",
         dry_run=False,
         client=client if supplied else None,
+        checkpoint_path=tmp_path / "checkpoint.json",
     )
-    assert all(actual is client for actual in observed)
+    assert all(actual is client for actual, _ in observed)
     assert len(observed) == 2
+    assert observed[0][1] is not None and observed[0][1] is observed[1][1]
     assert factories == (
         [] if supplied else [("fixture-model", "http://localhost:11434")]
     )

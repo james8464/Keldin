@@ -36,7 +36,12 @@ def _part(
     return part
 
 
-def _question(number, topic, style, title, stem, parts, code=None):
+def _question(number, topic, style, title, stem, parts, code=None, *, task_note=None):
+    stimulus = None
+    if code:
+        stimulus = Stimulus(kind="code", title="Task data", code=code)
+    elif task_note:
+        stimulus = Stimulus(kind="text", title="Task constraint", lines=[task_note])
     return Question(
         number=number,
         topic_id=topic,
@@ -44,7 +49,7 @@ def _question(number, topic, style, title, stem, parts, code=None):
         title=title,
         stem=stem,
         parts=parts,
-        stimulus=Stimulus(kind="code", title="Task data", code=code) if code else None,
+        stimulus=stimulus,
     )
 
 
@@ -52,6 +57,9 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
     if topic == "4.2":
         nodes = sorted(rng.sample(range(10, 90), 7))
         a, b, c = nodes[1], nodes[3], nodes[5]
+        queued_items = rng.choice(
+            ["print jobs", "delivery requests", "maintenance requests"]
+        )
         return [
             _question(
                 1,
@@ -213,22 +221,23 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                 topic,
                 "data_structures_choice",
                 "Storage and stacks",
-                "A queue and a stack support a service whose workload varies. Dynamically linked implementations use references between nodes; static alternatives reserve array capacity.",
+                f"A service queues {queued_items}. "
+                "Dynamic linked storage uses references; fixed arrays reserve capacity.",
                 [
                     _part(
                         1,
                         2,
-                        "Explain how a stack can reverse the order of all items in a queue.",
+                        "Explain how to reverse this same queue using a stack.",
                         [
                             "Dequeue each item and push it onto the stack.",
-                            "Pop all items and enqueue them; LIFO produces the reverse of the original queue order.",
+                            "Pop each item and enqueue it in the same queue; LIFO reverses the original order.",
                         ],
                         "explain",
                     ),
                     _part(
                         2,
                         4,
-                        "Discuss the advantages and disadvantages of dynamic data structures compared with static data structures.",
+                        "Discuss advantages and disadvantages: dynamic vs static.",
                         [
                             "Dynamic allocation can grow as needed without reserving unused maximum capacity.",
                             "Unused storage can be released as the workload shrinks.",
@@ -238,6 +247,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                         "judge",
                     ),
                 ],
+                task_note="The same queue may be emptied and refilled.",
             ),
         ]
     if topic == "4.10":

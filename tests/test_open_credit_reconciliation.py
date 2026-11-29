@@ -660,10 +660,16 @@ def test_cpu_reconciliation_cannot_accept_nonempty_model_points_without_semantic
     assert any(issue.field == "open_credit_review" for issue in result.issues)
 
 
-def test_actual_cpu_pipeline_orders_blind_solver_semantic_review_then_difficulty():
+def test_actual_cpu_pipeline_orders_blind_solver_semantic_review_then_difficulty(
+    tmp_path,
+):
     from cspapergen.generator import build_paper2_blueprint
     from cspapergen.ollama_client import review_blueprint_difficulty
 
+    from Backend.Core.assessment_checkpoints import (
+        AssessmentCheckpointStore,
+        identity_for_blueprint,
+    )
     from Backend.Core.computer_science_authoring import validate_aqa_cs_reviews
     from tests.test_computer_science_objectives import AQA
 
@@ -697,7 +703,19 @@ def test_actual_cpu_pipeline_orders_blind_solver_semantic_review_then_difficulty
                 "issues": [],
             }
 
-    reviewed = review_blueprint_difficulty(PipelineClient(), paper, AQA)
+    identity = identity_for_blueprint(
+        {"paper_id": "2", "seed": 26083134, "paper": paper.model_dump(mode="json")},
+        provider="ollama",
+        model="fixture",
+        prompt_version="credit-reference-recovery",
+    )
+    checkpoint = tmp_path / "cpu.json"
+    reviewed = review_blueprint_difficulty(
+        PipelineClient(),
+        paper,
+        AQA,
+        checkpoint_store=AssessmentCheckpointStore(checkpoint, identity),
+    )
     assert len(prompts) == 3
     assert (
         prompts[0].startswith("Independently solve")
@@ -709,6 +727,30 @@ def test_actual_cpu_pipeline_orders_blind_solver_semantic_review_then_difficulty
     assert "4.7.2.1" not in prompts[0]
     assert prompts[1].startswith("Act as a scoped semantic")
     assert prompts[2].startswith("Act as an independent UK A-level difficulty")
+
+    class RejectCredit(PipelineClient):
+        def __init__(self):
+            self.credit_calls = 0
+
+        def generate_json(self, prompt):
+            if prompt.startswith("Independently solve"):
+                return ReplaySolver().response
+            if prompt.startswith("Act as a scoped semantic"):
+                self.credit_calls += 1
+                rejected = adjudication_response(part)
+                rejected["criteria"][0]["decision"] = "unsupported"
+                return rejected
+            pytest.fail("A rejected credit decision reached difficulty review")
+
+    rejection = RejectCredit()
+    with pytest.raises(ValueError, match="semantic review does not support"):
+        review_blueprint_difficulty(
+            rejection,
+            paper,
+            AQA,
+            checkpoint_store=AssessmentCheckpointStore(checkpoint, identity),
+        )
+    assert rejection.credit_calls == 1
     semantic_only = (
         "instructions-main-memory",
         "serial-processor-execution",

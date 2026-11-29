@@ -65,7 +65,14 @@ class FamilyAdapter[Syllabus, Rule, Assessment, Context]:
     ) = None
     calibrate_difficulty: (
         Callable[
-            [Assessment, Syllabus, Rule, JSONGenerationClient, ProgressCallback | None],
+            [
+                Assessment,
+                Syllabus,
+                Rule,
+                JSONGenerationClient,
+                ProgressCallback | None,
+                AssessmentCheckpointStore | None,
+            ],
             Assessment,
         ]
         | None
@@ -80,6 +87,7 @@ class FamilyAdapter[Syllabus, Rule, Assessment, Context]:
         | None
     ) = None
     output_order: tuple[str, ...] = ()
+    staged_paper_review: Callable[[Rule], bool] | None = None
     repair_whole_paper_item: (
         Callable[
             [

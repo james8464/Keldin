@@ -7,6 +7,7 @@ from argparse import Namespace
 import pytest
 from jsonschema import Draft202012Validator
 
+from Backend.Core.assessment_contracts import EvidenceRecord
 from Backend.Core.generation_requests import make_request
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.providers import HostedLLMClient, _mlx_decoder_schema
@@ -164,9 +165,13 @@ def test_prompt_is_blind_and_non_choice_contract_unchanged():
         IndependentSolver(TypedClient(response())).solve(candidate, [])
 
 
-def test_mlx_choice_validity_grammar_compiles_without_model_loading():
+@pytest.mark.parametrize("source_ids", [(), ("public-a", "public-b")])
+def test_mlx_choice_validity_grammar_compiles_without_model_loading(source_ids):
     llguidance = pytest.importorskip("llguidance")
-    schema = make_request("Public solver", solver_output_contract(item(), [])).schema
+    sources = [EvidenceRecord(id=key, text="Public evidence.") for key in source_ids]
+    schema = make_request(
+        "Public solver", solver_output_contract(item(), [], sources)
+    ).schema
     grammar = llguidance.LLMatcher.grammar_from_json_schema(
         json.dumps(_mlx_decoder_schema(schema))
     )
@@ -180,6 +185,52 @@ def test_closed_slot_solver_does_not_gain_choice_only_field():
     ).schema
     assert "has_single_valid_choice" not in schema["properties"]
     assert schema["properties"]["answer"]["type"] == "object"
+
+
+@pytest.mark.parametrize("shape", ["open", "choice", "slots"])
+def test_solver_grammar_limits_evidence_to_visible_source_ids(shape):
+    candidate = item() if shape == "choice" else {"id": "Q05", "marks": 2}
+    slots = ["value"] if shape == "slots" else []
+    sources = [
+        EvidenceRecord(id="source-a", text="PUBLIC_SOURCE_TEXT"),
+        EvidenceRecord(id="source-b", text="OTHER_SOURCE_TEXT"),
+    ]
+
+    def validator(visible):
+        contract = solver_output_contract(candidate, slots, visible)
+        schema = make_request("Solve the public problem.", contract).schema
+        assert "PUBLIC_SOURCE_TEXT" not in json.dumps(schema)
+        return Draft202012Validator(schema["properties"]["evidence_ids"])
+
+    with_sources = validator(sources)
+    assert with_sources.is_valid([])
+    assert with_sources.is_valid(["source-a", "source-b"])
+    assert not with_sources.is_valid(["source-a", "invented"])
+    assert not with_sources.is_valid(["Q05"])
+
+    without_sources = validator([])
+    assert without_sources.is_valid([])
+    assert not without_sources.is_valid(["context:diagram", "context:code"])
+
+
+def test_independent_solver_sends_source_bound_grammar_and_keeps_final_validation():
+    sources = [EvidenceRecord(id="source-a", text="Public evidence.")]
+    client = TypedClient(
+        response(has_single_valid_choice=True, evidence_ids=["source-a"])
+    )
+    solution = IndependentSolver(client).solve(item(), sources)
+    assert solution.evidence_ids == ["source-a"]
+    validator = Draft202012Validator(
+        client.requests[0].schema["properties"]["evidence_ids"]
+    )
+    assert validator.is_valid(["source-a"])
+    assert not validator.is_valid(["invented"])
+
+    bad_client = TypedClient(
+        response(has_single_valid_choice=True, evidence_ids=["context:diagram"])
+    )
+    with pytest.raises(ValueError, match="cites unavailable evidence"):
+        IndependentSolver(bad_client).solve(item(), sources)
 
 
 @pytest.mark.parametrize(

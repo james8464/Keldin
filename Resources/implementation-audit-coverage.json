@@ -310,11 +310,8 @@
     {
       "path": "Backend/Core/computer_science_authoring.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete 300-line EOF review, including the prior 289-line source and complete functional-source admission delta. Shared projection and saved-review/package boundaries checked; supported-language controls are not general Haskell interpretation, live quality qualification or a whole dependency audit.",
-      "source_sha256": "c85da33c357c41db9a725387f7a4f29810217ee564ca232e7adb591a88a843d4",
-      "review_evidence": "docs/quality/cs-functional-source-grammar-review.md",
-      "review_evidence_sha256": "2521a17e64dd40f437c5e26c835e8dbe534f70ca7c703f5258f717b5f595fa4d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/computer_science_question_content.py",
@@ -1912,11 +1909,8 @@
     {
       "path": "Backend/Core/subjects/computer_science_contracts.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Subject-helper reviewer completed this 319-line file through EOF at this unchanged source hash, with selectively traced registry/solver callers. No complete dependency, symbolic/resource safety or live generated-paper quality certification.",
-      "source_sha256": "ba73d680f5694fa30d4bd6c425b8a2317a35f43dede08e1361cf65232ed5e205",
-      "review_evidence": "docs/quality/assessment-helper-boundary-review.md",
-      "review_evidence_sha256": "0d0fe0dd3e01b2739fa5321d40675e60e8cb275c1d56cefe60d462838789e6f1"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/subjects/economics_contracts.py",
@@ -2374,11 +2368,8 @@
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/topic_bank.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "All 573 lines. The three advertised bank routes, topic membership, instance data, answer ownership and mark construction were inspected. Models, objective calibration and syllabus modules were also read; generator, validation, SQL construction and existing tests were scoped rather than universally reread. No concrete valid-input defect was established.",
-      "source_sha256": "ca34e41de156cd76cec6da1185d6245e3692ff47ff4c9e61d7282e70b2a225ba",
-      "review_evidence": "docs/quality/implementation-audit-reconciliation-2026-11-10.md",
-      "review_evidence_sha256": "799d0c38f8fce9352aa3b7697bae3e7e9bd9ccf480cafc45c12e94e6d1582c10"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/validation.py",
@@ -3482,13 +3473,43 @@
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
     },
     {
+      "path": "docs/quality/aqa-addressed-paper-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/aqa-adjacency-matrix-source-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
       "path": "docs/quality/aqa-cs-checkpoint-admission-review-2026-11-02.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
     },
     {
+      "path": "docs/quality/aqa-cs-reference-recovery-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
       "path": "docs/quality/aqa-economics-source-authority-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/aqa-queue-operation-contract-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/aqa-topic-bank-answer-flow-review.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
@@ -4905,6 +4926,12 @@
     },
     {
       "path": "docs/quality/solver-choice-validity-review-2026-10-29.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/solver-evidence-contract-review.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
@@ -8627,10 +8654,10 @@
       "path": "tests/test_open_credit_reconciliation.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "French-release reviewer completed all 967 lines through EOF with selectively traced typed solver/reconciliation/export callers. Declared two-criterion model-semantic review only, not general essay entailment, cryptographic authenticity or live paper qualification.",
-      "source_sha256": "3db195b54167e9d080d36c41e9698c7d673a6febe7f839acc51d9d1ad8e6af22",
-      "review_evidence": "docs/quality/reference-and-slot-boundary-review.md",
-      "review_evidence_sha256": "ff98e4bb5e3ec2be7218c3f16bc6ecef8cc83426408de1a1a202fb7228c0ec6b"
+      "reason": "Prior EOF review retained through the linked evidence. The added checkpoint regression confirms a single fresh two-criterion rejection and preserves the existing request-order assertions. No general entailment or live qualification claim.",
+      "source_sha256": "3d7b03789ad5b40c1156941055b454f747e8ae8967dfd5d33ff04d0cb9180287",
+      "review_evidence": "docs/quality/aqa-cs-reference-recovery-review.md",
+      "review_evidence_sha256": "64111a4e1df65cb75ca468b05811d6f3a0d7d4b55ac82775359fface52967517"
     },
     {
       "path": "tests/test_paper_fidelity_audit.py",

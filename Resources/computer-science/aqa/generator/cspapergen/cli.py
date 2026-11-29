@@ -112,9 +112,12 @@ ADAPTER = FamilyAdapter(
         blueprint, syllabus
     ),
     improve=_improve,
+    staged_paper_review=lambda paper: paper.startswith("bank-"),
     repair_whole_paper_item=repair_aqa_cs_question,
-    calibrate_difficulty=lambda blueprint, syllabus, _paper, client, progress: (
-        review_blueprint_difficulty(client, blueprint, syllabus, progress)
+    calibrate_difficulty=lambda blueprint, syllabus, _paper, client, progress, store: (
+        review_blueprint_difficulty(
+            client, blueprint, syllabus, progress, checkpoint_store=store
+        )
     ),
     client_factory=lambda model, url: OllamaClient(base_url=url, model=model),
     checkpoint_identity=lambda blueprint, _paper_rule, paper: {

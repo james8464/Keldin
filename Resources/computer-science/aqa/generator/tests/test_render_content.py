@@ -1,6 +1,6 @@
 import pytest
 from cspapergen.cli import generate_package
-from cspapergen.generator import build_paper2_blueprint
+from cspapergen.generator import build_paper2_blueprint, build_topic_question_bank
 from cspapergen.render_pdf import (
     FONT,
     _logic_gate_names,
@@ -117,6 +117,135 @@ def test_question_paper_page_two_has_aqa_answer_all_questions_header(tmp_path):
     text = _pdf_text(output)
 
     assert "Answer all questions." in text
+
+
+@pytest.mark.parametrize(
+    "prompt_end",
+    ["when descending left links before visiting nodes.", "including the diagonal."],
+)
+def test_topic_bank_keeps_short_part_with_its_answer_rules(tmp_path, prompt_end):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=270208)
+    output = tmp_path / "bank.pdf"
+    render_question_paper(bank, output)
+
+    with pymupdf.open(output) as document:
+        hits = [
+            (page.number, match)
+            for page in document
+            for match in page.search_for(prompt_end)
+        ]
+        assert len(hits) == 1
+        page_index, prompt = hits[0]
+        rules_after_prompt = [
+            draw["rect"]
+            for draw in document[page_index].get_drawings()
+            if abs(draw["rect"].x0 - 118) < 0.1
+            and abs(draw["rect"].x1 - 534) < 0.1
+            and draw["rect"].height < 0.1
+            and draw["rect"].y0 > prompt.y1
+        ]
+        assert len(rules_after_prompt) == 7
+
+
+def test_topic_bank_keeps_all_seven_rules_that_fit_below_live_queue_prompt(tmp_path):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=270218)
+    first = bank.questions[0]
+    first.parts[0].prompt = (
+        "Describe a safe dequeue operation for a circular queue that uses a fixed-size "
+        "array, a front pointer, and a count, ensuring that an empty queue is correctly "
+        "identified and handled."
+    )
+    first.parts[1].prompt = (
+        "Explain why a circular queue can utilise a fixed array more efficiently than a "
+        "linear queue when storing elements in sequence."
+    )
+    output = tmp_path / "bank.pdf"
+    render_question_paper(bank, output)
+
+    with pymupdf.open(output) as document:
+        page = document[1]
+        prompt = page.search_for("in sequence.")[0]
+        rules = [
+            draw["rect"]
+            for draw in page.get_drawings()
+            if abs(draw["rect"].x0 - 118) < 0.1
+            and abs(draw["rect"].x1 - 534) < 0.1
+            and draw["rect"].height < 0.1
+            and draw["rect"].y0 > prompt.y1
+        ]
+        assert len(rules) == 7
+        totals = [
+            draw["rect"]
+            for draw in page.get_drawings()
+            if abs(draw["rect"].x0 - 547) < 0.1
+            and abs(draw["rect"].x1 - 579) < 0.1
+            and abs(draw["rect"].height - 42) < 0.1
+        ]
+        assert len(totals) == 1
+        assert totals[0].y1 <= page.rect.height - 76
+
+
+def test_topic_bank_end_marker_shares_a_question_or_additional_answer_page(tmp_path):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=270208)
+    output = tmp_path / "bank.pdf"
+    render_question_paper(bank, output)
+
+    with pymupdf.open(output) as document:
+        pages = [page.get_text() for page in document]
+        marker_pages = [page for page in pages if "END OF QUESTIONS" in page]
+        assert len(marker_pages) == 1
+        assert (
+            "Discuss advantages and disadvantages" in marker_pages[0]
+            or "Additional page, if required" in marker_pages[0]
+        )
+        assert sum("Additional page, if required" in page for page in pages) == 3
+
+
+def test_topic_bank_labels_a_real_answer_continuation(tmp_path):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=270218)
+    bank.questions[0].parts[1].answer_lines = 30
+    output = tmp_path / "bank.pdf"
+    render_question_paper(bank, output)
+
+    with pymupdf.open(output) as document:
+        continuation = document[2]
+        label = continuation.search_for("Question 01.2 continued")
+        assert len(label) == 1
+        prompts = document[1].search_for("effectively than a linear queue.")
+        assert len(prompts) == 1
+        rules = [
+            draw["rect"]
+            for page, start in ((document[1], prompts[0]), (continuation, label[0]))
+            for draw in page.get_drawings()
+            if abs(draw["rect"].x0 - 118) < 0.1
+            and abs(draw["rect"].x1 - 534) < 0.1
+            and draw["rect"].height < 0.1
+            and draw["rect"].y0 > start.y1
+        ]
+        assert len(rules) == 30
+
+
+def test_topic_bank_extra_answer_sheet_prints_its_real_page_number(tmp_path):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=270208)
+    output = tmp_path / "bank.pdf"
+    render_question_paper(bank, output)
+
+    with pymupdf.open(output) as document:
+        for page in document[-3:]:
+            folio = str(page.number + 1)
+            assert f"7517/QB • {folio} • UNOFFICIAL PRACTICE" in page.get_text()
+            header = page.get_text(clip=pymupdf.Rect(0, 0, page.rect.width, 44))
+            assert header.strip() == folio
 
 
 def test_logic_renderer_recognises_all_six_aqa_boolean_operations():

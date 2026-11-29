@@ -18,6 +18,10 @@ from cspapergen.ollama_client import (
 from cspapergen.render_pdf import candidate_stimulus_data, render_question_paper
 from cspapergen.syllabus import load_syllabus
 
+from Backend.Core.assessment_checkpoints import (
+    AssessmentCheckpointStore,
+    identity_for_blueprint,
+)
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.computer_science_authoring import question_content_sha256
 from Backend.Core.independent_solver import IndependentSolver
@@ -845,7 +849,7 @@ class TaxonomyLimitedDifficultyClient:
     ],
 )
 def test_real_pipeline_persists_model_and_public_task_operation_sources(
-    part_index, statement_kind, answer
+    part_index, statement_kind, answer, tmp_path
 ):
     question = _sql_question()
     part = question.parts[part_index]
@@ -863,7 +867,35 @@ def test_real_pipeline_persists_model_and_public_task_operation_sources(
         update={"questions": [one_part]}
     )
 
-    reviewed = subject.review_blueprint_difficulty(client, blueprint, load_syllabus())
+    identity = identity_for_blueprint(
+        {
+            "paper_id": "2",
+            "seed": 26083134,
+            "blueprint": blueprint.model_dump(mode="json"),
+        },
+        provider="ollama",
+        model="fixture",
+        prompt_version="sql-reference-recovery",
+    )
+    checkpoint = tmp_path / "sql.json"
+    reviewed = subject.review_blueprint_difficulty(
+        client,
+        blueprint,
+        load_syllabus(),
+        checkpoint_store=AssessmentCheckpointStore(checkpoint, identity),
+    )
+    invalid = _response(
+        "SELECT BOOKING.NoSuchField FROM BOOKING", projection.evidence[0].id
+    )
+    retry_client = Replay([invalid, invalid])
+    with pytest.raises(ValueError, match="after one correction"):
+        subject.review_blueprint_difficulty(
+            retry_client,
+            blueprint,
+            load_syllabus(),
+            checkpoint_store=AssessmentCheckpointStore(checkpoint, identity),
+        )
+    assert len(retry_client.prompts) == 2
 
     evidence = reviewed.questions[0].parts[0].difficulty_evidence
     assert evidence["observed_cognitive_operations"] == [
