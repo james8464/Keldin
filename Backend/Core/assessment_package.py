@@ -13,6 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from Backend.Core.assessment_objectives import objective_policy_for
+from Backend.Core.assessment_prompts import (
+    AssessmentPromptTask,
+    with_task_review_source,
+)
 from Backend.Core.assessment_quality import (
     assert_distinct_items,
     item_fingerprint,
@@ -28,6 +32,7 @@ from Backend.Core.computer_science_authoring import (
     aqa_cs_difficulty_candidate,
     validate_aqa_cs_reviews,
 )
+from Backend.Core.exam_blueprints import GeneratedOption, GeneratedQuestion
 from Backend.Core.generator_registry import generator_capability
 from Backend.Core.json_io import read_json
 from Backend.Core.level_of_response import (
@@ -715,8 +720,7 @@ def _business_case_figure_context(
 ) -> tuple[str, ...]:
     from aqabizgen.source_figures import (
         chart_values,
-        grouped_chart_title,
-        market_chart_values,
+        printed_index_chart,
         printed_points,
         source_table_rows,
     )
@@ -735,14 +739,15 @@ def _business_case_figure_context(
     if paper_number == "2":
         points = printed_points(option, chart_values(option))
         if section_index == 0:
+            chart = printed_index_chart(option, grouped=True)
             return (
-                grouped_chart_title(option.title),
+                chart["title"],
                 "Business sales index (labelled), market value index (unlabelled bars)",
                 *(f"{label}: {value}" for label, value in points),
                 *(
                     f"{label} market bar height represents {value:.1f} (not a printed label)"
                     for (label, _), value in zip(
-                        points, market_chart_values(option), strict=True
+                        points, chart["series"][0]["values"], strict=True
                     )
                 ),
             )
@@ -1178,6 +1183,8 @@ def _extract_items(
                 parent=candidate_parent,
                 item=item,
                 subject=subject,
+                paper_number=paper_number,
+                path=path,
             ).model_dump(mode="json")
         )
         items.append(item)
@@ -1192,6 +1199,8 @@ def _export_difficulty_candidate_projection(
     parent: dict[str, Any] | None,
     item: dict[str, Any],
     subject: str,
+    paper_number: str,
+    path: str,
 ) -> object:
     if isinstance(parent, dict) and parent.get("style_id") and parent.get("parts"):
         return aqa_cs_difficulty_candidate(parent, raw)
@@ -1211,10 +1220,31 @@ def _export_difficulty_candidate_projection(
             review_content=item,
         )
     if isinstance(parent, dict) and isinstance(parent.get("questions"), list):
-        return shared_difficulty_candidate_projection(
+        projection = shared_difficulty_candidate_projection(
             question=raw,
             option=parent,
         )
+        difficulty = item["difficulty_evidence"]
+        operation_evidence = (
+            difficulty.get("public_task_operation_evidence")
+            if isinstance(difficulty, dict)
+            else None
+        )
+        if (
+            (subject, paper_number) == ("business_aqa", "2")
+            and isinstance(operation_evidence, dict)
+            and operation_evidence.get("schema_version") == 2
+        ):
+            _, section_index, _, option_index, _, question_index = path.split(".")
+            task = AssessmentPromptTask(
+                key=(int(section_index), int(option_index), int(question_index)),
+                question=GeneratedQuestion.model_validate(raw),
+                option=GeneratedOption.model_validate({**parent, "questions": []}),
+                topic=None,
+                paper_code="7132/2",
+            )
+            return with_task_review_source(projection, task)
+        return projection
     return difficulty_candidate_projection(
         route=f"export-{subject.casefold().replace(' ', '-')}",
         review_content=item,

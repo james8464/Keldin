@@ -89,15 +89,28 @@ CANONICAL_COGNITIVE_OPERATIONS: tuple[CanonicalCognitiveOperation, ...] = (
 class PublicTaskOperationEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    schema_version: Literal[1] = 1
-    source: Literal["deterministic-public-task-v1"] = "deterministic-public-task-v1"
+    schema_version: Literal[1, 2] = 1
+    source: Literal["deterministic-public-task-v1", "deterministic-chart-task-v2"] = (
+        "deterministic-public-task-v1"
+    )
     candidate_task_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     candidate_authors_declarative_sql: bool
     declarative_sql_statement_kind: Literal["SELECT", "INSERT"] | None
     verified_operations: list[CanonicalCognitiveOperation]
 
     @model_validator(mode="after")
-    def validate_sql_operation_evidence(self) -> PublicTaskOperationEvidence:
+    def validate_operation_evidence(self) -> PublicTaskOperationEvidence:
+        if self.schema_version == 2:
+            if (
+                self.source != "deterministic-chart-task-v2"
+                or self.candidate_authors_declarative_sql
+                or self.declarative_sql_statement_kind is not None
+                or self.verified_operations != ["contextualise"]
+            ):
+                raise ValueError("verified operations must match the public chart task")
+            return self
+        if self.source != "deterministic-public-task-v1":
+            raise ValueError("invalid public task operation evidence version")
         expected_kind = self.declarative_sql_statement_kind is not None
         if self.candidate_authors_declarative_sql != expected_kind:
             raise ValueError("SQL authorship and statement kind must agree")
@@ -331,7 +344,11 @@ def validate_saved_difficulty_evidence(
         raise ValueError(
             f"{item_id} has invalid public-task operation evidence; regenerate it"
         ) from error
-    expected_public_evidence = _public_task_operation_evidence(candidate)
+    # A valid historical receipt keeps its original credit. In particular, it
+    # still needs the model's observed contextualise operation for this task.
+    expected_public_evidence = _public_task_operation_evidence(
+        candidate, include_chart=stored_public_evidence.schema_version == 2
+    )
     if stored_public_evidence != expected_public_evidence:
         raise ValueError(
             f"{item_id} public-task operation evidence does not match the current candidate"
@@ -635,17 +652,159 @@ def _candidate_task_facts(candidate: Any) -> dict[str, object]:
             evidence.candidate_authors_declarative_sql
         ),
         "declarative_sql_statement_kind": evidence.declarative_sql_statement_kind,
+        **(
+            {"source_bound_chart_calculation": True}
+            if evidence.schema_version == 2
+            else {}
+        ),
     }
 
 
+def chart_marking_digest(task: dict) -> str | None:
+    scheme = task.get("mark_scheme")
+    if (
+        not isinstance(scheme, list)
+        or not scheme
+        or not all(isinstance(point, str) and point.strip() for point in scheme)
+    ):
+        return None
+    return hashlib.sha256(
+        json.dumps(
+            {
+                key: task.get(key)
+                for key in (
+                    "marks",
+                    "mark_scheme",
+                    "scheme_mode",
+                    "structured_mark_scheme",
+                )
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _bound_index_chart(task: dict, source: object) -> dict | None:
+    if (
+        not isinstance(source, dict)
+        or task.get("source_dependency") != "figure"
+        or task.get("task_operation") != "transform"
+        or str(task.get("command_word", "")).casefold() != "calculate"
+    ):
+        return None
+    context = task.get("authoring_context")
+    if (
+        not isinstance(context, dict)
+        or context.get("preserve_prompt") is not True
+        or context.get("preserve_mark_scheme") is not True
+        or context.get("calculation_expression") != "(end - start) / start * 100"
+    ):
+        return None
+    title, name = source.get("chart_title"), source.get("title")
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or title != f"Business sales index for {name}"
+    ):
+        return None
+    match = re.fullmatch(
+        rf"Using the {re.escape(title)}, calculate the percentage change from "
+        r"([0-9]{4}) to ([0-9]{4})\. Give your answer to one decimal place\.",
+        str(task.get("prompt", "")),
+        flags=re.IGNORECASE,
+    )
+    labels, values = source.get("chart_labels"), source.get("chart_values")
+    if (
+        match is None
+        or match[1] >= match[2]
+        or not isinstance(labels, list)
+        or not isinstance(values, list)
+        or not 2 <= len(labels) == len(values) <= 32
+        or not all(
+            isinstance(year, str) and re.fullmatch(r"[0-9]{4}", year) for year in labels
+        )
+        or len(set(labels)) != len(labels)
+        or not all(
+            type(value) in {int, float} and 0 < value <= 10**12 for value in values
+        )
+    ):
+        return None
+    by_year = dict(zip(labels, values, strict=True))
+    if match[1] not in by_year or match[2] not in by_year:
+        return None
+    variables = context.get("calculation_variables")
+    if (
+        not isinstance(variables, dict)
+        or not all(type(value) in {int, float} for value in variables.values())
+        or variables != {"start": by_year[match[1]], "end": by_year[match[2]]}
+    ):
+        return None
+    marking_digest = chart_marking_digest(task)
+    chart = source.get("printed_index_chart")
+    if (
+        marking_digest is None
+        or source.get("fixed_chart_marking_sha256") != marking_digest
+        or not isinstance(chart, dict)
+        or chart.get("years") != labels
+        or not isinstance(series := chart.get("series"), list)
+        or len(series) not in {1, 2}
+        or not all(isinstance(row, dict) for row in series)
+    ):
+        return None
+    sales = series[-1]
+    if (
+        sales.get("label") != "Business sales index"
+        or sales.get("values_are_labels") is not True
+        or sales.get("values") != values
+    ):
+        return None
+    if len(series) == 2:
+        market = series[0]
+        market_values = market.get("values")
+        if (
+            chart.get("title") != f"Market value and {name} sales (index values)"
+            or market.get("label") != "Market value index"
+            or market.get("values_are_labels") is not False
+            or not isinstance(market_values, list)
+            or len(market_values) != len(labels)
+            or not all(
+                type(value) in {int, float} and 0 < value <= 10**13
+                for value in market_values
+            )
+        ):
+            return None
+    elif chart.get("title") != title:
+        return None
+    evidence = source.get("evidence")
+    if not isinstance(evidence, list) or not any(
+        isinstance(record, dict)
+        and isinstance(identifier := record.get("id"), str)
+        and identifier.endswith(":chart")
+        and record.get("text") == json.dumps(chart, ensure_ascii=False)
+        for record in evidence
+    ):
+        return None
+    return {"printed_index_chart": chart, "marking_sha256": marking_digest}
+
+
 # Bind bounded verified operations to the exact public task projection.
-def _public_task_operation_evidence(candidate: Any) -> PublicTaskOperationEvidence:
+def _public_task_operation_evidence(
+    candidate: Any, *, include_chart: bool = True
+) -> PublicTaskOperationEvidence:
     payload = candidate_review_content(candidate)
     task = payload.get("part", payload) if isinstance(payload, dict) else {}
     raw_prompt = task.get("prompt", "") if isinstance(task, dict) else ""
     raw_operation = task.get("task_operation", "") if isinstance(task, dict) else ""
     prompt = raw_prompt if isinstance(raw_prompt, str) else ""
     operation = raw_operation if isinstance(raw_operation, str) else ""
+    source = payload.get("parent_source") if isinstance(payload, dict) else None
+    chart = (
+        _bound_index_chart(task, source)
+        if include_chart and isinstance(task, dict)
+        else None
+    )
     statement = re.match(
         r"^\s*Write\s+(?:one\s+)?(SELECT|INSERT)\b",
         prompt,
@@ -656,12 +815,25 @@ def _public_task_operation_evidence(candidate: Any) -> PublicTaskOperationEviden
     )
     projection_sha256 = hashlib.sha256(
         json.dumps(
-            {"prompt": prompt, "task_operation": operation},
+            {
+                "prompt": prompt,
+                "task_operation": operation,
+                **({"chart": chart} if chart is not None else {}),
+            },
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,
         ).encode("utf-8")
     ).hexdigest()
+    if chart is not None:
+        return PublicTaskOperationEvidence(
+            schema_version=2,
+            source="deterministic-chart-task-v2",
+            candidate_task_sha256=projection_sha256,
+            candidate_authors_declarative_sql=False,
+            declarative_sql_statement_kind=None,
+            verified_operations=["contextualise"],
+        )
     return PublicTaskOperationEvidence(
         candidate_task_sha256=projection_sha256,
         candidate_authors_declarative_sql=authors_declarative_sql,

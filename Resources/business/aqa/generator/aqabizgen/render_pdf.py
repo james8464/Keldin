@@ -29,8 +29,7 @@ from aqabizgen.financials import FinancialPosition, restructuring_printed_rows
 from aqabizgen.source_figures import (
     BreakEvenFigure,
     chart_values,
-    grouped_chart_title,
-    market_chart_values,
+    printed_index_chart,
     printed_points,
     source_table_rows,
 )
@@ -1200,15 +1199,16 @@ def _paper_two_grouped_bar_chart(option: GeneratedOption) -> Drawing:
 
     drawing = Drawing(165 * mm, 64 * mm)
     x0, y0, width, height = 38, 34, 402, 118
-    market = market_chart_values(option)
-    business = chart_values(option)
+    chart = printed_index_chart(option, grouped=True)
+    market_series, sales_series = chart["series"]
+    market, business = market_series["values"], sales_series["values"]
     maximum = max(market) * 1.08
 
     drawing.add(
         String(
             38,
             170,
-            grouped_chart_title(option.title),
+            chart["title"],
             fontName=FONT_BOLD,
             fontSize=9,
         )
@@ -1232,8 +1232,8 @@ def _paper_two_grouped_bar_chart(option: GeneratedOption) -> Drawing:
 
     group_width = width / len(market)
     bar_width = 13
-    for index, (market_value, business_value, (label, text)) in enumerate(
-        zip(market, business, printed_points(option, business), strict=True)
+    for index, (market_value, business_value, label) in enumerate(
+        zip(market, business, chart["years"], strict=True)
     ):
         centre = x0 + group_width * (index + 0.5)
         market_height = height * market_value / maximum
@@ -1265,7 +1265,7 @@ def _paper_two_grouped_bar_chart(option: GeneratedOption) -> Drawing:
             String(
                 centre + bar_width / 2 + 4,
                 y0 + business_height + 5,
-                text,
+                f"{business_value:.1f}",
                 fontName=FONT,
                 fontSize=6.5,
                 textAnchor="middle",
@@ -1294,13 +1294,13 @@ def _paper_two_grouped_bar_chart(option: GeneratedOption) -> Drawing:
         )
     )
     drawing.add(
-        String(316, legend_y, "Market value index", fontName=FONT, fontSize=6.5)
+        String(316, legend_y, market_series["label"], fontName=FONT, fontSize=6.5)
     )
     drawing.add(
         Rect(386, legend_y, 9, 6, fillColor=INK, strokeColor=INK, strokeWidth=0.35)
     )
     drawing.add(
-        String(399, legend_y, "Business sales index", fontName=FONT, fontSize=6.5)
+        String(399, legend_y, sales_series["label"], fontName=FONT, fontSize=6.5)
     )
     return drawing
 

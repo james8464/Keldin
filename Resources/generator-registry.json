@@ -626,6 +626,7 @@
           "topic_id": "4.2",
           "title": "Data structures",
           "detail": "30-mark topic practice: stacks, queues, hashing, trees and graphs",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {"state": "passed", "evidence": ["docs/ASSESSMENT_QUALITY.md"]},
             "visual": {"state": "not_run", "evidence": []},
@@ -651,6 +652,7 @@
           "topic_id": "4.10",
           "title": "Databases",
           "detail": "30-mark topic practice: SQL, relational design and database choices",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {"state": "passed", "evidence": ["docs/ASSESSMENT_QUALITY.md"]},
             "visual": {"state": "not_run", "evidence": []},
@@ -676,6 +678,7 @@
           "topic_id": "4.12",
           "title": "Functional programming",
           "detail": "30-mark topic practice: pure functions, recursion and higher-order functions",
+          "blocked_live_providers": ["apple_intelligence"],
           "qualification": {
             "engineering": {"state": "passed", "evidence": ["docs/ASSESSMENT_QUALITY.md"]},
             "visual": {"state": "not_run", "evidence": []},

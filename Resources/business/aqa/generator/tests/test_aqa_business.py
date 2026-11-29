@@ -22,18 +22,189 @@ from aqabizgen.render_pdf import (
 from aqabizgen.syllabus import load_syllabus
 from pypdf import PdfReader
 
-from Backend.Core.ai_assessment import GenerationPolicy, _candidate_question, _Task
+from Backend.Core.ai_assessment import (
+    GenerationPolicy,
+    _candidate_question,
+    _demand_item,
+    _difficulty_candidate,
+    _Task,
+    _tasks,
+)
 from Backend.Core.assessment_package import _extract_items
+from Backend.Core.candidate_identity import candidate_review_content
 from Backend.Core.exam_blueprints import (
     resolve_question_rules,
     validate_generated_paper,
     validate_rule,
 )
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.model_review import (
+    _public_task_operation_evidence,
+    require_difficulty_review,
+    validate_saved_difficulty_evidence,
+)
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.subjects.selected_response import solve_selected_response
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
+
+
+def test_fixed_business_calculation_reviewer_receives_its_printed_chart():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    assert task.question.number == "01.1"
+    assert task.question.source_dependency == "figure"
+    review_content = candidate_review_content(
+        _difficulty_candidate(task, task.question)
+    )
+    source = review_content["parent_source"]
+    assert source["chart_title"] == task.option.chart_title
+    assert source["chart_labels"] == task.option.chart_labels
+    assert source["chart_values"] == task.option.chart_values
+    assert f"{task.option.id}:chart" in {row["id"] for row in source["evidence"]}
+
+
+def test_opening_business_review_source_identifies_both_rendered_series():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    source = candidate_review_content(_difficulty_candidate(task, task.question))[
+        "parent_source"
+    ]
+    texts = {
+        shape.text
+        for shape in _paper_two_grouped_bar_chart(task.option).contents
+        if hasattr(shape, "text")
+    }
+    chart = source.get("printed_index_chart")
+    assert chart is not None
+    assert (
+        chart["title"] == f"Market value and {task.option.title} sales (index values)"
+    )
+    assert chart["title"] in texts
+    assert chart["years"] == task.option.chart_labels
+    market, sales = chart["series"]
+    assert market["label"] == "Market value index" and market["label"] in texts
+    assert market["values_are_labels"] is False
+    assert market["values"] == [
+        round(value * 5.4, 1) for value in task.option.chart_values
+    ]
+    assert sales["label"] == "Business sales index" and sales["label"] in texts
+    assert sales["values_are_labels"] is True
+    assert sales["values"] == task.option.chart_values
+    assert all(f"{value:.1f}" in texts for value in sales["values"])
+
+
+def test_fixed_chart_credit_is_not_issued_for_replaced_mark_guidance():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    changed = task.question.model_copy(
+        update={"mark_scheme": ["Do not consult the chart."]}
+    )
+    candidate = _difficulty_candidate(task, changed)
+    assert _public_task_operation_evidence(candidate).verified_operations == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["none", "years", "source", "market", "marking", "standalone", "unlocked"],
+)
+def test_bound_index_calculation_proves_contextualisation(change):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    content = candidate_review_content(_difficulty_candidate(task, task.question))
+    if change == "years":
+        content["part"]["prompt"] = content["part"]["prompt"].replace("2021", "2022")
+    elif change == "source":
+        content["parent_source"]["chart_values"][0] = 100
+    elif change == "market":
+        content["parent_source"]["printed_index_chart"]["series"][0]["values"][0] += 1
+    elif change == "marking":
+        content["part"]["structured_mark_scheme"] = []
+    elif change == "standalone":
+        content["part"]["source_dependency"] = "none"
+    elif change == "unlocked":
+        content["part"]["authoring_context"]["preserve_prompt"] = False
+
+    result = _public_task_operation_evidence(content)
+    assert result.verified_operations == (["contextualise"] if change == "none" else [])
+    assert result.schema_version == (2 if change == "none" else 1)
+
+
+def test_chart_evidence_preserves_reviewer_decision_and_rechecks_the_source():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    candidate = _difficulty_candidate(task, task.question)
+    target = build_item_demand_target(
+        _demand_item(task), profile_for("aqa/business", "2")
+    )
+    assert set(target.required_cognitive_operations) == {"transform", "contextualise"}
+    response = {
+        "approved": True,
+        "estimated_demand": target.demand_band,
+        "reasoning_steps": target.minimum_reasoning_steps,
+        "tariff_fit": True,
+        "command_word_fit": True,
+        "context_fit": True,
+        "profile_fit": True,
+        "observed_cognitive_operations": ["transform"],
+        "cognitive_operations_fit": True,
+        "reasoning_range_fit": True,
+        "shortcut_resistant": True,
+        "timing_fit": True,
+        "scaffolding_fit": True,
+        "estimated_minutes": target.expected_minutes_min,
+        "issues": [],
+    }
+
+    def check(review_candidate=candidate):
+        return require_difficulty_review(
+            SimpleNamespace(generate_json=lambda _prompt: response.copy()),
+            item_id=task.id,
+            subject="AQA A-level Business",
+            target=target,
+            candidate=review_candidate,
+            specification={},
+        )
+
+    result = check()
+    assert result.observed_cognitive_operations == ["transform"]
+    receipt = result.model_dump(mode="json")
+    validate_saved_difficulty_evidence(
+        receipt, target, item_id=task.id, candidate=candidate
+    )
+    blueprint = paper.model_dump(mode="json")
+    raw = blueprint["sections"][0]["options"][0]["questions"][0]
+    raw["authoring_context"]["difficulty_evidence"] = receipt
+    exported = _extract_items(blueprint, subject="business_aqa", paper_number="2")[0]
+    validate_saved_difficulty_evidence(
+        exported["difficulty_evidence"],
+        target,
+        item_id=task.id,
+        candidate=exported["difficulty_candidate_projection"],
+    )
+    changed = candidate.model_copy(deep=True)
+    changed.review_content["parent_source"]["chart_values"][0] = 100
+    with pytest.raises(ValueError, match="does not match the current candidate"):
+        validate_saved_difficulty_evidence(
+            receipt, target, item_id=task.id, candidate=changed
+        )
+    legacy = candidate.model_copy(deep=True)
+    legacy.review_content["parent_source"].pop("printed_index_chart")
+    response["observed_cognitive_operations"] = ["transform", "contextualise"]
+    historical = check(legacy).model_dump(mode="json")
+    assert historical["public_task_operation_evidence"]["schema_version"] == 1
+    validate_saved_difficulty_evidence(
+        historical, target, item_id=task.id, candidate=candidate
+    )
+    historical["observed_cognitive_operations"] = ["transform"]
+    with pytest.raises(ValueError, match="contextualise"):
+        validate_saved_difficulty_evidence(
+            historical, target, item_id=task.id, candidate=candidate
+        )
+    response["context_fit"] = False
+    with pytest.raises(ValueError, match="context check failed"):
+        check()
 
 
 def _marks(paper_id: str) -> list[int]:
