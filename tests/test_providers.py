@@ -855,3 +855,36 @@ def test_offline_provider_retries_then_reports_plain_connection_error(
         urllib_request("https://example.invalid", b"{}", {}, attempts=2)
 
     assert attempts == 2
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_provider_timeout_reports_deadline_without_changing_retry_budget(
+    monkeypatch, wrapped
+) -> None:
+    deadlines = []
+    updates = []
+
+    def slow(*_args, timeout, **_kwargs):
+        deadlines.append(timeout)
+        error = TimeoutError("private socket detail")
+        raise urllib.error.URLError(error) if wrapped else error
+
+    monkeypatch.setattr("urllib.request.urlopen", slow)
+    monkeypatch.setattr("Backend.Core.providers.time.sleep", lambda _delay: None)
+    monkeypatch.setattr(
+        "Backend.Core.providers.emit_progress",
+        lambda message, *, stage: updates.append((stage, message)),
+    )
+
+    with pytest.raises(
+        RuntimeError, match="Provider timed out after 2 attempts"
+    ) as failure:
+        urllib_request(
+            "https://example.invalid", b"{}", {}, attempts=2, timeout_seconds=180
+        )
+
+    assert str(failure.value) == "Provider timed out after 2 attempts."
+    assert deadlines == [180, 180]
+    assert len(updates) == 1
+    assert updates[0][0] == "provider_retry"
+    assert updates[0][1].startswith("Provider timed out; retrying")
