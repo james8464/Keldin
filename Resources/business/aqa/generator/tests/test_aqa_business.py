@@ -65,8 +65,49 @@ def test_fixed_business_calculation_reviewer_receives_its_printed_chart():
     assert f"{task.option.id}:chart" in {row["id"] for row in source["evidence"]}
 
 
+def test_opening_business_review_source_identifies_both_rendered_series():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    source = candidate_review_content(_difficulty_candidate(task, task.question))[
+        "parent_source"
+    ]
+    texts = {
+        shape.text
+        for shape in _paper_two_grouped_bar_chart(task.option).contents
+        if hasattr(shape, "text")
+    }
+    chart = source.get("printed_index_chart")
+    assert chart is not None
+    assert (
+        chart["title"] == f"Market value and {task.option.title} sales (index values)"
+    )
+    assert chart["title"] in texts
+    assert chart["years"] == task.option.chart_labels
+    market, sales = chart["series"]
+    assert market["label"] == "Market value index" and market["label"] in texts
+    assert market["values_are_labels"] is False
+    assert market["values"] == [
+        round(value * 5.4, 1) for value in task.option.chart_values
+    ]
+    assert sales["label"] == "Business sales index" and sales["label"] in texts
+    assert sales["values_are_labels"] is True
+    assert sales["values"] == task.option.chart_values
+    assert all(f"{value:.1f}" in texts for value in sales["values"])
+
+
+def test_fixed_chart_credit_is_not_issued_for_replaced_mark_guidance():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    changed = task.question.model_copy(
+        update={"mark_scheme": ["Do not consult the chart."]}
+    )
+    candidate = _difficulty_candidate(task, changed)
+    assert _public_task_operation_evidence(candidate).verified_operations == []
+
+
 @pytest.mark.parametrize(
-    "change", ["none", "years", "source", "standalone", "unlocked"]
+    "change",
+    ["none", "years", "source", "market", "marking", "standalone", "unlocked"],
 )
 def test_bound_index_calculation_proves_contextualisation(change):
     paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
@@ -76,6 +117,10 @@ def test_bound_index_calculation_proves_contextualisation(change):
         content["part"]["prompt"] = content["part"]["prompt"].replace("2021", "2022")
     elif change == "source":
         content["parent_source"]["chart_values"][0] = 100
+    elif change == "market":
+        content["parent_source"]["printed_index_chart"]["series"][0]["values"][0] += 1
+    elif change == "marking":
+        content["part"]["structured_mark_scheme"] = []
     elif change == "standalone":
         content["part"]["source_dependency"] = "none"
     elif change == "unlocked":
@@ -112,13 +157,13 @@ def test_chart_evidence_preserves_reviewer_decision_and_rechecks_the_source():
         "issues": [],
     }
 
-    def check():
+    def check(review_candidate=candidate):
         return require_difficulty_review(
             SimpleNamespace(generate_json=lambda _prompt: response.copy()),
             item_id=task.id,
             subject="AQA A-level Business",
             target=target,
-            candidate=candidate,
+            candidate=review_candidate,
             specification={},
         )
 
@@ -128,11 +173,34 @@ def test_chart_evidence_preserves_reviewer_decision_and_rechecks_the_source():
     validate_saved_difficulty_evidence(
         receipt, target, item_id=task.id, candidate=candidate
     )
+    blueprint = paper.model_dump(mode="json")
+    raw = blueprint["sections"][0]["options"][0]["questions"][0]
+    raw["authoring_context"]["difficulty_evidence"] = receipt
+    exported = _extract_items(blueprint, subject="business_aqa", paper_number="2")[0]
+    validate_saved_difficulty_evidence(
+        exported["difficulty_evidence"],
+        target,
+        item_id=task.id,
+        candidate=exported["difficulty_candidate_projection"],
+    )
     changed = candidate.model_copy(deep=True)
     changed.review_content["parent_source"]["chart_values"][0] = 100
     with pytest.raises(ValueError, match="does not match the current candidate"):
         validate_saved_difficulty_evidence(
             receipt, target, item_id=task.id, candidate=changed
+        )
+    legacy = candidate.model_copy(deep=True)
+    legacy.review_content["parent_source"].pop("printed_index_chart")
+    response["observed_cognitive_operations"] = ["transform", "contextualise"]
+    historical = check(legacy).model_dump(mode="json")
+    assert historical["public_task_operation_evidence"]["schema_version"] == 1
+    validate_saved_difficulty_evidence(
+        historical, target, item_id=task.id, candidate=candidate
+    )
+    historical["observed_cognitive_operations"] = ["transform"]
+    with pytest.raises(ValueError, match="contextualise"):
+        validate_saved_difficulty_evidence(
+            historical, target, item_id=task.id, candidate=candidate
         )
     response["context_fit"] = False
     with pytest.raises(ValueError, match="context check failed"):

@@ -415,6 +415,7 @@ def _tasks(paper: GeneratedPaper, topics: dict[str, Any]) -> list[_Task]:
                         question=question,
                         option=option,
                         topic=topic,
+                        paper_code=paper.paper_code,
                     )
                 )
     return result
@@ -1876,16 +1877,7 @@ def _difficulty_candidate(
         question=candidate,
         option=task.option,
     )
-    # Keep the full parent identity for conservative checkpoint invalidation;
-    # only the model-visible view excludes unprinted planning material.
-    return projection.model_copy(
-        update={
-            "review_content": {
-                **projection.review_content,
-                "parent_source": _task_source(task),
-            }
-        }
-    )
+    return _assessment_prompts.with_task_review_source(projection, task)
 
 
 def _difficulty_specification(task: _Task) -> dict[str, object]:

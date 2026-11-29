@@ -1596,9 +1596,9 @@
       "classification": "maintained-source",
       "status": "reviewed",
       "reason": "Recorded whole-file baseline plus reviewed chart-evidence delta; reviewer verdict and complete live qualification remain separate.",
-      "source_sha256": "41ea1f2c6e541f60af84bd6bc8959ba5568a55ece60898d2cdb95d26fc0f2236",
+      "source_sha256": "b9b090a985e664f51c7a4aa6591953084acdff51f9192f0b86a1d249491459c7",
       "review_evidence": "docs/quality/business-chart-review-evidence.md",
-      "review_evidence_sha256": "320fa96392565fde187603a47de8bd797360e0643aa1dc53a89f5ea1aeb7420c"
+      "review_evidence_sha256": "0918d9f8797d08e4033038e3eeb2923e4777744f8ec471180768a8820a156f38"
     },
     {
       "path": "Backend/Core/numeric_integrity.py",
@@ -1835,7 +1835,7 @@
       "reason": "Recorded whole-file baseline plus reviewed option-chart ownership delta; runtime qualification remains separate.",
       "source_sha256": "018d5b8bc326722d47b3263db7215e56899a4c1d7442ec0ffa34af89ec5a8858",
       "review_evidence": "docs/quality/business-chart-review-evidence.md",
-      "review_evidence_sha256": "320fa96392565fde187603a47de8bd797360e0643aa1dc53a89f5ea1aeb7420c"
+      "review_evidence_sha256": "0918d9f8797d08e4033038e3eeb2923e4777744f8ec471180768a8820a156f38"
     },
     {
       "path": "Backend/Core/solver_prompts.py",
@@ -8846,7 +8846,7 @@
       "reason": "Recorded whole-file baseline plus reviewed figure-ownership regression controls, not live qualification.",
       "source_sha256": "1cba3a95b9a33187740fca1b7956503a6e6fe53507e71853f47170186ab1d0c3",
       "review_evidence": "docs/quality/business-chart-review-evidence.md",
-      "review_evidence_sha256": "320fa96392565fde187603a47de8bd797360e0643aa1dc53a89f5ea1aeb7420c"
+      "review_evidence_sha256": "0918d9f8797d08e4033038e3eeb2923e4777744f8ec471180768a8820a156f38"
     },
     {
       "path": "tests/test_solver_choice_validity.py",

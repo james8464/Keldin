@@ -344,7 +344,11 @@ def validate_saved_difficulty_evidence(
         raise ValueError(
             f"{item_id} has invalid public-task operation evidence; regenerate it"
         ) from error
-    expected_public_evidence = _public_task_operation_evidence(candidate)
+    # A valid historical receipt keeps its original credit. In particular, it
+    # still needs the model's observed contextualise operation for this task.
+    expected_public_evidence = _public_task_operation_evidence(
+        candidate, include_chart=stored_public_evidence.schema_version == 2
+    )
     if stored_public_evidence != expected_public_evidence:
         raise ValueError(
             f"{item_id} public-task operation evidence does not match the current candidate"
@@ -656,6 +660,32 @@ def _candidate_task_facts(candidate: Any) -> dict[str, object]:
     }
 
 
+def chart_marking_digest(task: dict) -> str | None:
+    scheme = task.get("mark_scheme")
+    if (
+        not isinstance(scheme, list)
+        or not scheme
+        or not all(isinstance(point, str) and point.strip() for point in scheme)
+    ):
+        return None
+    return hashlib.sha256(
+        json.dumps(
+            {
+                key: task.get(key)
+                for key in (
+                    "marks",
+                    "mark_scheme",
+                    "scheme_mode",
+                    "structured_mark_scheme",
+                )
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
 def _bound_index_chart(task: dict, source: object) -> dict | None:
     if (
         not isinstance(source, dict)
@@ -711,11 +741,58 @@ def _bound_index_chart(task: dict, source: object) -> dict | None:
         or variables != {"start": by_year[match[1]], "end": by_year[match[2]]}
     ):
         return None
-    return {"chart_title": title, "chart_labels": labels, "chart_values": values}
+    marking_digest = chart_marking_digest(task)
+    chart = source.get("printed_index_chart")
+    if (
+        marking_digest is None
+        or source.get("fixed_chart_marking_sha256") != marking_digest
+        or not isinstance(chart, dict)
+        or chart.get("years") != labels
+        or not isinstance(series := chart.get("series"), list)
+        or len(series) not in {1, 2}
+        or not all(isinstance(row, dict) for row in series)
+    ):
+        return None
+    sales = series[-1]
+    if (
+        sales.get("label") != "Business sales index"
+        or sales.get("values_are_labels") is not True
+        or sales.get("values") != values
+    ):
+        return None
+    if len(series) == 2:
+        market = series[0]
+        market_values = market.get("values")
+        if (
+            chart.get("title") != f"Market value and {name} sales (index values)"
+            or market.get("label") != "Market value index"
+            or market.get("values_are_labels") is not False
+            or not isinstance(market_values, list)
+            or len(market_values) != len(labels)
+            or not all(
+                type(value) in {int, float} and 0 < value <= 10**13
+                for value in market_values
+            )
+        ):
+            return None
+    elif chart.get("title") != title:
+        return None
+    evidence = source.get("evidence")
+    if not isinstance(evidence, list) or not any(
+        isinstance(record, dict)
+        and isinstance(identifier := record.get("id"), str)
+        and identifier.endswith(":chart")
+        and record.get("text") == json.dumps(chart, ensure_ascii=False)
+        for record in evidence
+    ):
+        return None
+    return {"printed_index_chart": chart, "marking_sha256": marking_digest}
 
 
 # Bind bounded verified operations to the exact public task projection.
-def _public_task_operation_evidence(candidate: Any) -> PublicTaskOperationEvidence:
+def _public_task_operation_evidence(
+    candidate: Any, *, include_chart: bool = True
+) -> PublicTaskOperationEvidence:
     payload = candidate_review_content(candidate)
     task = payload.get("part", payload) if isinstance(payload, dict) else {}
     raw_prompt = task.get("prompt", "") if isinstance(task, dict) else ""
@@ -723,7 +800,11 @@ def _public_task_operation_evidence(candidate: Any) -> PublicTaskOperationEviden
     prompt = raw_prompt if isinstance(raw_prompt, str) else ""
     operation = raw_operation if isinstance(raw_operation, str) else ""
     source = payload.get("parent_source") if isinstance(payload, dict) else None
-    chart = _bound_index_chart(task, source) if isinstance(task, dict) else None
+    chart = (
+        _bound_index_chart(task, source)
+        if include_chart and isinstance(task, dict)
+        else None
+    )
     statement = re.match(
         r"^\s*Write\s+(?:one\s+)?(SELECT|INSERT)\b",
         prompt,

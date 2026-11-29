@@ -10,6 +10,7 @@ from typing import Any
 from Backend.Core.assessment_contracts import EvidenceRecord
 from Backend.Core.assessment_objectives import objective_policy_for
 from Backend.Core.assessment_quality import numeric_tokens
+from Backend.Core.candidate_identity import DifficultyCandidateProjection
 from Backend.Core.exam_blueprints import (
     GeneratedOption,
     GeneratedQuestion,
@@ -17,7 +18,7 @@ from Backend.Core.exam_blueprints import (
     authoring_mark_scheme_locked,
 )
 from Backend.Core.independent_solver import CanonicalSolution
-from Backend.Core.model_review import ReviewResult
+from Backend.Core.model_review import ReviewResult, chart_marking_digest
 from Backend.Core.reference_demand import (
     ReferenceDemandProfile,
     build_item_demand_target,
@@ -38,6 +39,7 @@ class AssessmentPromptTask:
     question: GeneratedQuestion
     option: GeneratedOption
     topic: Any
+    paper_code: str = ""
 
     @property
     def id(self) -> str:
@@ -633,12 +635,22 @@ def task_source(
         )
         if task.option.chart_labels or task.option.chart_values:
             identifier = f"{task.option.id}:chart"
+            chart = {
+                "chart_title": task.option.chart_title,
+                "chart_labels": task.option.chart_labels,
+                "chart_values": task.option.chart_values,
+            }
+            if task.paper_code == "7132/2":
+                from aqabizgen.source_figures import printed_index_chart
+
+                printed_chart = printed_index_chart(
+                    task.option, grouped=task.key[0] == 0
+                )
+                source["printed_index_chart"] = printed_chart
+                source["fixed_chart_marking_sha256"] = chart_marking_digest(question)
+                chart = printed_chart
             chart_text = json.dumps(
-                {
-                    "chart_title": task.option.chart_title,
-                    "chart_labels": task.option.chart_labels,
-                    "chart_values": task.option.chart_values,
-                },
+                chart,
                 ensure_ascii=False,
             )
             if identifier in known:
@@ -679,6 +691,20 @@ def demand_item(task: AssessmentPromptTask) -> dict[str, object]:
     )
     value["evidence_ids"] = list(task.question.source_references)
     return value
+
+
+def with_task_review_source(
+    projection: DifficultyCandidateProjection, task: AssessmentPromptTask
+) -> DifficultyCandidateProjection:
+    # The visible source is narrower than the immutable replay identity.
+    return projection.model_copy(
+        update={
+            "review_content": {
+                **projection.review_content,
+                "parent_source": task_source(task),
+            }
+        }
+    )
 
 
 # Return whether the shared option material is evidence for this item.

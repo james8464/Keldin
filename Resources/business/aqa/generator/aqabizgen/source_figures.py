@@ -81,6 +81,29 @@ def market_chart_values(option: GeneratedOption) -> list[float]:
     return [round(value * 5.4, 1) for value in option.chart_values]
 
 
+def printed_index_chart(option: GeneratedOption, *, grouped: bool) -> dict:
+    sales = {
+        "label": "Business sales index",
+        "values": chart_values(option),
+        "values_are_labels": True,
+    }
+    series = [sales]
+    if grouped:
+        series.insert(
+            0,
+            {
+                "label": "Market value index",
+                "values": market_chart_values(option),
+                "values_are_labels": False,
+            },
+        )
+    return {
+        "title": grouped_chart_title(option.title) if grouped else option.chart_title,
+        "years": list(option.chart_labels),
+        "series": series,
+    }
+
+
 def source_table_rows(option: GeneratedOption, index: int) -> list[list[str]]:
     values = chart_values(option, index)
     return [
