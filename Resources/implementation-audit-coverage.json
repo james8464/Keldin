@@ -1595,10 +1595,10 @@
       "path": "Backend/Core/model_review.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Complete EOF static review recorded; dependencies and runtime/model/qualification limits remain explicit.",
-      "source_sha256": "64670322941b83c4bbe253b086d1628c0d739a56afb65e55ce62929de49ca888",
-      "review_evidence": "docs/quality/model-download-and-packaging-input-review-2026-11-02.md",
-      "review_evidence_sha256": "9f13e6fbd83877c17dbad7659d266ce11619458437938f95242ecd585565908e"
+      "reason": "Recorded whole-file baseline plus reviewed chart-evidence delta; reviewer verdict and complete live qualification remain separate.",
+      "source_sha256": "41ea1f2c6e541f60af84bd6bc8959ba5568a55ece60898d2cdb95d26fc0f2236",
+      "review_evidence": "docs/quality/business-chart-review-evidence.md",
+      "review_evidence_sha256": "320fa96392565fde187603a47de8bd797360e0643aa1dc53a89f5ea1aeb7420c"
     },
     {
       "path": "Backend/Core/numeric_integrity.py",
@@ -1832,10 +1832,10 @@
       "path": "Backend/Core/shared_source_scope.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Complete-file semantic review within the documented boundary scope. Patch-only larger files and final release acceptance remain separate; no whole-project clearance.",
-      "source_sha256": "420770af02798e484bbdae45e04626742c419432e82a6158c2e396c400b48067",
-      "review_evidence": "docs/quality/core-policy-boundaries-review-2026-10-29.md",
-      "review_evidence_sha256": "c472b24feceb968224a9a24e3d19c1aa0187ed66cee254f050567baa498e57e7"
+      "reason": "Recorded whole-file baseline plus reviewed option-chart ownership delta; runtime qualification remains separate.",
+      "source_sha256": "018d5b8bc326722d47b3263db7215e56899a4c1d7442ec0ffa34af89ec5a8858",
+      "review_evidence": "docs/quality/business-chart-review-evidence.md",
+      "review_evidence_sha256": "320fa96392565fde187603a47de8bd797360e0643aa1dc53a89f5ea1aeb7420c"
     },
     {
       "path": "Backend/Core/solver_prompts.py",
@@ -3531,6 +3531,12 @@
     },
     {
       "path": "docs/quality/backend-owned-process-shutdown-review-2026-10-29.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/business-chart-review-evidence.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
@@ -8837,10 +8843,10 @@
       "path": "tests/test_shared_source_scope.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Complete-file semantic review within the documented boundary scope. Patch-only larger files and final release acceptance remain separate; no whole-project clearance.",
-      "source_sha256": "dc987d3fa2209ee99ded5da067d25a58a46ef8bb1fb343292cfbf50c2997bc38",
-      "review_evidence": "docs/quality/core-policy-boundaries-review-2026-10-29.md",
-      "review_evidence_sha256": "c472b24feceb968224a9a24e3d19c1aa0187ed66cee254f050567baa498e57e7"
+      "reason": "Recorded whole-file baseline plus reviewed figure-ownership regression controls, not live qualification.",
+      "source_sha256": "1cba3a95b9a33187740fca1b7956503a6e6fe53507e71853f47170186ab1d0c3",
+      "review_evidence": "docs/quality/business-chart-review-evidence.md",
+      "review_evidence_sha256": "320fa96392565fde187603a47de8bd797360e0643aa1dc53a89f5ea1aeb7420c"
     },
     {
       "path": "tests/test_solver_choice_validity.py",
