@@ -40,7 +40,7 @@ lists wider subjects that are not finished; the app shows only families marked
 | OpenAI | Hosted | Your API key and explicit consent. |
 | Anthropic | Hosted | Your API key and explicit consent. |
 | DeepSeek | Hosted | French NSI only; your API key and explicit consent. |
-| Apple Intelligence | On-device | Bounded system model; cannot produce complete French NSI papers. |
+| Apple Intelligence | On-device | Live paper generation is temporarily unavailable because the system model did not pass the current paper checks. Layout previews need no model. |
 
 API keys are stored in Keychain. Nothing leaves the Mac until you consent to a
 hosted request.

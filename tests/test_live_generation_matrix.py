@@ -148,15 +148,18 @@ def test_matrix_reports_unavailable_provider_routes_without_dispatch(
         (command[command.index("--subject") + 1], command[command.index("--paper") + 1])
         for command in commands
     ] == (
-        [("economics_aqa", "2")]
+        []
         if expect_blocked
         else [tuple(restricted_job.split(":")), ("economics_aqa", "2")]
     )
-    assert commands[-1][commands[-1].index("--seed") + 1] == str(
-        42 + selected[-1].seed_offset
+    if commands:
+        assert commands[-1][commands[-1].index("--seed") + 1] == str(
+            42 + selected[-1].seed_offset
+        )
+    assert report["expected_jobs"] == (0 if expect_blocked else 2)
+    assert report["excluded_jobs"] == (
+        [restricted_job, "economics_aqa:2"] if expect_blocked else []
     )
-    assert report["expected_jobs"] == (1 if expect_blocked else 2)
-    assert report["excluded_jobs"] == ([restricted_job] if expect_blocked else [])
     manifest = json.loads((tmp_path / "qualification-run-manifest.json").read_text())
     assert manifest["excluded_jobs"] == report["excluded_jobs"]
     assert report["summary"]["failed"] == report["expected_jobs"]
@@ -164,6 +167,7 @@ def test_matrix_reports_unavailable_provider_routes_without_dispatch(
         subject, paper = restricted_job.split(":")
         assert restricted_job in matrix_markdown(report)
         assert not (tmp_path / subject / f"paper-{paper}").exists()
+        assert not (tmp_path / "economics_aqa" / "paper-2").exists()
 
 
 def file_event_stream(files: dict[str, str]) -> str:

@@ -47,7 +47,7 @@ final class AppleIntelligenceProviderTests: XCTestCase {
     }
 
     @MainActor
-    func testSystemModelDoesNotNeedAKeyOrMLXSetupButNeedsAvailability() throws {
+    func testAvailableSystemModelStillCannotGenerateAnUnqualifiedLivePaper() throws {
         let backend = ControlledRunBackend()
         let app = isolatedApplication(backend: backend)
         let board = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "economics_aqa" })
@@ -58,14 +58,20 @@ final class AppleIntelligenceProviderTests: XCTestCase {
         app.aiProvider = .appleIntelligence
         app.dryRun = false
         XCTAssertEqual(app.activeModelName, "apple-system-on-device")
-        XCTAssertNotNil(app.generationBlockerResource)
+        let restriction = "Apple Intelligence is temporarily unavailable for this paper. Choose another provider or use preview mode."
+        XCTAssertEqual(app.generationBlockerResource.map { InterfaceText.resolve($0, language: "en") }, restriction)
         app.appleIntelligenceAvailability = AppleIntelligenceAvailability(checked: true, available: true, contextSize: 8192, frenchSupported: true)
+        XCTAssertEqual(app.generationBlockerResource.map { InterfaceText.resolve($0, language: "en") }, restriction)
+        app.generate()
+        XCTAssertTrue(backend.requests.isEmpty)
+        app.setDryRun(true)
         XCTAssertNil(app.generationBlockerResource)
+        app.generate()
+        XCTAssertEqual(backend.requests.count, 1)
+        XCTAssertTrue(backend.requests[0].arguments.contains("--dry-run"))
         XCTAssertFalse(app.showHostedAIConsent)
         XCTAssertFalse(app.showMLXSetupConfirmation)
-        XCTAssertTrue(backend.requests.isEmpty)
-        app.appleIntelligenceAvailability = AppleIntelligenceAvailability(checked: true, available: false, contextSize: 0, frenchSupported: false)
-        XCTAssertNotNil(app.generationBlockerResource)
+        app.cancelGeneration()
     }
 
     func testStoreAvailabilityCannotUseExternalHelperOverride() {

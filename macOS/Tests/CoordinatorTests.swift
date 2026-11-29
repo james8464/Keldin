@@ -15,9 +15,9 @@ final class CoordinatorTests: XCTestCase {
             ("accounting_aqa", ["1", "2"]),
             ("business_aqa", ["1", "2", "3"]),
             ("computer_science_ocr", ["1", "2"]),
-            ("economics_aqa", ["1"]),
-            ("economics_ocr", ["1"]),
-            ("economics", ["1"]),
+            ("economics_aqa", ["1", "2", "3"]),
+            ("economics_ocr", ["1", "2", "3"]),
+            ("economics", ["1", "2", "3"]),
             ("computer_science", ["1", "2", "bank-4.2", "bank-4.10", "bank-4.12"]),
         ]
         for (subject, papers) in restricted {
@@ -44,14 +44,6 @@ final class CoordinatorTests: XCTestCase {
             app.aiProvider = .apple
             XCTAssertNotEqual(app.generationBlocker, restriction)
         }
-        let eligibleBoard = try XCTUnwrap(
-            ExamCatalog.readyBoards.first { $0.backendSubject == "economics_aqa" }
-        )
-        app.selectBoard(eligibleBoard)
-        app.aiProvider = .appleIntelligence
-        app.selectPaperID("2")
-        XCTAssertEqual(app.selectedPaperID, "2")
-        XCTAssertNotEqual(app.generationBlocker, restriction)
     }
 
     @MainActor
