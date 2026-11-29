@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from Backend.Core.assessment_objectives import objective_policy_for
@@ -14,6 +14,7 @@ from Backend.Core.exam_blueprints import (
     GeneratedQuestion,
     GeneratedSection,
 )
+from Backend.Core.level_of_response import registered_level_policies
 
 
 # Remove generator artefacts and add indicative marking guidance.
@@ -22,8 +23,10 @@ def enrich_paper(
     topics: Iterable[Any],
     *,
     subject: str,
+    printed_level_policies: Mapping[str, str] | None = None,
 ) -> GeneratedPaper:
     topic_by_id = {topic.id: topic for topic in topics}
+    printed_level_policies = printed_level_policies or {}
     compact_ocr_programming = (
         subject == "computer science" and paper.paper_code == "H446/02"
     )
@@ -45,6 +48,7 @@ def enrich_paper(
                     subject,
                     compact=compact_ocr_programming,
                     level_policy_id=policy_id,
+                    printed_level_policy=printed_level_policies.get(question.rule_id),
                 )
                 for question in option.questions
             ]
@@ -74,7 +78,13 @@ def _enrich_question(
     *,
     compact: bool = False,
     level_policy_id: str = "aqa-standard-4-level",
+    printed_level_policy: str | None = None,
 ) -> GeneratedQuestion:
+    registered_guidance = (
+        _registered_level_guidance(question, printed_level_policy)
+        if printed_level_policy is not None
+        else None
+    )
     if question.kind == "multiple_choice":
         return question.model_copy(update={"prompt": _clean_text(question.prompt)})
 
@@ -101,7 +111,8 @@ def _enrich_question(
         **alternative_permission("equivalent-assessed-route"),
         "common_errors": ["repeating an undeveloped point for double credit"],
         "level_policy_id": (
-            question.authoring_context.get("level_policy_id", level_policy_id)
+            printed_level_policy
+            or question.authoring_context.get("level_policy_id", level_policy_id)
             if _uses_levels(question)
             else None
         ),
@@ -130,7 +141,9 @@ def _enrich_question(
         )
     if question.authoring_context.get("item_specific_mark_scheme") is not True:
         scheme.extend(_objective_guidance(question, topic.title, selected, subject))
-    if (
+    if registered_guidance is not None:
+        scheme.extend(registered_guidance)
+    elif (
         _uses_levels(question)
         and subject != "computer science"
         and not any(point.casefold().startswith("level ") for point in scheme)
@@ -406,6 +419,28 @@ def _level_guidance(marks: int, subject: str) -> list[str]:
     )
     result.append("Level 0 (0): no creditworthy material.")
     return result
+
+
+def _registered_level_guidance(
+    question: GeneratedQuestion, policy_id: str
+) -> list[str]:
+    policy = registered_level_policies()[policy_id]
+    if not _uses_levels(question) or policy.maximum_mark != question.marks:
+        raise ValueError(f"level policy {policy_id} does not match {question.rule_id}")
+    if any(
+        line.casefold().startswith(("level ", "levels-based"))
+        for line in question.mark_scheme
+    ):
+        raise ValueError(f"question {question.rule_id} already has a marking rubric")
+    guidance = ["Levels-based marking"]
+    for band in reversed(policy.levels):
+        mark_range = (
+            str(band.maximum_mark)
+            if band.minimum_mark == band.maximum_mark
+            else f"{band.minimum_mark}–{band.maximum_mark}"
+        )
+        guidance.append(f"Level {band.level} ({mark_range}): {band.descriptor}")
+    return guidance
 
 
 def _application_label(subject: str) -> str:

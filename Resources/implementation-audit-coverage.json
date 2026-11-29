@@ -1534,11 +1534,8 @@
     {
       "path": "Backend/Core/mark_scheme_enrichment.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Native-layout reviewer completed all 450 lines through EOF and selectively inspected five generator callers. No new concrete reachable defect established; no complete dependency, official marking-grid equivalence or arbitrary model-content correctness claim.",
-      "source_sha256": "7dfe05ef68c9fb89aeeed8d932ae34859f1f389b36cbf85925dd74f9be201719",
-      "review_evidence": "docs/quality/reference-and-slot-boundary-review.md",
-      "review_evidence_sha256": "ff98e4bb5e3ec2be7218c3f16bc6ecef8cc83426408de1a1a202fb7228c0ec6b"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/mark_scheme_front_matter.py",
@@ -3483,6 +3480,12 @@
     },
     {
       "path": "docs/quality/aqa-adjacency-matrix-source-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/aqa-business-paper-three-analysis-2026-11-29.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
@@ -8392,11 +8395,8 @@
     {
       "path": "tests/test_level_of_response.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Recorded complete baseline plus complete independently reviewed repair delta and relevant call paths; not a fresh whole-file or whole-repository read. Targeted tests and source-only render limits remain explicit.",
-      "source_sha256": "b2792b951e4ace464fb2e9f3cc8f696e8ed1281e2c02564f0325574fc8bfbfef",
-      "review_evidence": "docs/quality/accounting-level-contract-review.md",
-      "review_evidence_sha256": "56b2f63ac1b9e58b84238ea248129e627acf3d2a74bf8c0bec249eb7c874db22"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_live_generation_matrix.py",
@@ -8425,11 +8425,8 @@
     {
       "path": "tests/test_mark_scheme_enrichment.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Native-layout reviewer completed all 159 lines through EOF and selectively inspected five generator callers. No new concrete reachable defect established; no complete dependency, official marking-grid equivalence or arbitrary model-content correctness claim.",
-      "source_sha256": "dcd8d924b8460bb2d487afdd30daacba223a90a7f7ddee67b74bd248e769cfca",
-      "review_evidence": "docs/quality/reference-and-slot-boundary-review.md",
-      "review_evidence_sha256": "ff98e4bb5e3ec2be7218c3f16bc6ecef8cc83426408de1a1a202fb7228c0ec6b"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_mark_scheme_front_matter.py",

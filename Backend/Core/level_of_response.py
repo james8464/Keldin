@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from Backend.Core.json_io import read_json
+from Backend.Core.paths import REPO_ROOT
 from Backend.Core.response_simulation import CandidateResponse
 
 
@@ -180,6 +182,13 @@ def load_level_policies(path: Path) -> dict[str, BoardLevelPolicy]:
     if len(result) != len(policies):
         raise ValueError("level-of-response policy identifiers must be unique")
     return result
+
+
+@lru_cache(maxsize=1)
+def registered_level_policies() -> dict[str, BoardLevelPolicy]:
+    return load_level_policies(
+        REPO_ROOT / "Resources" / "level-of-response-policies.json"
+    )
 
 
 def scale_level_policy(

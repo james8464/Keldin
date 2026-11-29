@@ -7,7 +7,6 @@ import json
 import math
 import re
 from collections import Counter
-from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -38,12 +37,13 @@ from Backend.Core.json_io import read_json
 from Backend.Core.level_of_response import (
     BoardLevelPolicy,
     LevelOfResponseEngine,
-    load_level_policies,
     scale_level_policy,
+)
+from Backend.Core.level_of_response import (
+    registered_level_policies as _level_policies,
 )
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 from Backend.Core.open_credit import printed_credit_points
-from Backend.Core.paths import REPO_ROOT
 from Backend.Core.reference_demand import (
     assessment_objectives_for_item,
     audit_form_demand,
@@ -1406,13 +1406,6 @@ def _assessment_contract(raw: dict[str, Any]) -> dict[str, Any]:
         "accounting_marking_policy",
     )
     return {field: context[field] for field in fields if field in context}
-
-
-@lru_cache(maxsize=1)
-def _level_policies() -> dict[str, Any]:
-    return load_level_policies(
-        REPO_ROOT / "Resources" / "level-of-response-policies.json"
-    )
 
 
 def _validate_response_bands(item: dict[str, Any]) -> dict[str, Any] | None:
