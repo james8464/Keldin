@@ -36,15 +36,29 @@ _OPTION_SOURCE_CUE = re.compile(
 )
 
 
-def owns_shared_source(question: dict[str, Any]) -> bool:
-    return bool(
-        _OWNED_SOURCE_KEYS.intersection(question.get("authoring_context") or {})
+def _uses_option_chart(question: dict[str, Any], option: dict[str, Any]) -> bool:
+    labels, values = option.get("chart_labels"), option.get("chart_values")
+    return (
+        question.get("source_dependency") == "figure"
+        and isinstance(labels, list)
+        and isinstance(values, list)
+        and len(labels) == len(values) > 0
     )
+
+
+def owns_shared_source(
+    question: dict[str, Any], *, option: dict[str, Any] | None = None
+) -> bool:
+    owned = _OWNED_SOURCE_KEYS.intersection(question.get("authoring_context") or {})
+    # Operands derived from a printed option chart are not a separate source.
+    if owned == {"calculation_variables"} and option is not None:
+        return not _uses_option_chart(question, option)
+    return bool(owned)
 
 
 # Specific material cues refer to extracts; topic nouns alone do not.
 def uses_shared_option_source(question: dict[str, Any], option: dict[str, Any]) -> bool:
-    if question.get("source_references"):
+    if question.get("source_references") or _uses_option_chart(question, option):
         return True
     prompt = str(question.get("prompt", ""))
     if _OPTION_SOURCE_CUE.search(prompt):
@@ -67,6 +81,6 @@ def shared_source_requires_context(
     evidence = contract.get("evidence", []) if isinstance(contract, dict) else []
     return bool(
         evidence
-        or owns_shared_source(question)
+        or owns_shared_source(question, option=option)
         or uses_shared_option_source(question, option)
     )

@@ -22,8 +22,15 @@ from aqabizgen.render_pdf import (
 from aqabizgen.syllabus import load_syllabus
 from pypdf import PdfReader
 
-from Backend.Core.ai_assessment import GenerationPolicy, _candidate_question, _Task
+from Backend.Core.ai_assessment import (
+    GenerationPolicy,
+    _candidate_question,
+    _difficulty_candidate,
+    _Task,
+    _tasks,
+)
 from Backend.Core.assessment_package import _extract_items
+from Backend.Core.candidate_identity import candidate_review_content
 from Backend.Core.exam_blueprints import (
     resolve_question_rules,
     validate_generated_paper,
@@ -34,6 +41,21 @@ from Backend.Core.subjects.selected_response import solve_selected_response
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
+
+
+def test_fixed_business_calculation_reviewer_receives_its_printed_chart():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    assert task.question.number == "01.1"
+    assert task.question.source_dependency == "figure"
+    review_content = candidate_review_content(
+        _difficulty_candidate(task, task.question)
+    )
+    source = review_content["parent_source"]
+    assert source["chart_title"] == task.option.chart_title
+    assert source["chart_labels"] == task.option.chart_labels
+    assert source["chart_values"] == task.option.chart_values
+    assert f"{task.option.id}:chart" in {row["id"] for row in source["evidence"]}
 
 
 def _marks(paper_id: str) -> list[int]:

@@ -564,7 +564,9 @@ def task_source(
     # These adapters publish question-owned source contracts instead of the
     # generic option extracts. Authoring metadata (word budgets, AO labels)
     # must not hide a case that the question actually asks the candidate to use.
-    owns_source = owns_shared_source(task.question.model_dump(mode="json"))
+    question = task.question.model_dump(mode="json")
+    option = task.option.model_dump(mode="json", exclude={"questions"})
+    owns_source = owns_shared_source(question, option=option)
     source_title = task.option.title
     owned_case = context.get("candidate_source")
     has_owned_title = False
@@ -600,7 +602,7 @@ def task_source(
         ]
     )
     known = {record.id: record for record in evidence}
-    uses_option_source = not owns_source and question_uses_option_source(task)
+    uses_option_source = not owns_source and uses_shared_option_source(question, option)
     if uses_option_source:
         stimulus = []
         for index, text in enumerate(task.option.stimulus, start=1):
