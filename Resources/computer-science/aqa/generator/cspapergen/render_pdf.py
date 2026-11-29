@@ -126,9 +126,13 @@ def render_question_paper(blueprint: PaperBlueprint, output_path: Path) -> None:
     marker_space = 90
     if blueprint.assessment_kind == "question-bank":
         marker_space = marker_gap - pdfmetrics.getDescent(FONT_BOLD, marker_size)
-    state = _ensure_space(pdf, state, marker_space)
-    pdf.setFont(FONT_BOLD, marker_size)
-    pdf.drawCentredString(282, state.y - marker_gap, "END OF QUESTIONS")
+    marker_on_answer_sheet = (
+        _is_written_topic_bank(blueprint) and state.y - marker_space < BOTTOM
+    )
+    if not marker_on_answer_sheet:
+        state = _ensure_space(pdf, state, marker_space)
+        pdf.setFont(FONT_BOLD, marker_size)
+        pdf.drawCentredString(282, state.y - marker_gap, "END OF QUESTIONS")
     extra_pages = EXTRA_ANSWER_PAGES if blueprint.delivery_mode == "written" else 0
     for index in range(extra_pages):
         _draw_extra_answer_page(
@@ -136,6 +140,7 @@ def render_question_paper(blueprint: PaperBlueprint, output_path: Path) -> None:
             state.page + 1,
             blueprint,
             legal_notice=index == extra_pages - 1,
+            end_of_questions=marker_on_answer_sheet and index == 0,
         )
         state.page += 1
     pdf.save()
@@ -909,9 +914,13 @@ def _render_question(
             draw_reference=not single_part,
             show_answer_space=show_answer_space,
         )
-    state = _ensure_space(pdf, state, 34)
+    written_bank = _is_written_topic_bank(state.blueprint)
+    if not written_bank:
+        state = _ensure_space(pdf, state, 34)
     if state.blueprint.delivery_mode != "on-screen":
-        _mark_total_box(pdf, question.total_marks, state.y)
+        # The bank total box can move up the empty rail without crossing the rules.
+        mark_box_y = max(state.y, BOTTOM + 42) if written_bank else state.y
+        _mark_total_box(pdf, question.total_marks, mark_box_y)
     state.y -= 42
     return state
 
@@ -934,8 +943,9 @@ def _render_part(
         question.style_id == "software_classification" and part.label == "1"
     )
     minimum_space = 92
+    written_bank = _is_written_topic_bank(state.blueprint)
     if (
-        state.blueprint.assessment_kind == "question-bank"
+        written_bank
         and show_answer_space
         and line_count
         and not response_is_in_stimulus
@@ -959,6 +969,12 @@ def _render_part(
         534, prompt_y + 14, f"[{part.marks} mark{'s' if part.marks != 1 else ''}]"
     )
     state.y = prompt_y - 12
+    continuation_label = None
+    if written_bank:
+        reference = f"{question.number:02d}"
+        if draw_reference:
+            reference += f".{part.label}"
+        continuation_label = f"Question {reference} continued"
     if part.options:
         for option in part.options:
             _lozenge(pdf, 124, state.y + 1)
@@ -978,13 +994,17 @@ def _render_part(
         )
         state.y -= 12
     elif part.answer_unit:
-        state = _answer_lines_paginated(pdf, state, line_count)
+        state = _answer_lines_paginated(
+            pdf, state, line_count, continuation_label=continuation_label
+        )
         pdf.setFont(FONT, 10)
         pdf.drawString(338, state.y + LINE_GAP, "Answer")
         pdf.line(382, state.y + LINE_GAP - 2, 455, state.y + LINE_GAP - 2)
         pdf.drawString(460, state.y + LINE_GAP, part.answer_unit)
     else:
-        state = _answer_lines_paginated(pdf, state, line_count)
+        state = _answer_lines_paginated(
+            pdf, state, line_count, continuation_label=continuation_label
+        )
     state.y -= 6 if not show_answer_space else 14
     return state
 
@@ -1487,14 +1507,32 @@ def _answer_line_count(part: QuestionPart) -> int:
     return max(part.answer_lines, 42)
 
 
+def _is_written_topic_bank(blueprint: PaperBlueprint) -> bool:
+    return (
+        blueprint.assessment_kind == "question-bank"
+        and blueprint.delivery_mode == "written"
+    )
+
+
 def _answer_lines_paginated(
-    pdf: canvas.Canvas, state: _QuestionRenderState, count: int
+    pdf: canvas.Canvas,
+    state: _QuestionRenderState,
+    count: int,
+    *,
+    continuation_label: str | None = None,
 ) -> _QuestionRenderState:
     remaining = count
     while remaining:
         available = int((state.y - (BOTTOM + ANSWER_RULE_FOOTER_RESERVE)) // LINE_GAP)
+        if continuation_label:
+            # The first rule is at state.y, not one full gap below it.
+            available += 1
         if available <= 0:
             state = _new_question_page(pdf, state)
+            if continuation_label:
+                pdf.setFont(FONT_BOLD, 10)
+                pdf.drawString(118, state.y, continuation_label)
+                state.y -= 24
             continue
         lines = min(remaining, available)
         draw_solid_answer_rules(
@@ -1505,8 +1543,6 @@ def _answer_lines_paginated(
         )
         state.y -= lines * LINE_GAP
         remaining -= lines
-        if remaining:
-            state = _new_question_page(pdf, state)
     return state
 
 
@@ -1527,9 +1563,12 @@ def _draw_extra_answer_page(
     blueprint: PaperBlueprint,
     *,
     legal_notice: bool,
+    end_of_questions: bool = False,
 ) -> None:
     pdf.showPage()
-    _draw_question_page_header(pdf, page, blueprint)
+    written_bank = _is_written_topic_bank(blueprint)
+    if not written_bank:
+        _draw_question_page_header(pdf, page, blueprint)
     draw_exam_page(
         pdf,
         ExamPageProfile(
@@ -1543,9 +1582,12 @@ def _draw_extra_answer_page(
         height=AQA_A4[1],
         font=FONT,
         bold_font=FONT_BOLD,
-        page_number=0,
+        page_number=page if written_bank else 0,
         include_footer=True,
     )
+    if end_of_questions:
+        pdf.setFont(FONT_BOLD, 10)
+        pdf.drawCentredString(282, AQA_A4[1] - 54, "END OF QUESTIONS")
 
 
 def _mark_scheme_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
