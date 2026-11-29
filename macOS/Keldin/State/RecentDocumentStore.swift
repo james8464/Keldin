@@ -159,9 +159,11 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         let provider = AIProvider(backendID: configuration.provider)?.title
             ?? configuration.provider
         let seed = configuration.seed.map(String.init) ?? "Not recorded"
+        let source = configuration.dryRun
+            ? "Offline layout preview" : "\(provider) · \(configuration.model)"
         return [
             "\(configuration.boardID) · Paper \(configuration.paperID)",
-            "\(provider) · \(configuration.model) · Seed \(seed)",
+            "\(source) · Seed \(seed)",
             "App version: \(provenance.appVersion)",
             "Engineering: \(qualification.engineeringValidated ? "passed" : "pending")",
             "Visual: \(qualification.visuallyCalibrated ? "passed" : "pending")",

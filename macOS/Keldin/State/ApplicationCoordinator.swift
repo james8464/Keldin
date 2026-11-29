@@ -204,9 +204,9 @@ final class ApplicationCoordinator: ObservableObject {
         if isRunning { return "Generation is already running." }
         if benchmarkCoordinator.isRunning { return "Benchmark is running." }
         if showWelcome { return "Finish the welcome guide before creating a paper." }
-        if aiProvider == .deepSeek { return "DeepSeek is available for French NSI drafts only. Choose another provider for UK papers." }
         if !selectedBoard.isReady { return "\(selectedBoard.subjectTitle) \(selectedBoard.title) is coming soon." }
         if dryRun { return nil }
+        if aiProvider == .deepSeek { return "DeepSeek is available for French NSI drafts only. Choose another provider for UK papers." }
         if !selectedBoard.usesAI { return nil }
         if !selectedBoard.supports(aiProvider) {
             return "\(aiProvider.title) is not supported by this generator."
@@ -1217,6 +1217,10 @@ final class ApplicationCoordinator: ObservableObject {
             paperID: selectedPaper.id
         )
         let readiness = selectedPaper.readiness
+        // The compatibility provider is only a CLI argument in preview mode.
+        // The backend renders built-in examples without constructing a client.
+        let backendProvider: AIProvider = dryRun ? .ollama : aiProvider
+        let backendModel = dryRun ? "" : activeModelName
         let record = GenerationJobRecord(
             configuration: GenerationConfiguration(
                 boardID: selectedBoard.id,
@@ -1230,10 +1234,11 @@ final class ApplicationCoordinator: ObservableObject {
                 appVersion: Bundle.main.object(
                     forInfoDictionaryKey: "CFBundleShortVersionString"
                 ) as? String ?? "development",
-                provider: aiProvider.backendID,
-                model: activeModelName,
-                localReviewWorkers: aiProvider == .ollama ? (settingsStore.parallelLocalReviews ? 2 : 1) : nil,
-                localGenerationWorkers: configuredLocalGenerationWorkers
+                provider: dryRun ? "application-owned" : aiProvider.backendID,
+                model: backendModel,
+                localReviewWorkers: !dryRun && aiProvider == .ollama
+                    ? (settingsStore.parallelLocalReviews ? 2 : 1) : nil,
+                localGenerationWorkers: dryRun ? nil : configuredLocalGenerationWorkers
             ),
             state: .pending,
             artifacts: [],
@@ -1255,22 +1260,22 @@ final class ApplicationCoordinator: ObservableObject {
             "--output",
             processOutputFolder.path,
             "--provider",
-            aiProvider.backendID,
+            backendProvider.backendID,
             "--model",
-            activeModelName,
+            backendModel,
             "--ollama-url",
             ollamaURL,
             "--seed",
             String(generationSeed),
         ]
 
-        let effectiveProvider = selectedBoard.usesAI ? aiProvider : .ollama
-        let backendEnvironment = BackendEnvironment.make(
+        let effectiveProvider = selectedBoard.usesAI ? backendProvider : .ollama
+        var backendEnvironment = BackendEnvironment.make(
             provider: effectiveProvider,
             distributionMode: distributionMode,
             parallelLocalReviews: settingsStore.parallelLocalReviews,
             parallelMLXGeneration: settingsStore.parallelMLXGeneration,
-            hostedAPIKey: ukHostedAPIKey(for: effectiveProvider),
+            hostedAPIKey: dryRun ? "" : ukHostedAPIKey(for: effectiveProvider),
             runMetadata: [
                 "KELDIN_GENERATED_ON": Self.generationDateFormatter.string(from: Date()),
                 "KELDIN_JOB_ID": UUID().uuidString,
@@ -1285,6 +1290,10 @@ final class ApplicationCoordinator: ObservableObject {
 
         if dryRun {
             arguments.append("--dry-run")
+            // Mask supported provider credentials inherited from a development shell.
+            for key in ["KELDIN_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY"] {
+                backendEnvironment[key] = ""
+            }
         }
 
         let session = beginRunSession(
@@ -1293,7 +1302,7 @@ final class ApplicationCoordinator: ObservableObject {
                 subject: "\(selectedBoard.subjectTitle) \(selectedBoard.shortTitle)", paper: selectedPaper.title,
                 workingFolder: processOutputFolder
             ),
-            model: activeModelName
+            model: backendModel
         )
         do {
             try generationCoordinator.begin(record)

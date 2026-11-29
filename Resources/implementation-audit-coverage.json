@@ -3470,6 +3470,12 @@
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
     },
     {
+      "path": "docs/quality/apple-solver-nonempty-answer-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
       "path": "docs/quality/aqa-accounting-component-scope-review-2026-10-28.md",
       "classification": "historical-evidence",
       "status": "excluded",
@@ -5414,10 +5420,10 @@
       "path": "macOS/AppleIntelligenceHelper/Sources/KeldinAppleIntelligence/Schema.swift",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Root read complete current source through EOF; bounded dependencies and qualification limits are documented.",
-      "source_sha256": "b498b82ad45da3d76a9fa4ff764f95b710d89f6dcc7d1008a457bf2a1642fefc",
-      "review_evidence": "docs/quality/model-download-and-packaging-input-review-2026-11-02.md",
-      "review_evidence_sha256": "9f13e6fbd83877c17dbad7659d266ce11619458437938f95242ecd585565908e"
+      "reason": "Recorded whole-file baseline plus independently reviewed nonempty-solver decoder delta; complete live-paper qualification remains separate.",
+      "source_sha256": "1b887e5ebc51a05c70bb00193d179aa1b188106d60101794bde27afd78466e2d",
+      "review_evidence": "docs/quality/apple-solver-nonempty-answer-review.md",
+      "review_evidence_sha256": "8b574f75e26a6216983888e7fb3322f010e9a308770c756c7e978b711ec460c0"
     },
     {
       "path": "macOS/AppleIntelligenceHelper/Tests/KeldinAppleIntelligenceTests/ProtocolTests.swift",

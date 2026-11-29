@@ -413,6 +413,7 @@ def _write_package_manifest(
     repository_commit = _repository_commit()
     gate_results = dict(paper.gates)
     qualification = paper.qualification
+    uses_model = capability.uses_ai and not args.dry_run
     manifest = {
         "schema_version": 2,
         "created_at": datetime.now(UTC).isoformat(),
@@ -443,8 +444,8 @@ def _write_package_manifest(
             "paper": args.paper,
             "seed": args.seed,
             "preview_mode": bool(args.dry_run),
-            "provider": args.provider if capability.uses_ai else None,
-            "model": args.model if capability.uses_ai else None,
+            "provider": args.provider if uses_model else None,
+            "model": args.model if uses_model else None,
         },
         "evidence": {
             "gates": gate_results,

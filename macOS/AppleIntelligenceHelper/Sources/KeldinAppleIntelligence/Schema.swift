@@ -8,19 +8,36 @@ import Foundation
     required + properties.filter { !required.contains($0) }.sorted()
   }
 
-  // This decoder projection delegates only maxLength. The full original schema
-  // remains in the prompt and must still pass the backend's admission validator.
-  func projectPostvalidatedSchema(_ value: JSONValue, depth: Int = 0) throws -> JSONValue {
+  // String lengths that have no native guide stay in the original prompt and
+  // the backend's validator; only the decoder's copy drops them.
+  func projectPostvalidatedSchema(
+    _ value: JSONValue, depth: Int = 0, nonemptyRootAnswer: Bool = false
+  ) throws -> JSONValue {
     guard depth <= 16, var schema = value.object else { throw HelperFailure.unsupportedSchema }
-    if schema["type"] == .string("string"), let bound = schema["maxLength"] {
-      guard let length = bound.integer, (0...131_072).contains(length) else {
-        throw HelperFailure.unsupportedSchema
+    if schema["type"] == .string("string") {
+      if let minimum = schema["minLength"] {
+        guard nonemptyRootAnswer, minimum.integer == 1,
+          (schema["maxLength"]?.integer ?? 131_072) >= 1
+        else { throw HelperFailure.unsupportedSchema }
+        schema.removeValue(forKey: "minLength")
       }
-      schema.removeValue(forKey: "maxLength")
+      if let bound = schema["maxLength"] {
+        guard let length = bound.integer, (0...131_072).contains(length) else {
+          throw HelperFailure.unsupportedSchema
+        }
+        schema.removeValue(forKey: "maxLength")
+      }
     }
     if let properties = schema["properties"]?.object {
       schema["properties"] = .object(
-        try properties.mapValues { try projectPostvalidatedSchema($0, depth: depth + 1) })
+        Dictionary(
+          uniqueKeysWithValues: try properties.map { key, child in
+            (
+              key,
+              try projectPostvalidatedSchema(
+                child, depth: depth + 1, nonemptyRootAnswer: depth == 0 && key == "answer")
+            )
+          }))
     }
     if let items = schema["items"] {
       schema["items"] = try projectPostvalidatedSchema(items, depth: depth + 1)

@@ -742,6 +742,8 @@ final class RunIsolationTests: XCTestCase {
         for enabled in [false, true] {
             let backend = ControlledRunBackend()
             let defaults = isolatedDefaults()
+            let preparedModel = "fixture/parallel-model"
+            defaults.set([preparedModel], forKey: AppStorageKey.preparedMLXModels)
             let application = application(backend: backend, defaults: defaults)
             XCTAssertFalse(application.settingsStore.parallelMLXGeneration)
             application.setParallelLocalReviews(true)
@@ -750,9 +752,13 @@ final class RunIsolationTests: XCTestCase {
             let restored = self.application(backend: ControlledRunBackend(), defaults: defaults)
             XCTAssertEqual(restored.settingsStore.parallelMLXGeneration, enabled)
             application.aiProvider = .apple
-            application.setDryRun(true)
+            application.appleModel = preparedModel
+            application.setDryRun(false)
+            XCTAssertTrue(application.canGenerate)
             application.generate()
             let request = try XCTUnwrap(backend.requests.first)
+            XCTAssertEqual(request.arguments.first, "generate")
+            XCTAssertFalse(request.arguments.contains("--dry-run"))
             XCTAssertEqual(request.environment["KELDIN_PARALLEL_MLX_GENERATION"], enabled ? "1" : "0")
             XCTAssertEqual(request.environment["KELDIN_PARALLEL_LOCAL_REVIEWS"], "1")
             let provenance = try XCTUnwrap(application.generationCoordinator.activeJob?.provenance)
@@ -774,9 +780,12 @@ final class RunIsolationTests: XCTestCase {
         XCTAssertFalse(application.settingsStore.parallelLocalReviews)
         application.setParallelLocalReviews(true)
         XCTAssertTrue(defaults.bool(forKey: AppStorageKey.parallelLocalReviews))
-        application.setDryRun(true)
+        application.ollamaState = OllamaState(installed: true, running: true, message: "Fixture")
+        application.setDryRun(false)
+        XCTAssertTrue(application.canGenerate)
         application.generate()
         let request = try XCTUnwrap(backend.requests.first)
+        XCTAssertFalse(request.arguments.contains("--dry-run"))
         XCTAssertEqual(request.environment["KELDIN_PARALLEL_LOCAL_REVIEWS"], "1")
         XCTAssertEqual(application.generationCoordinator.activeJob?.provenance.localReviewWorkers, 2)
         XCTAssertEqual(application.generationCoordinator.activeJob?.provenance.localGenerationWorkers, 2)

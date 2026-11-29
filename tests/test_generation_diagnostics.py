@@ -6,7 +6,11 @@ from argparse import Namespace
 
 import pytest
 
-from Backend.Core.generation import _validate_request, handle_generate
+from Backend.Core.generation import (
+    _validate_request,
+    _write_package_manifest,
+    handle_generate,
+)
 from Backend.Core.generation_diagnostics import ProviderServiceUnavailable
 from Backend.Core.generator_registry import generator_capability
 from Backend.Core.independent_solver import (
@@ -30,6 +34,34 @@ RESTRICTED_APPLE_PAPERS = (
     ("economics_ocr", "1"),
     ("economics", "1"),
 )
+
+
+@pytest.mark.parametrize("preview", [True, False])
+def test_package_manifest_names_a_provider_only_for_live_output(tmp_path, preview):
+    capability = generator_capability("business_aqa")
+    request = Namespace(
+        subject="business_aqa",
+        paper="3",
+        provider="ollama",
+        model="fixture",
+        seed=270135,
+        dry_run=preview,
+    )
+    manifest = _write_package_manifest(
+        args=request,
+        capability=capability,
+        paper=capability.paper_for("3"),
+        staging_dir=tmp_path,
+        paths={},
+        pdf_validation={},
+        assessment_validation={},
+        novelty_validation={},
+    )
+    recorded = json.loads(manifest.read_text())["request"]
+    assert recorded["preview_mode"] is preview
+    assert (recorded["provider"], recorded["model"]) == (
+        (None, None) if preview else ("ollama", "fixture")
+    )
 
 
 @pytest.mark.parametrize(("subject", "paper"), RESTRICTED_APPLE_PAPERS)

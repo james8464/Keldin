@@ -833,7 +833,7 @@ def test_known_uk_operations_use_existing_guided_schema_gate(operation):
             ),
             "guided_with_postvalidation",
         ),
-        (OutputContract("solver"), "structured_text"),
+        (OutputContract("solver"), "guided_with_postvalidation"),
         (OutputContract("authoring", identifiers=("1/1/1",)), "structured_text"),
         (
             OutputContract(
@@ -1103,6 +1103,9 @@ def test_guided_overlong_string_still_refuses_original_schema_without_retry(
     [
         {"pattern": "^ok$"},
         {"minLength": 1},
+        {"minLength": 2},
+        {"minLength": True},
+        {"minLength": 1, "maxLength": 0},
         {"const": "ok"},
         {"anyOf": [{"type": "string"}]},
     ],
@@ -1114,9 +1117,52 @@ def test_unprojected_constraints_do_not_silently_enter_guided_mode(extra):
         "required": ["answer"],
         "properties": {"answer": {"type": "string", **extra}},
     }
-    assert service.solver_schema_mode("solver", schema) == "structured_text"
+    solver_mode = (
+        "guided_with_postvalidation"
+        if type(extra.get("minLength")) is int and extra == {"minLength": 1}
+        else "structured_text"
+    )
+    assert service.solver_schema_mode("solver", schema) == solver_mode
     assert service.solver_schema_mode("aqa_cs", schema) == "structured_text"
     assert service.solver_schema_mode("review", schema) == "structured_text"
+
+
+@pytest.mark.parametrize("answer", ["", "A valid nonempty answer."])
+def test_guided_solver_keeps_original_nonempty_answer_gate(monkeypatch, answer):
+    request = make_request("Solve the owned question.", OutputContract("solver"))
+    assert request.schema["properties"]["answer"]["minLength"] == 1
+    calls = []
+
+    def guided(payload):
+        calls.append(payload)
+        assert payload["schema_mode"] == "guided_with_postvalidation"
+        assert payload["schema"] == request.schema
+        assert payload["prompt"] == service.complete_prompt(
+            request.prompt, request.schema
+        )
+        return {
+            **reply(payload),
+            "generation_mode": "guided_with_postvalidation",
+            "output": {
+                field: answer if field == "answer" else []
+                for field in request.schema["required"]
+            },
+        }
+
+    monkeypatch.setattr(service, "roundtrip", guided)
+    client = HostedLLMClient(provider=service.PROVIDER, model=service.MODEL, api_key="")
+    if answer:
+        assert client.generate_request(request)["answer"] == answer
+    else:
+        with pytest.raises(GenerationEvidenceError) as caught:
+            client.generate_request(request)
+        assert caught.value.details["failure"] == "schema_mismatch"
+        assert caught.value.details["schema_path"] == [
+            "properties",
+            "answer",
+            "minLength",
+        ]
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(
