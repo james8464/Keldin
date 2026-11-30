@@ -55,7 +55,11 @@ def _question(number, topic, style, title, stem, parts, code=None, *, task_note=
 
 def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Question]:
     if topic == "4.2":
-        nodes = sorted(rng.sample(range(10, 90), 7))
+        nodes = rng.sample(range(10, 90), 7)
+        # This is a binary tree, not a search tree. Sorting node labels must
+        # not recover the traversal without reading the parent/child links.
+        if nodes == sorted(nodes) or nodes == sorted(nodes, reverse=True):
+            nodes = nodes[1:] + nodes[:1]
         a, b, c = nodes[1], nodes[3], nodes[5]
         queued_items = rng.choice(
             ["print jobs", "delivery requests", "maintenance requests"]
@@ -143,10 +147,11 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         2,
                         2,
-                        "State the in-order traversal of the supplied tree.",
+                        "State the in-order traversal of the supplied tree. "
+                        "Give the first four visits, then the remaining three.",
                         [
-                            "Visit the left subtree, then its parent, then the right subtree.",
-                            f"The order is {', '.join(map(str, nodes))}.",
+                            f"One mark for positions 1 to 4 in order: {', '.join(map(str, nodes[:4]))}.",
+                            f"One mark for positions 5 to 7 in order: {', '.join(map(str, nodes[4:]))}.",
                         ],
                         "analyse",
                         "AO2",

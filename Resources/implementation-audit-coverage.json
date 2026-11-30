@@ -2497,11 +2497,8 @@
     {
       "path": "Resources/computer-science/ocr/generator/ocrcsgen/generator.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file internal task, credit and finite-selection review; this does not establish curriculum breadth or live-paper quality.",
-      "source_sha256": "d0d1ad4d464546c32f83f94637b91cea185d067d9ce3a3b0fa9f532e1b180d5c",
-      "review_evidence": "docs/quality/paper-conformance-file-review-2026-11-02.md",
-      "review_evidence_sha256": "5501a7e1c162767e464cdef4cffd7706adadb060b3a7188eb28fa36ea13cf0e3"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/ocr/generator/ocrcsgen/render_pdf.py",

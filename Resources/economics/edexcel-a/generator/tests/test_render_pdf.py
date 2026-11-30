@@ -52,6 +52,26 @@ def test_render_question_paper_writes_pdf(tmp_path):
     assert output.read_bytes().startswith(b"%PDF")
 
 
+def test_ppf_prints_figure_label_above_the_named_point(tmp_path):
+    import pymupdf
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    config = load_builtin_paper_config("paper_2")
+    blueprint = build_paper_blueprint(config, syllabus, seed=123)
+    question = next(q for q in blueprint.questions if q.number == "4")
+    assert question.stimulus_kind == "production_possibility_frontier"
+    assert question.source_reference == "Figure 1"
+    output = tmp_path / "paper.pdf"
+    render_question_paper(blueprint, output)
+    with pymupdf.open(output) as pdf:
+        figure_page = next(
+            page for page in pdf if page.search_for("interprets point A in Figure 1")
+        )
+        assert question.source_reference in figure_page.get_text().splitlines()
+        caption, stem_reference = figure_page.search_for(question.source_reference)
+        assert caption.y1 < stem_reference.y0
+
+
 def test_concentration_table_prints_the_reference_used_by_the_question(tmp_path):
     import pymupdf
 

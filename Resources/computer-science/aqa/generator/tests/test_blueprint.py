@@ -456,6 +456,39 @@ def test_queue_reversal_keeps_the_printed_in_place_operation() -> None:
         _validate_ai_question(question, contradictory)
 
 
+@pytest.mark.parametrize("seed", [42, 123, 270208])
+def test_tree_traversal_credit_requires_reading_the_printed_links(seed: int) -> None:
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=seed)
+    question = next(q for q in bank.questions if q.style_id == "data_structures_tree")
+    assert question.stimulus is not None
+    code = question.stimulus.code
+    root = int(re.search(r"Root: (\d+)", code).group(1))
+    children = {
+        int(parent): (int(left), int(right))
+        for parent, left, right in re.findall(
+            r"Node (\d+): left=(\d+), right=(\d+)", code
+        )
+    }
+
+    def visit(node):
+        if node not in children:
+            return [node]
+        left, right = children[node]
+        return [*visit(left), node, *visit(right)]
+
+    order = visit(root)
+    assert order != sorted(order)
+    part = question.parts[1]
+    assert part.assessment_objectives == {"AO2": 2}
+    assert part.marking.closed_answers == {
+        f"visit-{index}": [str(node)] for index, node in enumerate(order, 1)
+    }
+    assert part.marking.points == [
+        f"One mark for positions 1 to 4 in order: {', '.join(map(str, order[:4]))}.",
+        f"One mark for positions 5 to 7 in order: {', '.join(map(str, order[4:]))}.",
+    ]
+
+
 def test_aqa_paper_one_enables_bounded_staged_evidence() -> None:
     from cspapergen.cli import ADAPTER
 
