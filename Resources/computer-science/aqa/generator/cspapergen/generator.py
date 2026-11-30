@@ -129,8 +129,8 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
         ),
         (
             (
-                "Accept greater colour accuracy, more representable colours or reduced colour banding together with the increased bits-per-pixel storage cost.",
-                "Credit one correct effect if only image quality or only file size is developed; the two marking points are independent.",
+                "Award one mark for each explained effect: a wider range of representable colours and a larger uncompressed file size.",
+                "Accept improved colour accuracy or reduced banding if linked to more representable colours.",
             ),
             (
                 "Do not credit increased spatial resolution, pixel count or image dimensions because those properties are held constant.",
@@ -1372,9 +1372,11 @@ def _align_paper1_structure(
             _paper1_part(
                 "2",
                 1,
-                "Evaluate this timing claim: one trial found X faster, so X will always be faster on this input size. State one limitation of the evidence.",
+                "One trial found X faster than Y. A student claims that X will always be faster at this input size. "
+                "State one limitation of the evidence for this claim. You may refer to the trial or the stated time complexities.",
                 [
-                    "One trial does not distinguish an algorithm effect from caching, background processes or timer variation; repeated comparable trials are needed;"
+                    "Award one mark for either explanation: a single trial may be affected by caching, background processes or timer variation, so repeated comparable trials are needed. "
+                    "Alternatively, Big O describes growth as input size increases and omits constant factors and lower-order terms, so it does not rule out Y being faster at this input size;"
                 ],
                 3,
                 "AO3",

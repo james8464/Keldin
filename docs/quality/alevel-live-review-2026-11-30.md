@@ -1,0 +1,54 @@
+# A-level generation: findings from the 30 November live test
+
+At revision `70a32f30` none of the 21 advertised A-level entries completed live
+generation at seed 123 with `opencode-go/deepseek-v4.1-flash`. The count
+includes three Computer Science topic banks. Five entries exceeded the
+four-minute limit on an individual provider call. The other 16 stopped at a
+content, originality or difficulty check. These are outcomes for this run,
+not estimates of the model's success rate.
+
+The test used the repository's family entry points, selected model, authoring
+and review checks. An external OpenCode Go client delivered the prompts through
+the existing subscription. This exercises generation, not the installed app's
+provider settings or structured-output transport. No failed job was counted as a
+paper and no preview was substituted.
+
+## What needed a source fix
+
+| Paper | What the candidate or marker saw | Correction |
+| --- | --- | --- |
+| AQA Business 2 | Two marks for the same percentage-change working. | Separate the general formula, substitution of the case figures and rounded result. |
+| OCR Economics 2 | A one-mark calculation gave no mark to the correct percentage without working. | Award the correct answer its mark. On a two-mark calculation, preserve partial method credit. Name the printed figure in the method. |
+| AQA Economics 1 and 2 | Four-mark explanations could reward a definition and quotation without the causal reasoning asked for. | Credit two causal steps and two applications of Extract A. The printed scheme identifies the individual marks. |
+| Edexcel Economics A 1 and 2 | A table and a diagram appeared beside multiple-choice questions that could be answered without using them, despite their application marks. | Ask for the two-firm share from the actual table and for an interpretation of the labelled point on the printed frontier. |
+| AQA Computer Science 1 and 2 | The timing scheme omitted a valid limitation of Big O; a separate question asked for one effect of increasing colour depth but marked two. | Accept either defensible timing limitation; explicitly ask for and mark two distinct effects. |
+
+These changes are in the paper generators, not exceptions for one model or
+one answer string. Seeded tests compare the printed data, rubric and answer.
+For the data-response change, a separate sweep checked 324 four-mark items
+across all 14 topic profiles. Neither the other AQA Economics question types
+nor its Paper 3 blueprint changed in the comparison.
+
+## What needed a review fix
+
+The Accounting reviewer sometimes returned a comment explaining why an item
+*met* its target in the list reserved for defects. When two previously rejected
+items were submitted afresh at the same seed on unchanged source, both passed.
+This is evidence of variable reviewer behaviour, not proof that either question
+is calibrated.
+
+The review now has separate fields for an optional explanation and blocking
+findings. A receipt can retain a short excerpt of the explanation. It never
+truncates a finding or uses commentary to override a veto, a missing check or
+a failed demand check. Existing receipts without commentary still undergo the
+same validation. Tests distinguish all of those cases.
+
+## Acceptance boundary
+
+All 21 source-based **previews** rendered with base seed 123 after the fixes.
+The corrected AQA Business 2 and OCR Economics 2 calculations at seed 123 also
+passed individual live content and difficulty review. Neither result establishes
+that full papers pass live generation. A completed full-paper run with its
+actual question paper, mark scheme and independent verification is the relevant
+release evidence. An offline preview, a passing unit suite or a model's own
+approval does not establish exam-board equivalence or student timing.

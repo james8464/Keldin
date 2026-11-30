@@ -107,10 +107,9 @@ def render_mark_scheme(
         Spacer(1, 2 * mm),
         Paragraph(
             "Before awarding credit, identify the command word and required context, "
-            "then check that each marking point answers the precise task. Credit a "
-            "calculation only when the response shows a valid method and units where "
-            "they are required. A diagram must use appropriate axes, curves, labels "
-            "and equilibrium points; written analysis must explain the economic "
+            "then check that each marking point answers the precise task. Check for a "
+            "valid method and units where required by the item. A diagram must use "
+            "appropriate axes, curves, labels and equilibrium points; written analysis must explain the economic "
             "mechanism rather than merely naming it.",
             STYLES["body"],
         ),
@@ -344,7 +343,7 @@ def _diagrams_and_calculations_page() -> list[Flowable]:
         ),
         (
             "Calculation",
-            "Valid method, substituted figures, correct answer, units and requested accuracy.",
+            "Use the question-specific allocation for method, substitution, answer, units and accuracy.",
             "An unsupported answer where working is required or a value with the wrong sign/unit.",
         ),
         (
@@ -470,9 +469,9 @@ def _short_answer_guidance_page() -> list[Flowable]:
         _guidance_table(["Response", "Treatment"], examples, [190 * mm, 70 * mm]),
         Spacer(1, 5 * mm),
         Paragraph(
-            "For diagrams and calculations, require the relevant axes, curves, labels, "
-            "method, units and requested accuracy. Credit a coherent error-carried-forward "
-            "method where the question-specific guidance permits it.",
+            "For diagrams require the relevant axes, curves and labels. For calculations, "
+            "follow the question-specific guidance on working, units and accuracy. Credit a coherent "
+            "error-carried-forward method where the question-specific guidance permits it.",
             STYLES["small"],
         ),
     ]
@@ -1862,6 +1861,8 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
 
 def _question_guidance(question: GeneratedQuestion) -> list[str]:
     if question.kind == "calculation":
+        if question.authoring_context.get("item_specific_mark_scheme") is True:
+            return []
         return [
             "Award method credit for a valid formula and substitution.",
             "Accept a correctly rounded equivalent answer with working.",

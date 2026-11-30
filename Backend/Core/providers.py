@@ -1619,6 +1619,7 @@ def _ollama_json_schema(
                 "maximum": 180,
             },
             "issues": text_list,
+            "rationale": reasoning_step,
         }
         required = [
             "approved",
@@ -1636,6 +1637,7 @@ def _ollama_json_schema(
             "scaffolding_fit",
             "estimated_minutes",
             "issues",
+            "rationale",
         ]
     elif operation == "open_credit":
         if contract is None:

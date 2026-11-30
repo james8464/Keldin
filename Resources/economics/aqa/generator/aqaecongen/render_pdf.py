@@ -711,7 +711,11 @@ def _visible_scheme_points(question: GeneratedQuestion) -> list[str]:
                 and point.text not in COMMON_MARKING_GUIDANCE
             )
         ):
-            rows.append(point.text)
+            if question.kind == "data_response" and point.marks:
+                unit = "mark" if point.marks == 1 else "marks"
+                rows.append(f"{point.text} ({point.marks} {unit})")
+            else:
+                rows.append(point.text)
         for label, values in (
             ("Accept", point.alternatives),
             ("Allow", point.allow),

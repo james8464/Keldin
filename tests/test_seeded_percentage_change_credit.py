@@ -1,0 +1,163 @@
+from pathlib import Path
+
+import pymupdf
+import pytest
+from aqabizgen.cli import ADAPTER as BUSINESS_ADAPTER
+from aqabizgen.configs import RULES as BUSINESS_RULES
+from aqabizgen.generator import build_paper as build_business
+from aqabizgen.syllabus import load_syllabus as load_business_syllabus
+from ocregen.cli import ADAPTER as OCR_ADAPTER
+from ocregen.configs import RULES as OCR_RULES
+from ocregen.generator import build_paper as build_ocr
+from ocregen.render_pdf import render_mark_scheme
+from ocregen.syllabus import load_syllabus as load_ocr_syllabus
+
+from Backend.Core.ai_assessment import GenerationPolicy, _generate_batch, _tasks
+from Backend.Core.assessment_prompts import review_question_payload
+from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.reference_demand import profile_for
+
+BUSINESS = load_business_syllabus(
+    Path("Resources/business/aqa/generator/data/syllabus.json")
+)
+OCR = load_ocr_syllabus(Path("Resources/economics/ocr/generator/data/syllabus.json"))
+
+
+def _award_rows(question):
+    payload = review_question_payload(question)
+    return [row for row in payload["structured_mark_scheme"] if row["marks"]]
+
+
+@pytest.mark.parametrize(
+    ("seed", "section", "start", "end", "answer", "substitution_ao"),
+    [
+        (123, 0, "82.0", "89.2", "8.8%", "AO2"),
+        (15, 0, "93.0", "115.8", "24.5%", "AO2"),
+        (20, 0, "80.0", "101.8", "27.3%", "AO2"),
+        (15, 1, "103.0", "92.9", "−9.8%", "AO1"),
+    ],
+)
+def test_business_calculation_credits_distinct_formula_substitution_and_accuracy(
+    seed, section, start, end, answer, substitution_ao
+):
+    paper = build_business(BUSINESS_RULES["paper_2"], BUSINESS, seed)
+    option = paper.sections[section].options[0]
+    assert [option.chart_values[0], option.chart_values[-1]] == [
+        float(start),
+        float(end),
+    ]
+    question = option.questions[0]
+    awards = _award_rows(question)
+    assert len(awards) == 3
+    formula, substitution, accuracy = awards
+    assert (formula["marks"], substitution["marks"], accuracy["marks"]) == (1, 1, 1)
+    assert formula["assessment_objective"] == accuracy["assessment_objective"] == "AO1"
+    assert substitution["assessment_objective"] == substitution_ao
+    assert start not in formula["text"] and end not in formula["text"]
+    assert "initial index" in formula["text"] and "final index" in formula["text"]
+    assert f"({end} − {start}) ÷ {start} × 100" in substitution["text"]
+    assert accuracy["credit_type"] == "answer"
+    assert accuracy["text"] == f"Answer: {answer}."
+    assert reconcile_solution(IndependentSolver().solve(question, []), question).passed
+
+
+@pytest.mark.parametrize(
+    ("seed", "start", "end", "answer"),
+    [(123, 74.0, 93.3, "26.1%"), (15, 72.0, 74.9, "4.0%"), (20, 73.0, 71.9, "−1.5%")],
+)
+def test_ocr_one_mark_calculation_requires_the_answer_not_the_method(
+    seed, start, end, answer
+):
+    paper = build_ocr(OCR_RULES["paper_2"], OCR, seed)
+    question = paper.sections[0].options[0].questions[1]
+    series = question.authoring_context["figure"]["series"][0]["values"]
+    assert [series[0], series[-1]] == [start, end]
+    assert question.authoring_context["calculation_variables"] == {
+        "start": start,
+        "end": end,
+    }
+    (award,) = _award_rows(question)
+    assert (award["marks"], award["assessment_objective"], award["credit_type"]) == (
+        1,
+        "AO2",
+        "answer",
+    )
+    assert award["text"] == f"Correct answer: {answer}."
+    assert not award["depends_on"]
+    assert reconcile_solution(IndependentSolver().solve(question, []), question).passed
+
+
+@pytest.mark.parametrize(
+    ("paper_id", "section", "question_index", "answer"),
+    [("paper_1", 0, 2, "−1.3%"), ("paper_3", 1, 0, "−10.0%")],
+)
+def test_ocr_two_mark_calculation_keeps_one_partial_method_mark(
+    paper_id, section, question_index, answer
+):
+    paper = build_ocr(OCR_RULES[paper_id], OCR, 15)
+    question = paper.sections[section].options[0].questions[question_index]
+    method, result = _award_rows(question)
+    assert (method["marks"], result["marks"]) == (1, 1)
+    assert method["assessment_objective"] == result["assessment_objective"] == "AO2"
+    assert (method["credit_type"], result["credit_type"]) == ("point", "answer")
+    assert "%" not in method["text"]
+    assert result["text"] == f"Correct answer: {answer}."
+    assert reconcile_solution(IndependentSolver().solve(question, []), question).passed
+
+
+def test_ocr_printed_scheme_confirms_answer_only_credit(tmp_path):
+    paper = build_ocr(OCR_RULES["paper_2"], OCR, 15)
+    path = tmp_path / "mark-scheme.pdf"
+    render_mark_scheme(paper, path)
+    with pymupdf.open(path) as document:
+        pages = [" ".join(page.get_text().split()) for page in document]
+
+    item_page = next(page for page in pages if "Correct answer: 4.0%." in page)
+    assert "Award 1 mark for the correct answer, even without working." in item_page
+    assert "Do not award a mark for method alone." in item_page
+    assert "equivalent answer with working" not in item_page
+    assert "calculation only when the response shows a valid method" not in " ".join(
+        pages
+    )
+
+
+@pytest.mark.parametrize(
+    ("subject", "paper_number", "question_number"),
+    [
+        ("business_aqa", "2", "01.1"),
+        ("economics_ocr", "1", "1(c)(i)"),
+        ("economics_ocr", "2", "1(b)"),
+        ("economics_ocr", "3", "31"),
+    ],
+)
+def test_locked_calculation_passes_release_gates_before_model_review(
+    subject, paper_number, question_number
+):
+    adapter, syllabus = (
+        (BUSINESS_ADAPTER, BUSINESS)
+        if subject == "business_aqa"
+        else (OCR_ADAPTER, OCR)
+    )
+    paper = adapter.build(adapter.load_rule(paper_number), syllabus, 123)
+    tasks = _tasks(paper, {topic.id: topic for topic in syllabus.topics})
+    task = next(task for task in tasks if task.question.number == question_number)
+
+    class ReachedReview(RuntimeError):
+        pass
+
+    class OfflineClient:
+        def generate_request(self, request):
+            raise ReachedReview(request.operation)
+
+    with pytest.raises(ReachedReview, match=r"^batch_review$"):
+        _generate_batch(
+            [task],
+            client=OfflineClient(),
+            subject=adapter.subject_label,
+            seed=123,
+            policy=GenerationPolicy(
+                require_independent_solution=True, require_difficulty_review=True
+            ),
+            progress=None,
+            demand_profile=profile_for(adapter.id, paper_number),
+        )

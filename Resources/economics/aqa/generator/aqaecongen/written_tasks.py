@@ -6,10 +6,17 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class DataExplanation:
+    knowledge: tuple[str, str]
+    application: str
+
+
+@dataclass(frozen=True)
 class WrittenTaskProfile:
     focus_terms: tuple[str, ...]
     source_evidence: str
     data_mechanism: str
+    data_explanation: DataExplanation
     diagram_contract: dict[str, str]
     analysis_prompt: str
     analysis_points: tuple[str, ...]
@@ -50,6 +57,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("opportunity cost", "productivity", "production possibility frontier"),
         "Investment has raised labour productivity and made some resources more adaptable between uses.",
         "greater resource mobility reduces the opportunity cost of reallocating production",
+        DataExplanation(
+            (
+                "More mobile resources can move into another use with less downtime or retraining.",
+                "Less time or output is sacrificed during the switch, so the opportunity cost of obtaining the new output falls.",
+            ),
+            "Explain how the greater adaptability after investment lets resources transfer with less lost production during the changeover.",
+        ),
         _diagram(
             visual_kind="ppf_shift",
             curve="PPF",
@@ -78,6 +92,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("bounded rationality", "consumer information", "demand"),
         "A verified comparison tool has reduced search costs and shown that the product offers better value than buyers previously believed at the same price.",
         "lower search costs reduce information failure and can change consumer demand",
+        DataExplanation(
+            (
+                "Lower search costs make it easier for imperfectly informed buyers to compare price and quality.",
+                "If the new information raises buyers' valuation, more will buy at the same price, shifting demand to the right.",
+            ),
+            "Explain why the verified finding of better value implies higher demand here at the unchanged price; lower search costs alone do not establish the direction.",
+        ),
         _diagram(
             visual_kind="market_shift",
             curve="D",
@@ -106,6 +127,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("demand and supply", "price elasticity", "equilibrium"),
         "Consumer incomes have risen and survey evidence indicates stronger demand, while productive capacity is unchanged in the short run.",
         "stronger demand changes equilibrium price and quantity, with the size depending on supply elasticity",
+        DataExplanation(
+            (
+                "Stronger demand creates excess demand at the previous equilibrium price and puts upward pressure on price.",
+                "Producers expand output along the supply curve; less elastic supply means a smaller rise in quantity and a larger rise in price.",
+            ),
+            "Explain why unchanged short-run capacity limits firms' ability to meet higher demand by installing new capacity immediately, making a price response more likely.",
+        ),
         _diagram(
             visual_kind="market_shift",
             curve="D",
@@ -134,6 +162,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("productivity", "average cost", "profit"),
         "A new production process raises output per worker and lowers unit costs after an initial installation expense.",
         "higher productivity lowers average cost and can raise profit at a given price",
+        DataExplanation(
+            (
+                "Higher labour productivity means the same labour input produces more units, lowering labour cost per unit at a given wage.",
+                "At an unchanged selling price, lower average cost increases profit per unit and can raise total profit.",
+            ),
+            "Distinguish the initial installation expense from ongoing unit-cost savings: profit may improve only after the savings offset the outlay.",
+        ),
         _diagram(
             visual_kind="market_shift",
             curve="S",
@@ -162,6 +197,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("barriers to entry", "contestability", "market power"),
         "Entry costs have fallen after a common distribution platform opened to new firms, and several entrants plan to expand capacity.",
         "lower barriers to entry increase contestability and constrain incumbent pricing",
+        DataExplanation(
+            (
+                "Lower entry costs let more potential competitors enter profitably, strengthening the threat of entry.",
+                "Incumbents face more competition if they charge high prices, so the threat constrains incumbent pricing even before entry occurs.",
+            ),
+            "Explain how access to the common distribution platform reduces the need to build a distribution network, or how planned new capacity makes the threat of losing sales credible.",
+        ),
         _diagram(
             visual_kind="market_shift",
             curve="S",
@@ -190,6 +232,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("demand for labour", "marginal revenue product", "wage"),
         "Demand for the final service has risen and each trained worker can now produce more output per hour.",
         "higher marginal revenue product raises firms' demand for labour",
+        DataExplanation(
+            (
+                "Higher marginal output per worker or higher marginal revenue per unit raises the extra revenue earned from employing a worker.",
+                "At a given wage, more workers now add at least as much revenue as they cost, raising labour demand.",
+            ),
+            "Apply the higher output per trained worker to identify whose labour is likely to be more valuable, or explain why stronger service demand helps firms sell the extra output.",
+        ),
         _diagram(
             visual_kind="labour_market_shift",
             curve="D",
@@ -220,6 +269,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("income inequality", "redistribution", "Lorenz curve"),
         "A progressive tax and income-tested transfer have raised the disposable-income share received by the lowest-income households.",
         "progressive taxation and transfers can narrow disposable-income inequality",
+        DataExplanation(
+            (
+                "Progressive taxation takes a higher share of income from higher-income households, reducing their relative post-tax incomes.",
+                "Targeted transfers raise lower-income households' disposable incomes relative to higher-income households, narrowing the gap.",
+            ),
+            "Explain why targeting the transfer by income raises the poorest households' share of disposable income rather than raising all households' receipts equally.",
+        ),
         _diagram(
             visual_kind="lorenz_shift",
             curve="Lorenz",
@@ -248,6 +304,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("negative externality", "social cost", "market failure"),
         "Production creates an estimated external cost that is not included in firms' private costs or the market price.",
         "an unpriced external cost causes market output to exceed the socially efficient quantity",
+        DataExplanation(
+            (
+                "A cost borne by third parties puts marginal social cost above marginal private cost.",
+                "The market equates marginal benefit with private cost and produces units for which social cost exceeds benefit, so output exceeds the social optimum.",
+            ),
+            "Apply the absence of the external cost from the market price: neither firms' production decisions nor buyers' price signals reflect the full cost of the extra units.",
+        ),
         _diagram(
             visual_kind="externality",
             curve="MSC",
@@ -278,6 +341,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("real GDP per head", "living standards", "national income data"),
         "Real GDP has risen faster than population, but unpaid activity and the distribution of income are not recorded in the headline figure.",
         "real GDP per head can indicate material living standards but omits distribution and non-market activity",
+        DataExplanation(
+            (
+                "Real GDP per head adjusts for prices and population, so a rise suggests more recorded goods and services are available per person.",
+                "An average does not show who receives the gains, and recorded output can omit unpaid production.",
+            ),
+            "Infer that real GDP per head rose because real GDP grew faster than population, but not that all households are better off or that unpaid production increased.",
+        ),
         _diagram(
             visual_kind="aggregate_shift",
             curve="AD",
@@ -306,6 +376,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("aggregate demand", "multiplier", "real output"),
         "Autonomous investment has increased, and firms report spare capacity and a stable short-run aggregate supply schedule.",
         "the multiplier makes the final increase in aggregate demand larger than the initial injection",
+        DataExplanation(
+            (
+                "An increase in autonomous investment becomes income for the workers and suppliers providing the capital goods.",
+                "Recipients spend part of the additional income, generating further rounds of income and spending beyond the original injection.",
+            ),
+            "Apply the spare capacity: suppliers can expand output and pay additional income as orders arrive, rather than meeting the higher demand only by raising prices.",
+        ),
         _diagram(
             visual_kind="aggregate_shift",
             curve="AD",
@@ -334,6 +411,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("economic cycle", "unemployment", "aggregate demand"),
         "Business confidence and household consumption have fallen, while firms report spare capacity and rising cyclical unemployment.",
         "weaker aggregate demand reduces real output and raises cyclical unemployment",
+        DataExplanation(
+            (
+                "Lower spending reduces firms' sales and orders, so firms cut real output in the short run.",
+                "Lower production reduces the derived demand for labour, raising demand-deficient unemployment.",
+            ),
+            "Link the fall in household consumption to firms' spare capacity: with fewer orders, firms can leave capacity idle and cut hours or jobs rather than recruiting.",
+        ),
         _diagram(
             visual_kind="aggregate_shift",
             curve="AD",
@@ -362,6 +446,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("interest rate", "credit", "aggregate demand"),
         "The central bank has raised its policy interest rate and a high share of household spending and business investment is credit-financed.",
         "higher interest rates weaken credit-financed consumption and investment",
+        DataExplanation(
+            (
+                "A higher policy rate tends to raise household and business borrowing costs.",
+                "Higher loan repayments make some credit-financed purchases unaffordable, and higher financing costs make marginal investment projects unprofitable, so both may be postponed.",
+            ),
+            "Explain why high reliance on credit can make the effect widespread: many purchasing and investment decisions in this economy are exposed to dearer finance.",
+        ),
         _diagram(
             visual_kind="aggregate_shift",
             curve="AD",
@@ -390,6 +481,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("supply-side policy", "productive capacity", "long-run aggregate supply"),
         "Government-funded training and transport investment are expected to raise labour productivity and reduce production bottlenecks.",
         "effective supply-side investment can raise productivity and productive capacity",
+        DataExplanation(
+            (
+                "Better skills or infrastructure raise output per worker or increase the efficiency with which inputs can be used.",
+                "With more output possible from the same resources, the economy's productive capacity and potential output rise.",
+            ),
+            "Explain how the funded training can raise skills or how better transport can reduce the delays and bottlenecks that hold back production.",
+        ),
         _diagram(
             visual_kind="aggregate_shift",
             curve="LRAS",
@@ -418,6 +516,13 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         ("exchange rate", "net exports", "current account"),
         "The currency has depreciated, and export and import demand become more price responsive after existing contracts expire.",
         "a depreciation can raise net exports when demand elasticities and supply capacity permit quantities to adjust",
+        DataExplanation(
+            (
+                "Depreciation can lower the foreign-currency price of exports and raise the domestic-currency price of imports.",
+                "If export volumes rise and import volumes fall sufficiently, their value effects improve net exports despite higher import prices.",
+            ),
+            "Explain why existing contracts may delay the improvement: only after renewal can more responsive buyers change trade volumes enough to outweigh the price effect.",
+        ),
         _diagram(
             visual_kind="aggregate_shift",
             curve="AD",

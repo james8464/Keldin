@@ -382,6 +382,10 @@ DIAGRAM_RELATIONSHIPS = {
     "labour_market_diagram": [
         "Labour demand slopes down and supply slopes up through the marked equilibrium"
     ],
+    "production_possibility_frontier": [
+        "A downward-sloping frontier between Good X and Good Y with point A on the frontier.",
+        "Point A is away from both axis intercepts.",
+    ],
 }
 
 
@@ -396,7 +400,6 @@ _PRINTED_PLOT_RELATIONSHIPS = {
     "lorenz_curve": "The Lorenz curve lies beneath the dashed equality line; the gap is shaded.",
     "laffer_curve": "Tax revenue rises and then falls as the tax rate increases; the peak has a T*=50% guide.",
     "externality_diagram": "MPB, MPC, MSC and MSB curves with two marked intersections and shaded DWL.",
-    "production_possibility_frontier": "A downward bowed frontier between Good X and Good Y with point A on the frontier.",
     "perfect_competition_diagram": "MC and AC curves against the horizontal D = AR = MR line.",
     "monopoly_diagram": "AR (Demand), MR and MC curves; dotted guides mark Qm and Pm.",
     "trade_cycle": "Actual GDP rises and falls around the dashed, upward Trend GDP line over time.",
@@ -457,6 +460,8 @@ def diagram_description(kind, params=None):
         values = inputs[0]
     elif kind == "poverty_trap_diagram":
         values = _parameters(params, kind=kind)
+    elif kind == "production_possibility_frontier":
+        values = {}  # The diagram does not label the exact coordinates of A.
     else:
         values = _market(params, kind=kind)[0]
     if kind == "poverty_trap_diagram" and set(values) - {"kind"}:
@@ -478,7 +483,11 @@ def diagram_description(kind, params=None):
         printed.update(world_price=inputs[3], tariff=inputs[4])
     return {
         "version": "edexcel-stimulus-figures-v1",
-        "scale": "Illustrative diagram; supplied numeric parameters are labelled",
+        "scale": (
+            "Illustrative diagram; no exact coordinates labelled for point A"
+            if kind == "production_possibility_frontier"
+            else "Illustrative diagram; supplied numeric parameters are labelled"
+        ),
         "relationships": list(DIAGRAM_RELATIONSHIPS[kind]),
         "parameters": dict(params or {}),
         "printed_values": printed,

@@ -732,9 +732,10 @@ def _bitmap_storage_question(
             (
                 "2",
                 2,
-                "Explain one effect of increasing the colour depth while keeping the dimensions unchanged.",
+                "Explain two effects of increasing the colour depth while keeping the dimensions unchanged: "
+                "one on the range of colours and one on the uncompressed file size.",
                 [
-                    "More distinct colours can be represented, which can improve colour accuracy or reduce banding;",
+                    "More bits per pixel allow more distinct colour values to be encoded, which can improve colour accuracy or reduce banding;",
                     "More bits are stored for every pixel, so the uncompressed file size increases;",
                 ],
                 "",

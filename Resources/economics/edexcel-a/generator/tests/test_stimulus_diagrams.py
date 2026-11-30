@@ -156,6 +156,21 @@ def test_poverty_cycle_refuses_unprinted_numeric_axes():
         diagrams.poverty_trap_diagram(params={"eq_price": 80})
 
 
+def test_printed_ppf_marks_point_a_on_the_frontier_away_from_intercepts(monkeypatch):
+    data = _capture(monkeypatch, "production_possibility_frontier")
+    arrays = list(data["lines"].values())
+    frontier = max(arrays, key=len)
+    [(x, y)] = [
+        tuple(points[0])
+        for points in arrays
+        if len(points) == 1
+        and 0 < points[0, 0] < frontier[-1, 0]
+        and 0 < points[0, 1] < frontier[0, 1]
+    ]
+    assert y == pytest.approx(np.interp(x, frontier[:, 0], frontier[:, 1]), abs=0.001)
+    assert "A" in data["text"]
+
+
 def test_candidate_projection_describes_only_the_printed_diagram_and_keeps_source_immutable():
     import json
 

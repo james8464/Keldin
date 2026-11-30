@@ -18,7 +18,7 @@ from pastpapergen.render_pdf import (
 )
 from pastpapergen.syllabus import load_syllabus
 
-from Backend.Core.assessment_package import _extract_items
+from Backend.Core.assessment_package import _extract_items, whole_paper_review_items
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.model_review import independent_review
 from Backend.Core.subjects.economics_contracts import SourceCell, calculation_working
@@ -32,6 +32,68 @@ def paper(seed):
         load_syllabus(Path(__file__).parents[1] / "data/syllabus_seed.json"),
         seed,
     )
+
+
+@pytest.mark.parametrize("seed", [123, 20, 22])
+def test_concentration_selection_uses_the_two_largest_printed_shares(seed):
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_1"),
+        load_syllabus(Path("data/syllabus_seed.json")),
+        seed,
+    )
+    question = blueprint.questions[0]
+    part = question.parts[1]
+    item = _question_solver_item(question, part)
+    shares = sorted(
+        (Decimal(row[1].removesuffix("%")) for row in item["stimulus"]["rows"][1:]),
+        reverse=True,
+    )
+
+    assert question.stimulus_kind == "concentration_ratio_table"
+    assert "Table 1" in item["prompt"] and "two-firm" in item["prompt"]
+    assert item["choices"][item["correct_choice"]] == f"{sum(shares[:2]):f}%"
+    assert set(item["choices"]) == {
+        "26.6%",
+        "32.2%",
+        "39.3%",
+        "46.1%",
+    }
+    credit = " ".join(part.assessment_contract["published_scheme"])
+    assert "26.6%" in credit and "19.5%" in credit and "46.1%" in credit
+    assert part.assessment_objectives == {"AO2": 1} and part.marks == 1
+    assert question.marks == sum(part.marks for part in question.parts) == 5
+    assert blueprint.total_marks == 100
+
+
+@pytest.mark.parametrize("seed", [123, 1, 11])
+def test_ppf_selection_uses_the_position_shown_in_the_printed_figure(seed):
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_2"),
+        load_syllabus(Path("data/syllabus_seed.json")),
+        seed,
+    )
+    question = blueprint.questions[3]
+    part = question.parts[0]
+    item = _question_solver_item(question, part)
+    review = next(
+        entry
+        for entry in whole_paper_review_items(
+            blueprint, subject="economics", paper_number="2"
+        )
+        if entry.id.endswith("@questions.3.parts.0")
+    )
+
+    assert question.stimulus_kind == "production_possibility_frontier"
+    assert "Figure 1" in item["prompt"] and "point A" in item["prompt"]
+    assert "point A on the frontier" in " ".join(
+        item["stimulus"]["diagram"]["relationships"]
+    )
+    assert "productively efficient" in item["choices"][item["correct_choice"]]
+    assert any("point A on the frontier" in text for text in review.context)
+    assert "A lies on the frontier" in review.mark_scheme
+    assert part.assessment_objectives == {"AO2": 1} and part.marks == 1
+    assert question.marks == sum(part.marks for part in question.parts) == 5
+    assert blueprint.total_marks == 100
 
 
 @pytest.mark.parametrize("kind", ["multipart", "standalone", "mcq"])

@@ -37,6 +37,8 @@ from Backend.Core.subjects.selected_response import (
     solve_selected_response,
 )
 
+DATA_EXPLANATION_EXTRACT = "Extract A"
+
 
 class _AppliedSource(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -522,6 +524,7 @@ def _written_question(
 ) -> GeneratedQuestion:
     point = task_profile.focus_terms[0]
     change = _percentage_change_display(values[0], values[-1])
+    explanation_points: list[MarkSchemePoint] = []
     context = (
         (
             f"the evidence in the source insert about {context_name}"
@@ -563,6 +566,13 @@ def _written_question(
             f"Reach a supported judgement about whether {task_profile.data_mechanism}. "
             f"{limitation}",
         ]
+    elif rule.kind == "data_response":
+        prompt = (
+            f"Explain how {task_profile.data_mechanism} in {context_name}. "
+            f"Use evidence from {DATA_EXPLANATION_EXTRACT}."
+        )
+        explanation_points = _data_explanation_points(task_profile, context_name)
+        scheme = [point.text for point in explanation_points]
     elif rule.marks <= 10:
         if rule.kind == "diagram_analysis":
             diagram = task_profile.diagram_contract
@@ -676,6 +686,10 @@ def _written_question(
                 "observable_mark_points": list(scheme),
             }
         )
+    if explanation_points:
+        authoring_context["required_prompt_terms"].extend(
+            [DATA_EXPLANATION_EXTRACT, context_name]
+        )
     if rule.kind == "diagram_analysis":
         authoring_context.update(
             {
@@ -689,7 +703,7 @@ def _written_question(
                 ],
             }
         )
-    structured_mark_scheme = (
+    structured_mark_scheme = explanation_points or (
         _item_specific_scheme(scheme, rule) if rule.marks >= 4 else []
     )
     if structured_mark_scheme:
@@ -706,6 +720,7 @@ def _written_question(
         prompt=prompt,
         mark_scheme=scheme,
         structured_mark_scheme=structured_mark_scheme,
+        source_references=[DATA_EXPLANATION_EXTRACT] if explanation_points else [],
         authoring_context=authoring_context,
         assessment_objectives=dict(rule.assessment_objectives),
         intended_demand=rule.intended_demand or "standard",
@@ -713,6 +728,44 @@ def _written_question(
         task_operation=rule.task_operation,
         source_dependency=rule.source_dependency,
     )
+
+
+def _data_explanation_points(
+    profile: WrittenTaskProfile, context_name: str
+) -> list[MarkSchemePoint]:
+    explanation = profile.data_explanation
+    return [
+        *(
+            MarkSchemePoint(
+                text=step,
+                marks=1,
+                assessment_objective="AO1",
+                do_not_accept=["A definition or restatement with no causal link."],
+            )
+            for step in explanation.knowledge
+        ),
+        MarkSchemePoint(
+            text=(
+                f"Use a relevant detail from {DATA_EXPLANATION_EXTRACT} as a premise "
+                f"in the explanation for {context_name}: {profile.source_evidence}"
+            ),
+            marks=1,
+            assessment_objective="AO2",
+            do_not_accept=[
+                "A quotation without a link to the explanation, the place name alone, "
+                "or the general activity index used as proof of this mechanism."
+            ],
+        ),
+        MarkSchemePoint(
+            text=explanation.application,
+            marks=1,
+            assessment_objective="AO2",
+            allow=["An equivalent inference supported by the cited evidence."],
+            do_not_accept=[
+                "Repeating the general mechanism without a case-specific implication."
+            ],
+        ),
+    ]
 
 
 def _item_specific_scheme(
