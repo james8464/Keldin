@@ -23,6 +23,14 @@ AQA_ADJACENCY_MATRIX_SCOPE = "aqa-adjacency-matrix-rows"
 AQA_ADJACENCY_MATRIX_CELLS_SCOPE = "aqa-adjacency-matrix-cells"
 AQA_RECURSIVE_TRACE_SCOPE = "aqa-recursive-trace"
 AQA_RECURSIVE_CALLS_SCOPE = "aqa-recursive-call-arguments"
+
+# Columns are state, destination on 0, and destination on 1. A dash rejects.
+AQA_START_ONE_PARITY_TABLE = (
+    ("S0 (start)", "-", "S1"),
+    ("S1 (accept)", "S2", "S1"),
+    ("S2", "S1", "S2"),
+)
+
 _PAPER_MATRIX_PROMPT = (
     "Complete every cell of the adjacency matrix for the graph represented by AL. "
     "Use 1 for an edge and 0 otherwise."

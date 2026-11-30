@@ -5,7 +5,10 @@ from __future__ import annotations
 import random
 import secrets
 
-from Backend.Core.subjects.computer_science_contracts import PAPER_TRACE_INSTRUCTIONS
+from Backend.Core.subjects.computer_science_contracts import (
+    AQA_START_ONE_PARITY_TABLE,
+    PAPER_TRACE_INSTRUCTIONS,
+)
 from Backend.Core.subjects.sql_contracts import (
     SQLSampleTableContract,
     render_sql_schema,
@@ -1438,8 +1441,8 @@ def _align_paper1_structure(
                 2,
                 "Write a regular expression that accepts exactly the same strings as the finite-state machine.",
                 [
-                    "Expression accepts the required prefix and repetitions;",
-                    "Expression rejects strings ending in a non-accepting state;",
+                    "Requires an initial 1 and allows only binary symbols thereafter;",
+                    "Rejects an odd number of 0s and accepts all continuations with an even number of 0s, with 1s anywhere;",
                 ],
                 4,
                 "AO2",
@@ -1492,11 +1495,11 @@ def _align_paper1_structure(
             _paper1_part(
                 "8",
                 3,
-                "Explain why the validator must reject the complete input 102 even though its prefix 1 reaches an accepting state.",
+                "Trace input 12. Explain why reaching an accepting state on the first symbol does not accept the complete input.",
                 [
-                    "Acceptance applies to the complete input, not just a prefix;",
-                    "The symbol 2 has no defined transition in this binary machine;",
-                    "An earlier accepting state cannot validate the unconsumed invalid suffix;",
+                    "S0 goes to S1 when it reads the first symbol, 1;",
+                    "There is no transition for 2, so the machine cannot consume it;",
+                    "The complete input can be accepted only if every symbol is consumed and the last state is accepting;",
                 ],
                 6,
                 "AO2",
@@ -1687,12 +1690,19 @@ def _align_paper1_structure(
             "result": ["True"],
         }
     )
+    incomplete_state, *destinations = AQA_START_ONE_PARITY_TABLE[-1]
     parts_by_question[6][0].set_closed_answers(
-        {"S2-input-0": ["S1"], "S2-input-1": ["S2"]}
+        {
+            f"{incomplete_state}-input-{symbol}": [destination]
+            for symbol, destination in enumerate(destinations)
+        }
     )
     parts_by_question[6][0].marking.points = [
-        "S2 with input 0 transitions to S1;",
-        "S2 with input 1 transitions to S2;",
+        f"{incomplete_state} with input {symbol} transitions to {destination};"
+        for symbol, destination in enumerate(destinations)
+    ]
+    parts_by_question[6][1].marking.accept = [
+        "For example, 1(1|01*0)*. Accept any equivalent expression applied to the whole string.",
     ]
     parts_by_question[6][4].set_closed_answers({"answer": ["no"]})
     question_updates = {
@@ -1742,9 +1752,8 @@ def _align_paper1_structure(
                 title="Finite-state machine and incomplete transition table",
                 headers=["Current state", "Input 0", "Input 1"],
                 rows=[
-                    ["S0 (start)", "-", "S1"],
-                    ["S1 (accept)", "S2", "S1"],
-                    ["S2", "", ""],
+                    *map(list, AQA_START_ONE_PARITY_TABLE[:-1]),
+                    [incomplete_state, "", ""],
                 ],
             ),
         },
