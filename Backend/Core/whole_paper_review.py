@@ -639,6 +639,7 @@ def _findings(
     staged_evidence: bool | BoundedStagedReview,
     window_checkpoint: AssessmentCheckpointStore | None,
     check_finding: Callable[[PaperFinding], None] | None,
+    redundant_finding: Callable[[PaperFinding], bool] | None = None,
 ) -> tuple[PaperFinding, ...]:
     unique: dict[tuple[str, ...], PaperFinding] = {}
     items_by_id = {item.id: item for item in items}
@@ -729,6 +730,13 @@ def _findings(
     for presented, window_findings in scan():
         for finding in window_findings:
             validate_finding_evidence(finding, presented)
+            if (
+                finding.kind == "answer_leakage"
+                and redundant_finding is not None
+                and _cites_only_an_option(finding, items_by_id[finding.target_id])
+                and redundant_finding(finding)
+            ):
+                continue
             # Within-item findings cannot be superseded by a later cross-item
             # comparison. Let a family refuse a locked task without more calls.
             if check_finding is not None and finding.kind in _SAME_ITEM_EVIDENCE:
@@ -853,6 +861,13 @@ def _citation_key(text: str) -> str:
     return normalize("NFC", text).replace("’", "'")
 
 
+def _cites_only_an_option(finding: PaperFinding, item: ReviewItem) -> bool:
+    quote = _citation_key(finding.target_quote)
+    return any(quote == _citation_key(option) for option in item.options) and not any(
+        quote in _citation_key(text) for text in (item.prompt, *item.context)
+    )
+
+
 def _same_leak_evidence(duplicate: PaperFinding, leak: PaperFinding) -> bool:
     if {duplicate.target_id, duplicate.peer_id} != {leak.target_id, leak.peer_id}:
         return False
@@ -919,6 +934,7 @@ def review_and_repair_paper(
     staged_evidence: bool | BoundedStagedReview = False,
     window_checkpoint: AssessmentCheckpointStore | None = None,
     check_finding: Callable[[PaperFinding], None] | None = None,
+    redundant_finding: Callable[[PaperFinding], bool] | None = None,
 ) -> ReviewedPaper:
     """Review bounded item windows; allow at most one targeted repair round."""
     if reference_evidence and staged_evidence:
@@ -947,6 +963,7 @@ def review_and_repair_paper(
         staged_evidence=staged_evidence,
         window_checkpoint=window_checkpoint,
         check_finding=check_finding,
+        redundant_finding=redundant_finding,
     ):
         by_target[owners[finding.target_id]].append(finding)
     if not by_target:
@@ -981,6 +998,7 @@ def review_and_repair_paper(
         staged_evidence=staged_evidence,
         window_checkpoint=window_checkpoint,
         check_finding=check_finding,
+        redundant_finding=redundant_finding,
     ):
         raise PaperRepairRejected("paper still has findings after targeted repair")
     return ReviewedPaper(repaired, tuple(key for key in by_id if key in repaired_ids))
