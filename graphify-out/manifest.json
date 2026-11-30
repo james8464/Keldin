@@ -940,8 +940,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/assessment_contracts.py": {
-    "mtime": 1796064378.4222112,
-    "ast_hash": "bc44ef8249790e6958c213a3254f79b9",
+    "mtime": 1796064934.7456489,
+    "ast_hash": "c896047ebab61cf17bad812ef34ee779",
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/cli.py": {
@@ -985,13 +985,13 @@
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/render_pdf.py": {
-    "mtime": 1796054556.3045182,
-    "ast_hash": "57c476e4968e96a223a10d801dade126",
+    "mtime": 1796064934.7458777,
+    "ast_hash": "497780b24b166753d755029a72912b62",
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/selection_contracts.py": {
-    "mtime": 1796054556.3049397,
-    "ast_hash": "f439c1a274c12e3064d21e8bd28ce290",
+    "mtime": 1796064934.7463133,
+    "ast_hash": "87cea917e7a6d38f7aaa1d3940036701",
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/source_cases.py": {
@@ -1090,8 +1090,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/tests/test_source_credit_integrity.py": {
-    "mtime": 1796064378.4234471,
-    "ast_hash": "461cda04dcd7a38864ae9a02b69f08ea",
+    "mtime": 1796064934.7464578,
+    "ast_hash": "33409aa12f0f0b2c92574e072b22e935",
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/tests/test_syllabus.py": {
@@ -3870,7 +3870,7 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796063783.2692492,
+    "mtime": 1796064426.1226254,
     "ast_hash": "c9e2924627aa748566b6bbfb1be14592",
     "semantic_hash": ""
   },
@@ -6550,8 +6550,8 @@
     "semantic_hash": ""
   },
   "docs/quality/alevel-live-review-2026-11-30.md": {
-    "mtime": 1796064395.4196095,
-    "ast_hash": "001b30da874a538a83565b967e3b4b4a",
+    "mtime": 1796064934.7466288,
+    "ast_hash": "9f9d83e43dc69eb49d854863f4d75a31",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/market_diagram.py": {

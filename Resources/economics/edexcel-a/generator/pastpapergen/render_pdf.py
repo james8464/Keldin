@@ -1733,7 +1733,11 @@ def _draw_section_a_question(
     if stimulus_kind:
         if (
             stimulus_kind
-            in {"concentration_ratio_table", "production_possibility_frontier"}
+            in {
+                "aggregate_demand_spending_table",
+                "concentration_ratio_table",
+                "production_possibility_frontier",
+            }
             and question.source_reference
         ):
             pdf.setFont(FONT_BOLD, BODY_FONT_SIZE_PT)
@@ -2523,7 +2527,13 @@ def _draw_data_table(
     rows = rows if rows is not None else _table_rows(kind)
     col_count = max(len(row) for row in rows)
     col_width = 124 if kind == "data_table" else 92 if col_count >= 4 else 100
-    w = col_width * col_count
+    widths = [col_width] * col_count
+    if kind == "aggregate_demand_spending_table":
+        widths[0] = 180
+    edges = [x]
+    for width in widths:
+        edges.append(edges[-1] + width)
+    w = edges[-1] - x
     row_h = 21
     h = row_h * len(rows) + 2
     pdf.setFillColor(colors.HexColor("#f2f2f2"))
@@ -2534,12 +2544,12 @@ def _draw_data_table(
     )
     for r, row in enumerate(rows):
         for c, text in enumerate(row):
-            pdf.drawString(x + c * col_width + 6, y - 14 - r * row_h, text)
+            pdf.drawString(edges[c] + 6, y - 14 - r * row_h, text)
     pdf.rect(x, y - h, w, h, stroke=1, fill=0)
     for i in range(1, len(rows)):
         pdf.line(x, y - i * row_h, x + w, y - i * row_h)
-    for i in range(1, col_count):
-        pdf.line(x + i * col_width, y, x + i * col_width, y - h)
+    for edge in edges[1:-1]:
+        pdf.line(edge, y, edge, y - h)
     return y - h - 8
 
 

@@ -21,6 +21,7 @@ from pastpapergen.syllabus import load_syllabus
 from Backend.Core.assessment_package import _extract_items, whole_paper_review_items
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.model_review import independent_review
+from Backend.Core.pdf_validation import validate_pdf_for_release
 from Backend.Core.subjects.economics_contracts import SourceCell, calculation_working
 from tests.support.edexcel import forced_part
 from tests.support.solver_responses import complete_solver_response
@@ -31,6 +32,63 @@ def paper(seed):
         load_builtin_paper_config("paper_3"),
         load_syllabus(Path(__file__).parents[1] / "data/syllabus_seed.json"),
         seed,
+    )
+
+
+@pytest.mark.parametrize(("seed", "number"), [(2, "3"), (28, "5"), (123, "3")])
+def test_aggregate_demand_case_separates_output_reasoning_from_spending_arithmetic(
+    seed, number
+):
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_2"),
+        load_syllabus(Path("data/syllabus_seed.json")),
+        seed,
+    )
+    question = next(q for q in blueprint.questions if q.number == number)
+    written, choice = question.parts
+    written_item = _question_solver_item(question, written)
+    choice_item = _question_solver_item(question, choice)
+    source = choice_item["stimulus"]
+    assert question.topic_id == "2.2"
+    assert "short-run real output" in written_item["prompt"]
+    assert "rise in investment" in written_item["prompt"]
+    assert "spare productive capacity" in written_item["prompt"]
+    assert "consumption" not in written_item["prompt"]
+    assert "spare productive capacity" in source["source_text"]
+    assert source == written_item["stimulus"]
+    assert written.assessment_objectives == {"AO1": 2, "AO2": 1, "AO3": 1}
+    knowledge, application, analysis, *_ = written.mark_scheme
+    assert knowledge.startswith("AO1") and "capital goods" in knowledge
+    assert knowledge.count("one mark") == 2
+    assert application.startswith("AO2") and "spare productive capacity" in application
+    assert analysis.startswith("AO3") and "aggregate demand" in analysis
+    assert "before any multiplier" in choice_item["prompt"]
+    assert choice.assessment_objectives == {"AO2": 1}
+    header, investment, consumption = source["rows"]
+    assert "£bn" in header[0]
+    assert investment[0] == "Planned investment"
+    assert consumption[0] == "Planned household consumption"
+    total_change = sum(
+        Decimal(row[2]) - Decimal(row[1]) for row in (investment, consumption)
+    )
+    expected = f"An increase of £{total_change:f} billion"
+    assert choice_item["choices"][choice_item["correct_choice"]] == expected
+    assert len(set(choice_item["choices"])) == 4
+    assert len([line for line in choice.mark_scheme if line.startswith("Reject ")]) == 3
+    assert question.marks == written.marks + choice.marks == 5
+    assert blueprint.total_marks == 100
+
+
+def test_aggregate_demand_table_labels_clear_the_numeric_columns(tmp_path):
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_2"),
+        load_syllabus(Path("data/syllabus_seed.json")),
+        123,
+    )
+    output = tmp_path / "questions.pdf"
+    render_question_paper(blueprint, output)
+    validate_pdf_for_release(
+        output, subject="economics", paper_number="2", role="question_paper"
     )
 
 

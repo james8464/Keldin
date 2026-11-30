@@ -85,6 +85,28 @@ analysis for a supported link from that response to switching or market share.
 A quotation or calculation alone is not application. The adjacent one-mark ratio task is
 unchanged. This is a question-level repair, not live paper qualification.
 
+## Edexcel Economics A: investment and aggregate demand
+
+The Paper 2 live review rejected a part that treated consumption,
+investment and aggregate demand as independent changes despite printing
+only an investment shock. The linked multiple-choice item did not require
+the case, despite carrying an application mark.
+
+The short written question now asks for the short-run output effect of
+the investment rise, applying the stated spare capacity. The revised
+guidance separates economic knowledge, case application and the causal
+step, within the original 2/1/1 allocation. The one-mark item uses both
+rows of the printed spending table to calculate the initial net change
+in aggregate demand. At seed 123, investment rises by £17 billion and
+consumption falls by £3 billion, giving a £14 billion rise before
+multiplier effects. Both parts keep the original tariff and position.
+
+Pearson's June 2024 Paper 2 examiner report distinguishes citing data
+from explaining an effect through a causal step (pp. 9–12). This is a
+comparison of task and credit structure; the new table is fictional.
+
+https://qualifications.pearson.com/content/dam/pdf/A-Level/Economics/2015/Exam-materials/9ec0-02-pef-20240815.pdf
+
 ## Accounting standards and source demand
 
 Paper 2 question 11 asks for an explanation worth three AO1 marks. The company
