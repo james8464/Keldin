@@ -558,6 +558,24 @@ def test_paper_three_questions_share_bound_extract_and_figure_data() -> None:
         assert f"Extract {figure['number'].split('.')[0]}" in question.source_references
 
 
+def test_paper_three_evaluation_credit_stays_with_its_extract() -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    evaluation = next(
+        question
+        for section in paper.sections
+        for option in section.options
+        for question in option.questions
+        if question.number == "36"
+    )
+    guidance = "\n".join(evaluation.mark_scheme)
+    primary = next(line for line in evaluation.mark_scheme if line.startswith("AO3:"))
+
+    assert "demand, supply and equilibrium" in primary
+    assert "elasticity and economic welfare" in guidance
+    assert "specialisation and trade" not in guidance
+    assert evaluation.assessment_objectives == {"AO1": 2, "AO2": 3, "AO3": 4, "AO4": 6}
+
+
 def test_mark_scheme_uses_dense_ocr_tables_and_guidance_pages(tmp_path: Path) -> None:
     paths = generate_package(
         paper="1",
