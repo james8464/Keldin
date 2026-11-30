@@ -152,6 +152,12 @@ calculation earns application credit and its interpretation earns analysis
 credit. Either investment recommendation remains available when justified.
 The 25 marks and the AO2 5 / AO3 20 split are unchanged.
 
+The whole-route preview caught a final page containing only the zero-mark
+band. The new-format shareholder scheme keeps the levels grid together
+and uses slightly tighter vertical padding. On seeds 123 and 124, the
+complete guide now fits on page 12 with the same text and marks. Older
+saved papers retain their previous layout.
+
 The change applies to new papers. Saved sources without the three new
 disclosures retain the same printed labels and review projection. This is
 a source and marking repair, not a passed full live paper.

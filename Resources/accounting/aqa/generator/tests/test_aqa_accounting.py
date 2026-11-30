@@ -106,6 +106,23 @@ def test_shareholder_bonus_basis_and_credit_match_seed_123() -> None:
     )
 
 
+@pytest.mark.parametrize("seed", [123, 124])
+def test_shareholder_levels_grid_keeps_the_zero_band_with_other_bands(
+    tmp_path: Path, seed: int
+) -> None:
+    paths = generate_package(
+        paper="2",
+        syllabus_path=ROOT / "data" / "syllabus.json",
+        output_dir=tmp_path,
+        seed=seed,
+    )
+    pages = [page.extract_text() for page in PdfReader(paths["mark_scheme"]).pages]
+    levels = [text for text in pages if "Question 17: levels grid" in text]
+    assert len(levels) == 1
+    assert "Level 5" in levels[0] and "Level 0: no creditworthy material." in levels[0]
+    assert "Question 17: Advise the investor" in levels[0]
+
+
 def test_saved_shareholder_source_retains_its_legacy_projection() -> None:
     paper = build_paper(RULES["paper_2"], SYLLABUS, 123)
     option = paper.sections[-1].options[0]

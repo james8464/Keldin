@@ -495,7 +495,7 @@
     "semantic_hash": ""
   },
   "Resources/accounting/aqa/generator/aqaaccountgen/case_data.py": {
-    "mtime": 1796064378.529261,
+    "mtime": 1796065981.2711103,
     "ast_hash": "f9aa6e20d6edda39b3a14dffa93d2da6",
     "semantic_hash": ""
   },
@@ -515,8 +515,8 @@
     "semantic_hash": ""
   },
   "Resources/accounting/aqa/generator/aqaaccountgen/render_pdf.py": {
-    "mtime": 1796064378.5297081,
-    "ast_hash": "cb7339a99b5f4d28df022c1819e4d718",
+    "mtime": 1796066027.2363641,
+    "ast_hash": "05ff12fa37ae2829e242822a548c90b7",
     "semantic_hash": ""
   },
   "Resources/accounting/aqa/generator/aqaaccountgen/syllabus.py": {
@@ -540,8 +540,8 @@
     "semantic_hash": "92165e8cc71f4c8d9883cb5b4d2ac7c1"
   },
   "Resources/accounting/aqa/generator/tests/test_aqa_accounting.py": {
-    "mtime": 1796064378.5300317,
-    "ast_hash": "2978f531cab30d53d8d0d044366ef723",
+    "mtime": 1796066027.2366576,
+    "ast_hash": "8b9688c2c5bd346101004884c96a6e27",
     "semantic_hash": ""
   },
   "Resources/backend-protocol.schema.json": {
@@ -670,7 +670,7 @@
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/cspapergen/ollama_client.py": {
-    "mtime": 1796064378.6709497,
+    "mtime": 1796065981.2722378,
     "ast_hash": "266600ff2a2861acd6c9ceec6e2e7366",
     "semantic_hash": ""
   },
@@ -715,7 +715,7 @@
     "semantic_hash": ""
   },
   "Resources/computer-science/aqa/generator/tests/test_blueprint.py": {
-    "mtime": 1796064378.671214,
+    "mtime": 1796065981.272628,
     "ast_hash": "17cb9b043933ad79a7c3d8962bb4b194",
     "semantic_hash": ""
   },
@@ -875,7 +875,7 @@
     "semantic_hash": ""
   },
   "Resources/economics/aqa/generator/aqaecongen/generator.py": {
-    "mtime": 1796065436.9465227,
+    "mtime": 1796065981.5584033,
     "ast_hash": "b420223595ddafddac55bf47647db143",
     "semantic_hash": ""
   },
@@ -885,7 +885,7 @@
     "semantic_hash": ""
   },
   "Resources/economics/aqa/generator/aqaecongen/render_pdf.py": {
-    "mtime": 1796065436.9467523,
+    "mtime": 1796065981.55871,
     "ast_hash": "91e7bde29854e8af51ab0ee27ee2d44b",
     "semantic_hash": ""
   },
@@ -915,7 +915,7 @@
     "semantic_hash": ""
   },
   "Resources/economics/aqa/generator/tests/test_aqa_economics.py": {
-    "mtime": 1796065436.9469857,
+    "mtime": 1796065981.558975,
     "ast_hash": "25e8e595317dba1b97c5d029dcfb15c9",
     "semantic_hash": ""
   },
@@ -940,7 +940,7 @@
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/assessment_contracts.py": {
-    "mtime": 1796064934.7456489,
+    "mtime": 1796065981.416714,
     "ast_hash": "c896047ebab61cf17bad812ef34ee779",
     "semantic_hash": ""
   },
@@ -985,12 +985,12 @@
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/render_pdf.py": {
-    "mtime": 1796064934.7458777,
+    "mtime": 1796065981.4176865,
     "ast_hash": "497780b24b166753d755029a72912b62",
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/pastpapergen/selection_contracts.py": {
-    "mtime": 1796064934.7463133,
+    "mtime": 1796065981.4181514,
     "ast_hash": "87cea917e7a6d38f7aaa1d3940036701",
     "semantic_hash": ""
   },
@@ -1090,7 +1090,7 @@
     "semantic_hash": ""
   },
   "Resources/economics/edexcel-a/generator/tests/test_source_credit_integrity.py": {
-    "mtime": 1796064934.7464578,
+    "mtime": 1796065981.4184527,
     "ast_hash": "33409aa12f0f0b2c92574e072b22e935",
     "semantic_hash": ""
   },
@@ -3870,7 +3870,7 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796064968.0449896,
+    "mtime": 1796065470.4477503,
     "ast_hash": "c9e2924627aa748566b6bbfb1be14592",
     "semantic_hash": ""
   },
@@ -4515,7 +4515,7 @@
     "semantic_hash": ""
   },
   "tests/test_accounting_paper_two_source_choices.py": {
-    "mtime": 1796064378.5313122,
+    "mtime": 1796065981.3064997,
     "ast_hash": "afb822086ce6181e4fbca775e573e0a8",
     "semantic_hash": ""
   },
@@ -5200,7 +5200,7 @@
     "semantic_hash": ""
   },
   "tests/test_accounting_budget_assumptions.py": {
-    "mtime": 1796064378.531184,
+    "mtime": 1796065981.3061726,
     "ast_hash": "905c838fcce94f1fdc14487c2d25b074",
     "semantic_hash": ""
   },
@@ -6550,8 +6550,8 @@
     "semantic_hash": ""
   },
   "docs/quality/alevel-live-review-2026-11-30.md": {
-    "mtime": 1796065436.9472482,
-    "ast_hash": "d93d5dee88401fc376d40536688b47db",
+    "mtime": 1796066040.1922379,
+    "ast_hash": "8e1f71c08d183668a1b8970de81a04cf",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/market_diagram.py": {
