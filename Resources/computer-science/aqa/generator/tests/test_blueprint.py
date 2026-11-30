@@ -984,12 +984,17 @@ def test_editable_question_does_not_claim_authorship_after_repeated_paraphrases(
 
 def test_paper_one_boundary_test_has_one_mark_of_evidence() -> None:
     blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=26080115)
-    boundary = blueprint.questions[8].parts[1]
+    validation, boundary = blueprint.questions[8].parts
 
     assert boundary.marks == 1
-    assert boundary.marking.points == [
-        "Use 0 or 100 and expect the value to be accepted;"
-    ]
+    assert "ignoring case and surrounding spaces" in validation.prompt
+    assert "Return False otherwise" in validation.prompt
+    assert any("False otherwise" in point for point in validation.marking.points)
+    assert "Design one test case" in boundary.prompt
+    assert "number as text" in boundary.prompt and "expected" in boundary.prompt
+    guidance = " ".join(boundary.marking.points)
+    assert "0 or 100" in guidance and "True" in guidance
+    assert "-1 or 101" in guidance and "False" in guidance
 
 
 def test_paper_one_safe_value_function_matches_displayed_code() -> None:
@@ -1005,8 +1010,34 @@ def test_paper_one_safe_value_function_matches_displayed_code() -> None:
     assert "converted integer value" in part.prompt
     assert len(part.marking.points) == 7
     assert all(point.startswith("1 mark:") for point in part.marking.points)
-    assert any("ValueError" in point for point in part.marking.points)
-    assert any("None is returned" in point for point in part.marking.points)
+    guidance = " ".join(part.marking.points)
+    assert "string or None" in question.stem
+    assert "invalid integer text" in guidance and "None" in guidance
+    assert "equivalent comparison" in guidance
+    assert "single return" in guidance and "precomputed" in guidance
+    boundary = question.parts[1]
+    assert boundary.assessment_objectives == {"AO3": 1}
+    assert "Design one test case" in boundary.prompt
+    assert "strictly greater" in boundary.prompt and "expected" in boundary.prompt
+    assert "exactly THRESHOLD" not in boundary.prompt
+    assert "THRESHOLD * MULTIPLIER" in " ".join(boundary.marking.points)
+
+
+def test_paper_one_add_task_awards_observable_behaviour_and_test_design() -> None:
+    blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=26080115)
+    add_record, duplicate_test = blueprint.questions[10].parts
+
+    assert "preserve existing records and their order" in add_record.prompt
+    assert "store the matching name from CATEGORIES" in add_record.prompt
+    assert any("CATEGORIES" in point for point in add_record.marking.points)
+    assert "readable" not in " ".join(add_record.marking.points)
+    assert "existing records and their order" in " ".join(add_record.marking.points)
+    assert "Design one test case" in duplicate_test.prompt
+    assert "expected" in duplicate_test.prompt
+    assert "starting record" in duplicate_test.prompt
+    assert "no record is appended" in " ".join(duplicate_test.marking.points)
+    assert "category and value" in " ".join(duplicate_test.marking.points)
+    assert add_record.marks + duplicate_test.marks == 12
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2, 5])
