@@ -34,6 +34,58 @@ def paper(seed):
     )
 
 
+@pytest.mark.parametrize(("seed", "number"), [(123, "1"), (2, "2"), (25, "5")])
+def test_concentration_explanation_credits_rival_response_to_a_table_bound_price_cut(
+    seed,
+    number,
+):
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_1"),
+        load_syllabus(Path("data/syllabus_seed.json")),
+        seed,
+    )
+    question = next(
+        q for q in blueprint.questions if q.stimulus_kind == "concentration_ratio_table"
+    )
+    part = question.parts[0]
+    item = _question_solver_item(question, part)
+    assert question.number == number
+    assert question.source_reference.startswith("Table ")
+    assert f"Using {question.source_reference}" in item["prompt"]
+    assert "price cut" in item["prompt"] and "market share" in item["prompt"]
+    assert part.assessment_objectives == {"AO1": 2, "AO2": 1, "AO3": 1}
+    knowledge, application, analysis, alternatives, *_ = part.assessment_contract[
+        "published_scheme"
+    ]
+    assert knowledge.startswith("AO1") and "interdependence" in knowledge
+    assert "26.6%" not in knowledge and "19.5%" not in knowledge
+    assert (
+        application.startswith("AO2")
+        and "26.6%" in application
+        and "19.5%" in application
+    )
+    assert analysis.startswith("AO3") and "match" in analysis and "switch" in analysis
+    assert "comparison is not required" in application
+    assert "the same or another" in alternatives and "undercuts" in alternatives
+    assert question.marks == sum(part.marks for part in question.parts) == 5
+    assert blueprint.total_marks == 100
+
+
+def test_concentration_table_source_describes_shares_not_unprinted_entry_conditions():
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_1"),
+        load_syllabus(Path("data/syllabus_seed.json")),
+        123,
+    )
+    question = blueprint.questions[0]
+    assert "market shares and ranks" in question.prompt
+    assert "barriers to entry" not in question.prompt
+    assert question.source_instance is not None
+    context = question.source_instance.context
+    assert "same product market" in context
+    assert "perfect competition" not in context and "monopoly" not in context
+
+
 @pytest.mark.parametrize("seed", [123, 20, 22])
 def test_concentration_selection_uses_the_two_largest_printed_shares(seed):
     blueprint = build_paper_blueprint(

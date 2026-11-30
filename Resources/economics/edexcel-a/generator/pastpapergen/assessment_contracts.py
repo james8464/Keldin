@@ -377,6 +377,34 @@ def bind_question(question, seed: int):
                     if o.label != part.correct_option
                 )
             elif (
+                source.kind == "concentration_ratio_table"
+                and part.command_word == "explain"
+                and part.marks == 4
+            ):
+                table = question.source_reference or "the table"
+                leader, rival = sorted(
+                    range(1, len(source.rows)),
+                    key=lambda row: source.cell(row, 1, "%"),
+                    reverse=True,
+                )[:2]
+                prompt = (
+                    f"Using {table}, explain why a price cut by the largest firm "
+                    "may not lead to a lasting increase in its market share."
+                )
+                scheme = [
+                    "AO1 (2 marks): One mark for explaining that a small number of firms dominates an oligopoly; one mark for explaining that interdependence means a firm's pricing decision depends on expected rivals' responses.",
+                    (
+                        "AO2 (1 mark): Use one rival's printed share to show it has "
+                        f"sales to defend. In {table}, {source.rows[rival][0].printed()}'s "
+                        f"{source.cell(rival, 1, '%'):f}% identifies a substantial rival "
+                        f"to {source.rows[leader][0].printed()} "
+                        f"({source.cell(leader, 1, '%'):f}%); comparison is not required."
+                    ),
+                    "AO3 (1 mark): If that rival matches the price cut, it removes the additional price advantage over that rival, limiting customer switching and any lasting gain in market share.",
+                    "Accept a supported response by the same or another rival, such as a rival that undercuts the largest firm and retains price-sensitive buyers. Link the response to switching or market share.",
+                    "A table quotation or a concentration-ratio calculation alone does not earn the application mark.",
+                ]
+            elif (
                 source.kind == "contestability_barrier_table"
                 and part.command_word == "explain"
             ):
