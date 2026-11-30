@@ -74,6 +74,89 @@ def test_shareholder_case_keeps_equity_and_investor_figures_in_consistent_units(
     assert case.price_earnings_ratio == 9.0
     assert case.dividend_yield_percent == 2.2
     assert case.gearing_percent == 29.3
+    assert case.comparable_opening_price_pence == pytest.approx(125.0)
+    assert case.comparable_price_change_percent == pytest.approx(44.0)
+
+
+def test_shareholder_bonus_basis_and_credit_match_seed_123() -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 123)
+    option = paper.sections[-1].options[0]
+    question = next(item for item in option.questions if item.rule_id == "decision_2")
+    source = question.authoring_context["candidate_source"]
+    case = ShareholderCase.from_candidate_source(source)
+    assert case.comparable_opening_price_pence == pytest.approx(124 / 1.2)
+    assert case.comparable_price_change_percent == pytest.approx(
+        (111 * 1.2 / 124 - 1) * 100
+    )
+    market = source["market_data"]
+    assert market["opening_price_basis"] == "before the bonus issue"
+    assert market["closing_price_basis"] == "after the bonus issue"
+    equity = source["statement_of_changes_in_equity"]
+    assert equity["closing_revaluation_reserve"] == 594
+    assert "closing_total_equity" not in equity
+    projected = " ".join(case.review_context(source))
+    assert '"closing_revaluation_reserve": 594' in projected
+    assert "before the bonus issue" in projected
+    assert "103.33p" not in projected
+    points = case.mark_scheme_points()
+    assert any(p.startswith("AO2:") and "103.33p" in p and "7.4%" in p for p in points)
+    assert not any("interpret" in p.lower() for p in points if p.startswith("AO2:"))
+    assert any(
+        p.startswith("AO3:") and "adjusted" in p and "bonus" in p for p in points
+    )
+
+
+@pytest.mark.parametrize("seed", [123, 124])
+def test_shareholder_levels_grid_keeps_the_zero_band_with_other_bands(
+    tmp_path: Path, seed: int
+) -> None:
+    paths = generate_package(
+        paper="2",
+        syllabus_path=ROOT / "data" / "syllabus.json",
+        output_dir=tmp_path,
+        seed=seed,
+    )
+    pages = [page.extract_text() for page in PdfReader(paths["mark_scheme"]).pages]
+    levels = [text for text in pages if "Question 17: levels grid" in text]
+    assert len(levels) == 1
+    assert "Level 5" in levels[0] and "Level 0: no creditworthy material." in levels[0]
+    assert "Question 17: Advise the investor" in levels[0]
+
+
+def test_saved_shareholder_source_retains_its_legacy_projection() -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 123)
+    option = paper.sections[-1].options[0]
+    question = next(item for item in option.questions if item.rule_id == "decision_2")
+    source = question.authoring_context["candidate_source"]
+    del source["market_data"]["opening_price_basis"]
+    del source["market_data"]["closing_price_basis"]
+    del source["statement_of_changes_in_equity"]["closing_revaluation_reserve"]
+    legacy = ShareholderCase.from_candidate_source(source)
+    assert legacy.candidate_source() == source
+    assert not legacy.discloses_price_basis
+    assert "bonus issue" not in next(
+        line for line in legacy.review_context(source) if line.startswith("Market data")
+    )
+
+
+@pytest.mark.parametrize(
+    "defect", ["missing", "reversed", "wrong_reserve", "fractional_increase"]
+)
+def test_shareholder_rejects_inconsistent_published_disclosures(defect: str) -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 123)
+    option = paper.sections[-1].options[0]
+    question = next(item for item in option.questions if item.rule_id == "decision_2")
+    source = question.authoring_context["candidate_source"]
+    if defect == "missing":
+        del source["market_data"]["opening_price_basis"]
+    elif defect == "reversed":
+        source["market_data"]["closing_price_basis"] = "before the bonus issue"
+    elif defect == "wrong_reserve":
+        source["statement_of_changes_in_equity"]["closing_revaluation_reserve"] = 0
+    else:
+        source["statement_of_changes_in_equity"]["revaluation_increase"] = 594.9
+    with pytest.raises(ValueError, match="shareholder source disclosures"):
+        ShareholderCase.from_candidate_source(source)
 
 
 def test_shareholder_question_uses_the_same_visible_case_for_generator_context() -> (
@@ -199,6 +282,10 @@ def test_shareholder_pdf_source_and_scheme_preserve_the_complete_visible_contrac
     )
 
     assert "closing_total_equity" not in source["statement_of_changes_in_equity"]
+    assert (
+        "Share price at the start of the year (before the bonus issue)" in source_text
+    )
+    assert "Share price at the end of the year (after the bonus issue)" in source_text
     for visible_value in (
         case.business,
         f"{case.nominal_share_value_pence}p",

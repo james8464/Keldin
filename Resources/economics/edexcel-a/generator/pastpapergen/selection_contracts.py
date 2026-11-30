@@ -109,6 +109,33 @@ def selection_contract(part, source, *, source_reference=""):
             "This is the final investment share, not the fall.",
             "The requested fall is a positive size, not the signed final-minus-initial change.",
         ]
+    elif kind == "aggregate_demand_spending_table":
+        table = source_reference or "the table"
+        investment_rise = source.cell(1, 2, "1") - source.cell(1, 1, "1")
+        consumption_fall = source.cell(2, 1, "1") - source.cell(2, 2, "1")
+        change = investment_rise - consumption_fall
+        prompt = (
+            f"Using {table}, what is the combined effect of the two spending changes "
+            "on aggregate demand before any multiplier effects? Assume other components are unchanged."
+        )
+        answers = [
+            f"An increase of £{value:f} billion"
+            for value in (
+                change,
+                investment_rise + consumption_fall,
+                investment_rise,
+            )
+        ] + [f"A decrease of £{consumption_fall:f} billion"]
+        working = (
+            f"Investment rises by £{investment_rise:f} billion and household "
+            f"consumption falls by £{consumption_fall:f} billion. The net initial "
+            f"increase in aggregate demand is £{change:f} billion."
+        )
+        reasons = [
+            "This adds the fall in household consumption instead of subtracting it.",
+            "This counts the rise in investment but omits the fall in household consumption.",
+            "This reports the size of the consumption fall, not the combined effect.",
+        ]
     elif kind == "business_objective_context":
         prompt = "For the firm with a downward-sloping demand curve, which one of the following conditions identifies unconstrained revenue maximisation?"
         answers = ["MR = 0", "MC = MR", "AC = AR", "MC = AC"]

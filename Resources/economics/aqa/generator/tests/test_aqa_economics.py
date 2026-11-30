@@ -714,6 +714,30 @@ def test_applied_mcq_keeps_the_question_tied_to_its_source(
 
 
 @pytest.mark.parametrize("number", sorted(PAPER3_VISUAL_QUESTION_NUMBERS))
+def test_visual_mcq_separates_the_figures_scope_from_the_single_shock(number):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed=123)
+    (question,) = paper.sections[0].options[number - 1].questions
+    before_assumption, assumption, task = question.prompt.partition(
+        " Assume nothing else changes. "
+    )
+    assert assumption
+    figure, shock = before_assumption.split(". ", 1)
+    assert figure.startswith(f"Figure {number} shows ")
+    assert shock[0].isupper() and shock.endswith(".")
+    assert "initial to the new equilibrium" in task
+    assert question.source_references == [f"Figure {number}"]
+    if number == 9:
+        assert (
+            figure
+            == "Figure 9 shows demand and supply in the market for specialist food retailing"
+        )
+        assert shock == "Suppose a productivity improvement lowers firms' unit costs."
+        assert question.choices[question.correct_choice] == (
+            "Equilibrium price falls and equilibrium quantity rises"
+        )
+
+
+@pytest.mark.parametrize("number", sorted(PAPER3_VISUAL_QUESTION_NUMBERS))
 def test_visual_mcq_keeps_the_source_figure(number: int) -> None:
     paper = build_paper(RULES["paper_3"], SYLLABUS, seed=26080104)
     (option,) = [
@@ -738,6 +762,23 @@ def test_visual_mcq_keeps_the_source_figure(number: int) -> None:
     assert revised.source_references == [f"Figure {number}"]
     assert revised.choices == question.choices
     assert revised.correct_choice == question.correct_choice
+
+
+@pytest.mark.parametrize("number", ["24", "25"])
+def test_long_run_aggregate_supply_labels_clear_the_figure_caption(number):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed=123)
+    (question,) = paper.sections[0].options[int(number) - 1].questions
+    drawing = render_pdf._mcq_visual(question)
+    text_bounds = {
+        shape.text: shape.getBounds()
+        for shape in drawing.contents
+        if hasattr(shape, "text")
+    }
+    caption_bottom, caption_top = text_bounds[f"Figure {number}"][1::2]
+    assert caption_top <= drawing.height
+    assert all(
+        caption_bottom > text_bounds[label][3] + 2 for label in ("LRAS1", "LRAS2")
+    )
 
 
 @pytest.mark.parametrize(

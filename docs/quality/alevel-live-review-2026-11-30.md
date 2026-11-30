@@ -1,11 +1,13 @@
 # A-level generation: findings from the 30 November live test
 
-At revision `70a32f30` none of the 21 advertised A-level entries completed live
-generation at seed 123 with `opencode-go/deepseek-v4.1-flash`. The count
-includes three Computer Science topic banks. Five entries exceeded the
-four-minute limit on an individual provider call. The other 16 stopped at a
-content, originality or difficulty check. These are outcomes for this run,
-not estimates of the model's success rate.
+The seed 123 run at revision `70a32f30` produced no completed paper with
+`opencode-go/deepseek-v4.1-flash`. The plan covered 21 A-level routes, including
+three Computer Science topic banks. Of the 18 routes with a final result,
+five hit the four-minute limit on a provider call, two stopped when the test
+runner tried to save evidence under a name already in use, and 11 failed
+item or review checks. OCR Economics Paper 3 started but did not finish.
+The run logs show no start for OCR Computer Science Paper 2 or Edexcel
+Economics Paper 3. These counts do not estimate the model's success rate.
 
 The test used the repository's family entry points, selected model, authoring
 and review checks. An external OpenCode Go client delivered the prompts through
@@ -85,6 +87,43 @@ analysis for a supported link from that response to switching or market share.
 A quotation or calculation alone is not application. The adjacent one-mark ratio task is
 unchanged. This is a question-level repair, not live paper qualification.
 
+## Edexcel Economics A: investment and aggregate demand
+
+The Paper 2 live review rejected a part that treated consumption,
+investment and aggregate demand as independent changes despite printing
+only an investment shock. The linked multiple-choice item did not require
+the case, despite carrying an application mark.
+
+The short written question now asks for the short-run output effect of
+the investment rise, applying the stated spare capacity. The revised
+guidance separates economic knowledge, case application and the causal
+step, within the original 2/1/1 allocation. The one-mark item uses both
+rows of the printed spending table to calculate the initial net change
+in aggregate demand. At seed 123, investment rises by £17 billion and
+consumption falls by £3 billion, giving a £14 billion rise before
+multiplier effects. Both parts keep the original tariff and position.
+
+Pearson's June 2024 Paper 2 examiner report distinguishes citing data
+from explaining an effect through a causal step (pp. 9–12). This is a
+comparison of task and credit structure; the new table is fictional.
+
+https://qualifications.pearson.com/content/dam/pdf/A-Level/Economics/2015/Exam-materials/9ec0-02-pef-20240815.pdf
+
+## AQA Economics diagram questions
+
+The Paper 3 live reviewer rejected Question 9 because the sentence
+joined the cause to the diagram description incorrectly. All ten
+questions using that template now name the figure and its scope
+separately, state one economic change, and ask about the two
+equilibria with other conditions unchanged. The ten questions keep
+their original curves, labels, options, keyed positions and marks.
+
+The reprint also exposed a caption covering the shifted LRAS label.
+Those diagrams now place the caption above both LRAS labels instead
+of sharing their space. The change applies to LRAS diagrams in
+questions and marking guidance; the axes, curves and plotted
+equilibria are unchanged.
+
 ## Accounting standards and source demand
 
 Paper 2 question 11 asks for an explanation worth three AO1 marks. The company
@@ -98,6 +137,44 @@ Two seeded regressions reproduce the former mismatch. They check both initial
 generation and whole-paper review, and retain the prior source projection for
 saved papers. The seed-123 print preview retains all three marking points. This
 is a question-level repair, not a completed live paper.
+
+## Accounting bonus-issue price comparison
+
+The Paper 2 seed-123 live review rejected Question 17. The opening quote was
+124p and the closing quote 111p, but the mark scheme credited the raw price
+comparison across a one-for-five bonus issue. The printed closing revaluation
+reserve was £594,000; the data supplied for review did not label it as a
+closing balance.
+
+The source now labels which quote is before and which is after the bonus
+issue, and the review receives the same closing reserve the student sees.
+The adjusted opening price is 103.33p on the closing share-count basis. The
+price movement is +7.4% before dividends; gearing remains 27.1%. The
+calculation earns application credit and its interpretation earns analysis
+credit. Either investment recommendation remains available when justified.
+The 25 marks and the AO2 5 / AO3 20 split are unchanged.
+
+The whole-route preview caught a final page containing only the zero-mark
+band. The new-format shareholder scheme keeps the levels grid together
+and uses slightly tighter vertical padding. On seeds 123 and 124, the
+complete guide now fits on page 12 with the same text and marks. Older
+saved papers retain their previous layout.
+
+The change applies to new papers. Saved sources without the three new
+disclosures retain the same printed labels and review projection. This is
+a source and marking repair, not a passed full live paper.
+
+## Fixed AQA Computer Science review requests
+
+The hosted review of functional-programming bank question 3 timed out on
+seed 123. A capture from the actual route showed that the request sent the
+same question twice when the candidate was identical to its blueprint.
+Every provider now uses the existing compact representation for these fixed
+questions. The replayed request shrank from 7,169 to 4,670 bytes; the complete
+question, specification, response schema and output budget are unchanged.
+Previously accepted questions still replay, and the reviewer can still
+reject an item. This is a smaller request, not proof the provider will
+respond or that the bank is live-qualified.
 
 ## OCR Macroeconomics short-answer credit
 

@@ -19,6 +19,7 @@ AccountingOperation = Literal[
     "cash_budget_balance",
     "contribution_per_unit",
     "material_variance_classification",
+    "standard_production_cost",
     "prime_entry_book",
     "liquidity_ratio_definition",
 ]
@@ -434,6 +435,33 @@ def _material_variance(
     )
 
 
+STANDARD_PRODUCTION_COST_PROMPT = (
+    "Which description identifies a standard production cost per unit?"
+)
+
+
+def _standard_production_cost(
+    contract: AccountingSelectedResponseContract,
+) -> AccountingChoiceWorking:
+    if contract.inputs != {"basis": "standard_per_unit"}:
+        raise ValueError("Standard production cost requires a per-unit benchmark")
+    answer = "The expected production cost of one unit under specified conditions"
+    return AccountingChoiceWorking(
+        answer,
+        (
+            "A standard cost is a predetermined benchmark for specified conditions.",
+            "A standard cost per unit describes one unit, rather than total planned output.",
+        ),
+        {},
+        classification_choices=(
+            answer,
+            "The actual production cost of one unit in the previous period",
+            "The total production cost budgeted for all planned units",
+            "The selling price expected for one unit",
+        ),
+    )
+
+
 _OPERATIONS: dict[
     str,
     tuple[
@@ -448,6 +476,7 @@ _OPERATIONS: dict[
     "cash_budget_balance": ("GBP", _cash_budget),
     "contribution_per_unit": ("GBP", _unit_contribution),
     "material_variance_classification": ("classification", _material_variance),
+    "standard_production_cost": ("classification", _standard_production_cost),
     "prime_entry_book": ("classification", _prime_entry),
     "liquidity_ratio_definition": ("classification", _liquidity_ratio),
 }
@@ -515,6 +544,11 @@ def _checked_accounting_working(item: dict[str, Any]) -> AccountingChoiceWorking
         "prompt"
     ) != prime_entry_prompt(raw):
         raise ValueError("Prime-entry visible wording differs from its public facts")
+    if (
+        raw["operation"] == "standard_production_cost"
+        and item.get("prompt") != STANDARD_PRODUCTION_COST_PROMPT
+    ):
+        raise ValueError("Standard cost visible wording differs from its public facts")
     choices = item.get("choices")
     if (
         not isinstance(choices, list)

@@ -35,6 +35,40 @@ def source_instance(question, seed: int) -> EconomicsSource:
         kind=kind,
         context=question.source_text,
     )
+    if kind == "aggregate_demand_spending_table":
+        initial_investment = 42 + seed % 13
+        initial_consumption = 125 + seed % 17
+        investment_rise = 11 + seed % 9
+        consumption_fall = 2 + (seed // 9) % 3
+        return source.model_copy(
+            update={
+                "context": (
+                    "The economy has spare productive capacity. Firms have idle "
+                    "machinery and could use existing staff to produce more."
+                ),
+                "rows": [
+                    [
+                        SourceCell(text="Planned spending (£bn)"),
+                        SourceCell(text="Year 1"),
+                        SourceCell(text="Year 2"),
+                    ],
+                    [
+                        SourceCell(text="Planned investment"),
+                        SourceCell(number=Decimal(initial_investment)),
+                        SourceCell(
+                            number=Decimal(initial_investment + investment_rise)
+                        ),
+                    ],
+                    [
+                        SourceCell(text="Planned household consumption"),
+                        SourceCell(number=Decimal(initial_consumption)),
+                        SourceCell(
+                            number=Decimal(initial_consumption - consumption_fall)
+                        ),
+                    ],
+                ],
+            }
+        )
     if kind == "context_extract" and question.parts and question.topic_id != "1.2.1":
         source = source.model_copy(
             update={
@@ -267,6 +301,20 @@ def objective_budget(marks: int, command: str) -> dict[str, int]:
 
 def bind_question(question, seed: int):
     question = concrete_fallback(question)
+    if (
+        question.section == "A"
+        and question.topic_id == "2.2"
+        and question.stimulus_kind == "context_extract"
+        and [(part.command_word, part.marks) for part in question.parts]
+        == [("explain", 4), ("mcq", 1)]
+    ):
+        question = question.model_copy(
+            update={
+                "stimulus_kind": "aggregate_demand_spending_table",
+                "source_reference": "Table 1",
+                "prompt": "The table below shows planned spending in a fictional economy.",
+            }
+        )
     if not question.parts and question.number.startswith(("1(", "2(")):
         question = question.model_copy(
             update={
@@ -376,6 +424,20 @@ def bind_question(question, seed: int):
                     for o in options
                     if o.label != part.correct_option
                 )
+            elif (
+                source.kind == "aggregate_demand_spending_table"
+                and part.command_word == "explain"
+            ):
+                prompt = (
+                    "Use the information on spare productive capacity to explain how "
+                    "the rise in investment alone is likely to affect short-run real output."
+                )
+                scheme = [
+                    "AO1 (2 marks): Award one mark for identifying investment as spending on capital goods and one mark for explaining that investment is a component of aggregate demand.",
+                    "AO2 (1 mark): Apply the case's spare productive capacity by explaining that firms can use existing idle machinery or labour to meet additional orders.",
+                    "AO3 (1 mark): Higher investment raises aggregate demand; firms respond to the extra demand by producing more, increasing real output in the short run.",
+                    "Accept a different valid analytical route to the short-run output effect, such as a rise in incomes and induced spending. A quotation by itself does not earn application credit.",
+                ]
             elif (
                 source.kind == "concentration_ratio_table"
                 and part.command_word == "explain"

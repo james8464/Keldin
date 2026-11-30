@@ -879,8 +879,10 @@ def test_local_generation_does_not_retry_a_context_capacity_refusal() -> None:
 
 
 @pytest.mark.parametrize("question_index", [1, 3, 5])
-def test_fixed_source_local_question_is_reviewed_without_duplicating_it(
+@pytest.mark.parametrize("provider_id", ["ollama", "openai"])
+def test_fixed_source_question_is_reviewed_without_duplicating_it(
     question_index: int,
+    provider_id: str,
 ) -> None:
     import json
 
@@ -890,7 +892,7 @@ def test_fixed_source_local_question_is_reviewed_without_duplicating_it(
     blueprint = blueprint.model_copy(update={"questions": [question]})
 
     class FixedQuestionClient:
-        provider = "ollama"
+        provider = provider_id
         supports_parallel_generation = False
 
         def generate_json(self, prompt: str) -> dict[str, object]:

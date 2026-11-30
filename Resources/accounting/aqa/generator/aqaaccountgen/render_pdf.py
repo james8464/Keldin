@@ -137,6 +137,14 @@ def render_mark_scheme(
             )
             for question in section.options[0].questions:
                 rows, levels = question_rows(question)
+                source = question.authoring_context.get("candidate_source")
+                compact_shareholder_scheme = (
+                    question.rule_id == "decision_2"
+                    and isinstance(source, dict)
+                    and ShareholderCase.from_candidate_source(
+                        source
+                    ).discloses_price_basis
+                )
                 for heading, content, award_label in (
                     (question_heading(question), rows, str(question.marks)),
                     (f"Question {question.number}: levels grid", levels, "Band"),
@@ -148,9 +156,13 @@ def render_mark_scheme(
                         [[escape(cell) for cell in row] for row in content],
                         [151 * mm, 16 * mm],
                         paragraph_style=STYLES["body"],
+                        row_padding=3 if compact_shareholder_scheme else 4,
                     )
                     table.spaceAfter = 4 * mm
-                    story.append(table)
+                    if compact_shareholder_scheme and content is levels:
+                        story.append(KeepTogether([table]))
+                    else:
+                        story.append(table)
         doc.build(story)
         return
     if paper.paper_id == "paper_1":
@@ -1254,6 +1266,7 @@ def _scheme_grid(
     widths: list[float],
     *,
     paragraph_style: ParagraphStyle | None = None,
+    row_padding: float = 4,
 ) -> Table:
     style = paragraph_style or STYLES["scheme_small"]
     data = [[Paragraph(f"<b>{heading}</b>", style) for heading in headings]]
@@ -1273,8 +1286,8 @@ def _scheme_grid(
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 4),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, -1), row_padding),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), row_padding),
             ]
         )
     )
@@ -1656,6 +1669,10 @@ def _shareholder_case(question: GeneratedQuestion) -> Table:
             "shareholder question requires a candidate-visible source contract"
         )
     shareholder = ShareholderCase.from_candidate_source(source)
+    opening_basis = closing_basis = ""
+    if shareholder.discloses_price_basis:
+        opening_basis = f" ({shareholder.OPENING_PRICE_BASIS})"
+        closing_basis = f" ({shareholder.CLOSING_PRICE_BASIS})"
     qualitative_evidence = source.get("qualitative_evidence")
     if not isinstance(qualitative_evidence, list) or not all(
         isinstance(item, str) for item in qualitative_evidence
@@ -1734,8 +1751,10 @@ def _shareholder_case(question: GeneratedQuestion) -> Table:
         Spacer(1, 4 * mm),
         Paragraph(
             "<b>Market data (pence per ordinary share)</b><br/>"
-            f"Share price at the start of the year: {shareholder.share_price_start_pence}p<br/>"
-            f"Share price at the end of the year: {shareholder.share_price_end_pence}p<br/>"
+            f"Share price at the start of the year{opening_basis}: "
+            f"{shareholder.share_price_start_pence}p<br/>"
+            f"Share price at the end of the year{closing_basis}: "
+            f"{shareholder.share_price_end_pence}p<br/>"
             f"Earnings per share: {shareholder.earnings_per_share_pence:.1f}p<br/>"
             f"Dividend per share: {shareholder.dividend_per_share_pence:.1f}p",
             STYLES["body"],

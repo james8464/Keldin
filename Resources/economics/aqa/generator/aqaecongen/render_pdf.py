@@ -1270,12 +1270,14 @@ def _economic_diagram(
     number: str,
     visual: dict[str, object] | None = None,
 ) -> Drawing:
-    drawing = Drawing(165 * mm, 55 * mm)
+    visual = visual or {}
+    has_lras_labels = visual.get("curve") == "LRAS"
+    drawing = Drawing(165 * mm, (60 if has_lras_labels else 55) * mm)
     x0, y0, width, height = 78, 28, 330, 112
     drawing.add(
         String(
             243,
-            145,
+            158 if has_lras_labels else 145,
             f"Figure {number}",
             fontName=FONT_BOLD,
             fontSize=9,
@@ -1284,7 +1286,6 @@ def _economic_diagram(
     )
     drawing.add(Line(x0, y0, x0, y0 + height, strokeWidth=0.8))
     drawing.add(Line(x0, y0, x0 + width, y0, strokeWidth=0.8))
-    visual = visual or {}
     visual_kind = str(visual.get("visual_kind", ""))
     y_axis = str(
         visual.get("y_axis", "Price level" if topic_id.startswith("4.2") else "Price")

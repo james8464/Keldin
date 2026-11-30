@@ -258,6 +258,9 @@ class CostingCase:
 # Candidate-visible source contract for the Paper 1 shareholder decision.
 @dataclass(frozen=True)
 class ShareholderCase:
+    OPENING_PRICE_BASIS: ClassVar[str] = "before the bonus issue"
+    CLOSING_PRICE_BASIS: ClassVar[str] = "after the bonus issue"
+
     business: str
     nominal_share_value_pence: int
     opening_ordinary_shares: int
@@ -276,6 +279,7 @@ class ShareholderCase:
     comparator_dividend_per_share_pence: float
     comparator_long_term_borrowings_thousands: int
     comparator_total_equity_thousands: int
+    discloses_price_basis: bool = True
 
     @classmethod
     def from_chart_values(
@@ -318,10 +322,26 @@ class ShareholderCase:
     # Rehydrate the renderer's case only from the published source data.
     @classmethod
     def from_candidate_source(cls, source: dict[str, object]) -> ShareholderCase:
-
         equity = dict(source["statement_of_changes_in_equity"])
         market = dict(source["market_data"])
         comparator = dict(source["comparator"])
+        reserve_increase = equity["revaluation_increase"]
+        # Older saved papers predate all three disclosures. Do not silently
+        # add them on replay or accept a partly updated or contradictory source.
+        has_disclosures = (
+            "opening_price_basis" in market
+            or "closing_price_basis" in market
+            or "closing_revaluation_reserve" in equity
+        )
+        closing_reserve = equity.get("closing_revaluation_reserve")
+        if has_disclosures and (
+            market.get("opening_price_basis") != cls.OPENING_PRICE_BASIS
+            or market.get("closing_price_basis") != cls.CLOSING_PRICE_BASIS
+            or type(reserve_increase) is not int
+            or type(closing_reserve) is not int
+            or closing_reserve != reserve_increase
+        ):
+            raise ValueError("inconsistent shareholder source disclosures")
         return cls(
             business=str(source["business"]),
             nominal_share_value_pence=int(source["nominal_share_value_pence"]),
@@ -331,7 +351,7 @@ class ShareholderCase:
             opening_retained_earnings_thousands=int(
                 equity["opening_retained_earnings"]
             ),
-            revaluation_reserve_increase_thousands=int(equity["revaluation_increase"]),
+            revaluation_reserve_increase_thousands=int(reserve_increase),
             profit_for_year_thousands=int(equity["profit_for_year"]),
             dividends_paid_thousands=int(equity["dividends_paid"]),
             share_price_start_pence=int(market["share_price_start"]),
@@ -345,11 +365,27 @@ class ShareholderCase:
                 comparator["long_term_borrowings"]
             ),
             comparator_total_equity_thousands=int(comparator["total_equity"]),
+            discloses_price_basis=has_disclosures,
         )
 
     @property
     def closing_ordinary_shares(self) -> int:
         return self.opening_ordinary_shares + self.bonus_shares_issued
+
+    @property
+    def comparable_opening_price_pence(self) -> float:
+        # Express the opening value of the holding per post-issue share.
+        return (
+            self.share_price_start_pence
+            * self.opening_ordinary_shares
+            / self.closing_ordinary_shares
+        )
+
+    @property
+    def comparable_price_change_percent(self) -> float:
+        return (
+            self.share_price_end_pence / self.comparable_opening_price_pence - 1
+        ) * 100
 
     @property
     def ordinary_share_capital_opening_thousands(self) -> int:
@@ -480,6 +516,14 @@ class ShareholderCase:
                 "share_price_end": self.share_price_end_pence,
                 "earnings_per_share": self.earnings_per_share_pence,
                 "dividend_per_share": self.dividend_per_share_pence,
+                **(
+                    {
+                        "opening_price_basis": self.OPENING_PRICE_BASIS,
+                        "closing_price_basis": self.CLOSING_PRICE_BASIS,
+                    }
+                    if self.discloses_price_basis
+                    else {}
+                ),
             },
             "statement_of_changes_in_equity": {
                 "opening_ordinary_share_capital": self.ordinary_share_capital_opening_thousands,
@@ -492,6 +536,13 @@ class ShareholderCase:
                 "closing_ordinary_share_capital": self.ordinary_share_capital_closing_thousands,
                 "closing_share_premium": self.share_premium_closing_thousands,
                 "closing_retained_earnings": self.retained_earnings_closing_thousands,
+                **(
+                    {
+                        "closing_revaluation_reserve": self.revaluation_reserve_increase_thousands
+                    }
+                    if self.discloses_price_basis
+                    else {}
+                ),
             },
             "long_term_borrowings": self.long_term_borrowings_thousands,
             "comparator": {
@@ -549,15 +600,19 @@ class ShareholderCase:
     def mark_scheme_points(self) -> list[str]:
         return [
             (
-                f"AO2: Apply the share-price movement from {self.share_price_start_pence}p to "
-                f"{self.share_price_end_pence}p and what it may indicate about investor confidence."
+                f"AO2: Adjust the opening price for the bonus issue: {self.share_price_start_pence}p "
+                f"× {self.opening_ordinary_shares:,} ÷ {self.closing_ordinary_shares:,} = "
+                f"{self.comparable_opening_price_pence:.2f}p. Compare with the closing price of "
+                f"{self.share_price_end_pence}p to obtain a price change of "
+                f"{self.comparable_price_change_percent:+.1f}%, excluding dividends. "
+                "Accept an equivalent comparison of the holding's opening and closing values."
             ),
             (
-                f"AO2: Calculate and interpret the price earnings ratio: {self.share_price_end_pence}p ÷ "
+                f"AO2: Calculate the price earnings ratio: {self.share_price_end_pence}p ÷ "
                 f"{self.earnings_per_share_pence:.1f}p = {self.price_earnings_ratio:.1f} times."
             ),
             (
-                f"AO2: Calculate and interpret dividend yield: {self.dividend_per_share_pence:.1f}p ÷ "
+                f"AO2: Calculate dividend yield: {self.dividend_per_share_pence:.1f}p ÷ "
                 f"{self.share_price_end_pence}p × 100 = {self.dividend_yield_percent:.1f}%."
             ),
             (
@@ -567,6 +622,7 @@ class ShareholderCase:
                 f"£{self.total_equity_closing_thousands * 1_000:,}) "
                 f"× 100 = {self.gearing_percent:.1f}%."
             ),
+            "AO3: Explain what the adjusted price movement means for the investor, and why the raw price comparison across the bonus issue can mislead. The bonus issue alone does not increase the value of the holding.",
             (
                 f"AO3: Compare with {self.comparator_name}: price earnings ratio "
                 f"{self.comparator_price_earnings_ratio:.1f} times, dividend yield "
