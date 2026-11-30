@@ -344,7 +344,7 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         DataExplanation(
             (
                 "Real GDP per head adjusts for prices and population, so a rise suggests more recorded goods and services are available per person.",
-                "An average does not show who receives the gains, and recorded output can omit unpaid production.",
+                "If additional income goes mainly to high earners, average output per person can rise without improving a typical household's purchasing power. Alternatively, replacing paid care with unpaid care can lower recorded output even when the same service is provided.",
             ),
             "Infer that real GDP per head rose because real GDP grew faster than population, but not that all households are better off or that unpaid production increased.",
         ),

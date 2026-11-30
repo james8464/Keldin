@@ -52,6 +52,28 @@ def test_render_question_paper_writes_pdf(tmp_path):
     assert output.read_bytes().startswith(b"%PDF")
 
 
+def test_concentration_table_prints_the_reference_used_by_the_question(tmp_path):
+    import pymupdf
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    config = load_builtin_paper_config("paper_1")
+    blueprint = build_paper_blueprint(config, syllabus, seed=141)
+    question = next(q for q in blueprint.questions if q.number == "1")
+    assert question.stimulus_kind == "concentration_ratio_table"
+    assert question.source_reference == "Table 1"
+    output = tmp_path / "paper.pdf"
+    render_question_paper(blueprint, output)
+    with pymupdf.open(output) as pdf:
+        table_page = next(
+            page
+            for page in pdf
+            if page.search_for("26.6%") and page.search_for("19.5%")
+        )
+        captions = table_page.search_for(question.source_reference)
+        assert captions
+        assert captions[0].y1 < table_page.search_for("26.6%")[0].y0
+
+
 def test_new_section_a_visual_stimuli_have_renderer_rows():
     assert _table_rows("marginal_utility_table")[0] == [
         "Units consumed",

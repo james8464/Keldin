@@ -83,6 +83,14 @@ def test_paper_one_and_two_have_exact_aqa_choice_structure() -> None:
     [
         (
             "paper_2",
+            3,
+            "4.2.1",
+            ("recorded goods", "purchasing power"),
+            "real gdp has risen faster than population",
+            "real gdp grew faster than population",
+        ),
+        (
+            "paper_2",
             123,
             "4.2.4",
             ("borrowing", "repayments"),

@@ -329,7 +329,11 @@ def test_real_economics_extract_questions_share_all_printed_sources(
     }
     for number in numbers:
         task = tasks[number]
-        assert "extracts" in task.question.prompt.casefold()
+        if board == "aqa" and task.question.kind == "data_response":
+            assert "extract a" in task.question.prompt.casefold()
+            assert task.question.source_references == ["Extract A"]
+        else:
+            assert "extracts" in task.question.prompt.casefold()
         assert len(task.option.stimulus) == (3 if board == "ocr" else 4)
         assert [source["text"] for source in solver_payload(task)["sources"]][
             : len(task.option.stimulus)
