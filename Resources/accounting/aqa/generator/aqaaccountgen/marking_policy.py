@@ -49,7 +49,11 @@ def _source_content(question: GeneratedQuestion) -> list[SourceContent]:
         role: Literal["indicative", "level_descriptor", "context"] = "indicative"
         if re.match(r"^(?:Level [0-5]\b|Levels-based\b)", text, flags=re.IGNORECASE):
             role = "level_descriptor"
-        elif question.rule_id == "explain_trade" and index == 0:
+        elif (
+            question.rule_id == "explain_trade"
+            and index == 0
+            and question.authoring_context.get("preserve_prompt") is not True
+        ):
             role = "context"
         content.append({"role": role, "text": text})
     return content
@@ -62,7 +66,9 @@ def _reason_budget(label: str) -> str:
     )
 
 
-def _grouped_reason_policy(content: list[SourceContent]) -> dict[str, object]:
+def _grouped_reason_policy(
+    content: list[SourceContent], *, case_bound: bool
+) -> dict[str, object]:
     if len(content) != 6:
         raise ValueError(
             "Accounting marking policy requires the two source reasoning chains"
@@ -76,7 +82,9 @@ def _grouped_reason_policy(content: list[SourceContent]) -> dict[str, object]:
                 "id": "first_reason",
                 "maximum_mark": 3,
                 "assessment_objective": "AO1",
-                "observable_mark_points": [
+                "observable_mark_points": [entry["text"] for entry in content[:3]]
+                if case_bound
+                else [
                     content[1]["text"],
                     "Explain how a lower effective unit price can encourage a larger purchase.",
                     "Link the larger purchase to higher revenue or faster inventory turnover.",
@@ -86,7 +94,9 @@ def _grouped_reason_policy(content: list[SourceContent]) -> dict[str, object]:
                 "id": "second_reason",
                 "maximum_mark": 3,
                 "assessment_objective": "AO1",
-                "observable_mark_points": [
+                "observable_mark_points": [entry["text"] for entry in content[3:]]
+                if case_bound
+                else [
                     content[2]["text"],
                     "Explain how the discount gives the customer an incentive to purchase again.",
                     "Link repeat purchasing to customer retention and more predictable future revenue.",
@@ -133,7 +143,9 @@ def apply_marking_policy(question: GeneratedQuestion) -> GeneratedQuestion:
             f"Level {level} ({marks}): {text}"
             for level, marks, text in TRADE_REASON_LEVELS
         ]
-        context["grouped_level_policy"] = _grouped_reason_policy(content)
+        context["grouped_level_policy"] = _grouped_reason_policy(
+            content, case_bound=context.get("preserve_prompt") is True
+        )
         context["level_policy_id"] = "aqa-accounting-two-reasons-v1"
         context["observable_mark_points"] = [
             entry["text"] for entry in content if entry["role"] == "indicative"
@@ -254,7 +266,10 @@ def explicit_credit_points(question: GeneratedQuestion) -> list[MarkSchemePoint]
     if question.rule_id == "explain_trade":
         if question.authoring_context.get(
             "grouped_level_policy"
-        ) != _grouped_reason_policy(source_content(question)):
+        ) != _grouped_reason_policy(
+            source_content(question),
+            case_bound=question.authoring_context.get("preserve_prompt") is True,
+        ):
             raise ValueError(
                 f"Accounting marking policy reason groups differ for {question.number}"
             )

@@ -510,8 +510,8 @@
     "semantic_hash": ""
   },
   "Resources/accounting/aqa/generator/aqaaccountgen/generator.py": {
-    "mtime": 1795943710.9722676,
-    "ast_hash": "294564178e2098cefb6ff55c838bec79",
+    "mtime": 1795999778.4325252,
+    "ast_hash": "f2eb91acd441b4dfb16dca75f86788f7",
     "semantic_hash": ""
   },
   "Resources/accounting/aqa/generator/aqaaccountgen/render_pdf.py": {
@@ -540,8 +540,8 @@
     "semantic_hash": "92165e8cc71f4c8d9883cb5b4d2ac7c1"
   },
   "Resources/accounting/aqa/generator/tests/test_aqa_accounting.py": {
-    "mtime": 1795941542.3743095,
-    "ast_hash": "68826558bc167f8c037f91c38ca80b31",
+    "mtime": 1795999909.1876154,
+    "ast_hash": "692484e95c9f9c63a387140f204646fe",
     "semantic_hash": ""
   },
   "Resources/backend-protocol.schema.json": {
@@ -3755,8 +3755,8 @@
     "semantic_hash": ""
   },
   "Resources/accounting/aqa/generator/aqaaccountgen/marking_policy.py": {
-    "mtime": 1795925605.645728,
-    "ast_hash": "fa3e9e4a2c741095a2651b648b9ad6ec",
+    "mtime": 1795999923.1793842,
+    "ast_hash": "6766991d32f63f604ddeb1bd5bf3df5a",
     "semantic_hash": ""
   },
   "Resources/accounting/aqa/generator/aqaaccountgen/selected_response.py": {
@@ -3870,7 +3870,7 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1795992558.4536912,
+    "mtime": 1795996305.3707948,
     "ast_hash": "2acf96ecaa22e96ef057265b17836222",
     "semantic_hash": ""
   },
@@ -5200,8 +5200,8 @@
     "semantic_hash": ""
   },
   "tests/test_accounting_budget_assumptions.py": {
-    "mtime": 1795943711.0321357,
-    "ast_hash": "832881807970c22429df8ff04a2ef0e9",
+    "mtime": 1795999934.8542457,
+    "ast_hash": "b4a2e6f5d96c5fbfae6d4f0796b6da52",
     "semantic_hash": ""
   },
   "tests/test_ocr_preview_uniqueness.py": {

@@ -158,7 +158,8 @@ def test_native_figures_arithmetic_and_legacy_reading_remain_unchanged() -> None
 
 def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None:
     expected = {
-        "1": "1eecc968af212c412561c9ce4265634c9560c08908acf3b3e09d50716fad7c0d",
+        # Paper 1 includes the revised trade-discount case in question 11.
+        "1": "19e05dda7b1e5d6f5b5247af2a65bb1135052ffa6bc0096cd1146f518f552778",
         "2": "95e3518cb9c7bd1d00c1596efa67ba58f94d2649d91395c60b6a375aa382ea4d",
     }
     old_second_extracts = {

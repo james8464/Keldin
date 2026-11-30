@@ -701,6 +701,13 @@ def test_trade_discount_explanation_has_two_contextual_reasoning_chains() -> Non
     assert [point.marks for point in awarded] == [3, 3]
     assert sum(point.marks for point in awarded) == question.marks
     assert question.scheme_mode == "levels"
+    assert "at least 100 cases" in question.prompt
+    assert "80 cases" in question.prompt
+    assert question.authoring_context["preserve_prompt"] is True
+    first, second = question.authoring_context["grouped_level_policy"]["groups"]
+    assert any("20 more cases" in point for point in first["observable_mark_points"])
+    assert any("120 cases" in point for point in second["observable_mark_points"])
+    assert any("less per case" in point for point in second["observable_mark_points"])
     source_content = question.authoring_context["accounting_source_content"]
     developed = [
         entry["text"]

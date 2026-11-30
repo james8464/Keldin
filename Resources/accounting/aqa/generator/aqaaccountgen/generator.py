@@ -661,16 +661,21 @@ def _written(
     authoring_context: dict[str, object] = {}
     if rule.id == "explain_trade":
         prompt = (
-            f"Explain two reasons why {business} may offer a customer a trade discount."
+            f"Explain two reasons why {business} might offer this customer a trade "
+            "discount only on orders of at least 100 cases. The customer usually "
+            "orders 80 cases at a time. The same van and driver can deliver up "
+            "to 120 cases in one trip at the same delivery cost. Use these facts "
+            "in your answer."
         )
         scheme = [
-            "A trade discount reduces the list price when the customer meets the stated purchasing condition;",
-            "One valid reason is to encourage the customer to place a larger order;",
-            "A second valid reason is to encourage repeat purchases and strengthen customer retention;",
-            f"The lower effective unit price can persuade the customer to increase the order size, so {business} may earn more sales revenue overall;",
-            f"The saving gives the customer an incentive to buy from {business} again, therefore future revenue may become more predictable;",
-            f"A larger discounted order moves more units, therefore {business} may hold less inventory through increased inventory turnover;",
+            "Sales volume: The usual 80-case order does not qualify;",
+            "The lower price per case can encourage the customer to order at least 100 cases;",
+            f"The customer would buy at least 20 more cases, therefore {business} could increase sales volume;",
+            "Delivery efficiency: The van can carry up to 120 cases without another trip;",
+            "An order of 100 cases can use the same trip as an 80-case order at the same delivery cost;",
+            f"The same delivery cost is spread over more cases, therefore {business} pays less per case delivered;",
         ]
+        authoring_context = {"preserve_prompt": True}
     elif rule.id == "statement_extract":
         case = NonCurrentAssetCase.from_chart_values(business, values)
         prompt = (
