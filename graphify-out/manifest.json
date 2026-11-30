@@ -875,8 +875,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/aqa/generator/aqaecongen/generator.py": {
-    "mtime": 1796054556.2977293,
-    "ast_hash": "a56645d6f99c9a19e23b077c100dc8e7",
+    "mtime": 1796065436.9465227,
+    "ast_hash": "b420223595ddafddac55bf47647db143",
     "semantic_hash": ""
   },
   "Resources/economics/aqa/generator/aqaecongen/level_policy.py": {
@@ -885,8 +885,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/aqa/generator/aqaecongen/render_pdf.py": {
-    "mtime": 1796054556.2985072,
-    "ast_hash": "40f91c34e1d3bb602b8c6c04b475c98b",
+    "mtime": 1796065436.9467523,
+    "ast_hash": "91e7bde29854e8af51ab0ee27ee2d44b",
     "semantic_hash": ""
   },
   "Resources/economics/aqa/generator/aqaecongen/syllabus.py": {
@@ -915,8 +915,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/aqa/generator/tests/test_aqa_economics.py": {
-    "mtime": 1796054556.2997146,
-    "ast_hash": "61aca0e40da06c6afbe8e503c1e06d37",
+    "mtime": 1796065436.9469857,
+    "ast_hash": "25e8e595317dba1b97c5d029dcfb15c9",
     "semantic_hash": ""
   },
   "Resources/economics/cambridge-international/generator/data/syllabus.json": {
@@ -3870,7 +3870,7 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796064426.1226254,
+    "mtime": 1796064968.0449896,
     "ast_hash": "c9e2924627aa748566b6bbfb1be14592",
     "semantic_hash": ""
   },
@@ -6550,8 +6550,8 @@
     "semantic_hash": ""
   },
   "docs/quality/alevel-live-review-2026-11-30.md": {
-    "mtime": 1796064934.7466288,
-    "ast_hash": "9f9d83e43dc69eb49d854863f4d75a31",
+    "mtime": 1796065436.9472482,
+    "ast_hash": "d93d5dee88401fc376d40536688b47db",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/market_diagram.py": {

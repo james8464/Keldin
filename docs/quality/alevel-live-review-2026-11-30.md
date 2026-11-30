@@ -107,6 +107,21 @@ comparison of task and credit structure; the new table is fictional.
 
 https://qualifications.pearson.com/content/dam/pdf/A-Level/Economics/2015/Exam-materials/9ec0-02-pef-20240815.pdf
 
+## AQA Economics diagram questions
+
+The Paper 3 live reviewer rejected Question 9 because the sentence
+joined the cause to the diagram description incorrectly. All ten
+questions using that template now name the figure and its scope
+separately, state one economic change, and ask about the two
+equilibria with other conditions unchanged. The ten questions keep
+their original curves, labels, options, keyed positions and marks.
+
+The reprint also exposed a caption covering the shifted LRAS label.
+Those diagrams now place the caption above both LRAS labels instead
+of sharing their space. The change applies to LRAS diagrams in
+questions and marking guidance; the axes, curves and plotted
+equilibria are unchanged.
+
 ## Accounting standards and source demand
 
 Paper 2 question 11 asks for an explanation worth three AO1 marks. The company

@@ -334,10 +334,10 @@ VISUAL_SPECS = {
     25: ("4.2.5", "LRAS", "left", "aggregate"),
 }
 VISUAL_CONTEXTS = {
-    2: "stronger consumer confidence raises spending in a product market",
-    4: "a close substitute reduces demand for an industry's output",
-    9: "a productivity improvement lowers firms' unit costs in a product market",
-    10: "a rise in imported-material costs raises firms' unit costs in a product market",
+    2: "stronger consumer confidence raises spending in this market",
+    4: "a close substitute becomes cheaper",
+    9: "a productivity improvement lowers firms' unit costs",
+    10: "a rise in imported-material costs raises firms' unit costs",
     13: "higher household and business expenditure expands economy-wide spending",
     14: "tighter credit conditions reduce household and business expenditure",
     19: "lower energy costs reduce economy-wide production costs in the short run",
@@ -1083,8 +1083,9 @@ def _visual_mcq(
 
     correct_text = outcomes[(curve, direction)]
     prompt = (
-        f"Figure {number} shows {context} in {scope}. Using the diagram, which "
-        "combination describes the movement from the initial to the new equilibrium?"
+        f"Figure {number} shows {scope}. Suppose {context}. Assume nothing else changes. "
+        "Using the diagram, which combination describes the movement from the "
+        "initial to the new equilibrium?"
     )
     return (
         prompt,
