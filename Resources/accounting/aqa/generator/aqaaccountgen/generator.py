@@ -51,6 +51,7 @@ from Backend.Core.subjects.accounting import (
     management_input_contract,
 )
 from Backend.Core.subjects.accounting_selected_response import (
+    STANDARD_PRODUCTION_COST_PROMPT,
     accounting_selected_response_contract,
     derive_accounting_choice,
     material_variance_prompt,
@@ -605,17 +606,29 @@ def _mcq(
             },
         )
     if (paper_id, index) == ("paper_2", 5):
-        public_contract = accounting_selected_response_contract(
-            "material_variance_classification",
-            {
-                "variance": "price",
-                "quantity_basis": "purchased",
-                "quantity": "positive",
-                "comparison": "below",
-            },
-        )
-        stem = material_variance_prompt(public_contract)
-        correct = derive_accounting_choice(public_contract).answer
+        if live_choice_credit:
+            # The later case already assesses the direction of variances.
+            public_contract = accounting_selected_response_contract(
+                "standard_production_cost", {"basis": "standard_per_unit"}
+            )
+            stem = STANDARD_PRODUCTION_COST_PROMPT
+            working = derive_accounting_choice(public_contract)
+            correct = working.answer
+            distractors = [
+                item for item in working.classification_choices if item != correct
+            ]
+        else:
+            public_contract = accounting_selected_response_contract(
+                "material_variance_classification",
+                {
+                    "variance": "price",
+                    "quantity_basis": "purchased",
+                    "quantity": "positive",
+                    "comparison": "below",
+                },
+            )
+            stem = material_variance_prompt(public_contract)
+            correct = derive_accounting_choice(public_contract).answer
     choices = [correct, *distractors]
     rng.shuffle(choices)
     answer = choices.index(correct)

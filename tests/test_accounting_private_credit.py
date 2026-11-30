@@ -13,6 +13,47 @@ from Backend.Core.independent_solver import IndependentSolver
 from tests.support.solver_responses import complete_solver_response
 
 
+@pytest.mark.parametrize("seed", [123, 270100, 270101])
+def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances(seed):
+    syllabus = load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    rule = RULES["paper_2"]
+    live, preview = [
+        adapter.build(rule, syllabus, seed) for adapter in (_LIVE_ADAPTER, ADAPTER)
+    ]
+    questions = {
+        q.rule_id: q for section in live.sections for q in section.options[0].questions
+    }
+    choice = questions["mcq_6"]
+    assert (choice.number, choice.topic_id, choice.marks) == ("06", "accounting-11", 1)
+    assert choice.assessment_objectives == {"AO1": 1}
+    assert choice.prompt == (
+        "Which description identifies a standard production cost per unit?"
+    )
+    assert not any(
+        term in " ".join(choice.choices).casefold()
+        for term in ("variance", "favourable", "adverse")
+    )
+    public = choice.model_dump(
+        mode="json", exclude={"correct_choice", "mark_scheme", "structured_mark_scheme"}
+    )
+    answer = IndependentSolver().solve(public, []).answer
+    assert answer == (
+        "The expected production cost of one unit under specified conditions"
+    )
+    assert choice.choices[choice.correct_choice] == answer
+    public["prompt"] = (
+        "Which description identifies an actual production cost per unit?"
+    )
+    with pytest.raises(ValueError, match="visible wording differs"):
+        IndependentSolver().solve(public, [])
+    for section in preview.sections:
+        for question in section.options[0].questions:
+            if question.rule_id.startswith("variance_"):
+                assert questions[question.rule_id] == question
+
+
 def test_public_and_credit_contract_changes_have_a_new_accounting_identity():
     assert ADAPTER.prompt_version == "ai-assessment-v17-accounting-prime-entry"
     assert (
@@ -103,6 +144,25 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
             == preview_questions[3]["assessment_objectives"]
         )
         live_questions[3] = preview_questions[3]
+    else:
+        live_questions, preview_questions = [
+            paper["sections"][0]["options"][0]["questions"]
+            for paper in (live_raw, preview_raw)
+        ]
+        assert live_questions[5]["number"] == preview_questions[5]["number"] == "06"
+        assert (
+            live_questions[5]["authoring_context"]["selected_response_contract"][
+                "operation"
+            ]
+            == "standard_production_cost"
+        )
+        assert (
+            preview_questions[5]["authoring_context"]["selected_response_contract"][
+                "operation"
+            ]
+            == "material_variance_classification"
+        )
+        live_questions[5] = preview_questions[5]
     assert live_raw == preview_raw
 
 

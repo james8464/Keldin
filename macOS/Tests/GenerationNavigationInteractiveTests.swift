@@ -340,6 +340,9 @@ final class GenerationNavigationInteractiveTests: XCTestCase {
                 Button("Check History") {
                     if application.sidebarSelection == .history && application.isRunning {
                         visited.insert(.history)
+                        let record = application.recentDocumentStore.records.first { $0.id == original.id }
+                        XCTAssertEqual(record?.state, .running)
+                        XCTAssertEqual(record?.artifacts, [], "History must not expose the staged PDF.")
                     } else {
                         XCTFail("Open History while the original job is running.")
                     }
