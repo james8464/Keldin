@@ -16,19 +16,72 @@ from reportlab.pdfbase import pdfmetrics
 
 from Backend.Core.exam_blueprints import validate_rule
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
-# Seed 123 fingerprints include the explicit percentage-change award rows.
+# Seed 123 fingerprints include the percentage-change and Paper 3 explanation repairs.
 BASELINE = {
     "paper_1": "95c497a0c8307bb50cc793e84172760a53760b724c558262887e593823e1de5d",
     "paper_2": "a9a4fa11113c87dfb5d4331491a7b94df602cba5ac823924a4304149a7ab0b4c",
-    "paper_3": "1899c43bd21ad8625e0a6dfb87a00bd3618560a3eec12955019a5b69e47e4abe",
+    "paper_3": "63acc6497849eb40bb6878c12ee252cd5af43fb88d1a6fab3be632b1aaa7266f",
 }
 
 
 def _questions(paper):
     return [q for s in paper.sections for o in s.options for q in o.questions]
+
+
+@pytest.mark.parametrize(
+    ("seed", "topic", "knowledge", "trend"),
+    [
+        (0, "micro-1", "opportunity cost", "fell"),
+        (123, "micro-2", "demand curve", "rose"),
+        (13, "micro-3", "revenue and total cost", "fell"),
+        (25, "micro-4", "sunk costs", "fell"),
+        (17, "micro-5", "derived demand", "rose"),
+        (5, "micro-6", "external cost", "rose"),
+        (7, "macro-1", "aggregate demand", "fell"),
+        (6, "macro-2", "real income per head", "rose"),
+        (3, "macro-3", "productive capacity", "rose"),
+        (2, "macro-4", "exchange rate", "fell"),
+        (11, "macro-5", "cost of borrowing", "fell"),
+        (8, "macro-1", "aggregate demand", "ended unchanged"),
+    ],
+)
+def test_extract_explanation_allocates_knowledge_and_application_to_different_work(
+    seed, topic, knowledge, trend
+):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+    question = next(q for q in _questions(paper) if q.rule_id == "extract_1_explain")
+    assert question.topic_id == topic
+    points = [point for point in question.structured_mark_scheme if point.marks]
+    assert [(point.assessment_objective, point.marks) for point in points] == [
+        ("AO1", 1),
+        ("AO2", 1),
+        ("AO2", 1),
+    ]
+    assert knowledge in points[0].text
+    assert "for the mechanism mark" in points[0].do_not_accept[0]
+    assert "figure-reading mark is independent" in points[0].do_not_accept[0]
+    figure = question.authoring_context["figure"]
+    start, *_, end = figure["series"][0]["values"]
+    assert "Figure 1.1" in points[1].text and trend in points[1].text
+    assert f"{start:g}" in points[1].text and f"{end:g}" in points[1].text
+    assert "Extract 1" in points[2].text
+    assert "link" in points[2].text.lower()
+    assert "Extract 1" in question.prompt and "Figure 1.1" in question.prompt
+    assert "Use figures." in question.prompt
+    assert question.authoring_context["item_specific_mark_scheme"] is True
+    assert "if any" in question.prompt
+    quality = validate_mark_scheme_item(
+        {
+            **question.model_dump(mode="json"),
+            "id": question.number,
+            "evidence_ids": question.source_references,
+        }
+    )
+    assert quality.has_evidence_binding and quality.has_credit_limits
 
 
 def _plain(value):

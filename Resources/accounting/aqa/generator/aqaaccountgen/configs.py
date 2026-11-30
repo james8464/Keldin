@@ -221,7 +221,7 @@ RULES = {
                 option_marks=30,
                 questions=[
                     *mcqs(),
-                    q("frc", 3, "analysis", "Explain", AO1=3),
+                    q("frc", 3, "analysis", "Explain", source_dependency="none", AO1=3),
                     q("contribution", 6, "calculation", "Calculate", AO1=6),
                     q("limitation", 3, "analysis", "Explain", AO1=3),
                     q("budget", 8, "calculation", "Calculate", AO1=8),

@@ -12,6 +12,9 @@ from aqaaccountgen.case_data import (
 from aqaaccountgen.cli import _LIVE_ADAPTER
 
 from Backend.Core import assessment_package as packages
+from Backend.Core.ai_assessment import _tasks
+from Backend.Core.assessment_prompts import demand_item
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.whole_paper_review import (
     WHOLE_PAPER_REVIEW_V1,
     ReviewedPaper,
@@ -211,6 +214,15 @@ def test_paper_two_review_limits_old_blueprints_to_printed_extracts(
     )
     paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270101)
     blueprint = _stored_blueprint(paper)
+    if number == "11":
+        # Saved papers predate the standalone accounting-standards wording.
+        option = blueprint["sections"][0]["options"][0]
+        question = next(q for q in option["questions"] if q["rule_id"] == "frc")
+        question["prompt"] = (
+            f"Explain one benefit to investors of {option['title']} preparing "
+            "its financial statements in accordance with accounting standards."
+        )
+        question["source_dependency"] = None
     stimulus = blueprint["sections"][section_index]["options"][0]["stimulus"]
     printed = stimulus[0]
     unprinted = "Unprinted second extract."
@@ -225,6 +237,31 @@ def test_paper_two_review_limits_old_blueprints_to_printed_extracts(
     assert current_item.context == (printed,)
     assert legacy_item.context == (f"{printed} {unprinted}",)
     assert next(item for item in current if item.id.startswith("01@")).context == ()
+
+
+@pytest.mark.parametrize("seed", [123, 270101])
+def test_accounting_standards_credit_does_not_depend_on_section_extract(seed):
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, seed)
+    tasks = {
+        task.question.rule_id: task
+        for task in _tasks(paper, {topic.id: topic for topic in syllabus.topics})
+    }
+    item = demand_item(tasks["frc"])
+    profile = profile_for(_LIVE_ADAPTER.id, "2")
+    target = build_item_demand_target(item, profile)
+    assert item["assessment_objectives"] == {"AO1": 3}
+    assert item["context"] == []
+    assert "explain" in target.required_cognitive_operations
+    assert "contextualise" not in target.required_cognitive_operations
+    assert demand_item(tasks["limitation"])["context"]
+    review = packages.whole_paper_review_items(
+        paper, subject="accounting_aqa", paper_number="2"
+    )
+    assert next(item for item in review if item.id.startswith("11@")).context == ()
+    assert next(item for item in review if item.id.startswith("12.2@")).context
 
 
 def test_new_paper_two_stores_only_the_printed_sections_a_and_b_extracts():

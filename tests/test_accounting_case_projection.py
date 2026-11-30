@@ -159,7 +159,7 @@ def test_changed_candidate_case_is_rejected_before_independent_solving():
         _independently_validate_candidate(task, candidate, client=Client())
 
 
-@pytest.mark.parametrize("number", ["11", "12.2", "15.2"])
+@pytest.mark.parametrize("number", ["12.2", "15.2"])
 def test_paper_two_model_stages_use_only_the_printed_section_source(number, tmp_path):
     syllabus = load_syllabus(SYLLABUS)
     paper = build_paper(RULES["paper_2"], syllabus, 270100)
@@ -253,7 +253,7 @@ def test_paper_two_printed_source_is_immutable_before_solver_calls():
     task = next(
         task
         for task in _tasks(paper, {topic.id: topic for topic in syllabus.topics})
-        if task.question.number == "11"
+        if task.question.number == "12.2"
     )
     candidate = task.question.model_copy(deep=True)
     candidate.authoring_context["candidate_source"]["printed_extract"] = (

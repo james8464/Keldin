@@ -804,12 +804,12 @@ def _written(
         authoring_context = case.authoring_context()
     elif rule.id == "frc":
         prompt = (
-            f"Explain one benefit to investors of {business} preparing its financial "
+            "Explain one benefit to investors of companies preparing financial "
             "statements in accordance with accounting standards."
         )
         scheme = [
             "Accounting standards require consistent recognition, measurement and presentation of transactions;",
-            f"This makes {business}'s financial statements more reliable and comparable with other entities;",
+            "This makes financial statements more reliable and easier to compare between companies;",
             "Investors can therefore assess performance and risk more confidently before deciding whether to invest.",
         ]
         authoring_context = {
