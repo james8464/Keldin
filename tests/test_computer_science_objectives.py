@@ -193,6 +193,50 @@ def test_sql_credit_matches_six_mark_query_and_independent_row_analysis():
     validate_blueprint(build_paper2_blueprint(AQA, 26083125), AQA)
 
 
+def test_aqa_binary_validator_credits_an_equivalent_whole_string_expression():
+    import re
+    from itertools import product
+
+    question = build_paper1_blueprint(AQA, 123)[0].questions[5]
+    transitions = {}
+    completion = question.parts[0].marking.closed_answers
+    for label, on_zero, on_one in question.stimulus.rows:
+        state = label.split()[0]
+        transitions[state] = (
+            on_zero or completion[f"{state}-input-0"][0],
+            on_one or completion[f"{state}-input-1"][0],
+        )
+
+    credit = " ".join(question.parts[1].marking.accept)
+    exemplar = r"1(1|01*0)*"
+    assert exemplar in credit
+    assert "equivalent" in credit
+    assert "Rejects an odd number of 0s" in question.parts[1].marking.points[1]
+    expression = re.compile(exemplar)
+    for count in range(11):
+        for symbols in product("01", repeat=count):
+            state = "S0"
+            for symbol in symbols:
+                state = transitions[state][int(symbol)]
+                if state == "-":
+                    break
+            assert bool(expression.fullmatch("".join(symbols))) == (state == "S1")
+    assert expression.fullmatch("1")
+    assert not expression.fullmatch("12")
+
+
+def test_aqa_binary_validator_rejection_isolates_the_invalid_suffix():
+    question = build_paper1_blueprint(AQA, 123)[0].questions[5]
+    part = question.parts[7]
+    assert "input 12" in part.prompt
+    assert "102" not in part.prompt
+    assert part.marks == 3
+    assert len(part.marking.points) == 3
+    assert "S0" in part.marking.points[0] and "S1" in part.marking.points[0]
+    assert "2" in part.marking.points[1] and "transition" in part.marking.points[1]
+    assert "complete input" in part.marking.points[2]
+
+
 def test_aqa_reachable_trace_defines_initial_state_and_complete_execution():
     import ast
     import re

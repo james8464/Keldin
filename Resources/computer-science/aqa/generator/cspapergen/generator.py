@@ -5,7 +5,10 @@ from __future__ import annotations
 import random
 import secrets
 
-from Backend.Core.subjects.computer_science_contracts import PAPER_TRACE_INSTRUCTIONS
+from Backend.Core.subjects.computer_science_contracts import (
+    AQA_START_ONE_PARITY_TABLE,
+    PAPER_TRACE_INSTRUCTIONS,
+)
 from Backend.Core.subjects.sql_contracts import (
     SQLSampleTableContract,
     render_sql_schema,
@@ -1082,7 +1085,8 @@ def _build_paper1_questions(
             "4.1",
             "skeleton_analysis",
             "Skeleton Program analysis",
-            "This separate raw-value function does not replace adjusted_value(record) in the Skeleton Program. THRESHOLD and MULTIPLIER are defined constants.",
+            "This function does not replace adjusted_value(record) in the Skeleton Program. "
+            "THRESHOLD is a positive integer and MULTIPLIER is an integer greater than 1. raw_value is a string or None.",
             Stimulus(
                 kind="code",
                 title="Separate function to complete",
@@ -1438,8 +1442,8 @@ def _align_paper1_structure(
                 2,
                 "Write a regular expression that accepts exactly the same strings as the finite-state machine.",
                 [
-                    "Expression accepts the required prefix and repetitions;",
-                    "Expression rejects strings ending in a non-accepting state;",
+                    "Requires an initial 1 and allows only binary symbols thereafter;",
+                    "Rejects an odd number of 0s and accepts all continuations with an even number of 0s, with 1s anywhere;",
                 ],
                 4,
                 "AO2",
@@ -1492,11 +1496,11 @@ def _align_paper1_structure(
             _paper1_part(
                 "8",
                 3,
-                "Explain why the validator must reject the complete input 102 even though its prefix 1 reaches an accepting state.",
+                "Trace input 12. Explain why reaching an accepting state on the first symbol does not accept the complete input.",
                 [
-                    "Acceptance applies to the complete input, not just a prefix;",
-                    "The symbol 2 has no defined transition in this binary machine;",
-                    "An earlier accepting state cannot validate the unconsumed invalid suffix;",
+                    "S0 goes to S1 when it reads the first symbol, 1;",
+                    "There is no transition for 2, so the machine cannot consume it;",
+                    "The complete input can be accepted only if every symbol is consumed and the last state is accepting;",
                 ],
                 6,
                 "AO2",
@@ -1537,12 +1541,14 @@ def _align_paper1_structure(
             _paper1_part(
                 "1",
                 4,
-                f"Write code to validate that a category is one of {', '.join(context.category_names)} and that a numeric value is between 0 and 100 inclusive.",
+                f"Write code that accepts a category from {', '.join(context.category_names)}, "
+                "ignoring case and surrounding spaces, and a number supplied as text. "
+                "Return True for an allowed category and an integer from 0 to 100 inclusive. Return False otherwise.",
                 [
                     "Input is normalised consistently;",
                     "Membership of the allowed categories is tested;",
-                    "Both inclusive numeric bounds are tested;",
-                    "A correct Boolean result or validation action is produced;",
+                    "The text must represent an integer satisfying both inclusive bounds;",
+                    "Returns True when both inputs are valid and False otherwise;",
                 ],
                 8,
                 "AO3",
@@ -1550,9 +1556,11 @@ def _align_paper1_structure(
             _paper1_part(
                 "2",
                 1,
-                "State one test that checks a boundary of the numeric range.",
+                "Design one test case at or immediately outside either boundary of the numeric range. "
+                "Give a valid category, the number as text and the expected Boolean result.",
                 [
-                    "Use 0 or 100 and expect the value to be accepted;",
+                    "With a valid category, accept the string for 0 or 100 with True, "
+                    "or the string for -1 or 101 with False. Require both inputs and the expected result;",
                 ],
                 3,
                 "AO3",
@@ -1564,13 +1572,16 @@ def _align_paper1_structure(
                 7,
                 "Complete parse_adjusted_value. Convert raw_value to an integer, return None if conversion fails, return the converted value multiplied by MULTIPLIER when it is at least THRESHOLD, and otherwise return the converted integer value.",
                 [
-                    "1 mark: int(raw_value) or an equivalent conversion is attempted;",
-                    "1 mark: ValueError and/or TypeError is caught without terminating the program;",
-                    "1 mark: None is returned from the exception path;",
-                    "1 mark: the converted value is compared with THRESHOLD using >=;",
-                    "1 mark: the converted value is multiplied by MULTIPLIER only on the threshold branch;",
-                    "1 mark: the adjusted result is returned from that branch;",
-                    "1 mark: the converted integer value is returned otherwise;",
+                    "1 mark: converts raw_value to an integer, for example with int(raw_value);",
+                    "1 mark: handles both invalid integer text and a None input without raising an error. "
+                    "Accept validation or exception handling that covers both;",
+                    "1 mark: returns None for either failed conversion;",
+                    "1 mark: distinguishes values below THRESHOLD from those at or above it. "
+                    "Accept an equivalent comparison, including the inverse condition;",
+                    "1 mark: calculates the adjusted value by multiplying the converted integer by MULTIPLIER. "
+                    "Accept a precomputed adjusted value;",
+                    "1 mark: returns the adjusted value at or above THRESHOLD. Accept a single return or separate returns;",
+                    "1 mark: returns the unadjusted converted integer below THRESHOLD;",
                 ],
                 12,
                 "AO3",
@@ -1578,9 +1589,11 @@ def _align_paper1_structure(
             _paper1_part(
                 "2",
                 1,
-                "State one test that exercises the threshold boundary.",
+                "Design one test case that would detect a fault where the multiplier is applied only "
+                "to values strictly greater than THRESHOLD. Give the input and the expected return value.",
                 [
-                    "Input raw_value equal to THRESHOLD; expected output THRESHOLD * MULTIPLIER;"
+                    "Pass the string representation of THRESHOLD and expect THRESHOLD * MULTIPLIER. "
+                    "Accept symbolic answers or the matching string and result using the supplied constants;"
                 ],
                 3,
                 "AO3",
@@ -1590,7 +1603,9 @@ def _align_paper1_structure(
             _paper1_part(
                 "1",
                 11,
-                "Complete add_record so that all inputs are validated, duplicate identifiers are rejected and a new object is appended only when every value is valid.",
+                "Complete add_record so that all inputs are validated, duplicate identifiers are rejected, "
+                "and a new object is appended only when every value is valid. Ignore category case and surrounding "
+                "spaces, but store the matching name from CATEGORIES. Always preserve existing records and their order.",
                 [
                     "Identifier is converted safely;",
                     "Existing identifiers are checked;",
@@ -1600,9 +1615,9 @@ def _align_paper1_structure(
                     "Numeric value is converted safely;",
                     "Lower bound is checked;",
                     "Upper bound is checked;",
-                    "A correctly populated object is constructed;",
+                    "A record object stores the converted identifier and value and the matching CATEGORIES name;",
                     "The object is appended only after all validation succeeds;",
-                    "The implementation is complete and readable;",
+                    "The supplied list is updated in place without changing existing records and their order;",
                 ],
                 18,
                 "AO3",
@@ -1610,9 +1625,12 @@ def _align_paper1_structure(
             _paper1_part(
                 "2",
                 1,
-                "State one test that demonstrates duplicate identifiers are rejected.",
+                "Design one test case for a duplicate identifier. "
+                "Give a valid starting record, all three entered values and the expected effect on the list.",
                 [
-                    "Use an identifier already present and confirm that no record is appended;"
+                    "Give a valid starting record including its identifier, category and value. "
+                    "Repeat its identifier with otherwise valid input values. "
+                    "Expect that no record is appended and the list is unchanged;"
                 ],
                 3,
                 "AO3",
@@ -1687,12 +1705,19 @@ def _align_paper1_structure(
             "result": ["True"],
         }
     )
+    incomplete_state, *destinations = AQA_START_ONE_PARITY_TABLE[-1]
     parts_by_question[6][0].set_closed_answers(
-        {"S2-input-0": ["S1"], "S2-input-1": ["S2"]}
+        {
+            f"{incomplete_state}-input-{symbol}": [destination]
+            for symbol, destination in enumerate(destinations)
+        }
     )
     parts_by_question[6][0].marking.points = [
-        "S2 with input 0 transitions to S1;",
-        "S2 with input 1 transitions to S2;",
+        f"{incomplete_state} with input {symbol} transitions to {destination};"
+        for symbol, destination in enumerate(destinations)
+    ]
+    parts_by_question[6][1].marking.accept = [
+        "For example, 1(1|01*0)*. Accept any equivalent expression applied to the whole string.",
     ]
     parts_by_question[6][4].set_closed_answers({"answer": ["no"]})
     question_updates = {
@@ -1742,9 +1767,8 @@ def _align_paper1_structure(
                 title="Finite-state machine and incomplete transition table",
                 headers=["Current state", "Input 0", "Input 1"],
                 rows=[
-                    ["S0 (start)", "-", "S1"],
-                    ["S1 (accept)", "S2", "S1"],
-                    ["S2", "", ""],
+                    *map(list, AQA_START_ONE_PARITY_TABLE[:-1]),
+                    [incomplete_state, "", ""],
                 ],
             ),
         },

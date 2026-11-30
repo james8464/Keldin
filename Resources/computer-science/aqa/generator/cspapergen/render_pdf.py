@@ -35,6 +35,7 @@ from Backend.Core.generation_date import (
 from Backend.Core.open_credit import printed_credit_points
 from Backend.Core.preview_presentation import preview_copy
 from Backend.Core.subjects.computer_science_contracts import (
+    AQA_START_ONE_PARITY_TABLE,
     RecursiveTrace,
     aqa_recursive_trace,
 )
@@ -1982,9 +1983,8 @@ def _draw_recursive_trace_answer(
 
 def _draw_transition_table_answer(pdf: canvas.Canvas, y: float) -> float:
     rows = [
-        ("S0 (start)", "reject", "S1"),
-        ("S1 (accept)", "S2", "S1"),
-        ("S2", "S1", "S2"),
+        tuple("reject" if value == "-" else value for value in row)
+        for row in AQA_START_ONE_PARITY_TABLE
     ]
     widths = [132, 105, 105]
     headers = ["Current state", "Input 0", "Input 1"]
