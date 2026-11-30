@@ -56,3 +56,24 @@ Tests exercise changed neighbour order, stale alternatives and a changed
 algorithm. All 17 mark-scheme pages for the unchanged seed 270248 preview
 match the preceding rendering pixel for pixel. This does not qualify the
 complete live paper.
+
+## 30 November marking review
+
+The OpenCode Go Paper 1 test stopped at fixed question 3. It found that
+symmetry alone could earn matrix credit, a valid alternative cycle was not
+explicitly accepted, and the trace did not clearly ask for the first call or
+its return value. No PDF was published.
+
+The matrix awards one mark for at least 32 correct cells and one more for
+all 36, regardless of where a mistake occurs. The printed grid uses the
+source-derived key, with no second instruction about symmetry. The trace
+asks for and shows the initial call and its return, and still derives its
+values from the printed listing. Previously saved question wording remains
+readable by the trace solver. The cycle question accepts any valid simple
+cycle. These changes do not alter the graph or total marks.
+
+Independent review covered the change to the existing matrix and trace PDF
+tests. The matrix test still checks 49 grid rectangles and all 36 values;
+it allows 0.001 points for PDF coordinate rounding. The trace test reads the
+return value on the initial row. This is a marking and print check, not a
+completed live Paper 1 test.

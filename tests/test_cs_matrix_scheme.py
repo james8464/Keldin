@@ -76,8 +76,9 @@ def test_full_cell_contract_prints_exactly_one_complete_answer_grid(tmp_path):
             (
                 drawing["rect"]
                 for drawing in page.get_drawings()
-                if drawing["rect"].width == pytest.approx(16)
-                and drawing["rect"].height == pytest.approx(16)
+                # PDF coordinates lose a fraction of a point when shifted.
+                if drawing["rect"].width == pytest.approx(16, abs=0.001)
+                and drawing["rect"].height == pytest.approx(16, abs=0.001)
             ),
             key=lambda rect: (rect.y0, rect.x0),
         )
@@ -92,7 +93,10 @@ def test_full_cell_contract_prints_exactly_one_complete_answer_grid(tmp_path):
         )
         assert actual == solution.answer_slots
         assert set(actual) == set(part.response_slots)
-        assert "all and only the listed edges" in page.get_text()
+        text = page.get_text()
+        assert "At least 32 cells correct (1 mark)" in text
+        assert "All 36 cells correct (1 additional mark)" in text
+        assert "mark for symmetry" not in text
     assert blueprint.model_dump(mode="json") == before
 
 
@@ -126,11 +130,11 @@ def test_recursive_trace_answer_grid_uses_the_printed_neighbour_order():
         "3 / 6",
         "{}",
         "{3}",
-        "",
+        "True",
         "6 / 6",
         "{3}",
         "{3}",
-        "True",
+        "",
     ]
 
 

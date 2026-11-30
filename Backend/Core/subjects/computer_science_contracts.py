@@ -27,10 +27,17 @@ _PAPER_MATRIX_PROMPT = (
     "Complete every cell of the adjacency matrix for the graph represented by AL. "
     "Use 1 for an edge and 0 otherwise."
 )
+PAPER_TRACE_INSTRUCTIONS = (
+    "List all current vertices and visited changes in order, including the initial call. "
+    "Give the initial call's return value."
+)
+_LEGACY_TRACE_INSTRUCTIONS = (
+    "The third argument is an initially empty set. "
+    "Record, in order, every recursive call and every change made to visited."
+)
 _PAPER_TRACE_PROMPT = re.compile(
     r"Trace the call reachable\(([1-6]), ([1-6]), set\(\)\)\. "
-    r"The third argument is an initially empty set\. Record, in order, every recursive "
-    r"call and every change made to visited\."
+    f"(?:{re.escape(PAPER_TRACE_INSTRUCTIONS)}|{re.escape(_LEGACY_TRACE_INSTRUCTIONS)})"
 )
 _REACHABLE_SOURCE = """
 def reachable(current, target, visited):

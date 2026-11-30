@@ -5081,16 +5081,6 @@
         }
       }
     },
-    "Paper quality is unverified for this provider and model. Smaller models may fail multi-step questions; model size alone does not establish accuracy." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La qualité des sujets n’est pas vérifiée pour ce moteur et ce modèle. Les petits modèles peuvent échouer sur des questions en plusieurs étapes ; leur taille ne prouve pas l’exactitude des réponses."
-          }
-        }
-      }
-    },
     "Paper quality unverified" : {
       "localizations" : {
         "fr" : {
@@ -7515,6 +7505,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ce modèle a été retiré"
+          }
+        }
+      }
+    },
+    "This model has not been verified for live papers. Questions or answers may be inaccurate." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce modèle n’a pas été vérifié en génération réelle. Les questions ou les réponses peuvent contenir des erreurs."
           }
         }
       }

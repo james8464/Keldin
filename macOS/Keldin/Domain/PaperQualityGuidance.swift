@@ -46,7 +46,7 @@ enum ModelQualityAdvice: Equatable {
         case .retiredModel:
             "Anthropic retired claude-sonnet-4-20250514. Choose an active model in Settings. Your saved choice has not been changed."
         case .unverified:
-            "Paper quality is unverified for this provider and model. Smaller models may fail multi-step questions; model size alone does not establish accuracy."
+            "This model has not been verified for live papers. Questions or answers may be inaccurate."
         }
     }
 }

@@ -213,14 +213,17 @@ def test_generation_recovery_and_preview_limits_have_french_copy():
         assert "ne constituent pas un sujet final" in french
 
 
-def test_workspace_model_warning_keeps_the_guides_quality_limit():
+def test_workspace_model_warning_explains_the_risk_of_unverified_models():
     source = (APP / "Features/Generation/GeneratorWorkspaceView.swift").read_text()
     guidance = (APP / "Domain/PaperQualityGuidance.swift").read_text()
-    warning = "Paper quality is unverified for this provider and model. Smaller models may fail multi-step questions; model size alone does not establish accuracy."
+    warning = (
+        "This model has not been verified for live papers. "
+        "Questions or answers may be inaccurate."
+    )
     assert "ModelQualityAdviceView" in source
     assert f'"{warning}"' in guidance
     assert "for the checked workflow" not in source
-    assert "taille" in translated(warning)
+    assert "peuvent contenir des erreurs" in translated(warning)
 
 
 def test_quality_notice_does_not_claim_reference_rights_are_cleared():
