@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from Backend.Core.shared_source_scope import corrected_source_bindings
+
 CANDIDATE_PROJECTION_VERSION = "difficulty-candidate-v1"
 
 # Exclude review results and host-computed identities from candidate content.
@@ -82,9 +84,11 @@ def shared_difficulty_candidate_projection(
         "part": _mapping(question),
         "parent_source": parent,
     }
+    bindings = corrected_source_bindings(content["part"], parent)
     return difficulty_candidate_projection(
         route="shared",
         review_content=content,
+        identity_content={**content, "source_bindings": bindings} if bindings else None,
     )
 
 

@@ -404,7 +404,21 @@ def test_policy_changes_only_declared_metadata_not_any_model_evidence(seed):
             prefix, data = new_prompt.split(marker)
             old_prefix, old_data = old_prompt.split(marker)
             assert prefix == old_prefix
-            assert without_policy(json.loads(data)) == json.loads(old_data)
+            current_items, legacy_items = json.loads(data), json.loads(old_data)
+            if marker == "REVIEW_DATA=":
+                for item in [*current_items, *legacy_items]:
+                    source, question = item["source"], item["question"]
+                    if "authoring_context" not in question:
+                        question["authoring_context"] = source["question_context"]
+                    if "stimulus_evidence_ids" in source:
+                        records = {
+                            record["id"]: record["text"]
+                            for record in source["evidence"]
+                        }
+                        source["stimulus"] = [
+                            records[key] for key in source.pop("stimulus_evidence_ids")
+                        ]
+            assert without_policy(current_items) == legacy_items
         assert (
             without_policy(_difficulty_candidate(task, task.question).review_content)
             == _difficulty_candidate(old, old.question).review_content

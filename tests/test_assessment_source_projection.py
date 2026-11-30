@@ -93,6 +93,202 @@ def model_sources(task):
     )
 
 
+def editorial_item(task, candidate):
+    prompt = _review_prompt([task], [candidate], subject="Accounting")
+    return json.loads(prompt.split("REVIEW_DATA=", 1)[1])[0]
+
+
+def printed_stimulus(source):
+    if "stimulus_evidence_ids" in source:
+        records = {record["id"]: record["text"] for record in source["evidence"]}
+        return [records[key] for key in source["stimulus_evidence_ids"]]
+    return source["stimulus"]
+
+
+def test_editorial_request_carries_exact_extracts_and_context_once():
+    task = task_with_source(context={"max_prompt_words": 30})
+    task.question.source_references = ["Extract 1"]
+    item = editorial_item(task, task.question)
+    assert item["source"]["question_context"] == {"max_prompt_words": 30}
+    assert "authoring_context" not in item["question"]
+    assert "stimulus" not in item["source"]
+    assert item["source"]["stimulus_evidence_ids"] == ["Extract 1"]
+    assert printed_stimulus(item["source"]) == [
+        "Extract 1. Revenue is £710000; staff turnover is 19%."
+    ]
+    assert item["question"]["mark_scheme"] == ["Credit a supported judgement."]
+
+
+def test_editorial_request_preserves_different_candidate_context():
+    task = task_with_source(context={"max_prompt_words": 30})
+    candidate = task.question.model_copy(
+        update={"authoring_context": {"max_prompt_words": 12}}
+    )
+    item = editorial_item(task, candidate)
+    assert item["source"]["question_context"] == {"max_prompt_words": 30}
+    assert item["question"]["authoring_context"] == {"max_prompt_words": 12}
+
+
+def test_editorial_request_does_not_coalesce_distinct_json_types():
+    task = task_with_source(context={"preserve_prompt": True})
+    candidate = task.question.model_copy(
+        update={"authoring_context": {"preserve_prompt": 1}}
+    )
+    item = editorial_item(task, candidate)
+    assert item["source"]["question_context"]["preserve_prompt"] is True
+    assert type(item["question"]["authoring_context"]["preserve_prompt"]) is int
+
+
+def test_editorial_request_accepts_mixed_wire_json_metadata_keys():
+    task = task_with_source(context={"lookup": {1: "one", "mode": "two"}})
+    item = editorial_item(task, task.question)
+    assert item["source"]["question_context"]["lookup"] == {"1": "one", "mode": "two"}
+    assert "authoring_context" not in item["question"]
+
+
+def test_editorial_extract_ids_follow_printed_headings_not_matching_text():
+    task = task_with_source()
+    task.question.source_references = ["Extract A", "Extract B"]
+    task.option.stimulus = ["Extract A: Turnover fell.", "Extract B: Staff left."]
+    task.question.contract = AssessmentContract(
+        item_id="source-test",
+        marks=6,
+        assessment_objectives={"AO1": 2, "AO2": 2, "AO3": 2},
+        evidence=[
+            EvidenceRecord(id="supplement-1", text=task.option.stimulus[0]),
+            EvidenceRecord(id="supplement-2", text=task.option.stimulus[1]),
+        ],
+        allowed_evidence_ids={"supplement-1", "supplement-2"},
+    )
+    source = editorial_item(task, task.question)["source"]
+    assert source["stimulus_evidence_ids"] == ["Extract A", "Extract B"]
+    assert printed_stimulus(source) == task.option.stimulus
+
+
+def test_ocr_paper_three_figure_is_not_bound_to_the_next_extract():
+    rules = import_module("ocregen.configs").RULES
+    syllabus = import_module("ocregen.syllabus").load_syllabus(
+        Path("Resources/economics/ocr/generator/data/syllabus.json")
+    )
+    paper = import_module("ocregen.generator").build_paper(
+        rules["paper_3"], syllabus, 123
+    )
+    task = next(
+        task
+        for task in _tasks(paper, {topic.id: topic for topic in syllabus.topics})
+        if task.question.number == "32"
+    )
+    assert task.question.source_references == ["Extract 1", "Figure 1.1"]
+    for source in [*model_sources(task), {"evidence": solver_payload(task)["sources"]}]:
+        records = {record["id"]: record["text"] for record in source["evidence"]}
+        assert records["Extract 1"].startswith("Extract 1:")
+        assert records["Extract 2"].startswith("Extract 2:")
+        figure = json.loads(records["Figure 1.1"])
+        assert figure["number"] == "1.1"
+        assert figure["series"][0]["values"][0] == 88.0
+        assert figure["series"][0]["values"][-1] == 98.6
+
+
+@pytest.mark.parametrize("label", ["Table 1", "Diagram A", "Chart 2", "Figure 1.1"])
+def test_printed_visual_heading_preserves_its_evidence_id(label):
+    task = task_with_source(prompt=f"Using {label}, assess the case.")
+    task.question.source_references = [label]
+    task.option.stimulus = [f"{label}: Recorded revenue was £500."]
+    source = editorial_item(task, task.question)["source"]
+    assert source["stimulus_evidence_ids"] == [label]
+    assert printed_stimulus(source) == [f"{label}: Recorded revenue was £500."]
+
+
+def test_named_figure_records_do_not_serialize_private_keys_to_the_solver():
+    task = task_with_source(
+        context={
+            "figure": {
+                "number": "1.1",
+                "title": "Revenue index",
+                "labels": ["2024", "2025"],
+                "series": [
+                    {
+                        "label": "Revenue",
+                        "values": [100, 114],
+                        "mark_scheme": "PRIVATE_FIGURE_KEY",
+                    }
+                ],
+                "mark_scheme": "PRIVATE_FIGURE_KEY",
+            }
+        },
+        prompt="Using Figure 1.1 and Extract 1, assess the employer.",
+    )
+    task.question.source_references = ["Extract 1", "Figure 1.1"]
+    prompt = solver_prompt(task)
+    assert "PRIVATE_FIGURE_KEY" not in prompt
+    records = {
+        record["id"]: record["text"]
+        for record in json.loads(prompt.split("\n", 1)[1])["sources"]
+    }
+    assert json.loads(records["Figure 1.1"])["series"] == [
+        {"label": "Revenue", "values": [100, 114]}
+    ]
+
+
+def test_textual_figure_and_its_structured_chart_share_the_printed_reference():
+    task = task_with_source(
+        context={
+            "figure": {
+                "number": "1",
+                "labels": ["2025"],
+                "series": [{"label": "Revenue", "values": [114]}],
+            }
+        },
+        prompt="Use Figure 1 to assess the employer.",
+    )
+    task.question.source_references = ["Figure 1"]
+    task.option.stimulus = ["Figure 1: Revenue in 2025 was 114."]
+    source = editorial_item(task, task.question)["source"]
+    assert printed_stimulus(source) == ["Figure 1: Revenue in 2025 was 114."]
+    assert source["question_context"]["figure"]["series"][0]["values"] == [114]
+
+
+def test_corrected_named_bindings_change_replay_identity_on_generation_and_export():
+    from Backend.Core.assessment_package import _extract_items
+    from Backend.Core.candidate_identity import (
+        candidate_content_identity,
+        difficulty_candidate_projection,
+    )
+
+    rules = import_module("ocregen.configs").RULES
+    syllabus = import_module("ocregen.syllabus").load_syllabus(
+        Path("Resources/economics/ocr/generator/data/syllabus.json")
+    )
+    paper = import_module("ocregen.generator").build_paper(
+        rules["paper_3"], syllabus, 123
+    )
+    tasks = _tasks(paper, {topic.id: topic for topic in syllabus.topics})
+    exported = _extract_items(
+        paper.model_dump(mode="json"), subject="economics_ocr", paper_number="3"
+    )
+    for task, item in zip(tasks, exported, strict=True):
+        old = difficulty_candidate_projection(
+            route="shared",
+            review_content={
+                "part": task.question.model_dump(mode="json"),
+                "parent_source": task.option.model_dump(
+                    mode="json", exclude={"questions"}
+                ),
+            },
+        )
+        identity = candidate_content_identity(
+            _difficulty_candidate(task, task.question)
+        )
+        assert (
+            candidate_content_identity(item["difficulty_candidate_projection"])
+            == identity
+        )
+        if task.question.number == "32":
+            assert candidate_content_identity(old) != identity
+        if task.question.number == "1":
+            assert candidate_content_identity(old) == identity
+
+
 @pytest.mark.parametrize("paper_id", ["paper_1", "paper_2"])
 def test_accounting_export_preserves_each_reviewed_source_demand(paper_id):
     from Backend.Core.ai_assessment import _demand_item
@@ -302,7 +498,7 @@ def test_plural_source_references_retain_relevant_option_material(cue):
     task = task_with_source(prompt=f"Using the {cue}, assess the firm's performance.")
     assert solver_payload(task)["sources"][0]["text"] == task.option.stimulus[0]
     for source in model_sources(task):
-        assert source["stimulus"] == task.option.stimulus
+        assert printed_stimulus(source) == task.option.stimulus
 
 
 @pytest.mark.parametrize(
@@ -339,7 +535,7 @@ def test_real_economics_extract_questions_share_all_printed_sources(
             : len(task.option.stimulus)
         ] == task.option.stimulus
         for source in model_sources(task):
-            assert source["stimulus"] == task.option.stimulus
+            assert printed_stimulus(source) == task.option.stimulus
 
 
 def test_explicit_item_evidence_is_not_replaced_by_same_id_option_material():

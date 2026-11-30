@@ -24,7 +24,9 @@ from Backend.Core.reference_demand import (
     build_item_demand_target,
 )
 from Backend.Core.shared_source_scope import (
+    declared_context_figure_id,
     owns_shared_source,
+    printed_stimulus_id,
     shared_source_requires_context,
     uses_shared_option_source,
 )
@@ -481,13 +483,14 @@ def review_prompt(
                 "title": str(task.topic.title),
                 "points": [str(point) for point in getattr(task.topic, "points", [])],
             },
-            "source": task_source(task, include_option_title_without_source=False),
-            "question": review_question_payload(candidate),
+            "source": source,
+            "question": question,
             "independent_solution": _editorial_solution_evidence(
                 (canonical_solutions or {}).get(task.id)
             ),
         }
         for task, candidate in zip(tasks, candidates, strict=True)
+        for source, question in [_editorial_review_inputs(task, candidate)]
     ]
     return (
         "Act as a second-pass UK A-level assessment editor. Do not rewrite the "
@@ -522,8 +525,38 @@ def review_prompt(
         'with {"id":"...","approved":true|false,"factual_issues":[],'
         '"marking_issues":[],"source_issues":[],"difficulty_issues":[],'
         '"ambiguity_issues":[]}. Approval must be false if any '
-        "issue exists.\nREVIEW_DATA=" + json.dumps(data, ensure_ascii=False)
+        "issue exists. If question.authoring_context is absent, its identical data "
+        "are in source.question_context. Where provided, source.stimulus_evidence_ids "
+        "lists the printed extracts in order; read their full text from "
+        "source.evidence by ID.\nREVIEW_DATA=" + json.dumps(data, ensure_ascii=False)
     )
+
+
+def _editorial_review_inputs(
+    task: AssessmentPromptTask, candidate: GeneratedQuestion
+) -> tuple[dict[str, object], dict[str, object]]:
+    source = task_source(task, include_option_title_without_source=False)
+    question = review_question_payload(candidate)
+    # Python equality treats booleans and integers alike; the reviewer must
+    # still see both values when their JSON types disagree.
+    if "question_context" in source and json.dumps(
+        source["question_context"]
+    ) == json.dumps(question["authoring_context"]):
+        question.pop("authoring_context")
+
+    stimulus, evidence = source.get("stimulus"), source.get("evidence")
+    if isinstance(stimulus, list) and stimulus and isinstance(evidence, list):
+        ids = [
+            printed_stimulus_id(task.question.source_references, index, text)
+            for index, text in enumerate(stimulus, start=1)
+        ]
+        records = {record["id"]: record["text"] for record in evidence}
+        if len(records) == len(evidence) and stimulus == [
+            records.get(key) for key in ids
+        ]:
+            source["stimulus_evidence_ids"] = ids
+            source.pop("stimulus")
+    return source, question
 
 
 # Project a single mark scheme and an unambiguous key for the editorial review.
@@ -607,11 +640,10 @@ def task_source(
     uses_option_source = not owns_source and uses_shared_option_source(question, option)
     if uses_option_source:
         stimulus = []
+        printed_ids = set()
         for index, text in enumerate(task.option.stimulus, start=1):
-            identifier = (
-                task.question.source_references[index - 1]
-                if index <= len(task.question.source_references)
-                else f"stimulus-{index}"
+            identifier = printed_stimulus_id(
+                task.question.source_references, index, text
             )
             # Both sources claim the same printed evidence ID. Reject a conflict
             # rather than hiding printed text from any of the reviewers.
@@ -624,6 +656,8 @@ def task_source(
                 record = EvidenceRecord(id=identifier, text=text)
                 evidence.append(record)
                 known[identifier] = record
+            if text.strip():
+                printed_ids.add(identifier)
             stimulus.append(text)
         source.update(
             {
@@ -660,6 +694,18 @@ def task_source(
                     )
             else:
                 evidence.append(EvidenceRecord(id=identifier, text=chart_text))
+        identifier = declared_context_figure_id(
+            task.question.source_references, context
+        )
+        if identifier and identifier not in printed_ids:
+            figure_text = _printed_figure_text(context["figure"], task.option)
+            if identifier in known:
+                if known[identifier].text != figure_text:
+                    raise ValueError(
+                        f"Conflicting candidate-visible evidence: {identifier}"
+                    )
+            else:
+                evidence.append(EvidenceRecord(id=identifier, text=figure_text))
     elif not owns_source:
         source.update(
             {
@@ -677,6 +723,40 @@ def task_source(
     ):
         source.pop("title", None)
     return source
+
+
+def _printed_figure_text(figure: dict[str, Any], option: GeneratedOption) -> str:
+    # Evidence text bypasses recursive stripping of private answer keys. Copy
+    # the renderer's public scalar inputs, never the opaque authoring object.
+    def label(value: object) -> str:
+        if type(value) not in (str, int, float):
+            raise ValueError("Invalid printed figure label")
+        return str(value)
+
+    labels = figure.get("labels", option.chart_labels)
+    if not isinstance(labels, list) or not labels:
+        raise ValueError("Missing printed figure labels")
+    series = []
+    for index, row in enumerate(figure["series"][:2], start=1):
+        values = row.get("values") if isinstance(row, dict) else None
+        if not isinstance(values, list) or len(values) != len(labels):
+            raise ValueError("Printed figure values do not match its labels")
+        series.append(
+            {
+                "label": label(row.get("label", f"Series {index}")),
+                "values": [float(value) for value in values],
+            }
+        )
+    return json.dumps(
+        {
+            "number": label(figure["number"]),
+            "title": label(figure.get("title", option.chart_title)),
+            "labels": [label(value) for value in labels],
+            "series": series,
+        },
+        ensure_ascii=False,
+        allow_nan=False,
+    )
 
 
 def demand_item(task: AssessmentPromptTask) -> dict[str, object]:

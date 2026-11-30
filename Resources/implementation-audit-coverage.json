@@ -277,11 +277,8 @@
     {
       "path": "Backend/Core/candidate_identity.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file semantic review within the documented boundary scope. Patch-only larger files and final release acceptance remain separate; no whole-project clearance.",
-      "source_sha256": "e44e58abd43132af03cfe80d36d229482807685f60ab52ccac976e8fb9201235",
-      "review_evidence": "docs/quality/core-policy-boundaries-review-2026-10-29.md",
-      "review_evidence_sha256": "c472b24feceb968224a9a24e3d19c1aa0187ed66cee254f050567baa498e57e7"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/candidate_paths.py",
@@ -1819,11 +1816,8 @@
     {
       "path": "Backend/Core/shared_source_scope.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Recorded whole-file baseline plus reviewed option-chart ownership delta; runtime qualification remains separate.",
-      "source_sha256": "018d5b8bc326722d47b3263db7215e56899a4c1d7442ec0ffa34af89ec5a8858",
-      "review_evidence": "docs/quality/business-chart-review-evidence.md",
-      "review_evidence_sha256": "0918d9f8797d08e4033038e3eeb2923e4777744f8ec471180768a8820a156f38"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/solver_prompts.py",
