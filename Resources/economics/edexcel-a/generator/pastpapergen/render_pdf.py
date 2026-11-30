@@ -1731,7 +1731,11 @@ def _draw_section_a_question(
         y = _draw_inline_context(pdf, question.source_text, x + 20, y)
         y -= 10
     if stimulus_kind:
-        if stimulus_kind == "concentration_ratio_table" and question.source_reference:
+        if (
+            stimulus_kind
+            in {"concentration_ratio_table", "production_possibility_frontier"}
+            and question.source_reference
+        ):
             pdf.setFont(FONT_BOLD, BODY_FONT_SIZE_PT)
             pdf.drawString(104, y, question.source_reference)
             y -= BODY_LEADING_PT + 3

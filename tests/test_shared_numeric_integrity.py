@@ -340,7 +340,9 @@ def test_aqa_percentage_scheme_spells_out_full_and_alternative_partial_credit(pa
         assert (
             "2 marks" in full.text
             and "one decimal place" in full.text
-            and "% sign" in full.text
+            and "with or without the percent sign" in full.text
+            and "needs no plus sign" in full.text
+            and "state the direction in words" in full.text
         )
         partial = next(
             (row for row in scheme if "1 mark" in row.text and "method" in row.text),
@@ -349,8 +351,9 @@ def test_aqa_percentage_scheme_spells_out_full_and_alternative_partial_credit(pa
         assert partial is not None, (
             "Clarify both format and correct-method partial-credit cases"
         )
-        assert "wrong answer" in partial.text and "without the % sign" in partial.text
-        assert "Do not add" in partial.text
+        assert "correct signed change at the wrong precision" in partial.text
+        assert "presented final answer for method credit" in partial.text
+        assert "or add partial credit to full credit" in partial.text
         assert full.marks == partial.marks == 0
         assert full.credit_type == partial.credit_type == "guidance"
         assert sum(row.marks for row in scheme) == question.marks == 2

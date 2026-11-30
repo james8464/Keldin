@@ -52,3 +52,24 @@ that full papers pass live generation. A completed full-paper run with its
 actual question paper, mark scheme and independent verification is the relevant
 release evidence. An offline preview, a passing unit suite or a model's own
 approval does not establish exam-board equivalence or student timing.
+
+## Follow-up after reviewing live failures and printed pages
+
+- AQA Economics: the calculation scheme no longer penalises an omitted percent
+  sign when the question does not ask for one. Full credit still requires the
+  correct direction and rounding. A valid method can earn partial credit
+  independently of the final answer.
+- OCR Computer Science: the processor short answer now asks for a specific
+  delay that faster arithmetic alone cannot remove. Naming a stage does not
+  answer the question.
+- Edexcel Economics A: the actual production possibility frontier has its
+  `Figure 1` caption, as referenced by the multiple-choice question.
+- AQA Computer Science Data Structures: the tree's labels no longer sort into
+  traversal order. Both marks require reading the actual parent and child links,
+  rather than reciting a definition.
+
+The two revised short items in AQA Economics and OCR Computer Science passed
+individual live checks at seed 123. The Edexcel caption was inspected in its
+rendered paper. The tree's marks and answer were independently compared against
+the printed links over three seeds. These are bounded repairs, not qualification
+of all the papers or the provider.

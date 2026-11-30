@@ -53,6 +53,18 @@ def _short_answer_content(
 ) -> tuple[str, list[str]]:
     if rule.marks == 1:
         aspect = SHORT_ANSWER_ASPECTS[(index - 1) % len(SHORT_ANSWER_ASPECTS)]
+        if aspect == "limitation" and "fetch-decode-execute" in point.casefold():
+            return (
+                "State one reason why speeding up arithmetic alone will not "
+                "remove every delay in the fetch-decode-execute cycle.",
+                [
+                    "The processor may still have to wait for an instruction to arrive "
+                    "from memory before it can execute it.",
+                    "Accept another specific delay unaffected by arithmetic speed, "
+                    "such as the time taken by the control unit to decode the instruction.",
+                    "Do not accept merely naming a stage without identifying the delay.",
+                ],
+            )
         prompt = (
             f"State one {aspect} associated with {point} when it is used in {evidence}."
         )

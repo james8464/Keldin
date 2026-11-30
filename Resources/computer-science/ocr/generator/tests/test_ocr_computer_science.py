@@ -25,6 +25,23 @@ ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
 
 
+def test_processor_limitation_credits_a_reason_not_a_definition() -> None:
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 123)
+    question = next(
+        item
+        for section in paper.sections
+        for option in section.options
+        for item in option.questions
+        if item.number == "1(b)"
+    )
+    assert question.assessment_objectives == {"AO1": 1}
+    assert "speeding up arithmetic" in question.prompt
+    credited = [point for point in question.structured_mark_scheme if point.marks]
+    assert len(credited) == 1
+    assert "wait for an instruction to arrive from memory" in credited[0].text
+    assert any("Do not accept merely naming" in row for row in question.mark_scheme)
+
+
 def test_mark_scheme_typography_matches_reference_scale() -> None:
     assert STYLES["scheme_header"].fontSize == 11
     assert STYLES["scheme_small"].fontSize == 11

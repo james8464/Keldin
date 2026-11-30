@@ -67,7 +67,7 @@ def test_finite_preview_seeds_pass_the_unmodified_duplicate_guard(seed: int) -> 
 @pytest.mark.parametrize(
     ("paper", "expected"),
     [
-        ("1", "612cc9f71d422787d8260f624c2cc7c7e026092634078e40f8b1f123f9624a75"),
+        ("1", "2f86038739ec2a897cac4aa8dca5736fa095a7739c494f443fdb51e39ccba5f0"),
         ("2", "431ecfaba018c519383ff8a0d8f89d64c195ba38b2e0881aaa593c869f94aa83"),
     ],
 )
@@ -75,7 +75,8 @@ def test_noncolliding_seed_preserves_the_complete_prior_blueprint(
     paper: str,
     expected: str,
 ) -> None:
-    # These exact complete-model digests were captured before repair at af914047.
+    # Paper 1 includes the intentional Q1(b) processor-credit repair; the
+    # remaining questions and Paper 2 match the pre-repair blueprints.
     assert (
         _digest(
             build_paper(RULES[f"paper_{paper}"], SYLLABUS, 123).model_dump(mode="json")

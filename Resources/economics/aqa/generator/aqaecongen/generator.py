@@ -545,10 +545,15 @@ def _written_question(
         scheme = [
             f"Correct method: (({values[-1]} − {values[0]}) ÷ {values[0]}) × 100.",
             f"Correct answer: {change}.",
-            f"Award {rule.marks} marks for the correct percentage to one decimal place with the % sign, even without working.",
-            "Award 1 mark for the correct numerical value without the % sign or without the required precision, "
-            "or for a valid method with a wrong answer given to one decimal place with the % sign. "
-            "Do not add this partial credit to full credit.",
+            f"Award {rule.marks} marks for the correct percentage change to one decimal place, "
+            "with or without the percent sign and with or without working. A positive "
+            "number needs no plus sign. Also accept an unsigned magnitude if candidates "
+            "state the direction in words. "
+            "A zero change needs no direction.",
+            "Award 1 mark, if full credit was not earned, for a valid method using the starting index as the denominator, "
+            "or the correct signed change at the wrong precision. For an unsigned fall with no "
+            "direction stated, award only any method mark earned. Do not require a correctly "
+            "presented final answer for method credit or add partial credit to full credit.",
         ]
     elif rule.kind == "data_interpretation":
         prompt = (
