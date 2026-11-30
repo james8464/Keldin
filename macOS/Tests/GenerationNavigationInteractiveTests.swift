@@ -302,23 +302,33 @@ final class GenerationNavigationInteractiveTests: XCTestCase {
         application.outputFolder = folder.appendingPathComponent("output")
         try FileManager.default.createDirectory(at: application.outputFolder, withIntermediateDirectories: true)
         let olderURL = folder.appendingPathComponent("older-controlled.pdf")
-        let currentURL = application.outputFolder.appendingPathComponent("current-controlled.pdf")
-        for url in [olderURL, currentURL] {
-            let pdf = PDFDocument()
-            pdf.insert(PDFPage(), at: 0)
-            XCTAssertTrue(pdf.write(to: url))
-        }
+        let pdf = PDFDocument()
+        pdf.insert(PDFPage(), at: 0)
+        let bytes = try XCTUnwrap(pdf.dataRepresentation())
+        try bytes.write(to: olderURL)
         let older = GeneratedFile(role: "mark_scheme", url: olderURL,
             subject: "Older controlled paper", paper: "Saved before this run")
         application.generatedFiles = [older]
-        application.dryRun = true
+        application.setDryRun(true)
         application.generate()
         let original = try XCTUnwrap(application.generationCoordinator.activeJob)
-        backend.requests.first?.onEvent(.file(role: "question_paper", path: currentURL.path))
-        let current = try XCTUnwrap(application.currentGenerationFiles.first)
-        backend.requests.first?.onEvent(.progress(stage: "review",
+        let request = try XCTUnwrap(backend.requests.first)
+        let outputFlag = try XCTUnwrap(request.arguments.firstIndex(of: "--output"))
+        let workingFolder = URL(fileURLWithPath: request.arguments[outputFlag + 1], isDirectory: true)
+        XCTAssertNotEqual(workingFolder.standardizedFileURL.path, application.outputFolder.standardizedFileURL.path)
+        try FileManager.default.createDirectory(at: workingFolder, withIntermediateDirectories: true)
+        let currentURL = workingFolder.appendingPathComponent("current-controlled.pdf")
+        try bytes.write(to: currentURL)
+        request.onEvent(.file(role: "question_paper", path: currentURL.path))
+        let staged = try XCTUnwrap(application.generationCoordinator.generatedFiles.first)
+        XCTAssertEqual(staged.url, currentURL)
+        XCTAssertFalse(application.canRemoveGeneratedFile(staged))
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
+        XCTAssertEqual(application.recentPDFDocuments, [older])
+        request.onEvent(.progress(stage: "review",
             message: "Checking reference demand 2/17: 1b", progress: 0.8))
 
+        var visited = Set<SidebarItem>()
         let finished = expectation(description: "Computer-control navigation completed")
         let content = VStack(spacing: 0) {
             ContentView()
@@ -326,8 +336,24 @@ final class GenerationNavigationInteractiveTests: XCTestCase {
                 .environment(application.catalogStore)
                 .environment(application.benchmarkCoordinator)
                 .environment(application.generationCoordinator)
-            Button("Finish navigation check") { finished.fulfill() }
-                .padding(10)
+            HStack {
+                Button("Check History") {
+                    if application.sidebarSelection == .history && application.isRunning {
+                        visited.insert(.history)
+                    } else {
+                        XCTFail("Open History while the original job is running.")
+                    }
+                }
+                Button("Check Documents") {
+                    if application.sidebarSelection == .documents && application.isRunning {
+                        visited.insert(.documents)
+                        XCTAssertEqual(application.recentPDFDocuments, [older])
+                    } else {
+                        XCTFail("Open Documents while the original job is running.")
+                    }
+                }
+                Button("Finish navigation check") { finished.fulfill() }
+            }.padding(10)
         }.defaultAppStorage(defaults)
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1_000, height: 760),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -339,14 +365,19 @@ final class GenerationNavigationInteractiveTests: XCTestCase {
         defer { window.close() }
         assertStandardPreferencesUnchanged()
         print("KELDIN_INTERACTIVE_NAVIGATION_READY")
-        print("RECENTS_CHECK: current-controlled.pdf must refuse removal; remove only older-controlled.pdf before finishing.")
+        print("RECENTS_CHECK: visit History and Documents, using each Check button, then return to the board. Remove only older-controlled.pdf from Recent Documents before finishing.")
         await fulfillment(of: [finished], timeout: 180)
+        XCTAssertTrue(visited.isSuperset(of: [.history, .documents]))
         XCTAssertTrue(application.isRunning)
         XCTAssertEqual(application.generationCoordinator.activeJob, original)
+        XCTAssertEqual(application.generationProgress, 0.8)
         XCTAssertEqual(backend.requests.count, 1)
-        XCTAssertTrue(application.currentGenerationFiles.contains { $0.id == current.id })
-        XCTAssertFalse(application.generatedFiles.contains { $0.id == older.id })
-        XCTAssertTrue(FileManager.default.fileExists(atPath: olderURL.path))
+        XCTAssertEqual(application.generationCoordinator.generatedFiles, [staged])
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
+        XCTAssertTrue(application.generatedFiles.isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: application.outputFolder.path), [])
+        XCTAssertEqual(try Data(contentsOf: currentURL), bytes)
+        XCTAssertEqual(try Data(contentsOf: olderURL), bytes)
     }
 }
 

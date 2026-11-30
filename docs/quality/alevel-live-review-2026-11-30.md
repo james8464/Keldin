@@ -1,11 +1,13 @@
 # A-level generation: findings from the 30 November live test
 
-At revision `70a32f30` none of the 21 advertised A-level entries completed live
-generation at seed 123 with `opencode-go/deepseek-v4.1-flash`. The count
-includes three Computer Science topic banks. Five entries exceeded the
-four-minute limit on an individual provider call. The other 16 stopped at a
-content, originality or difficulty check. These are outcomes for this run,
-not estimates of the model's success rate.
+The seed 123 run at revision `70a32f30` produced no completed paper with
+`opencode-go/deepseek-v4.1-flash`. The plan covered 21 A-level routes, including
+three Computer Science topic banks. Of the 18 routes with a final result,
+five hit the four-minute limit on a provider call, two stopped when the test
+runner tried to save evidence under a name already in use, and 11 failed
+item or review checks. OCR Economics Paper 3 started but did not finish.
+The run logs show no start for OCR Computer Science Paper 2 or Edexcel
+Economics Paper 3. These counts do not estimate the model's success rate.
 
 The test used the repository's family entry points, selected model, authoring
 and review checks. An external OpenCode Go client delivered the prompts through
