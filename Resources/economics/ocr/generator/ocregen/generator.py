@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import secrets
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from Backend.Core.exam_blueprints import (
@@ -383,6 +384,13 @@ def build_paper(
     return paper
 
 
+@dataclass(frozen=True)
+class _SourceExtract:
+    text: str
+    proposed_policy: str
+    evidence_limitation: str
+
+
 def _written_option(
     paper_rule: PaperRule,
     section_id: str,
@@ -402,7 +410,7 @@ def _written_option(
         figure_contexts = [
             _theme_figure(topic, context, rng, index) for index in range(1, 4)
         ]
-        stimulus = [
+        extracts = [
             _extract(
                 topic,
                 context,
@@ -413,16 +421,16 @@ def _written_option(
             )
             for index in range(1, 4)
         ]
-        for figure_context, extract_text in zip(
+        for figure_context, extract in zip(
             figure_contexts,
-            stimulus,
+            extracts,
             strict=True,
         ):
-            figure_context["extract_text"] = extract_text
+            figure_context["extract_text"] = extract.text
         numbers = [str(31 + index) for index in range(len(rules))]
     elif section_id == "A":
         title = f"Question 1: {context.title()}"
-        stimulus = [
+        extracts = [
             _extract(topic, context, case_id, rng, index) for index in range(1, 4)
         ]
         if paper_rule.id == "paper_1":
@@ -433,7 +441,7 @@ def _written_option(
         base = 2 if section_id == "B" else 4
         number = base + option_index
         title = f"Question {number}"
-        stimulus = []
+        extracts = []
         numbers = [str(number)]
     questions = [
         _question(
@@ -445,6 +453,7 @@ def _written_option(
             values,
             rng,
             figure_contexts=figure_contexts,
+            identification_extract=extracts[0] if rule.id == "identification" else None,
         )
         for rule, number in zip(rules, numbers, strict=True)
     ]
@@ -452,13 +461,13 @@ def _written_option(
         list(figure_contexts[0]["series"][0]["values"])
         if figure_contexts
         else values
-        if stimulus
+        if extracts
         else []
     )
     return GeneratedOption(
         id=f"{section_id}{option_index + 1}",
         title=title,
-        stimulus=stimulus,
+        stimulus=[extract.text for extract in extracts],
         chart_title=(
             str(figure_contexts[0]["title"])
             if figure_contexts
@@ -484,6 +493,7 @@ def _question(
     rng: random.Random,
     *,
     figure_contexts: list[dict[str, object]] | None = None,
+    identification_extract: _SourceExtract | None = None,
 ) -> GeneratedQuestion:
     extract_number = _extract_number(rule.id)
     if extract_number is None:
@@ -627,6 +637,37 @@ def _question(
                 for text in scheme[3:]
             ],
         ]
+    elif rule.id == "identification":
+        if identification_extract is None:
+            raise ValueError("OCR Paper 2 identification requires Extract 1")
+        prompt = (
+            "Using Extract 1, identify the proposed policy and one limitation "
+            "of the evidence."
+        )
+        source_references.append("Extract 1")
+        structured_scheme = [
+            MarkSchemePoint(
+                text=f"Award 1 mark for the proposed policy: {identification_extract.proposed_policy}.",
+                marks=1,
+                assessment_objective="AO2",
+            ),
+            MarkSchemePoint(
+                text=f"Award 1 mark for one evidence limitation: {identification_extract.evidence_limitation}.",
+                marks=1,
+                assessment_objective="AO2",
+                allow=["Any other limitation supported by Extract 1."],
+                do_not_accept=["A generic limitation without a basis in Extract 1."],
+            ),
+        ]
+        scheme = [row.text for row in structured_scheme]
+        authoring_context.update(
+            {
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "item_specific_mark_scheme": True,
+                "required_prompt_terms": ["Extract 1"],
+            }
+        )
     elif rule.kind == "short_answer" and rule.command_word == "Identify":
         prompt = (
             f"Using Figure {extract_number}.1 and {evidence}, identify two features "
@@ -828,6 +869,13 @@ def _question(
                 "main influence on outcomes."
             )
         scheme = _evaluation_scheme(topic, point, rule.marks)
+    if rule.id in {"relationship_3", "relationship_4"}:
+        structured_scheme = [
+            MarkSchemePoint(
+                text=text, marks=1, assessment_objective="AO1" if index < 2 else "AO2"
+            )
+            for index, text in enumerate(scheme)
+        ]
     return GeneratedQuestion(
         rule_id=rule.id,
         number=number,
@@ -1103,7 +1151,7 @@ def _extract(
     index: int,
     *,
     figure: dict[str, object] | None = None,
-) -> str:
+) -> _SourceExtract:
     focus = topic.points[(index - 1) % len(topic.points)]
     share = rng.randint(18, 76)
     years = rng.randint(2, 7)
@@ -1153,7 +1201,7 @@ def _extract(
     measure_label = (
         f"An index of {measure}" if figure is None else f"The {primary_label.lower()}"
     )
-    return (
+    text = (
         f"Extract {index}: {context.title()}. The available evidence concerns {focus}. "
         f"{measure_label} changed from {start_index:g} to {end_index:g}."
         f"{comparison_sentence} The four largest "
@@ -1170,6 +1218,7 @@ def _extract(
         "unequal regional effects. The outcome would depend on elasticities, opportunity cost, the "
         "time period and the response of affected groups."
     )
+    return _SourceExtract(text, policy, limitation)
 
 
 def _instructions(paper_id: str, section_id: str) -> str:

@@ -3034,11 +3034,8 @@
     {
       "path": "Resources/economics/ocr/generator/ocregen/configs.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete unchanged file read through EOF with exact source pin. Bounded static review, not executed model/paper qualification.",
-      "source_sha256": "48b728e28f819879521480ed725c9a437d01780f739e821b720ee36e5e30060b",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/ocr/generator/ocregen/generator.py",

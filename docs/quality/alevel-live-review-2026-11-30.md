@@ -87,3 +87,28 @@ Two seeded regressions reproduce the former mismatch. They check both initial
 generation and whole-paper review, and retain the prior source projection for
 saved papers. The seed-123 print preview retains all three marking points. This
 is a question-level repair, not a completed live paper.
+
+## OCR Macroeconomics short-answer credit
+
+Question 1(a) now awards one mark for the proposed policy and one for a
+limitation supported by Extract 1. Both credited facts come from the same
+generated extract the student sees, not from a second set of answer inputs.
+This matches the application demand of the comparable identification task in
+the [June 2024 OCR H460/02 mark scheme](https://www.ocr.org.uk/Images/726757-mark-scheme-macroeconomics.pdf).
+
+Questions 1(c) and 1(d) each retain two knowledge marks for the relationship
+and mechanism, with application credit reserved for using the figure or
+extract. Their question text and source data are unchanged. The 80-mark paper
+retains the 18/20/20/22 objective totals.
+
+## Accounting variance credit
+
+The live continuation cleared question 11 and reached 15 of 24 AI items
+before question 14.2 was rejected. Its eight-mark scheme asked for reasons
+that the printed calculation question did not require. The revised rubric
+awards two labour method marks, three correct-amount marks and three
+direction marks attached to amounts. The question explicitly asks for
+favourable or adverse labels. The printed inputs, numerical checks and all
+three variance amounts are unchanged. Separate amount and direction credit
+is consistent with the comparator in the
+[June 2022 AQA 7127/2 mark scheme](https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-71272-MS-JUN22.PDF).

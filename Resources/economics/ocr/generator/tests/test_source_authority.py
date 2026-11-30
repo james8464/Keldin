@@ -14,22 +14,71 @@ from ocregen.generator import build_paper
 from ocregen.syllabus import load_syllabus
 from reportlab.pdfbase import pdfmetrics
 
+from Backend.Core.ai_assessment import _tasks
+from Backend.Core.assessment_prompts import demand_item
 from Backend.Core.exam_blueprints import validate_rule
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
-# Seed 123 fingerprints include the percentage-change and Paper 3 explanation repairs.
+# Seed 123 includes the Paper 2 credit, percentage change and Paper 3 explanation repairs.
 BASELINE = {
     "paper_1": "95c497a0c8307bb50cc793e84172760a53760b724c558262887e593823e1de5d",
-    "paper_2": "a9a4fa11113c87dfb5d4331491a7b94df602cba5ac823924a4304149a7ab0b4c",
+    "paper_2": "94f07625199a69593be44752f82c97c754efe25c2b9ca7bc7dddb9429bb9320a",
     "paper_3": "63acc6497849eb40bb6878c12ee252cd5af43fb88d1a6fab3be632b1aaa7266f",
 }
 
 
 def _questions(paper):
     return [q for s in paper.sections for o in s.options for q in o.questions]
+
+
+@pytest.mark.parametrize("seed", [0, 3, 4, 7, 13, 123, 270100])
+def test_macro_identification_credits_two_distinct_extract_details(seed):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    task = next(
+        task
+        for task in _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+        if task.question.rule_id == "identification"
+    )
+    question = task.question
+    assert question.marks == 2
+    assert question.source_dependency == "external"
+    assert question.assessment_objectives == {"AO2": 2}
+    assert question.source_references == ["Extract 1"]
+    source = task.option.stimulus[0]
+    assert source.startswith("Extract 1:")
+    assert "Extract 1" in question.prompt
+    points = [point for point in question.structured_mark_scheme if point.marks]
+    assert [(point.assessment_objective, point.marks) for point in points] == [
+        ("AO2", 1),
+        ("AO2", 1),
+    ]
+    policy = points[0].text.removeprefix("Award 1 mark for the proposed policy: ")
+    limitation = points[1].text.removeprefix(
+        "Award 1 mark for one evidence limitation: "
+    )
+    assert f"Policy-makers considered {policy}" in source
+    assert f"However, {limitation}" in source
+    target = build_item_demand_target(
+        demand_item(task), profile_for("ocr/economics", "2")
+    )
+    assert target.required_cognitive_operations == ["contextualise"]
+    validate_mark_scheme_item(question.model_dump(mode="json"))
+    for rule_id, expected in (
+        ("relationship_3", ["AO1", "AO1", "AO2"]),
+        ("relationship_4", ["AO1", "AO1", "AO2", "AO2"]),
+    ):
+        explanation = next(row for row in _questions(paper) if row.rule_id == rule_id)
+        marks = [point for point in explanation.structured_mark_scheme if point.marks]
+        assert [point.assessment_objective for point in marks] == expected
+        assert [point.marks for point in marks] == [1] * explanation.marks
+        assert [point.text for point in marks] == explanation.mark_scheme[
+            : len(expected)
+        ]
+        validate_mark_scheme_item(explanation.model_dump(mode="json"))
 
 
 @pytest.mark.parametrize(

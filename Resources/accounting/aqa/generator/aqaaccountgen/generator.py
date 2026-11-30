@@ -270,6 +270,12 @@ def _gbp(value: int) -> str:
     return f"{sign}£{abs(value):,}"
 
 
+def _variance_direction(value: int) -> str:
+    if value == 0:
+        return "nil"
+    return "favourable" if value > 0 else "adverse"
+
+
 def _gbp_decimal(value: Decimal) -> str:
     displayed = rounded(value, 2)
     sign = "−" if displayed < 0 else ""
@@ -1060,6 +1066,9 @@ def _management_calculation(
         rate_variance = (standard_rate - actual_rate) * actual_hours
         efficiency_variance = (standard_hours - actual_hours) * standard_rate
         overhead_variance = budgeted_overhead - actual_overhead
+        rate_direction = _variance_direction(rate_variance)
+        efficiency_direction = _variance_direction(efficiency_variance)
+        overhead_direction = _variance_direction(overhead_variance)
         source = {
             "standard_hourly_rate": standard_rate,
             "actual_hourly_rate": actual_rate,
@@ -1080,20 +1089,22 @@ def _management_calculation(
             f"hours at {_gbp(standard_rate)} per hour; actual labour is "
             f"{actual_hours:,} hours at {_gbp(actual_rate)} per hour. Budgeted fixed "
             f"overhead is {_gbp(budgeted_overhead)} and actual fixed overhead is "
-            f"{_gbp(actual_overhead)}. Show all workings and label each variance."
+            f"{_gbp(actual_overhead)}. Show all workings and state whether each "
+            "variance is favourable or adverse."
         )
         scheme = [
             "Method: labour rate variance = (standard hourly rate − actual hourly rate) × actual hours;",
             f"Labour rate variance: ({_gbp(standard_rate)} − {_gbp(actual_rate)}) × "
-            f"{actual_hours:,} = {_gbp(abs(rate_variance))} adverse.",
+            f"{actual_hours:,} = {_gbp(abs(rate_variance))} {rate_direction}.",
+            f"Direction of labour rate variance: {rate_direction}, attached to an amount.",
             "Method: labour efficiency variance = (standard hours − actual hours) × standard hourly rate;",
             f"Labour efficiency variance: ({standard_hours:,} − {actual_hours:,}) × "
-            f"{_gbp(standard_rate)} = {_gbp(abs(efficiency_variance))} adverse.",
-            "Method: fixed-overhead expenditure variance = budgeted fixed overhead − actual fixed overhead;",
+            f"{_gbp(standard_rate)} = {_gbp(abs(efficiency_variance))} {efficiency_direction}.",
+            f"Direction of labour efficiency variance: {efficiency_direction}, attached to an amount.",
             f"Fixed-overhead expenditure variance: {_gbp(budgeted_overhead)} − "
-            f"{_gbp(actual_overhead)} = {_gbp(abs(overhead_variance))} adverse.",
-            "The labour rate variance is adverse because the actual hourly rate exceeds the standard hourly rate;",
-            "The efficiency and overhead variances are adverse because actual hours and actual overhead exceed their comparison figures.",
+            f"{_gbp(actual_overhead)} = {_gbp(abs(overhead_variance))} {overhead_direction}.",
+            f"Direction of fixed-overhead expenditure variance: {overhead_direction}, attached to an amount. "
+            "Award each amount mark even if its direction label is wrong or absent.",
         ]
     elif rule_id == "costing_1":
         setup_cost_pool = seeds[4] * 6_000

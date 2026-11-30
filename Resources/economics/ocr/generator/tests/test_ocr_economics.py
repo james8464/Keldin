@@ -244,7 +244,7 @@ def test_relationship_questions_align_knowledge_and_application_marks() -> None:
     ]
     assert [point.assessment_objective for point in awarded_three] == [
         "AO1",
-        "AO2",
+        "AO1",
         "AO2",
     ]
     assert "expected relationship" in awarded_three[0].text.casefold()
@@ -256,7 +256,7 @@ def test_relationship_questions_align_knowledge_and_application_marks() -> None:
     awarded_four = [point for point in four_mark.structured_mark_scheme if point.marks]
     assert [point.assessment_objective for point in awarded_four] == [
         "AO1",
-        "AO2",
+        "AO1",
         "AO2",
         "AO2",
     ]
