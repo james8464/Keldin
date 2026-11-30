@@ -46,6 +46,66 @@ def _uses_option_chart(question: dict[str, Any], option: dict[str, Any]) -> bool
     )
 
 
+def printed_stimulus_id(references: list[str], index: int, text: str) -> str:
+    heading = re.match(
+        r"^\s*((?:Extract|Figure|Chart|Table|Diagram)\s+(?:[A-Z]|\d+(?:\.\d+)*))\s*[:.]",
+        text,
+        re.IGNORECASE,
+    )
+    if heading:
+        label = heading.group(1)
+
+        def normalized(value: str) -> str:
+            return re.sub(r"[\s_-]+", "", value).casefold()
+
+        return next(
+            (ref for ref in references if normalized(ref) == normalized(label)),
+            label,
+        )
+    if index <= len(references):
+        reference = references[index - 1]
+        if not re.match(r"^(?:figure|chart|table|diagram)\b", reference, re.IGNORECASE):
+            return reference
+    return f"stimulus-{index}"
+
+
+def declared_context_figure_id(
+    references: list[str], context: dict[str, Any]
+) -> str | None:
+    figure = context.get("figure")
+    if not isinstance(figure, dict) or type(figure.get("number")) not in (str, int):
+        return None
+    if not isinstance(figure.get("series"), list) or not figure["series"]:
+        return None
+    identifier = f"Figure {figure['number']}"
+    return identifier if identifier in references else None
+
+
+def corrected_source_bindings(
+    question: dict[str, Any], option: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Only change the replay identity when the old projection differed."""
+    if owns_shared_source(question, option=option) or not uses_shared_option_source(
+        question, option
+    ):
+        return None
+    references = question.get("source_references") or []
+    context = question.get("authoring_context") or {}
+    stimulus = option.get("stimulus") or []
+    legacy_ids = [
+        references[index - 1] if index <= len(references) else f"stimulus-{index}"
+        for index in range(1, len(stimulus) + 1)
+    ]
+    ids = [
+        printed_stimulus_id(references, index, text)
+        for index, text in enumerate(stimulus, start=1)
+    ]
+    figure_id = declared_context_figure_id(references, context)
+    if ids == legacy_ids and (not figure_id or figure_id in ids):
+        return None
+    return {"printed_stimulus_ids": ids, "declared_figure_id": figure_id}
+
+
 def owns_shared_source(
     question: dict[str, Any], *, option: dict[str, Any] | None = None
 ) -> bool:
