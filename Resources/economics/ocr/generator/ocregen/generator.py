@@ -684,28 +684,23 @@ def _question(
                 "required_prompt_terms": ["Extract 1"],
             }
         )
-    elif rule.kind == "short_answer" and rule.command_word == "Identify":
-        prompt = (
-            f"Using Figure {extract_number}.1 and {evidence}, identify two features "
-            f"relevant to {point}."
-            if extract_number is not None
-            else f"Using {evidence}, identify two features relevant to {point}."
+    elif rule.id == "extract_2_identify":
+        if figure is None:
+            raise ValueError("OCR Paper 3 identification requires its printed figure")
+        prompt, structured_scheme = _extract_relationship_credit(figure)
+        reference = f"Figure {figure['number']}"
+        source_references.append(reference)
+        scheme = [row.text for row in structured_scheme]
+        authoring_context.update(
+            {
+                "task_scope": f"Use the paired index values from {reference} for this item.",
+                "item_specific_mark_scheme": True,
+                "required_prompt_terms": [
+                    reference,
+                    *(series["label"] for series in figure["series"]),
+                ],
+            }
         )
-        if extract_number is not None:
-            source_references.append(f"Figure {extract_number}.1")
-        if comparison_series is None:
-            scheme = [
-                "One mark for each of two distinct features supported by the extract."
-            ]
-        else:
-            primary_series = figure["series"][0]
-            scheme = [
-                f"{primary_series['label']}: credit an accurate feature using "
-                f"{question_values[0]} and {question_values[-1]}.",
-                f"{comparison_series['label']}: credit an accurate feature using "
-                f"{comparison_series['values'][0]} and "
-                f"{comparison_series['values'][-1]}.",
-            ]
     elif rule.kind == "short_answer":
         prompt = f"Explain what is meant by '{point}'."
         scheme = [
@@ -1010,6 +1005,56 @@ def _extract_explanation_credit(
             do_not_accept=[
                 "For the extract-link mark: quoting or naming the case without a link to the observed change.",
                 "For the extract-link mark: claiming the index alone proves a cause or an unobserved price or supply movement.",
+            ],
+        ),
+    ]
+
+
+def _extract_relationship_credit(figure: dict) -> tuple[str, list[MarkSchemePoint]]:
+    primary, comparison = figure["series"]
+    start, end = figure["labels"][:2]
+    reference = f"Figure {figure['number']}"
+    primary_label, comparison_label = (
+        primary["label"].lower(),
+        comparison["label"].lower(),
+    )
+    primary_start, primary_end = primary["values"][:2]
+    comparison_start, comparison_end = comparison["values"][:2]
+
+    def movement(before: float, after: float) -> str:
+        return (
+            "rose" if after > before else "fell" if after < before else "did not change"
+        )
+
+    prompt = (
+        f"Using {reference}, identify the relationship between movements in the "
+        f"{primary_label} and the {comparison_label} from {start} to {end}. "
+        "Support your answer with figures for both indices."
+    )
+    return prompt, [
+        MarkSchemePoint(
+            text=(
+                f"Award 1 mark for identifying the relationship: the "
+                f"{primary_label} {movement(primary_start, primary_end)} and the "
+                f"{comparison_label} {movement(comparison_start, comparison_end)}."
+            ),
+            marks=1,
+            assessment_objective="AO1",
+            allow=["Accept equivalent wording that gives the correct relationship."],
+            do_not_accept=[
+                "For the relationship mark only: isolated numbers or an unsupported causal claim."
+            ],
+        ),
+        MarkSchemePoint(
+            text=(
+                f"Award 1 mark for numerical evidence from {start} to {end}: "
+                f"{primary_label}, {primary_start:g} to {primary_end:g}; "
+                f"{comparison_label}, {comparison_start:g} to {comparison_end:g}."
+            ),
+            marks=1,
+            assessment_objective="AO2",
+            allow=[
+                "Award this mark independently. Accept the correct signed change in index points for each series."
             ],
         ),
     ]

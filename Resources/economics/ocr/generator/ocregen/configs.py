@@ -332,7 +332,7 @@ RULES = {
                         "short_answer",
                         "Identify",
                         {"AO1": 1, "AO2": 1},
-                        "analyse",
+                        "contextualise",
                         "external",
                     ),
                     q(

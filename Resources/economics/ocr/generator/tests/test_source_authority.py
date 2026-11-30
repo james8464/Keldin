@@ -28,7 +28,8 @@ BASELINE = {
     # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
-    "paper_3": "562a312afe2f4f2be3a5e76b1364c46fbe3f9513ca63361b7153f989f2fff343",
+    # Q35 identifies a source-backed relationship rather than two disconnected features.
+    "paper_3": "a722548e6a9e7370e20f95a34d7fa48e6829f2ca1241df7758479fad529664ac",
 }
 
 
