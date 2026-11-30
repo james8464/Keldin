@@ -73,3 +73,17 @@ individual live checks at seed 123. The Edexcel caption was inspected in its
 rendered paper. The tree's marks and answer were independently compared against
 the printed links over three seeds. These are bounded repairs, not qualification
 of all the papers or the provider.
+
+## Accounting standards and source demand
+
+Paper 2 question 11 asks for an explanation worth three AO1 marks. The company
+name previously attached the section's extract to the question and made the
+review require contextual application, although neither the task nor the marks
+used any value or detail from that extract. The question now states the general
+accounting task directly and declares no source dependency. Its marks, placement
+and adjacent case-dependent questions remain intact.
+
+Two seeded regressions reproduce the former mismatch. They check both initial
+generation and whole-paper review, and retain the prior source projection for
+saved papers. The seed-123 print preview retains all three marking points. This
+is a question-level repair, not a completed live paper.

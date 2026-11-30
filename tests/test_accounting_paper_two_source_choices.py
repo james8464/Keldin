@@ -27,7 +27,8 @@ from tests.test_shared_numeric_integrity import (
 )
 
 PRE_BINDING_BASELINE_SHA256 = (
-    "f42616ec0240caf5c7d72c92d4f545e21acca9ab0f8fe771dd257e5695f1aadb"
+    # Includes the standalone accounting-standards wording in question 11.
+    "e64fa43585bae6902553e0329c8f0c591e1d90cc207f9a376967425a8c78f598"
 )
 
 
@@ -210,7 +211,7 @@ def test_all_question_content_and_rng_match_pre_binding_baseline():
     assert _pre_binding_content_digest() == PRE_BINDING_BASELINE_SHA256
 
 
-@pytest.mark.parametrize("number", ["12.1", "13", "15.1", "15.3", "17"])
+@pytest.mark.parametrize("number", ["11", "12.1", "13", "15.1", "15.3", "17"])
 def test_baseline_projection_still_detects_unrelated_content_changes(
     monkeypatch, number
 ):

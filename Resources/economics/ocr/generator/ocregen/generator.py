@@ -662,6 +662,18 @@ def _question(
             "Relevant shift and new equilibrium.",
             "Coherent explanation linked to the context.",
         ]
+    elif rule.id == "extract_1_explain":
+        if figure is None:
+            raise ValueError("OCR Paper 3 explanation requires its printed figure")
+        prompt, structured_scheme = _extract_explanation_credit(topic, figure)
+        source_references.append(f"Figure {figure['number']}")
+        scheme = [row.text for row in structured_scheme]
+        authoring_context.update(
+            {
+                "item_specific_mark_scheme": True,
+                "required_prompt_terms": ["Figure 1.1", "Extract 1"],
+            }
+        )
     elif rule.kind == "data_response":
         if rule.id == "relationship_3":
             prompt = (
@@ -834,6 +846,76 @@ def _question(
         task_operation=rule.task_operation,
         source_dependency=rule.source_dependency,
     )
+
+
+_EXPLANATION_MECHANISMS = {
+    "micro-1": "Reallocating scarce resources to a more productive use increases output, but has an opportunity cost in the activity forgone.",
+    "micro-2": "A non-price change in households’ willingness or ability to buy shifts the demand curve. Do not assume that supply also shifted.",
+    "micro-3": "Profit is the difference between total revenue and total cost. Higher efficiency can reduce unit costs and raise profit at unchanged sales and prices.",
+    "micro-4": "Lower sunk costs reduce the irreversible loss from failed entry, making entry more attractive to potential competitors.",
+    "micro-5": "Labour demand is derived demand. A rise in demand for the firm's output can raise hiring if productivity and labour costs are otherwise unchanged.",
+    "micro-6": "An external cost is borne by third parties. If producers do not face that cost, they have less incentive to reduce environmentally harmful output.",
+    "macro-1": "A change in a component of aggregate demand, such as investment, can change short-run real output when there is spare capacity.",
+    "macro-2": "Average real income per head adjusts total income for prices and population. A rise in nominal income alone need not increase purchasing power per person.",
+    "macro-3": "Investment in skills or productive capital can raise productive capacity by increasing the output obtainable from available resources.",
+    "macro-4": "A depreciation in the exchange rate can lower foreign-currency export prices and raise export volume if exporters pass it through and buyers respond.",
+    "macro-5": "A lower cost of borrowing can encourage lending and borrowing, if banks pass on the change and creditworthiness is unchanged.",
+}
+
+
+def _extract_explanation_credit(
+    topic: Topic, figure: dict
+) -> tuple[str, list[MarkSchemePoint]]:
+    series = figure["series"][0]
+    index = series["label"]
+    start, end = series["values"][0], series["values"][-1]
+    reference = f"Figure {figure['number']}"
+    direction = "rose" if end > start else "fell" if end < start else "ended unchanged"
+    trend = (
+        f"the {index.lower()} {direction} from {start:g} to {end:g} index points"
+        if start != end
+        else f"the {index.lower()} ended unchanged at {start:g} index points"
+    )
+    prompt = (
+        f"Using {reference} and Extract 1, state the overall change, if any, in the "
+        f"{index.lower()}. Use figures. Explain one possible reason using a detail from the extract."
+    )
+    return prompt, [
+        MarkSchemePoint(
+            text=(
+                "Award 1 mark for a relevant economic mechanism. For example: "
+                + _EXPLANATION_MECHANISMS[topic.id]
+            ),
+            marks=1,
+            assessment_objective="AO1",
+            do_not_accept=[
+                "Chart readings alone for the mechanism mark; the figure-reading mark is independent."
+            ],
+        ),
+        MarkSchemePoint(
+            text=f"Award 1 mark for the overall change in {reference}: {trend}.",
+            marks=1,
+            assessment_objective="AO2",
+            allow=[
+                "Accept the correct net change with direction or the correct start and end values; no working is required."
+            ],
+        ),
+        MarkSchemePoint(
+            text=(
+                "Award 1 mark for a reasoned link between a specific detail in Extract 1 "
+                f"and why {trend}."
+            ),
+            marks=1,
+            assessment_objective="AO2",
+            allow=["Offsetting effects or a mechanism with little net effect."]
+            if start == end
+            else [],
+            do_not_accept=[
+                "For the extract-link mark: quoting or naming the case without a link to the observed change.",
+                "For the extract-link mark: claiming the index alone proves a cause or an unobserved price or supply movement.",
+            ],
+        ),
+    ]
 
 
 def _extract_number(rule_id: str) -> int | None:
