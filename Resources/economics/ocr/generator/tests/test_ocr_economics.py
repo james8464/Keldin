@@ -7,7 +7,12 @@ import pytest
 from ocregen.cli import generate_package
 from ocregen.configs import RULES
 from ocregen.generator import build_paper
-from ocregen.render_pdf import STYLES, _scheme_block, render_mark_scheme
+from ocregen.render_pdf import (
+    STYLES,
+    _scheme_block,
+    render_mark_scheme,
+    render_question_paper,
+)
 from ocregen.syllabus import load_syllabus
 from pypdf import PdfReader
 
@@ -16,6 +21,7 @@ from Backend.Core.exam_blueprints import (
     validate_generated_paper,
     validate_rule,
 )
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.render_transaction import render_pdf_atomically
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +81,61 @@ def test_paper_three_exact_structure() -> None:
         2,
         8,
     ]
+
+
+def test_ocr_figure_identification_keeps_application_not_a_causal_chain() -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    item = paper.sections[1].options[0].questions[4]
+    target = build_item_demand_target(item, profile_for("ocr/economics", "3"))
+
+    assert item.number == "35" and item.marks == 2
+    assert item.command_word == "Identify"
+    assert item.assessment_objectives == {"AO1": 1, "AO2": 1}
+    assert target.required_cognitive_operations == ["contextualise"]
+    assert target.requires_context and not target.requires_analysis_chain
+
+
+@pytest.mark.parametrize(
+    ("seed", "movements", "figures"),
+    [
+        (0, ("rose", "rose"), ("97 to 101.6", "111 to 111.6")),
+        (50, ("fell", "did not change"), ("104 to 99.9", "102 to 102")),
+        (70, ("did not change", "rose"), ("94 to 94", "117 to 118.8")),
+        (123, ("rose", "fell"), ("89 to 94.4", "118 to 116")),
+    ],
+)
+def test_ocr_figure_identification_keys_relationship_and_matching_evidence(
+    seed: int, movements: tuple[str, str], figures: tuple[str, str]
+) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+    item = paper.sections[1].options[0].questions[4]
+
+    assert "Figure 2.1" in item.prompt and "2019 to 2020" in item.prompt
+    assert "relationship" in item.prompt and "figures for both" in item.prompt
+    relation, evidence = item.structured_mark_scheme
+    assert (relation.marks, relation.assessment_objective) == (1, "AO1")
+    assert (evidence.marks, evidence.assessment_objective) == (1, "AO2")
+    for series, movement, values in zip(
+        item.authoring_context["figure"]["series"], movements, figures, strict=True
+    ):
+        label = series["label"].lower()
+        assert label in item.prompt
+        assert f"{label} {movement}" in relation.text
+        assert f"{label}, {values}" in evidence.text
+
+
+def test_ocr_figure_identification_prints_exact_paired_readings(tmp_path: Path) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    path = tmp_path / "paper.pdf"
+    render_question_paper(paper, path)
+
+    with fitz.open(path) as document:
+        page = " ".join(document[19].get_text().split())
+    _, heading, readings = page.partition("Figure 2.1 data (index points)")
+    assert heading
+    assert "2019 2020 2021 2022 2023" in readings
+    assert "Market demand index 89 94.4" in readings
+    assert "Price pressure index 118 116" in readings
 
 
 def test_multi_seed_validity_and_uniqueness() -> None:

@@ -1467,6 +1467,9 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                 Paragraph(data.stimulus[1], STYLES["extract"]),
                 Spacer(1, 3 * mm),
                 _paper_three_figure(data, 2),
+                Paragraph("Figure 2.1 data (index points)", STYLES["body"]),
+                Spacer(1, 2 * mm),
+                _figure_two_data_table(data),
             ],
             [
                 *_question_with_answer_lines(
@@ -1513,6 +1516,33 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
     )
     assert len(pages) == 27
     return _page_sequence(pages)
+
+
+def _figure_two_data_table(option: GeneratedOption) -> Table:
+    figure = option.questions[3].authoring_context["figure"]
+    table = Table(
+        [
+            ["Index", *figure["labels"]],
+            *[
+                [series["label"], *(f"{value:g}" for value in series["values"])]
+                for series in figure["series"]
+            ],
+        ],
+        colWidths=[90 * mm, *[14 * mm for _ in figure["labels"]]],
+        hAlign="LEFT",
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+                ("BACKGROUND", (0, 0), (-1, 0), GREY),
+                ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+            ]
+        )
+    )
+    return table
 
 
 def _paper_three_figure(option: GeneratedOption, extract_number: int) -> Drawing:
