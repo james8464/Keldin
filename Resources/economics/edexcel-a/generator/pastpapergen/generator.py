@@ -2570,6 +2570,8 @@ def _section_a_stem(topic_title: str, stimulus_kind: str) -> str:
         return "The table below shows price elasticity of supply for selected regional markets."
     if stimulus_kind == "market_share_bar_chart":
         return "The graph below shows the largest firms in a UK market by market share."
+    if stimulus_kind == "concentration_ratio_table":
+        return "The table below shows the market shares and ranks of selected firms."
     if stimulus_kind == "marginal_utility_table":
         return "The table below shows total and marginal utility from consuming a good."
     if stimulus_kind == "opportunity_cost_ppc_table":
@@ -2617,7 +2619,6 @@ def _section_a_stem(topic_title: str, stimulus_kind: str) -> str:
     if stimulus_kind in {
         "data_table",
         "elasticity_data_table",
-        "concentration_ratio_table",
         "shutdown_cost_table",
         "wage_rate_table",
         "contestability_barrier_table",
@@ -3067,6 +3068,7 @@ def _section_a_context(
         "ped_data_table": "The table compares how two age groups buying the same premium coffee product respond to a price change.",
         "pes_data_table": "The table gives PES coefficients showing how quantity supplied responds to price changes in two regional markets. Urban producers have limited spare capacity and contracts delay their access to inputs; rural producers report more flexible capacity and input access.",
         "market_share_bar_chart": "The figures show market shares for the largest firms in an industry where brand recognition and scale may matter.",
+        "concentration_ratio_table": "The firms shown compete in the same product market. Other firms are not listed.",
         "marginal_utility_table": "A consumer records the additional satisfaction gained from each extra unit consumed during a week.",
         "opportunity_cost_ppc_table": "An economy can switch resources between consumer goods and capital goods, but each change has an opportunity cost.",
         "business_objective_context": "A firm selling a consumer product is considering whether to prioritise revenue growth rather than maximum profit.",

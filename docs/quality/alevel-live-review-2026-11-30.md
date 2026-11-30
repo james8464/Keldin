@@ -74,6 +74,17 @@ rendered paper. The tree's marks and answer were independently compared against
 the printed links over three seeds. These are bounded repairs, not qualification
 of all the papers or the provider.
 
+## Edexcel Economics A market concentration
+
+Paper 1's four-mark concentration question now asks candidates to use the table
+when explaining why a price cut may not bring a lasting gain in market share.
+The stimulus describes actual shares and ranks rather than implying evidence
+about entry barriers. The scheme credits oligopoly and interdependence as
+knowledge, applies a printed rival share to the risk of a response, and awards
+analysis for a supported link from that response to switching or market share.
+A quotation or calculation alone is not application. The adjacent one-mark ratio task is
+unchanged. This is a question-level repair, not live paper qualification.
+
 ## Accounting standards and source demand
 
 Paper 2 question 11 asks for an explanation worth three AO1 marks. The company
