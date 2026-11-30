@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from itertools import combinations
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from aqaaccountgen.cli import _LIVE_ADAPTER
 from Backend.Core import assessment_package as packages
 from Backend.Core.ai_assessment import _tasks
 from Backend.Core.assessment_prompts import demand_item
+from Backend.Core.paper_review_contract import PaperFinding
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.whole_paper_review import (
     WHOLE_PAPER_REVIEW_V1,
@@ -203,6 +205,63 @@ def test_new_paper_two_blueprint_has_no_unprinted_section_c_extracts():
     )
     paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270101)
     assert paper.sections[2].options[0].stimulus == []
+
+
+def test_repeated_cash_choice_does_not_disclose_a_printed_budget_input():
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    rule = _LIVE_ADAPTER.load_rule("2")
+    paper = _LIVE_ADAPTER.build(rule, syllabus, 123)
+    findings_policy = getattr(_LIVE_ADAPTER, "redundant_whole_paper_finding", None)
+    assert findings_policy is not None
+    finding = PaperFinding(
+        kind="answer_leakage",
+        target_id="04@sections.0.options.0.questions.3",
+        peer_id="13@sections.0.options.0.questions.13",
+        target_quote="D. £40,000",
+        peer_quote="£40,000 + (−£102,000) = −£62,000",
+        reason="The option repeats the opening cash supplied in Question 13.",
+    )
+    assert findings_policy(paper, rule, finding)
+    assert not findings_policy(
+        paper, rule, finding.model_copy(update={"target_quote": "B. £100,000"})
+    )
+    assert not findings_policy(
+        paper, rule, finding.model_copy(update={"kind": "duplicate_demand"})
+    )
+    assert not findings_policy(
+        paper,
+        rule,
+        finding.model_copy(update={"target_quote": "D. £40,000 closing cash"}),
+    )
+    assert not findings_policy(
+        paper,
+        rule,
+        finding.model_copy(update={"peer_id": "05@sections.0.options.0.questions.4"}),
+    )
+    missing_given = deepcopy(paper)
+    receiver = missing_given.sections[0].options[0].questions[13]
+    receiver.prompt = receiver.prompt.replace(
+        "opening cash £40,000", "opening cash unknown"
+    )
+    assert not findings_policy(missing_given, rule, finding)
+    wrong_source = deepcopy(paper)
+    receiver = wrong_source.sections[0].options[0].questions[13]
+    receiver.authoring_context["source_data"]["opening_cash"] = 41_000
+    assert not findings_policy(wrong_source, rule, finding)
+
+    negated = deepcopy(paper)
+    receiver = negated.sections[0].options[0].questions[13]
+    receiver.prompt = receiver.prompt.replace(
+        "Sales receipts are", "It is not true that Sales receipts are"
+    )
+    assert not findings_policy(negated, rule, finding)
+
+    malformed = deepcopy(paper)
+    receiver = malformed.sections[0].options[0].questions[13]
+    receiver.authoring_context["numeric_input_contract"]["version"] = True
+    assert not findings_policy(malformed, rule, finding)
 
 
 @pytest.mark.parametrize(("section_index", "number"), [(0, "11"), (1, "15.2")])

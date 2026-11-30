@@ -186,12 +186,18 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
 
         repair_route = adapter.repair_whole_paper_item
         check_route = adapter.check_whole_paper_finding
+        redundant_route = adapter.redundant_whole_paper_finding
         owner = multipart_review_owner if repair_route is not None else None
         repair_stages: list[str] = []
 
         def check_finding(finding: PaperFinding) -> None:
             if check_route is not None:
                 check_route(original, rule, finding)
+
+        def redundant_finding(finding: PaperFinding) -> bool:
+            return redundant_route is not None and redundant_route(
+                assessment, rule, finding
+            )
 
         def repair(
             item: ReviewItem, findings: tuple[PaperFinding, ...]
@@ -260,6 +266,7 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
                 ),
                 window_checkpoint=checkpoint_store,
                 check_finding=check_finding if check_route is not None else None,
+                redundant_finding=redundant_finding if redundant_route else None,
             )
         except PaperRepairRejected:
             # Preserve original items and verified review windows. Only the

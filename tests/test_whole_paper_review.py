@@ -48,6 +48,74 @@ def _leakage(quote):
     }
 
 
+def test_redundant_clue_policy_checks_validated_live_and_cached_findings(tmp_path):
+    from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+    from tests.test_assessment_checkpoints import identity
+
+    controller = _controller()
+    peer, _ = _items(controller)
+    target = controller.ReviewItem(
+        "2", "Which algorithm splits the input?", "Quick sort", options=("Merge sort",)
+    )
+    items = (peer, target)
+    seen = []
+
+    def redundant(finding):
+        seen.append(finding.target_quote)
+        return True
+
+    reviewer = ScriptedReviewer(_leakage("Merge sort"))
+    for _ in range(2):
+        accepted = controller.review_and_repair_paper(
+            items,
+            reviewer,
+            repair=lambda *_: pytest.fail(
+                "A redundant citation must not trigger repair"
+            ),
+            redundant_finding=redundant,
+            window_checkpoint=AssessmentCheckpointStore(
+                tmp_path / "review.json", identity()
+            ),
+        )
+        assert accepted.items == items and not accepted.repaired_ids
+    assert len(reviewer.prompts) == 1
+    with pytest.raises(ValueError, match="source evidence"):
+        controller.review_and_repair_paper(
+            items,
+            ScriptedReviewer(_leakage("a citation not in the question")),
+            repair=lambda *_: pytest.fail("Invalid evidence must not trigger repair"),
+            redundant_finding=redundant,
+        )
+    assert seen == ["Merge sort", "Merge sort"]
+
+
+@pytest.mark.parametrize("location", ["prompt", "context"])
+def test_redundant_option_policy_preserves_ambiguous_evidence(location):
+    controller = _controller()
+    peer, _ = _items(controller)
+    target = controller.ReviewItem(
+        "2",
+        "Which algorithm splits the input?"
+        if location == "context"
+        else "The answer to question 1 is Merge sort.",
+        "Quick sort",
+        options=("Merge sort",),
+        context=("Question 1 uses Merge sort.",) if location == "context" else (),
+    )
+    repaired = controller.review_and_repair_paper(
+        (peer, target),
+        ScriptedReviewer(_leakage("Merge sort"), _leakage("Merge sort")),
+        repair=lambda item, _: controller.ReviewItem(
+            item.id,
+            "Which algorithm partitions the input?",
+            item.mark_scheme,
+            options=item.options,
+        ),
+        redundant_finding=lambda _: True,
+    )
+    assert repaired.repaired_ids == ("2",)
+
+
 @pytest.mark.parametrize("reference_evidence", [False, True])
 def test_repairs_an_answer_disclosed_by_its_own_context(reference_evidence):
     controller = _controller()

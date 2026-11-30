@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import secrets
 from decimal import Decimal
+from json import dumps
 
 from aqaaccountgen.case_data import (
     AccountingSystemCase,
@@ -42,6 +43,7 @@ from Backend.Core.exam_blueprints import (
 )
 from Backend.Core.mark_scheme_enrichment import enrich_paper
 from Backend.Core.numeric_integrity import rounded
+from Backend.Core.paper_review_contract import PaperFinding
 from Backend.Core.shared_source_scope import (
     owns_shared_source,
     uses_shared_option_source,
@@ -1046,6 +1048,69 @@ def _written(
 
 
 # Build a complete, internally solved data contract for each numeric task.
+def _budget_prompt(business: str, source: dict[str, int]) -> str:
+    return (
+        f"Calculate the budgeted profit and closing cash balance for {business}. "
+        f"Sales receipts are {_gbp(source['sales_receipts'])}, variable-cost payments "
+        f"{_gbp(source['variable_cost_payments'])}, fixed-cost payments "
+        f"{_gbp(source['fixed_cost_payments'])}, opening cash "
+        f"{_gbp(source['opening_cash'])} and a capital payment of "
+        f"{_gbp(source['capital_payment'])}. {BUDGET_PUBLIC_ASSUMPTIONS} Show all workings."
+    )
+
+
+def redundant_budget_leakage(
+    paper: GeneratedPaper, rule: PaperRule, finding: PaperFinding
+) -> bool:
+    """A bare option cannot disclose an amount already supplied as an input."""
+    if rule.id != "paper_2" or finding.kind != "answer_leakage":
+        return False
+    questions = {
+        f"{question.number}@sections.{s}.options.{o}.questions.{q}": (option, question)
+        for s, section in enumerate(paper.sections)
+        for o, option in enumerate(section.options)
+        for q, question in enumerate(option.questions)
+    }
+    target_entry = questions.get(finding.target_id)
+    peer_entry = questions.get(finding.peer_id)
+    if target_entry is None or peer_entry is None:
+        return False
+    _, target = target_entry
+    peer_option, peer = peer_entry
+    if target.kind != "multiple_choice" or peer.rule_id != "budget":
+        return False
+    context = peer.authoring_context
+    source = context.get("source_data")
+    if not (
+        context.get("preserve_prompt") is True
+        and context.get("preserve_mark_scheme") is True
+        and isinstance(source, dict)
+        and set(source)
+        == {
+            "sales_receipts",
+            "variable_cost_payments",
+            "fixed_cost_payments",
+            "opening_cash",
+            "capital_payment",
+        }
+        and all(type(value) is int and value >= 0 for value in source.values())
+        and peer.prompt == _budget_prompt(peer_option.title, source)
+    ):
+        return False
+    # Python equates True with 1. Compare their JSON representations instead.
+    try:
+        contract = dumps(context.get("numeric_input_contract"), sort_keys=True)
+    except (TypeError, ValueError):
+        return False
+    if contract != dumps(management_input_contract("budget", source), sort_keys=True):
+        return False
+    given = {_gbp(value) for value in source.values()}
+    return any(
+        choice in given and finding.target_quote == f"{chr(65 + index)}. {choice}"
+        for index, choice in enumerate(target.choices)
+    )
+
+
 def _management_calculation(
     rule_id: str,
     business: str,
@@ -1076,13 +1141,7 @@ def _management_calculation(
             "net_cash_flow": net_cash_flow,
             "closing_cash": closing_cash,
         }
-        prompt = (
-            f"Calculate the budgeted profit and closing cash balance for {business}. "
-            f"Sales receipts are {_gbp(sales)}, variable-cost payments "
-            f"{_gbp(variable_cost)}, fixed-cost payments {_gbp(fixed_cost)}, opening "
-            f"cash {_gbp(opening_cash)} and a capital payment of "
-            f"{_gbp(capital_payment)}. {BUDGET_PUBLIC_ASSUMPTIONS} Show all workings."
-        )
+        prompt = _budget_prompt(business, source)
         scheme = [
             "Method: contribution = sales receipts − variable-cost payments.",
             f"Contribution: {_gbp(sales)} − {_gbp(variable_cost)} = "

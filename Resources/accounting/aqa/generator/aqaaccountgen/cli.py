@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 
 from aqaaccountgen.configs import load_rule
-from aqaaccountgen.generator import build_paper
+from aqaaccountgen.generator import build_paper, redundant_budget_leakage
 from aqaaccountgen.render_pdf import render_mark_scheme, render_question_paper
 from aqaaccountgen.syllabus import load_syllabus
 from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_adapter
@@ -51,6 +51,7 @@ _LIVE_ADAPTER = replace(
     ADAPTER,
     build=partial(build_paper, live_choice_credit=True),
     prompt_version="ai-assessment-v19-accounting-ratio-terminology",
+    redundant_whole_paper_finding=redundant_budget_leakage,
 )
 
 
