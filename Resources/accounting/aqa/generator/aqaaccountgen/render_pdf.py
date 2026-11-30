@@ -1656,6 +1656,10 @@ def _shareholder_case(question: GeneratedQuestion) -> Table:
             "shareholder question requires a candidate-visible source contract"
         )
     shareholder = ShareholderCase.from_candidate_source(source)
+    opening_basis = closing_basis = ""
+    if shareholder.discloses_price_basis:
+        opening_basis = f" ({shareholder.OPENING_PRICE_BASIS})"
+        closing_basis = f" ({shareholder.CLOSING_PRICE_BASIS})"
     qualitative_evidence = source.get("qualitative_evidence")
     if not isinstance(qualitative_evidence, list) or not all(
         isinstance(item, str) for item in qualitative_evidence
@@ -1734,8 +1738,10 @@ def _shareholder_case(question: GeneratedQuestion) -> Table:
         Spacer(1, 4 * mm),
         Paragraph(
             "<b>Market data (pence per ordinary share)</b><br/>"
-            f"Share price at the start of the year: {shareholder.share_price_start_pence}p<br/>"
-            f"Share price at the end of the year: {shareholder.share_price_end_pence}p<br/>"
+            f"Share price at the start of the year{opening_basis}: "
+            f"{shareholder.share_price_start_pence}p<br/>"
+            f"Share price at the end of the year{closing_basis}: "
+            f"{shareholder.share_price_end_pence}p<br/>"
             f"Earnings per share: {shareholder.earnings_per_share_pence:.1f}p<br/>"
             f"Dividend per share: {shareholder.dividend_per_share_pence:.1f}p",
             STYLES["body"],

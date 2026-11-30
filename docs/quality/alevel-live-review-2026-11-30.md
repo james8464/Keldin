@@ -99,6 +99,38 @@ generation and whole-paper review, and retain the prior source projection for
 saved papers. The seed-123 print preview retains all three marking points. This
 is a question-level repair, not a completed live paper.
 
+## Accounting bonus-issue price comparison
+
+The Paper 2 seed-123 live review rejected Question 17. The opening quote was
+124p and the closing quote 111p, but the mark scheme credited the raw price
+comparison across a one-for-five bonus issue. The printed closing revaluation
+reserve was £594,000; the data supplied for review did not label it as a
+closing balance.
+
+The source now labels which quote is before and which is after the bonus
+issue, and the review receives the same closing reserve the student sees.
+The adjusted opening price is 103.33p on the closing share-count basis. The
+price movement is +7.4% before dividends; gearing remains 27.1%. The
+calculation earns application credit and its interpretation earns analysis
+credit. Either investment recommendation remains available when justified.
+The 25 marks and the AO2 5 / AO3 20 split are unchanged.
+
+The change applies to new papers. Saved sources without the three new
+disclosures retain the same printed labels and review projection. This is
+a source and marking repair, not a passed full live paper.
+
+## Fixed AQA Computer Science review requests
+
+The hosted review of functional-programming bank question 3 timed out on
+seed 123. A capture from the actual route showed that the request sent the
+same question twice when the candidate was identical to its blueprint.
+Every provider now uses the existing compact representation for these fixed
+questions. The replayed request shrank from 7,169 to 4,670 bytes; the complete
+question, specification, response schema and output budget are unchanged.
+Previously accepted questions still replay, and the reviewer can still
+reject an item. This is a smaller request, not proof the provider will
+respond or that the bank is live-qualified.
+
 ## OCR Macroeconomics short-answer credit
 
 Question 1(a) now awards one mark for the proposed policy and one for a

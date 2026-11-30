@@ -21,7 +21,10 @@ from Backend.Core.assessment_prompts import (
 )
 from Backend.Core.solver_prompts import build_solver_prompt
 from Backend.Core.subjects.accounting import solve_accounting_calculation
-from tests.test_accounting_paper_two_source_choices import restore_prior_costing_demands
+from tests.test_accounting_paper_two_source_choices import (
+    restore_prior_costing_demands,
+    restore_prior_shareholder_marking,
+)
 from tests.test_shared_numeric_integrity import restore_prior_abc_working
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -187,6 +190,27 @@ def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None
                 for question in option["questions"]:
                     if component == "2":
                         restore_prior_costing_demands(question, option["title"])
+                    if question["rule_id"] == "decision_2":
+                        context = question["authoring_context"]
+                        restore_prior_shareholder_marking(
+                            question, context["candidate_source"]
+                        )
+                        for key in ("candidate_source", "source_data"):
+                            source = context[key]
+                            market = source["market_data"]
+                            assert (
+                                market.pop("opening_price_basis")
+                                == "before the bonus issue"
+                            )
+                            assert (
+                                market.pop("closing_price_basis")
+                                == "after the bonus issue"
+                            )
+                            equity = source["statement_of_changes_in_equity"]
+                            assert (
+                                equity.pop("closing_revaluation_reserve")
+                                == equity["revaluation_increase"]
+                            )
                     if component == "2" and question["rule_id"] == "decision_2":
                         context = question["authoring_context"]
                         company = "Westmere Systems plc"

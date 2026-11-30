@@ -140,6 +140,51 @@ def test_numeric_choices_are_bound_to_public_facts_not_private_keys(number, oper
     assert reconcile_solution(result, question.model_dump(mode="json")).passed
 
 
+def restore_prior_shareholder_marking(question, source):
+    """Undo only the bonus-issue credit changes for historical snapshots."""
+    market = source["market_data"]
+    old_movement = (
+        f"AO2: Apply the share-price movement from {market['share_price_start']}p to "
+        f"{market['share_price_end']}p and what it may indicate about investor confidence."
+    )
+    replacements = (
+        (
+            "AO2: Calculate the price earnings ratio:",
+            "AO2: Calculate and interpret the price earnings ratio:",
+        ),
+        (
+            "AO2: Calculate dividend yield:",
+            "AO2: Calculate and interpret dividend yield:",
+        ),
+    )
+
+    def restore_lines(items):
+        changed = set()
+        restored = []
+        for item in items:
+            line = item if isinstance(item, str) else item["text"]
+            if line.startswith("AO3: Explain what the adjusted price movement"):
+                changed.add("analysis")
+                continue
+            if line.startswith("AO2: Adjust the opening price for the bonus issue:"):
+                changed.add("application")
+                line = old_movement
+            for new, old in replacements:
+                if line.startswith(new):
+                    changed.add(new)
+                    line = line.replace(new, old, 1)
+            restored.append(line if isinstance(item, str) else {**item, "text": line})
+        assert changed == {"analysis", "application", *(new for new, _ in replacements)}
+        return restored
+
+    for field in ("mark_scheme", "structured_mark_scheme"):
+        question[field] = restore_lines(question[field])
+    if "authoring_context" in question:
+        context = question["authoring_context"]
+        for field in ("accounting_source_content", "observable_mark_points"):
+            context[field] = restore_lines(context[field])
+
+
 def _pre_binding_content_digest():
     def original_projection(question, business, trader_name):
         projection = {
@@ -177,6 +222,9 @@ def _pre_binding_content_digest():
                 " " + BUDGET_PUBLIC_ASSUMPTIONS, "", 1
             )
         if question.rule_id == "decision_2":
+            restore_prior_shareholder_marking(
+                projection, question.authoring_context["candidate_source"]
+            )
             # Restore only the old entity name for the historical content check.
             company = question.authoring_context["candidate_source"]["business"]
             prefix = "Advise the investor whether the shares in "

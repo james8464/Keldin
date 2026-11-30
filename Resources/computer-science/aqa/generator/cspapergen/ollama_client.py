@@ -139,7 +139,7 @@ def improve_questions_with_ollama(
                 blueprint=question,
                 candidate=question,
                 specification=topic,
-                candidate_stem_only=compact_local_review,
+                candidate_stem_only=True,
             )
             candidate = question.model_copy(
                 update=reviewed_question_metadata(
