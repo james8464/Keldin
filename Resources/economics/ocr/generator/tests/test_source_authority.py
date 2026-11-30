@@ -16,7 +16,7 @@ from reportlab.pdfbase import pdfmetrics
 
 from Backend.Core.ai_assessment import _tasks
 from Backend.Core.assessment_prompts import demand_item
-from Backend.Core.exam_blueprints import validate_rule
+from Backend.Core.exam_blueprints import is_level_budget, validate_rule
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
@@ -25,9 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
 # Seed 123 includes the Paper 2 credit, percentage change and Paper 3 explanation repairs.
 BASELINE = {
-    "paper_1": "95c497a0c8307bb50cc793e84172760a53760b724c558262887e593823e1de5d",
-    "paper_2": "94f07625199a69593be44752f82c97c754efe25c2b9ca7bc7dddb9429bb9320a",
-    "paper_3": "63acc6497849eb40bb6878c12ee252cd5af43fb88d1a6fab3be632b1aaa7266f",
+    # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
+    "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
+    "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
+    "paper_3": "562a312afe2f4f2be3a5e76b1364c46fbe3f9513ca63361b7153f989f2fff343",
 }
 
 
@@ -166,7 +167,11 @@ def test_existing_source_levels_are_the_only_printed_bands(paper_and_pdfs):
             dict.fromkeys(
                 [
                     *question.mark_scheme,
-                    *(point.text for point in question.structured_mark_scheme),
+                    *(
+                        point.text
+                        for point in question.structured_mark_scheme
+                        if not is_level_budget(point)
+                    ),
                 ]
             )
         )
@@ -202,6 +207,25 @@ def test_actual_cover_matches_compulsory_and_optional_sections(paper_and_pdfs):
     assert expected in cover
     if compulsory:
         assert "Sections B and C" not in cover
+
+
+def test_printed_level_budget_is_a_single_summary(paper_and_pdfs):
+    paper, _, path = paper_and_pdfs
+    expected = 0
+    for question in _questions(paper):
+        if question.scheme_mode != "levels":
+            continue
+        expected += 1
+        printed = _plain(renderer._scheme_block(question)[0]._cellvalues)
+        allocation = ", ".join(
+            f"{objective} {marks}"
+            for objective, marks in question.assessment_objectives.items()
+        )
+        assert printed.count(f"Best-fit allocation: {allocation}.") == 1
+        assert not any("allocation within the levels grid" in row for row in printed)
+    with fitz.open(path) as document:
+        text = " ".join(" ".join(page.get_text().split()) for page in document)
+    assert text.count("Best-fit allocation:") == expected
 
 
 def test_annotation_credit_label_is_legible_text_in_actual_pdf(paper_and_pdfs):
@@ -301,7 +325,7 @@ def test_chart_title_does_not_invent_a_base_year(paper_and_pdfs):
         assert "index points" in figure["title"]
 
 
-def test_entire_blueprint_unchanged_except_owned_figure_titles_and_resolved_timing(
+def test_entire_blueprint_matches_reference_after_normalising_format_and_timing(
     paper_and_pdfs,
 ):
     paper, _, _ = paper_and_pdfs
@@ -427,7 +451,11 @@ def shifted_diagram(request):
     compact = request.param
     paper = build_paper(RULES["paper_1"], SYLLABUS, 15)
     question = next(q for q in _questions(paper) if q.kind == "diagram_analysis")
-    assert question.topic_id == "micro-6"
+    # Keep the external-cost geometry test independent of the new short
+    # question; the historic MPC/MSC drawing still serves other items.
+    question = question.model_copy(
+        update={"topic_id": "micro-6", "authoring_context": {}}
+    )
     drawing = renderer.Drawing(
         98 * renderer.mm if compact else 245 * renderer.mm,
         70 * renderer.mm if compact else 76 * renderer.mm,

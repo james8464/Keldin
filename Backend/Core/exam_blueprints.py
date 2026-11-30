@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -573,6 +573,51 @@ def _demand_band(
     return "standard"
 
 
+def level_allocation_text(objective: str) -> str:
+    return (
+        f"{objective} allocation within the levels grid; apply the band "
+        "descriptors and indicative content below."
+    )
+
+
+def _level_budget(
+    point: MarkSchemePoint | Mapping[str, object],
+) -> tuple[str, int] | None:
+    if isinstance(point, MarkSchemePoint):
+        text, marks, credit_type, objective = (
+            point.text,
+            point.marks,
+            point.credit_type,
+            point.assessment_objective,
+        )
+    else:
+        text = point.get("text")
+        marks = point.get("marks")
+        credit_type = point.get("credit_type")
+        objective = point.get("assessment_objective")
+    if (
+        type(marks) is int
+        and marks >= 0
+        and credit_type == "level"
+        and isinstance(objective, str)
+        and text == level_allocation_text(objective)
+    ):
+        return objective, marks
+    return None
+
+
+def is_level_budget(point: MarkSchemePoint | Mapping[str, object]) -> bool:
+    return _level_budget(point) is not None
+
+
+def level_budget_summary(
+    points: Iterable[MarkSchemePoint | Mapping[str, object]],
+) -> str:
+    budgets = (_level_budget(point) for point in points)
+    allocation = [f"{row[0]} {row[1]}" for row in budgets if row is not None and row[1]]
+    return f"Best-fit allocation: {', '.join(allocation)}." if allocation else ""
+
+
 def _structured_scheme(question: GeneratedQuestion) -> list[MarkSchemePoint]:
     if question.kind == "multiple_choice":
         return [
@@ -605,6 +650,32 @@ def _structured_scheme(question: GeneratedQuestion) -> list[MarkSchemePoint]:
         "maximum ",
         "reward ",
     )
+    if question.scheme_mode == "levels":
+        budgets = [
+            MarkSchemePoint(
+                text=level_allocation_text(objective),
+                marks=marks,
+                credit_type="level",
+                assessment_objective=objective,
+            )
+            for objective, marks in question.assessment_objectives.items()
+        ]
+        budget_text = {point.text for point in budgets}
+        return budgets + [
+            MarkSchemePoint(
+                text=text,
+                marks=0,
+                credit_type=(
+                    "level"
+                    if text.casefold().startswith(("level ", "levels-based"))
+                    else "guidance"
+                    if text.casefold().startswith(guidance_prefixes)
+                    else "point"
+                ),
+            )
+            for text in question.mark_scheme
+            if text not in budget_text
+        ]
     content_indices = [
         index
         for index, text in enumerate(question.mark_scheme)

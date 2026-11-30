@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from Backend.Core.exam_blueprints import is_level_budget
+
 
 @dataclass(frozen=True)
 class MarkSchemeQuality:
@@ -105,7 +107,10 @@ def validate_mark_scheme_item(item: dict[str, Any]) -> MarkSchemeQuality:
     has_levels = _contains_any(
         combined,
         ("levels-based", "level 1", "level 2", "best fit"),
-    ) or any(point.get("credit_type") == "level" for point in structured)
+    ) or any(
+        point.get("credit_type") == "level" and not is_level_budget(point)
+        for point in structured
+    )
     evidence_ids = [
         str(identifier).strip()
         for identifier in item.get("evidence_ids", [])

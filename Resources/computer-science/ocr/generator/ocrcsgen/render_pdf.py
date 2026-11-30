@@ -35,6 +35,8 @@ from Backend.Core.exam_blueprints import (
     GeneratedOption,
     GeneratedPaper,
     GeneratedQuestion,
+    is_level_budget,
+    level_budget_summary,
 )
 from Backend.Core.exam_cover import (
     CoverProfile,
@@ -475,6 +477,9 @@ def _scheme_guidance(
         and not _is_shared_guidance(point.text)
         and point.text not in shared_case_guidance
     ]
+    allocation = level_budget_summary(question.structured_mark_scheme)
+    if segment == 1 and allocation:
+        guidance.append(allocation)
     if segment_count > 1:
         guidance.append(f"Indicative content segment {segment} of {segment_count}.")
     return "<br/>".join(escape(point) for point in guidance)
@@ -485,7 +490,7 @@ def _credited_scheme_points(question: GeneratedQuestion) -> list[str]:
     points = [
         point.text
         for point in question.structured_mark_scheme
-        if point.credit_type != "guidance"
+        if point.credit_type != "guidance" and not is_level_budget(point)
     ]
     return points or question.mark_scheme
 
@@ -496,7 +501,7 @@ def _observable_credit_points(question: GeneratedQuestion) -> list[str]:
     guidance = {
         point.text
         for point in question.structured_mark_scheme
-        if point.credit_type == "guidance"
+        if point.credit_type == "guidance" or is_level_budget(point)
     }
     return [point for point in observed if point not in guidance]
 

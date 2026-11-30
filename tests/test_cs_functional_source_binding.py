@@ -3,9 +3,10 @@
 import json
 from copy import deepcopy
 
+import pymupdf
 import pytest
 from cspapergen.generator import build_topic_question_bank
-from cspapergen.render_pdf import candidate_stimulus_data
+from cspapergen.render_pdf import candidate_stimulus_data, render_mark_scheme
 from cspapergen.syllabus import load_syllabus
 from cspapergen.validation import validate_blueprint
 
@@ -22,6 +23,22 @@ from Backend.Core.computer_science_authoring import (
 )
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.model_review import ReviewResult
+
+
+def test_distributed_mapping_credit_distinguishes_map_from_reduce(tmp_path):
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=123)
+    question = next(q for q in bank.questions if q.style_id == "functional_type_short")
+    part = question.parts[1]
+    assert part.marks == len(part.marking.points) == 3
+    mapping = part.marking.points[-1]
+    assert "independently" in mapping and "in parallel" in mapping
+    assert "result for each item" in mapping
+    assert "combine" not in mapping
+    output = tmp_path / "functional-mark-scheme.pdf"
+    render_mark_scheme(bank, output)
+    with pymupdf.open(output) as pdf:
+        text = " ".join(" ".join(page.get_text().split()) for page in pdf)
+    assert mapping in text
 
 
 def functional_question(seed=270100):

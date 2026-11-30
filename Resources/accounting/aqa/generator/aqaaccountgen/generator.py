@@ -362,6 +362,7 @@ def build_paper(
                     case_id,
                     values,
                     rng,
+                    prior_questions=questions,
                 )
             question.assessment_objectives = dict(question_rule.assessment_objectives)
             if question.kind != "multiple_choice":
@@ -662,6 +663,8 @@ def _written(
     case_id: int,
     values: list[float],
     rng: random.Random,
+    *,
+    prior_questions: list[GeneratedQuestion],
 ) -> GeneratedQuestion:
     point = rng.choice(topic.points)
     authoring_context: dict[str, object] = {}
@@ -912,14 +915,61 @@ def _written(
             "preserve_mark_scheme": True,
         }
     elif rule.id == "costing_4":
+        abc_task = next(
+            (
+                question
+                for question in prior_questions
+                if question.rule_id == "costing_1"
+            ),
+            None,
+        )
+        if abc_task is None:
+            raise ValueError("The costing comparison needs the preceding ABC case")
+        data = abc_task.authoring_context["source_data"]
+        planned_total_units = data["product_units"] * 40
+        absorption = rounded(
+            Decimal(data["setup_cost_pool"] + data["purchase_order_cost_pool"])
+            / planned_total_units,
+            2,
+        )
+        abc = rounded(
+            (
+                Decimal(data["setup_cost_pool"])
+                / data["total_setups"]
+                * data["product_setups"]
+                + Decimal(data["purchase_order_cost_pool"])
+                / data["total_purchase_orders"]
+                * data["product_purchase_orders"]
+            )
+            / data["product_units"],
+            2,
+        )
+        if abc == absorption:
+            difference = "equal to the current charge"
+            price_effect = "stay the same"
+        elif abc > absorption:
+            difference = "higher than the current charge"
+            price_effect = "rise"
+        else:
+            difference = "lower than the current charge"
+            price_effect = "fall"
         prompt = (
             f"Assess whether {business} should replace traditional absorption costing "
-            "with activity-based costing when setting product prices."
+            "with activity-based costing when setting this product's price. Under the "
+            "current method the same two overhead pools are spread over a budgeted "
+            f"{planned_total_units:,} units, giving a charge of {_gbp_decimal(absorption)} "
+            f"per unit. Use your result from question {abc_task.number} and the activity "
+            "data in your assessment. Do not repeat the calculation."
         )
         scheme = [
-            "AO2: Apply the setup and purchase-order activity rates calculated above to this product's overhead cost;",
-            "AO2: Use the supplied setup and purchase-order consumption instead of assuming every unit consumes the same support activities;",
-            f"AO3: The resulting cost may reveal cross-subsidisation; {business} can therefore assess whether its price covers the resources this product consumes;",
+            f"AO2: The ABC overhead charge of {_gbp_decimal(abc)} per unit is {difference} "
+            f"of {_gbp_decimal(absorption)} per unit. Follow through a consistent "
+            f"comparison using the candidate's result from {abc_task.number};",
+            f"AO2: Link the ABC charge to this product's {data['product_setups']:,} set-ups "
+            f"and {data['product_purchase_orders']:,} orders across {data['product_units']:,} units;",
+            "AO3: With the same markup and no change to other costs, the indicated price "
+            f"would therefore {price_effect}. The comparison cannot establish how other "
+            "products consume overheads or how buyers would respond to a price change;",
             "AO3: Maintaining activity records has a cost and the allocation still depends on choosing appropriate drivers;",
             "AO3: Where products consume support activities similarly, greater detail may change costs very little and therefore fail to improve pricing decisions;",
             "AO3: Reach a conditional judgement based on whether better pricing decisions justify implementation and measurement costs.",
@@ -927,6 +977,12 @@ def _written(
         authoring_context = {
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
+            "candidate_source": {
+                "source_type": "accounting_absorption_comparison_v1",
+                "business": business,
+                "planned_total_units": planned_total_units,
+                "absorption_overhead_per_unit": f"{absorption:.2f}",
+            },
         }
     elif rule.kind == "calculation":
         prompt, scheme, authoring_context = _management_calculation(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
 from Backend.Core.exam_blueprints import (
@@ -20,6 +20,7 @@ from Backend.Core.exam_blueprints import (
     validate_rule,
 )
 from Backend.Core.mark_scheme_enrichment import enrich_paper
+from ocregen.market_diagram import MarginalCostChange
 from ocregen.syllabus import Syllabus, Topic
 
 CONTEXTS = [
@@ -405,6 +406,7 @@ def _written_option(
     for _ in range(4):
         values.append(round(values[-1] * (1 + rng.randint(-8, 13) / 100), 1))
     figure_contexts: list[dict[str, object]] = []
+    marginal_cost_change = None
     if paper_rule.id == "paper_3":
         title = f"Synoptic theme: {context.title()}"
         figure_contexts = [
@@ -435,6 +437,17 @@ def _written_option(
         ]
         if paper_rule.id == "paper_1":
             numbers = ["1(a)", "1(b)", "1(c)(i)", "1(c)(ii)", "1(d)", "1(e)"]
+            marginal_cost_change = (
+                MarginalCostChange.RISE if case_id % 2 else MarginalCostChange.FALL
+            )
+            extracts[0] = replace(
+                extracts[0],
+                text=(
+                    f"{extracts[0].text} For part (b) only, suppose an industry-wide "
+                    f"change in input prices for {context} means suppliers' marginal costs "
+                    f"{marginal_cost_change.value}. Assume market demand remains unchanged."
+                ),
+            )
         else:
             numbers = [f"1({chr(97 + index)})" for index in range(len(rules))]
     else:
@@ -454,6 +467,7 @@ def _written_option(
             rng,
             figure_contexts=figure_contexts,
             identification_extract=extracts[0] if rule.id == "identification" else None,
+            marginal_cost_change=marginal_cost_change if rule.id == "diagram" else None,
         )
         for rule, number in zip(rules, numbers, strict=True)
     ]
@@ -494,6 +508,7 @@ def _question(
     *,
     figure_contexts: list[dict[str, object]] | None = None,
     identification_extract: _SourceExtract | None = None,
+    marginal_cost_change: MarginalCostChange | None = None,
 ) -> GeneratedQuestion:
     extract_number = _extract_number(rule.id)
     if extract_number is None:
@@ -529,6 +544,7 @@ def _question(
         else f"the extracts about {context}"
     )
     authoring_context: dict[str, object] = {}
+    topic_id = topic.id
     source_references: list[str] = []
     structured_scheme: list[MarkSchemePoint] = []
     if figure is not None:
@@ -697,12 +713,45 @@ def _question(
             "Accept an equivalent economic definition.",
         ]
     elif rule.kind == "diagram_analysis":
-        prompt = f"Explain, using an appropriate diagram, how a change in {point} could affect {context}."
-        scheme = [
-            "Correct axes, curves and initial equilibrium.",
-            "Relevant shift and new equilibrium.",
-            "Coherent explanation linked to the context.",
+        if marginal_cost_change is None:
+            raise ValueError(
+                "OCR Microeconomics diagram requires its printed cost change"
+            )
+        change = marginal_cost_change
+        price, quantity = change.equilibrium_changes
+        topic_id = "micro-2"
+        prompt = (
+            "Using the change in suppliers' marginal costs described in Extract 1, explain, "
+            "with a supply and demand diagram, the effect on equilibrium price and quantity."
+        )
+        structured_scheme = [
+            MarkSchemePoint(text=text, marks=1, assessment_objective=objective)
+            for objective, text in [
+                ("AO1", "Labels price and quantity on the correct axes."),
+                (
+                    "AO1",
+                    "Draws and labels the original downward-sloping demand and upward-sloping supply curves and identifies their initial intersection.",
+                ),
+                (
+                    "AO2",
+                    f"Shows that supply shifts {change.supply_direction} in the market for {context} because Extract 1 states that marginal costs {change.value}, leaving demand unchanged.",
+                ),
+                (
+                    "AO2",
+                    f"Identifies the new intersection and explains that it has a {price} equilibrium price and a {quantity} equilibrium quantity.",
+                ),
+            ]
         ]
+        scheme = [criterion.text for criterion in structured_scheme]
+        source_references.append("Extract 1")
+        authoring_context.update(
+            {
+                "market_marginal_cost_change": change.value,
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "item_specific_mark_scheme": True,
+            }
+        )
     elif rule.id == "extract_1_explain":
         if figure is None:
             raise ValueError("OCR Paper 3 explanation requires its printed figure")
@@ -882,7 +931,7 @@ def _question(
         marks=rule.marks,
         kind=rule.kind,
         command_word=rule.command_word,
-        topic_id=topic.id,
+        topic_id=topic_id,
         prompt=prompt,
         mark_scheme=scheme,
         structured_mark_scheme=structured_scheme,

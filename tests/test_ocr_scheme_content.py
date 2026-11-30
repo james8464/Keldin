@@ -184,3 +184,28 @@ def test_ocr_scheme_overflow_retains_landscape_pages_and_final_portrait(tmp_path
         paper="1",
         reference_count=result["reference_page_count"],
     )["complete_printed_credit"]
+
+
+def test_ocr_scheme_requires_the_printed_best_fit_allocation(tmp_path, monkeypatch):
+    from ocregen import render_pdf as renderer
+    from ocregen.cli import generate_package
+
+    from Backend.Core.ocr_scheme_content import verify_ocr_scheme_content
+
+    draft_dir = tmp_path / "without-allocation"
+    draft_dir.mkdir()
+    monkeypatch.setattr(renderer, "level_budget_summary", lambda _points: "")
+    paths = generate_package(
+        output_dir=draft_dir,
+        paper="3",
+        seed=123,
+        dry_run=True,
+        syllabus_path=Path("Resources/economics/ocr/generator/data/syllabus.json"),
+    )
+    with pytest.raises(LayoutConformanceError, match=r"omits or truncates.*for 33"):
+        verify_ocr_scheme_content(
+            paths["mark_scheme"],
+            paths["assessment_package"],
+            paper="3",
+            reference_count=27,
+        )

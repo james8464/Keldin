@@ -34,3 +34,14 @@ The relevant changed costing pages and representative Accounting and
 Business header layouts were visually inspected. These checks are
 engineering and sampled preview evidence; no live provider, difficulty
 calibration or App Store distribution qualification is implied.
+
+### Comparing absorption and activity-based overheads
+
+In Paper 2 question 15.4, the same two overhead pools are now used
+for both methods. The question gives the budgeted total output and
+the current overhead charge per unit, then refers students to their
+earlier result and the activity data in question 15.1 without requiring
+a second calculation. The mark scheme accepts consistent follow-through,
+compares the two charges and conditions any pricing implication on unchanged other
+costs and markup. The figures do not establish the allocation to other
+products or how customers would respond.

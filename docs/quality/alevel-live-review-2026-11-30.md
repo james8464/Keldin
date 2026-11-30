@@ -112,3 +112,19 @@ favourable or adverse labels. The printed inputs, numerical checks and all
 three variance amounts are unchanged. Separate amount and direction credit
 is consistent with the comparator in the
 [June 2022 AQA 7127/2 mark scheme](https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-71272-MS-JUN22.PDF).
+
+## Best-fit marking
+
+The shared fallback used to assign marks by cycling through indicative
+statements. In levels-based questions, this could credit the same example
+under several objectives. The fallback now records one budget per objective,
+retains the original indicative content and level descriptors, and leaves
+explicit marking schemes intact. OCR PDFs print the allocation once. The
+publication check still requires every other marking statement and now checks
+that the summary prints the original allocation. A budget is never evidence
+that the level descriptors exist.
+
+The change was compared across all 21 advertised routes at three seeds.
+Only the default structured levels allocations in AQA Business, OCR Computer
+Science and OCR Economics changed; question text, source, raw marking
+content, level bands and marks were preserved.

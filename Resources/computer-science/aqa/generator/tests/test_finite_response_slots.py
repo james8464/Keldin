@@ -466,6 +466,18 @@ def test_functional_list_trace_is_derived_without_model_arithmetic() -> None:
     assert reconcile_solution(solution, part.marking.model_dump()).passed
 
 
+@pytest.mark.parametrize("seed", [0, 1, 2, 22])
+def test_functional_list_export_uses_the_same_notation_as_printed_credit(seed):
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=seed)
+    part = bank.questions[0].parts[0]
+    for key, line in zip(
+        ("filtered-values", "mapped-values"), part.marking.points[:2], strict=True
+    ):
+        printed_value = line.partition(" = ")[2].removesuffix(".")
+        assert printed_value.startswith("[") and printed_value.endswith("]")
+        assert part.marking.closed_answers[key] == [printed_value]
+
+
 def test_truth_input_combination_preserves_all_valid_rows_without_mixing_them():
     style = next(s for s in QUESTION_STYLES if s.id == "truth_table_completion")
     question = build_question(style, 1, 7, random.Random(5))

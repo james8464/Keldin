@@ -1,5 +1,6 @@
 import json
 from collections import Counter
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import pytest
@@ -352,6 +353,78 @@ def test_applied_review_receives_the_visible_prior_question_data(
         )
         assert "verified_answers" not in reference
         assert "observable_mark_points" not in reference
+
+
+@pytest.mark.parametrize(
+    ("seed", "comparison", "price_effect"),
+    [
+        (123, "higher than", "rise"),
+        (17, "lower than", "fall"),
+        (18, "equal to", "stay the same"),
+    ],
+)
+def test_abc_assessment_compares_the_printed_costing_methods(
+    seed, comparison, price_effect
+):
+    from Backend.Core.ai_assessment import _demand_item, _task_source
+    from tests.test_assessment_source_projection import solver_payload
+
+    paper = build_paper(load_rule("2"), SYLLABUS, seed)
+    by_id = {
+        task.question.rule_id: task
+        for task in _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    }
+    question = by_id["costing_4"].question
+    data = by_id["costing_1"].question.authoring_context["source_data"]
+    source = question.authoring_context["candidate_source"]
+    assert question.assessment_objectives == {"AO2": 2, "AO3": 4}
+    assert source["planned_total_units"] > data["product_units"]
+    expected = (
+        Decimal(data["setup_cost_pool"] + data["purchase_order_cost_pool"])
+        / source["planned_total_units"]
+    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    abc = (
+        (
+            Decimal(data["setup_cost_pool"])
+            * data["product_setups"]
+            / data["total_setups"]
+            + Decimal(data["purchase_order_cost_pool"])
+            * data["product_purchase_orders"]
+            / data["total_purchase_orders"]
+        )
+        / data["product_units"]
+    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    assert Decimal(source["absorption_overhead_per_unit"]) == expected
+    assert f"£{expected:,.2f} per unit" in question.prompt
+    assert "question 15.1" in question.prompt.casefold()
+    assert "use your result from question 15.1" in question.prompt.casefold()
+    assert "do not repeat the calculation" in question.prompt.casefold()
+    assert any(
+        f"£{abc:,.2f} per unit is {comparison} the current charge" in point
+        for point in question.mark_scheme
+    )
+    assert any(
+        f"would therefore {price_effect}" in point for point in question.mark_scheme
+    )
+    assert any(
+        "follow through" in point.casefold() and "result from 15.1" in point
+        for point in question.mark_scheme
+    )
+    assert any(
+        "cannot establish" in point and "other products" in point
+        for point in question.mark_scheme
+    )
+    assert (
+        _task_source(by_id["costing_4"])["question_context"]["candidate_source"]
+        == source
+    )
+    blind_payload = json.dumps(solver_payload(by_id["costing_4"]))
+    assert f'"absorption_overhead_per_unit": "{expected}"' in blind_payload
+    assert "verified_answers" not in blind_payload
+    target = build_item_demand_target(
+        _demand_item(by_id["costing_4"]), profile_for("aqa/accounting", "2")
+    )
+    assert target.requires_data_transformation is False
 
 
 @pytest.mark.parametrize("number", ["1", "2"])

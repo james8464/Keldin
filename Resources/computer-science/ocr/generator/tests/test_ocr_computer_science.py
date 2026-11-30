@@ -48,6 +48,22 @@ def test_mark_scheme_typography_matches_reference_scale() -> None:
     assert STYLES["scheme_small"].leading == 13
 
 
+def test_mark_scheme_prints_one_best_fit_allocation_per_levels_item(tmp_path):
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 123)
+    output = tmp_path / "levels.pdf"
+    render_mark_scheme(paper, output)
+    text = " ".join(extract_pdf_text(output).split())
+    question_count = sum(
+        question.scheme_mode == "levels"
+        for section in paper.sections
+        for option in section.options
+        for question in option.questions
+    )
+    assert question_count
+    assert text.count("Best-fit allocation:") == question_count
+    assert "allocation within the levels grid" not in text
+
+
 # Generic examiner rules belong in front matter, not every table row.
 def test_mark_scheme_prints_shared_credit_rules_once(tmp_path: Path) -> None:
     paper = build_paper(RULES["paper_1"], SYLLABUS, 42)
