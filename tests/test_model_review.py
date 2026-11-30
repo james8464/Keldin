@@ -909,6 +909,76 @@ def _difficulty_raw_with_operations(operations: list[str]) -> dict[str, object]:
     }
 
 
+def test_demand_review_keeps_explanation_separate_from_blocking_findings():
+    target = {
+        "demand_band": "low",
+        "requires_shortcut_resistance": False,
+        "reference_profile_fingerprint": "a" * 64,
+        "objective_policy_fingerprint": "b" * 64,
+    }
+    candidate = {"prompt": "Select the correct opening balance."}
+    raw = {
+        **_difficulty_raw_with_operations(["retrieve"]),
+        "estimated_demand": "low",
+        "shortcut_resistant": False,
+        "rationale": "Recognising the balance is appropriate for one mark.",
+    }
+    arguments = dict(
+        item_id="q1",
+        subject="Accounting",
+        target=target,
+        candidate=candidate,
+        specification={},
+    )
+    review = model_review.require_difficulty_review(ReviewClient(raw), **arguments)
+    assert review.approved and review.issues == []
+    assert review.rationale == raw["rationale"]
+    receipt = review.model_dump(mode="json")
+    # An unconstrained provider may send a paragraph instead of one sentence.
+    # Limit only the stored commentary; keep every substantive finding and veto.
+    long_note = "The item matches its target. " * 40
+    verbose = {**raw, "rationale": long_note}
+    bounded = model_review.require_difficulty_review(ReviewClient(verbose), **arguments)
+    assert bounded.approved and bounded.rationale == long_note[:511] + "…"
+    assert verbose["rationale"] == long_note
+    with pytest.raises(ValueError, match="last option duplicates the first"):
+        model_review.require_difficulty_review(
+            ReviewClient({**verbose, "issues": ["last option duplicates the first"]}),
+            **arguments,
+        )
+    with pytest.raises(ValueError, match="invalid difficulty evidence"):
+        model_review.validate_saved_difficulty_evidence(
+            {**receipt, "rationale": long_note},
+            target,
+            item_id="q1",
+            candidate=candidate,
+        )
+    with pytest.raises(ValueError, match="invalid difficulty review response"):
+        model_review.require_difficulty_review(
+            ReviewClient({**raw, "rationale": ["not text"]}), **arguments
+        )
+    # Older receipts did not store a rationale. Both formats must still be checked.
+    for saved in (receipt, {k: v for k, v in receipt.items() if k != "rationale"}):
+        model_review.validate_saved_difficulty_evidence(
+            saved, target, item_id="q1", candidate=candidate
+        )
+    for changes, message in (
+        ({"approved": False}, "did not approve"),
+        ({"issues": ["Two options have the same value."]}, "same value"),
+        ({"context_fit": False}, "context check failed"),
+        ({"estimated_demand": "high"}, "judged high"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            model_review.require_difficulty_review(
+                ReviewClient({**raw, **changes}), **arguments
+            )
+    with pytest.raises(ValueError, match="shortcut can bypass"):
+        model_review.require_difficulty_review(
+            ReviewClient(raw),
+            **{**arguments, "target": {**target, "requires_shortcut_resistance": True}},
+        )
+
+
 def test_public_task_evidence_covers_authored_sql_without_mutating_model_observations() -> (
     None
 ):

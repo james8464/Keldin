@@ -19,10 +19,11 @@ from Backend.Core.independent_solver import IndependentSolver, reconcile_solutio
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
+# Seed 123 fingerprints include the explicit percentage-change award rows.
 BASELINE = {
-    "paper_1": "c6c15ba5e70c3be2dafe8705dda1ad4f9ca2f7ec85e4d0694f498308885ad008",
-    "paper_2": "028a595359e0c7a01c04368ba93137f7cdbcad3c35fdd49fadb544505eff7832",
-    "paper_3": "72fa957d773bd11bfb6513513f8393e3969b96c1943c772d0305257796c4a076",
+    "paper_1": "95c497a0c8307bb50cc793e84172760a53760b724c558262887e593823e1de5d",
+    "paper_2": "a9a4fa11113c87dfb5d4331491a7b94df602cba5ac823924a4304149a7ab0b4c",
+    "paper_3": "1899c43bd21ad8625e0a6dfb87a00bd3618560a3eec12955019a5b69e47e4abe",
 }
 
 

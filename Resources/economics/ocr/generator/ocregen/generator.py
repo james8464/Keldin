@@ -11,6 +11,7 @@ from Backend.Core.exam_blueprints import (
     GeneratedPaper,
     GeneratedQuestion,
     GeneratedSection,
+    MarkSchemePoint,
     PaperRule,
     QuestionRule,
     resolve_question_rules,
@@ -519,6 +520,7 @@ def _question(
     )
     authoring_context: dict[str, object] = {}
     source_references: list[str] = []
+    structured_scheme: list[MarkSchemePoint] = []
     if figure is not None:
         authoring_context = {
             "task_scope": (
@@ -571,31 +573,59 @@ def _question(
             {
                 "preserve_prompt": True,
                 "preserve_mark_scheme": True,
+                "item_specific_mark_scheme": True,
             }
+        )
+        figure_reference = (
+            f"Figure {extract_number}.1" if extract_number is not None else "Figure 1"
         )
         if extract_number is not None:
             prompt = (
-                f"Using Figure {extract_number}.1 and the information in {evidence}, "
+                f"Using {figure_reference} and the information in {evidence}, "
                 "calculate the percentage change in the primary index. Give your "
                 "answer to one decimal place."
             )
-            source_references.append(f"Figure {extract_number}.1")
         else:
             prompt = (
-                "Using Figure 1, calculate the percentage change in the activity "
+                f"Using {figure_reference}, calculate the percentage change in the activity "
                 "index from 2021 to 2025. Give your answer to one decimal place."
             )
-            source_references.append("Figure 1")
+        source_references.append(figure_reference)
         mark_label = "mark" if rule.marks == 1 else "marks"
+        method_marks = rule.marks - 1
         scheme = [
-            f"Valid method using {question_values[0]} and {question_values[-1]}.",
+            f"Substitute the first and last index values from {figure_reference}: "
+            f"({end} − {start}) ÷ {start} × 100.",
             (
                 f"Calculation: (({question_values[-1]} - {question_values[0]}) / "
                 f"{question_values[0]}) "
                 f"x 100 = {change}."
             ),
             f"Correct answer: {change}.",
+            f"Award {rule.marks} {mark_label} for the correct answer, even without working.",
+            "If the answer is incorrect or missing, award 1 mark for correct substitution."
+            if method_marks
+            else "Do not award a mark for method alone.",
             f"Maximum {rule.marks} {mark_label}.",
+        ]
+        structured_scheme = [
+            MarkSchemePoint(
+                text=scheme[0],
+                marks=method_marks,
+                assessment_objective="AO2" if method_marks else None,
+                credit_type="point" if method_marks else "guidance",
+            ),
+            MarkSchemePoint(text=scheme[1], marks=0, credit_type="guidance"),
+            MarkSchemePoint(
+                text=scheme[2],
+                marks=1,
+                assessment_objective="AO2",
+                credit_type="answer",
+            ),
+            *[
+                MarkSchemePoint(text=text, marks=0, credit_type="guidance")
+                for text in scheme[3:]
+            ],
         ]
     elif rule.kind == "short_answer" and rule.command_word == "Identify":
         prompt = (
@@ -795,6 +825,7 @@ def _question(
         topic_id=topic.id,
         prompt=prompt,
         mark_scheme=scheme,
+        structured_mark_scheme=structured_scheme,
         source_references=source_references,
         authoring_context=authoring_context,
         assessment_objectives=dict(rule.assessment_objectives),

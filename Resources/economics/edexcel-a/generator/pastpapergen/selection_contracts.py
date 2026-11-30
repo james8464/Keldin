@@ -3,15 +3,56 @@
 from __future__ import annotations
 
 
-def selection_contract(part, source):
+def selection_contract(part, source, *, source_reference=""):
     kind = source.kind
     prompt = part.prompt
     answers = None
     reasons = []
+    working = ""
     if kind == "market_share_bar_chart":
         ranked = sorted(source.values, reverse=True)
         answers = [f"{value:.1f}%" for value in ranked[:4]]
         reasons = ["This is a smaller firm's share, not the largest share."] * 3
+    elif kind == "concentration_ratio_table":
+        largest, second, third = sorted(
+            (source.cell(row, 1, "%") for row in range(1, len(source.rows))),
+            reverse=True,
+        )[:3]
+        table = source_reference or "the table"
+        prompt = f"Using {table}, what is the two-firm concentration ratio?"
+        answers = [
+            f"{largest + second:f}%",
+            f"{largest + third:f}%",
+            f"{second + third:f}%",
+            f"{largest:f}%",
+        ]
+        working = (
+            f"The two largest shares in {table} are {largest:f}% and {second:f}%. "
+            f"Adding them gives {answers[0]}."
+        )
+        reasons = [
+            "This combines the largest and third-largest firms.",
+            "This combines the second- and third-largest firms.",
+            "This gives only the largest firm's share.",
+        ]
+    elif kind == "production_possibility_frontier":
+        figure = source_reference or "the figure"
+        prompt = f"Which statement correctly interprets point A in {figure}?"
+        answers = [
+            "It is an attainable and productively efficient combination",
+            "It is an attainable but productively inefficient combination",
+            "It is a combination beyond the economy's productive capacity",
+            "It shows maximum production of Good X and no production of Good Y",
+        ]
+        working = (
+            f"In {figure}, A lies on the frontier. More of either good could be "
+            "produced only by giving up some of the other."
+        )
+        reasons = [
+            "A is on the frontier, not inside it.",
+            "A is on the frontier, not outside it.",
+            "A is not at the Good X intercept; it shows positive output of both goods.",
+        ]
     elif kind == "current_account_line_chart":
         if not source.values or not all(value < 0 for value in source.values):
             raise ValueError("current-account source must show a deficit in every year")
@@ -161,6 +202,7 @@ def selection_contract(part, source):
         options,
         [
             f"The only correct answer is {part.correct_option}: {answers[0]}",
+            *([working] if working else []),
             *rejected,
             (
                 "Do not award a mark for any other option."

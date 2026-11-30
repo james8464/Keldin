@@ -942,7 +942,8 @@ def test_real_pipeline_persists_model_and_public_task_operation_sources(
     )
     assert return_contract - facts < 900
     assert len(difficulty_prompt) - return_contract < 700
-    assert difficulty_prompt.endswith('"issues":[]}.')
+    assert '"issues":[],"rationale":""}' in difficulty_prompt[return_contract:]
+    assert "Reserve issues for defects" in difficulty_prompt[return_contract:]
 
 
 def test_demand_guidance_balances_declarative_construction_and_supplied_query_analysis():

@@ -120,6 +120,9 @@ class PublicTaskOperationEvidence(BaseModel):
         return self
 
 
+_RATIONALE_PREVIEW_LIMIT = 512
+
+
 class DifficultyReviewResult(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -147,6 +150,8 @@ class DifficultyReviewResult(BaseModel):
     independent_solution_steps: int = Field(default=0, ge=0)
     solution_integrity_version: str = "legacy-unverified"
     issues: list[str] = Field(default_factory=list)
+    # Optional on older receipts; never used as evidence of approval.
+    rationale: str = Field(default="", max_length=_RATIONALE_PREVIEW_LIMIT)
 
     @field_validator("observed_cognitive_operations")
     @classmethod
@@ -359,7 +364,7 @@ def validate_saved_difficulty_evidence(
             f"{item_id} difficulty evidence schema version {schema_version!r} is stale; "
             "regenerate it"
         )
-    required = set(DifficultyReviewResult.model_fields)
+    required = set(DifficultyReviewResult.model_fields) - {"rationale"}
     if required - evidence.keys():
         raise ValueError(f"{item_id} has incomplete difficulty evidence; regenerate it")
     if candidate is None:
@@ -499,7 +504,7 @@ def _validate_difficulty_result(
             f"estimated completion time {result.estimated_minutes:g} minutes is outside "
             f"the calibrated {float(minimum_minutes):g}–{float(maximum_minutes):g} minute range"
         )
-    if not result.approved:
+    if not result.approved and not failures:
         failures.append("reviewer did not approve the item")
     if failures:
         raise ValueError(
@@ -567,7 +572,11 @@ def difficulty_review(
         '"profile_fit":true|false,"observed_cognitive_operations":[],'
         '"cognitive_operations_fit":true|false,"reasoning_range_fit":true|false,'
         '"shortcut_resistant":true|false,"timing_fit":true|false,'
-        '"scaffolding_fit":true|false,"estimated_minutes":0,"issues":[]}.'
+        '"scaffolding_fit":true|false,"estimated_minutes":0,"issues":[],'
+        '"rationale":""}. '
+        "Use rationale for one short sentence explaining fit, including limitations that "
+        "the target permits. Reserve issues for defects against this target. "
+        "A reported issue or failed required check blocks approval."
     )
     prompt = (
         "Act as an independent UK A-level difficulty calibration specialist; "
@@ -632,6 +641,7 @@ def difficulty_review(
     )
     raw = request_json(client, make_request(prompt, OutputContract("difficulty")))
     required_response_fields = set(DifficultyReviewResult.model_fields) - {
+        "rationale",  # Optional commentary, not a check.
         "schema_version",
         "target_profile_fingerprint",
         "independent_solution_steps",
@@ -649,6 +659,11 @@ def difficulty_review(
         raise ValueError(
             f"{item_id} returned an invalid difficulty review response: missing checks"
         )
+    # Text-only providers can ignore the schema's length hint. The receipt needs
+    # only a preview of this optional note, never an excerpt of an actual issue.
+    note = raw.get("rationale")
+    if isinstance(note, str) and len(note) > _RATIONALE_PREVIEW_LIMIT:
+        raw = {**raw, "rationale": note[: _RATIONALE_PREVIEW_LIMIT - 1] + "…"}
     try:
         result = DifficultyReviewResult.model_validate(raw, strict=True)
     except ValidationError as error:

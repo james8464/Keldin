@@ -1585,11 +1585,8 @@
     {
       "path": "Backend/Core/model_review.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Carries forward the reviewed baseline with compact review packets for identical and stem-replacement candidates. Both retain all fields and strict editorial review; no paper-level acceptance.",
-      "source_sha256": "f3d3a24e0f9e05d0da2387f2a1e87c51c3543de264cbb6d3c6827ab724201771",
-      "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
-      "review_evidence_sha256": "a604a03adf8e18030687e0abb81d3ed0639d8ab7ccd45f26688daf761f9bec03"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/numeric_integrity.py",
@@ -2290,11 +2287,8 @@
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/generator.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Carries forward the reviewed generator baseline with scoped Q1 hashing, Q4 timing and Q6.4 self-loop task and marking deltas. Preview and saved-item validation checked; no complete paper qualification.",
-      "source_sha256": "5d38d1112cc2a0740c1908c350a0b623638cc3251f52db794d449f1c3d2389c8",
-      "review_evidence": "docs/quality/aqa-addressed-paper-review.md",
-      "review_evidence_sha256": "a604a03adf8e18030687e0abb81d3ed0639d8ab7ccd45f26688daf761f9bec03"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/models.py",
@@ -2338,11 +2332,8 @@
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/question_bank.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete unchanged file read through EOF with exact source pin. Bounded static review, not executed model/paper qualification.",
-      "source_sha256": "a06a8cea95160c2130aa2aaba32425e23dadb0cd91384e486a3e811348e60236",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/render_pdf.py",
@@ -2647,11 +2638,8 @@
     {
       "path": "Resources/economics/aqa/generator/aqaecongen/render_pdf.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Prior EOF review plus reviewed context-scheme pagination and diagram fit changes with rendered witnesses; not a fresh whole-file read.",
-      "source_sha256": "e7bbff095aad881fae52513a9f9c4950bbc5e4c2197740b05c3d51f8173ee0a3",
-      "review_evidence": "docs/quality/aqa-economics-context-scheme-and-diagram-review.md",
-      "review_evidence_sha256": "df107fcbc8d8aac27311ad7064124e8e12b2ffc08971cdf68553ce17bd138f69"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/aqa/generator/aqaecongen/syllabus.py",
@@ -2665,11 +2653,8 @@
     {
       "path": "Resources/economics/aqa/generator/aqaecongen/written_tasks.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Prior EOF review plus reviewed diagram outcome changes across all profiles; not a fresh whole-file read.",
-      "source_sha256": "488cf33a68547d0d48bc341f06fbb57522366bf42892f121c7b75eb849049808",
-      "review_evidence": "docs/quality/aqa-economics-context-scheme-and-diagram-review.md",
-      "review_evidence_sha256": "df107fcbc8d8aac27311ad7064124e8e12b2ffc08971cdf68553ce17bd138f69"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/aqa/generator/data/difficulty-calibration.json",
@@ -2770,11 +2755,8 @@
     {
       "path": "Resources/economics/edexcel-a/generator/pastpapergen/assessment_contracts.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete 490-line EOF review attributed to root, within the linked bounded scope and exact source hash. Originality report-isolation red/green controls are separate from unchanged network, inline, provider tests and Economics factory/CLI reads. No whole dependency, live model-quality, rights or release-acceptance claim.",
-      "source_sha256": "0156884ec5ed9901a6827049a4659ad33be37c8bf2b46d222217f97fc6425207",
-      "review_evidence": "docs/quality/originality-report-isolation-review.md",
-      "review_evidence_sha256": "2754c42b9e93f321c67c024556c0509f37891059c88609fa3fd5f7cd53518165"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/edexcel-a/generator/pastpapergen/cli.py",
@@ -2845,11 +2827,8 @@
     {
       "path": "Resources/economics/edexcel-a/generator/pastpapergen/selection_contracts.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Attributed prior complete-file EOF semantic review, not a fresh full read. Current 171-line source SHA and count match the explicit positive item nov7-entrypoint-eof-audit-batch2.json/complete_source_eof/7; exact provenance/ranges and limitations in tracked note. Complete selected module only with scoped callers/tests; no dynamic rendering/model execution, transitive dependency or output-quality audit. Follow the row's reachability classification. No execution, broad dependency, official-equivalence or whole-project-quality claim.",
-      "source_sha256": "c71596f2f491eb9134d3d3acd93f15241018020f5e4f12dde00b960459f323c5",
-      "review_evidence": "docs/quality/attributed-eof-backfill-review-2026-11-07.md",
-      "review_evidence_sha256": "92d4635ed7b71056840a08929f060b7e4f7fa4a1476142c950761a291aff42a0"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/edexcel-a/generator/pastpapergen/source_cases.py",
@@ -3076,20 +3055,14 @@
     {
       "path": "Resources/economics/ocr/generator/ocregen/generator.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete prior EOF read plus complete independently reviewed rendering repair and relevant identity/source callers; not a new whole-file read after the delta. Follow-up: complete independently reviewed cold/warm source-default repair and regression-test delta at new exact pins; original EOF baseline plus reviewed deltas, not a fresh whole-file audit. Failed961 full gate remains failed;121 focused passes do not certify a new complete release gate.",
-      "source_sha256": "bbe367a9c32724d81aa06be46344dcb67c59de1e634afabfdf5bc61a555e539e",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/ocr/generator/ocregen/render_pdf.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete prior EOF read plus complete independently reviewed rendering repair and relevant identity/source callers; not a new whole-file read after the delta. Follow-up: complete independently reviewed cold/warm source-default repair and regression-test delta at new exact pins; original EOF baseline plus reviewed deltas, not a fresh whole-file audit. Failed961 full gate remains failed;121 focused passes do not certify a new complete release gate. Follow-up: complete independently reviewed Tick annotation, actual-curve intersection and font-metric label-clearance repair/test delta at new exact pins. Original EOF baseline plus reviewed deltas, not a fresh whole-file audit. Prior8139 full and588-per-mode archived checks apply only to earlier e3e source; 145 focused passes do not replace fresh final release gates.",
-      "source_sha256": "711cea0931ec22a2ae3971aebfa97e5fac4f4a5ccdf22421048b379c0a3dde9a",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/ocr/generator/ocregen/syllabus.py",
@@ -3115,11 +3088,8 @@
     {
       "path": "Resources/economics/ocr/generator/tests/test_source_authority.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Complete new regression test independently reviewed; owned source, public artifact, blueprint and raster controls remain separate from release/live-model qualification. Follow-up: complete independently reviewed cold/warm source-default repair and regression-test delta at new exact pins; original EOF baseline plus reviewed deltas, not a fresh whole-file audit. Failed961 full gate remains failed;121 focused passes do not certify a new complete release gate. Follow-up: complete independently reviewed Tick annotation, actual-curve intersection and font-metric label-clearance repair/test delta at new exact pins. Original EOF baseline plus reviewed deltas, not a fresh whole-file audit. Prior8139 full and588-per-mode archived checks apply only to earlier e3e source; 145 focused passes do not replace fresh final release gates.",
-      "source_sha256": "1935e08250a205d2320c436e6bb03b21f1249f91eb4ef9c3f9c982994c55b9e3",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/empirical-calibration-policy.json",
@@ -3447,6 +3417,12 @@
     },
     {
       "path": "docs/quality/accounting-variance-public-contract-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/alevel-live-review-2026-11-30.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
@@ -8901,6 +8877,12 @@
     },
     {
       "path": "tests/test_scoped_references.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "tests/test_seeded_percentage_change_credit.py",
       "classification": "test",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."

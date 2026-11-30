@@ -24,6 +24,7 @@ from reportlab.graphics.shapes import Drawing
 
 from Backend.Core.ai_assessment import GenerationPolicy, _candidate_question, _Task
 from Backend.Core.assessment_package import _extract_items
+from Backend.Core.assessment_prompts import task_source
 from Backend.Core.assessment_quality import assert_distinct_items
 from Backend.Core.exam_blueprints import (
     GeneratedQuestion,
@@ -75,6 +76,117 @@ def test_paper_one_and_two_have_exact_aqa_choice_structure() -> None:
             ("extended_response", 25, "Discuss"),
         ]
         assert [q.marks for q in rule.sections[1].questions] == [15, 25]
+
+
+@pytest.mark.parametrize(
+    ("paper_id", "seed", "topic_id", "theory", "source_fact", "inference"),
+    [
+        (
+            "paper_2",
+            3,
+            "4.2.1",
+            ("recorded goods", "purchasing power"),
+            "real gdp has risen faster than population",
+            "real gdp grew faster than population",
+        ),
+        (
+            "paper_2",
+            123,
+            "4.2.4",
+            ("borrowing", "repayments"),
+            "a high share of household spending and business investment is credit-financed",
+            "high reliance on credit",
+        ),
+        (
+            "paper_2",
+            72,
+            "4.2.6",
+            ("foreign-currency", "volumes"),
+            "export and import demand become more price responsive after existing contracts expire",
+            "contract",
+        ),
+        (
+            "paper_1",
+            0,
+            "4.1.5",
+            ("entry", "pricing"),
+            "entry costs have fallen after a common distribution platform opened",
+            "distribution platform",
+        ),
+    ],
+)
+def test_four_mark_explanation_credits_distinct_theory_and_applied_causal_steps(
+    paper_id, seed, topic_id, theory, source_fact, inference
+) -> None:
+    paper = build_paper(RULES[paper_id], SYLLABUS, seed=seed)
+    option = next(
+        o for o in paper.sections[0].options if o.questions[1].topic_id == topic_id
+    )
+    question = option.questions[1]
+    points = question.structured_mark_scheme
+    assert [(p.assessment_objective, p.marks) for p in points] == [
+        ("AO1", 1),
+        ("AO1", 1),
+        ("AO2", 1),
+        ("AO2", 1),
+    ]
+    assert question.assessment_objectives == {"AO1": 2, "AO2": 2}
+    for point, step in zip(points[:2], theory, strict=True):
+        assert step in point.text.casefold()
+        assert not point.text.casefold().startswith("define ")
+    assert source_fact in option.stimulus[0].casefold()
+    assert source_fact in points[2].text.casefold()
+    assert "quotation" in " ".join(points[2].do_not_accept).casefold()
+    assert "index" in " ".join(points[2].do_not_accept).casefold()
+    assert inference in points[3].text.casefold()
+    assert "general mechanism" in " ".join(points[3].do_not_accept).casefold()
+
+
+def test_live_explanation_binds_extract_a_without_locking_stem_wording() -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed=123)
+    option = paper.sections[0].options[0]
+    question = option.questions[1]
+    topic = next(topic for topic in SYLLABUS.topics if topic.id == question.topic_id)
+    task = _Task((0, 0, 1), question, option, topic, paper.paper_code)
+    valid_prompt = (
+        "Explain how higher interest rates can curb credit-financed consumption "
+        "and investment in Borealis. Use Extract A."
+    )
+
+    def candidate(prompt):
+        return _candidate_question(
+            task,
+            {"prompt": prompt, "mark_scheme": []},
+            client=SimpleNamespace(),
+            policy=GenerationPolicy(),
+        )
+
+    with pytest.raises(ValueError, match="required source"):
+        candidate(valid_prompt.replace("Extract A", "the unnumbered extracts"))
+    authored = candidate(valid_prompt)
+    assert authored.prompt == valid_prompt != question.prompt
+    assert authored.structured_mark_scheme == question.structured_mark_scheme
+    assert question.source_references == ["Extract A"]
+    assert {"id": "Extract A", "text": option.stimulus[0]} in task_source(task)[
+        "evidence"
+    ]
+
+
+def test_printed_four_mark_explanation_awards_one_mark_per_criterion(tmp_path) -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed=123)
+    question = paper.sections[0].options[0].questions[1]
+    path = tmp_path / "mark-scheme.pdf"
+    render_pdf.render_mark_scheme(paper, path)
+    with fitz.open(path) as document:
+        matching_pages = [
+            text
+            for page in document
+            if question.prompt in (text := " ".join(page.get_text().split()))
+        ]
+
+    assert len(matching_pages) == 1
+    for point in question.structured_mark_scheme:
+        assert f"{point.text} (1 mark)" in matching_pages[0]
 
 
 def test_aqa_economics_level_policy_matches_published_tariff_bands() -> None:

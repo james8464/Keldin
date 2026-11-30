@@ -25,6 +25,7 @@ from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     identity_for_blueprint,
 )
+from Backend.Core.assessment_package import whole_paper_review_items
 from Backend.Core.computer_science_authoring import authoring_route
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.subjects.computer_science import truth_table
@@ -78,6 +79,28 @@ def test_paper1_timing_locks_runner_names_and_aligns_equal_means():
     )
     assert "high-resolution" not in " ".join(task.marking.points)
     assert question.total_marks == 13 and paper.total_marks == 100
+
+
+@pytest.mark.parametrize("seed", [123, 26080116, 270248])
+def test_paper1_timing_claim_credits_either_measurement_or_asymptotic_limits(seed):
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=seed)
+    question = paper.questions[3]
+    part = question.parts[1]
+    review = next(
+        entry
+        for entry in whole_paper_review_items(
+            paper, subject="computer_science", paper_number="1"
+        )
+        if entry.id.endswith("@questions.3.parts.1")
+    )
+    marking = review.mark_scheme.casefold()
+
+    assert "one limitation" in review.prompt
+    assert any("O(n log n)" in context for context in review.context)
+    assert "constant factors" in marking and "lower-order terms" in marking
+    assert "caching" in marking and "repeated comparable trials" in marking
+    assert "one mark for either" in marking
+    assert review.marks == 1 and part.assessment_objectives == {"AO3": 1}
 
 
 def test_four_mark_boolean_tasks_have_equivalent_explicit_working():
@@ -287,6 +310,27 @@ def test_paper_two_uses_specification_aligned_bitmap_storage() -> None:
     assert question.stimulus.kind == "table"
     assert "uncompressed file size" in question.parts[0].prompt
     assert any("MiB" in point for point in question.parts[0].marking.points)
+
+
+@pytest.mark.parametrize("seed", [123, 26080116, 270248])
+def test_paper2_bitmap_explanation_requests_both_independently_credited_effects(seed):
+    paper = build_paper2_blueprint(load_syllabus(), seed=seed)
+    part = paper.questions[2].parts[1]
+    review = next(
+        entry
+        for entry in whole_paper_review_items(
+            paper, subject="computer_science", paper_number="2"
+        )
+        if entry.id.endswith("@questions.2.parts.1")
+    )
+    marking = review.mark_scheme.casefold()
+
+    assert "explain two effects" in review.prompt.casefold()
+    assert "dimensions unchanged" in review.prompt
+    assert "one mark for each explained effect" in marking
+    assert "more distinct colour" in marking and "file size increases" in marking
+    assert review.marks == 2 and part.assessment_objectives == {"AO1": 2}
+    assert paper.questions[2].total_marks == 8 and paper.total_marks == 100
 
 
 def test_blueprint_varies_between_unseeded_runs():

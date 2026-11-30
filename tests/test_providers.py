@@ -681,7 +681,9 @@ def test_ollama_schema_constrains_the_separate_difficulty_judge() -> None:
         "scaffolding_fit",
         "estimated_minutes",
         "issues",
+        "rationale",
     }
+    assert schema["properties"]["rationale"] == {"type": "string", "maxLength": 512}
     assert schema["properties"]["estimated_demand"]["enum"] == [
         "low",
         "standard",

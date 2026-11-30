@@ -409,7 +409,9 @@ def bind_question(question, seed: int):
                 if source.kind == "unemployment_rate_bar_chart":
                     prompt = "Suppose unemployment rises in one of the economies shown. Explain one likely macroeconomic effect."
             else:
-                prompt, options, scheme = selection_contract(part, source)
+                prompt, options, scheme = selection_contract(
+                    part, source, source_reference=question.source_reference
+                )
             contract = {
                 "version": ECONOMICS_CONTRACT_VERSION,
                 "source_fingerprint": source.fingerprint(),

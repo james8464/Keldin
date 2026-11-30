@@ -681,9 +681,29 @@ def _written_question(
                 "change in the index. Give your answer to one decimal place."
             )
         scheme = [
-            f"Method: ({values[-1]} − {values[0]}) ÷ {values[0]} × 100.",
+            "Method: (final index − initial index) ÷ initial index × 100.",
+            f"Substitution: ({values[-1]} − {values[0]}) ÷ {values[0]} × 100.",
             f"Answer: {visible_growth}.",
-            "Award method credit for a correct substitution.",
+            "Award method credit: 1 for formula, 1 for substitution; the correct answer alone earns 3.",
+        ]
+        # Only substitution assesses applying the source figures where AO2 is
+        # allocated; formula knowledge and numerical execution remain AO1.
+        structured_scheme = [
+            MarkSchemePoint(text=scheme[0], marks=1, assessment_objective="AO1"),
+            MarkSchemePoint(
+                text=scheme[1],
+                marks=1,
+                assessment_objective=(
+                    "AO2" if "AO2" in rule.assessment_objectives else "AO1"
+                ),
+            ),
+            MarkSchemePoint(
+                text=scheme[2],
+                marks=1,
+                assessment_objective="AO1",
+                credit_type="answer",
+            ),
+            MarkSchemePoint(text=scheme[3], marks=0, credit_type="guidance"),
         ]
         authoring_context["item_specific_mark_scheme"] = True
     elif rule.kind == "analysis":
