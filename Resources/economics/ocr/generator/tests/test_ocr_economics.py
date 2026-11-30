@@ -244,7 +244,7 @@ def test_relationship_questions_align_knowledge_and_application_marks() -> None:
     ]
     assert [point.assessment_objective for point in awarded_three] == [
         "AO1",
-        "AO2",
+        "AO1",
         "AO2",
     ]
     assert "expected relationship" in awarded_three[0].text.casefold()
@@ -256,7 +256,7 @@ def test_relationship_questions_align_knowledge_and_application_marks() -> None:
     awarded_four = [point for point in four_mark.structured_mark_scheme if point.marks]
     assert [point.assessment_objective for point in awarded_four] == [
         "AO1",
-        "AO2",
+        "AO1",
         "AO2",
         "AO2",
     ]
@@ -538,7 +538,13 @@ def test_mark_scheme_uses_dense_ocr_tables_and_guidance_pages(tmp_path: Path) ->
     assert "diagram guidance" in diagram_text
     assert "contestability" in diagram_text
     assert "labour" not in diagram_text
-    assert len(diagram.get_drawings()) >= 20
+    assert "entry increases competitive supply" in diagram_text
+    assert diagram_text.splitlines().count("d") == 2
+    assert diagram_text.splitlines().count("s") == 2
+    assert "s1" in diagram_text.splitlines()
+    # This is a two-panel appendix; it no longer shares the short item's table.
+    # The thirteen graph lines and the page header must all be present.
+    assert len(diagram.get_drawings()) >= 14
 
 
 def test_business_objectives_use_cost_and_revenue_diagrams(tmp_path: Path) -> None:

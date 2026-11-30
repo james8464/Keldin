@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from importlib import import_module
+from pathlib import Path
+
 import pytest
 
 from Backend.Core.assessment_contracts import AssessmentContract
@@ -14,6 +17,7 @@ from Backend.Core.exam_blueprints import (
     validate_generated_paper,
     validate_rule,
 )
+from Backend.Core.family_contracts import BuildResult
 
 
 def rule() -> PaperRule:
@@ -152,6 +156,49 @@ def test_generic_examiner_guidance_never_receives_marks() -> None:
         ]
         assert len(generic) == 2
         assert all(point.marks == 0 for point in generic)
+
+
+@pytest.mark.parametrize(
+    ("package", "syllabus_path", "paper_numbers"),
+    [
+        ("aqabizgen", "business/aqa", ("1", "2", "3")),
+        ("ocrcsgen", "computer-science/ocr", ("1", "2")),
+        ("ocregen", "economics/ocr", ("1", "2", "3")),
+    ],
+)
+def test_best_fit_budgets_do_not_award_the_same_indicative_point_repeatedly(
+    package, syllabus_path, paper_numbers
+):
+    adapter = import_module(f"{package}.cli").ADAPTER
+    syllabus = adapter.load_syllabus(
+        Path("Resources") / syllabus_path / "generator/data/syllabus.json"
+    )
+    checked = 0
+    for number in paper_numbers:
+        value = adapter.build(adapter.load_rule(number), syllabus, 123)
+        assessment = value.assessment if isinstance(value, BuildResult) else value
+        for section in assessment.sections:
+            for option in section.options:
+                for question in option.questions:
+                    if question.scheme_mode != "levels":
+                        continue
+                    checked += 1
+                    points = question.structured_mark_scheme
+                    budgets = [point for point in points if point.marks]
+                    assert len(budgets) == len(question.assessment_objectives)
+                    assert {
+                        point.assessment_objective: point.marks for point in budgets
+                    } == question.assessment_objectives
+                    assert all(point.credit_type == "level" for point in budgets)
+                    assert all(
+                        "allocation within the levels grid" in point.text
+                        for point in budgets
+                    )
+                    assert {point.text for point in points if not point.marks} == set(
+                        question.mark_scheme
+                    )
+                    assert not any(" credit]" in point.text for point in points)
+    assert checked
 
 
 def test_rule_metadata_is_authoritative_for_generated_questions() -> None:

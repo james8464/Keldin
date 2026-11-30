@@ -41,6 +41,8 @@ from Backend.Core.exam_blueprints import (
     PaperRule,
     app_owns_choice_credit,
     authoring_mark_scheme_locked,
+    is_level_budget,
+    level_allocation_text,
     validate_generated_paper,
 )
 from Backend.Core.generation_diagnostics import GenerationEvidenceError
@@ -1620,7 +1622,11 @@ def _validate_mark_points(
     if len(points) - len(awarded) > 8:
         raise ValueError(f"question {question.number} has excessive zero-mark guidance")
     level_descriptors = [
-        point for point in points if point.credit_type == "level" and point.marks == 0
+        point
+        for point in points
+        if point.credit_type == "level"
+        and point.marks == 0
+        and not is_level_budget(point)
     ]
     if is_levels and len(level_descriptors) < 3:
         raise ValueError(
@@ -1709,7 +1715,7 @@ def _normalise_level_allocations(
 
     awarded = [
         MarkSchemePoint(
-            text=_canonical_objective_allocation(objective),
+            text=level_allocation_text(objective),
             marks=question.assessment_objectives[objective],
             credit_type="point",
             assessment_objective=objective,
@@ -1751,13 +1757,6 @@ def _normalise_level_allocations(
         ].model_copy(update=updates)
     zero_mark_entries = zero_mark_entries[:8]
     return awarded + zero_mark_entries
-
-
-def _canonical_objective_allocation(objective: str) -> str:
-    return (
-        f"{objective} allocation within the levels grid; apply the band "
-        "descriptors and indicative content below."
-    )
 
 
 def _checkpointed_review(

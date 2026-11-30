@@ -160,8 +160,8 @@ def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None
     expected = {
         # Paper 1 includes the revised trade-discount case in question 11.
         "1": "19e05dda7b1e5d6f5b5247af2a65bb1135052ffa6bc0096cd1146f518f552778",
-        # Paper 2 question 11 is an independent accounting-standards explanation.
-        "2": "839967c3fef4774eb60ba02495e56943ba33ac3f71be421238413321420d3a8f",
+        # Paper 2 includes the standalone Q11, variance credits and ABC comparator.
+        "2": "9425cdfa4be9aab757b90829f63ce7cffa2fc124a8018189cbefa003b8486870",
     }
     old_second_extracts = {
         "A": "Extract 2. The directors are considering investment of £575000, financed over 8 years. Staff turnover is 12% and a customer survey response rate was 19%. The accountant has warned that forecasts depend on demand, cost inflation and the chosen treatment of overheads. Section A decisions should therefore use both financial and non-financial evidence.",

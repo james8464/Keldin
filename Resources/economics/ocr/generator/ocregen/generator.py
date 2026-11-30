@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import secrets
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 
 from Backend.Core.exam_blueprints import (
@@ -19,6 +20,7 @@ from Backend.Core.exam_blueprints import (
     validate_rule,
 )
 from Backend.Core.mark_scheme_enrichment import enrich_paper
+from ocregen.market_diagram import MarginalCostChange
 from ocregen.syllabus import Syllabus, Topic
 
 CONTEXTS = [
@@ -383,6 +385,13 @@ def build_paper(
     return paper
 
 
+@dataclass(frozen=True)
+class _SourceExtract:
+    text: str
+    proposed_policy: str
+    evidence_limitation: str
+
+
 def _written_option(
     paper_rule: PaperRule,
     section_id: str,
@@ -397,12 +406,13 @@ def _written_option(
     for _ in range(4):
         values.append(round(values[-1] * (1 + rng.randint(-8, 13) / 100), 1))
     figure_contexts: list[dict[str, object]] = []
+    marginal_cost_change = None
     if paper_rule.id == "paper_3":
         title = f"Synoptic theme: {context.title()}"
         figure_contexts = [
             _theme_figure(topic, context, rng, index) for index in range(1, 4)
         ]
-        stimulus = [
+        extracts = [
             _extract(
                 topic,
                 context,
@@ -413,27 +423,38 @@ def _written_option(
             )
             for index in range(1, 4)
         ]
-        for figure_context, extract_text in zip(
+        for figure_context, extract in zip(
             figure_contexts,
-            stimulus,
+            extracts,
             strict=True,
         ):
-            figure_context["extract_text"] = extract_text
+            figure_context["extract_text"] = extract.text
         numbers = [str(31 + index) for index in range(len(rules))]
     elif section_id == "A":
         title = f"Question 1: {context.title()}"
-        stimulus = [
+        extracts = [
             _extract(topic, context, case_id, rng, index) for index in range(1, 4)
         ]
         if paper_rule.id == "paper_1":
             numbers = ["1(a)", "1(b)", "1(c)(i)", "1(c)(ii)", "1(d)", "1(e)"]
+            marginal_cost_change = (
+                MarginalCostChange.RISE if case_id % 2 else MarginalCostChange.FALL
+            )
+            extracts[0] = replace(
+                extracts[0],
+                text=(
+                    f"{extracts[0].text} For part (b) only, suppose an industry-wide "
+                    f"change in input prices for {context} means suppliers' marginal costs "
+                    f"{marginal_cost_change.value}. Assume market demand remains unchanged."
+                ),
+            )
         else:
             numbers = [f"1({chr(97 + index)})" for index in range(len(rules))]
     else:
         base = 2 if section_id == "B" else 4
         number = base + option_index
         title = f"Question {number}"
-        stimulus = []
+        extracts = []
         numbers = [str(number)]
     questions = [
         _question(
@@ -445,6 +466,8 @@ def _written_option(
             values,
             rng,
             figure_contexts=figure_contexts,
+            identification_extract=extracts[0] if rule.id == "identification" else None,
+            marginal_cost_change=marginal_cost_change if rule.id == "diagram" else None,
         )
         for rule, number in zip(rules, numbers, strict=True)
     ]
@@ -452,13 +475,13 @@ def _written_option(
         list(figure_contexts[0]["series"][0]["values"])
         if figure_contexts
         else values
-        if stimulus
+        if extracts
         else []
     )
     return GeneratedOption(
         id=f"{section_id}{option_index + 1}",
         title=title,
-        stimulus=stimulus,
+        stimulus=[extract.text for extract in extracts],
         chart_title=(
             str(figure_contexts[0]["title"])
             if figure_contexts
@@ -484,6 +507,8 @@ def _question(
     rng: random.Random,
     *,
     figure_contexts: list[dict[str, object]] | None = None,
+    identification_extract: _SourceExtract | None = None,
+    marginal_cost_change: MarginalCostChange | None = None,
 ) -> GeneratedQuestion:
     extract_number = _extract_number(rule.id)
     if extract_number is None:
@@ -519,6 +544,7 @@ def _question(
         else f"the extracts about {context}"
     )
     authoring_context: dict[str, object] = {}
+    topic_id = topic.id
     source_references: list[str] = []
     structured_scheme: list[MarkSchemePoint] = []
     if figure is not None:
@@ -627,6 +653,37 @@ def _question(
                 for text in scheme[3:]
             ],
         ]
+    elif rule.id == "identification":
+        if identification_extract is None:
+            raise ValueError("OCR Paper 2 identification requires Extract 1")
+        prompt = (
+            "Using Extract 1, identify the proposed policy and one limitation "
+            "of the evidence."
+        )
+        source_references.append("Extract 1")
+        structured_scheme = [
+            MarkSchemePoint(
+                text=f"Award 1 mark for the proposed policy: {identification_extract.proposed_policy}.",
+                marks=1,
+                assessment_objective="AO2",
+            ),
+            MarkSchemePoint(
+                text=f"Award 1 mark for one evidence limitation: {identification_extract.evidence_limitation}.",
+                marks=1,
+                assessment_objective="AO2",
+                allow=["Any other limitation supported by Extract 1."],
+                do_not_accept=["A generic limitation without a basis in Extract 1."],
+            ),
+        ]
+        scheme = [row.text for row in structured_scheme]
+        authoring_context.update(
+            {
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "item_specific_mark_scheme": True,
+                "required_prompt_terms": ["Extract 1"],
+            }
+        )
     elif rule.kind == "short_answer" and rule.command_word == "Identify":
         prompt = (
             f"Using Figure {extract_number}.1 and {evidence}, identify two features "
@@ -656,12 +713,45 @@ def _question(
             "Accept an equivalent economic definition.",
         ]
     elif rule.kind == "diagram_analysis":
-        prompt = f"Explain, using an appropriate diagram, how a change in {point} could affect {context}."
-        scheme = [
-            "Correct axes, curves and initial equilibrium.",
-            "Relevant shift and new equilibrium.",
-            "Coherent explanation linked to the context.",
+        if marginal_cost_change is None:
+            raise ValueError(
+                "OCR Microeconomics diagram requires its printed cost change"
+            )
+        change = marginal_cost_change
+        price, quantity = change.equilibrium_changes
+        topic_id = "micro-2"
+        prompt = (
+            "Using the change in suppliers' marginal costs described in Extract 1, explain, "
+            "with a supply and demand diagram, the effect on equilibrium price and quantity."
+        )
+        structured_scheme = [
+            MarkSchemePoint(text=text, marks=1, assessment_objective=objective)
+            for objective, text in [
+                ("AO1", "Labels price and quantity on the correct axes."),
+                (
+                    "AO1",
+                    "Draws and labels the original downward-sloping demand and upward-sloping supply curves and identifies their initial intersection.",
+                ),
+                (
+                    "AO2",
+                    f"Shows that supply shifts {change.supply_direction} in the market for {context} because Extract 1 states that marginal costs {change.value}, leaving demand unchanged.",
+                ),
+                (
+                    "AO2",
+                    f"Identifies the new intersection and explains that it has a {price} equilibrium price and a {quantity} equilibrium quantity.",
+                ),
+            ]
         ]
+        scheme = [criterion.text for criterion in structured_scheme]
+        source_references.append("Extract 1")
+        authoring_context.update(
+            {
+                "market_marginal_cost_change": change.value,
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "item_specific_mark_scheme": True,
+            }
+        )
     elif rule.id == "extract_1_explain":
         if figure is None:
             raise ValueError("OCR Paper 3 explanation requires its printed figure")
@@ -828,13 +918,20 @@ def _question(
                 "main influence on outcomes."
             )
         scheme = _evaluation_scheme(topic, point, rule.marks)
+    if rule.id in {"relationship_3", "relationship_4"}:
+        structured_scheme = [
+            MarkSchemePoint(
+                text=text, marks=1, assessment_objective="AO1" if index < 2 else "AO2"
+            )
+            for index, text in enumerate(scheme)
+        ]
     return GeneratedQuestion(
         rule_id=rule.id,
         number=number,
         marks=rule.marks,
         kind=rule.kind,
         command_word=rule.command_word,
-        topic_id=topic.id,
+        topic_id=topic_id,
         prompt=prompt,
         mark_scheme=scheme,
         structured_mark_scheme=structured_scheme,
@@ -1103,7 +1200,7 @@ def _extract(
     index: int,
     *,
     figure: dict[str, object] | None = None,
-) -> str:
+) -> _SourceExtract:
     focus = topic.points[(index - 1) % len(topic.points)]
     share = rng.randint(18, 76)
     years = rng.randint(2, 7)
@@ -1153,7 +1250,7 @@ def _extract(
     measure_label = (
         f"An index of {measure}" if figure is None else f"The {primary_label.lower()}"
     )
-    return (
+    text = (
         f"Extract {index}: {context.title()}. The available evidence concerns {focus}. "
         f"{measure_label} changed from {start_index:g} to {end_index:g}."
         f"{comparison_sentence} The four largest "
@@ -1170,6 +1267,7 @@ def _extract(
         "unequal regional effects. The outcome would depend on elasticities, opportunity cost, the "
         "time period and the response of affected groups."
     )
+    return _SourceExtract(text, policy, limitation)
 
 
 def _instructions(paper_id: str, section_id: str) -> str:

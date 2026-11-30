@@ -111,6 +111,39 @@ def test_depth_includes_distinct_structured_level_descriptors() -> None:
     assert report.has_levels is True
 
 
+@pytest.mark.parametrize("allocation", [{"AO3": 9}, {"AO1": 0, "AO3": 9}])
+def test_level_budget_is_not_evidence_that_band_descriptors_exist(allocation) -> None:
+    from Backend.Core.exam_blueprints import level_allocation_text, level_budget_summary
+
+    item = _item(
+        marks=9,
+        kind="extended_response",
+        command_word="Assess",
+        assessment_objectives=allocation,
+        mark_scheme=[
+            "Develop a consequence of higher prices.",
+            "Link the consequence to a stated market condition.",
+            "Accept an equivalent valid mechanism.",
+            "Do not award the same reasoning twice.",
+        ],
+        structured_mark_scheme=[
+            {
+                "text": level_allocation_text(objective),
+                "marks": marks,
+                "credit_type": "level",
+                "assessment_objective": objective,
+            }
+            for objective, marks in allocation.items()
+        ],
+    )
+    with pytest.raises(ValueError, match="has no levels descriptors"):
+        validate_mark_scheme_item(item)
+    assert (
+        level_budget_summary(item["structured_mark_scheme"])
+        == "Best-fit allocation: AO3 9."
+    )
+
+
 def test_calculation_requires_method_or_working() -> None:
     item = _item(
         marks=4,

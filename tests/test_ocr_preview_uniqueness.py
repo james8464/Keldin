@@ -48,13 +48,13 @@ def test_known_seed_replaces_the_colliding_knowledge_not_its_label() -> None:
     assert "functions, procedures and recursion" not in second.mark_scheme[0]
     validate_cross_paper_quality(_items(paper))
 
-    # Captured from af914047: every other task, raw source and RNG output is
-    # byte-equivalent under canonical JSON; only this one colliding slot differs.
+    # Retains the earlier uniqueness baseline with the best-fit credit budgets.
+    # Every other task and raw source is unchanged by the collision repair.
     unchanged = paper.model_dump(mode="json")
     unchanged["sections"][8]["options"][0]["questions"].pop(1)
     assert (
         _digest(unchanged)
-        == "a12a9c6ca5526663177fbe779fc29f01085cc6a442af1b21731a17c15cfd69c3"
+        == "6d5b5b290589f1e2b9f4fd24fa2ffdad334a629df7612b9b19d9fc088d8aa1c7"
     )
 
 
@@ -67,16 +67,16 @@ def test_finite_preview_seeds_pass_the_unmodified_duplicate_guard(seed: int) -> 
 @pytest.mark.parametrize(
     ("paper", "expected"),
     [
-        ("1", "2f86038739ec2a897cac4aa8dca5736fa095a7739c494f443fdb51e39ccba5f0"),
-        ("2", "431ecfaba018c519383ff8a0d8f89d64c195ba38b2e0881aaa593c869f94aa83"),
+        ("1", "1483ca948618b68afa8c39b155a8f2d17e91a92cd6a5013d27c47dd1c6227ab2"),
+        ("2", "ae711746e4e0023b3b0b3d228f96e30f4c4a4e54eac9cfbebce934d066a625dc"),
     ],
 )
 def test_noncolliding_seed_preserves_the_complete_prior_blueprint(
     paper: str,
     expected: str,
 ) -> None:
-    # Paper 1 includes the intentional Q1(b) processor-credit repair; the
-    # remaining questions and Paper 2 match the pre-repair blueprints.
+    # Includes the Q1(b) processor-credit repair and the shared best-fit budgets.
+    # Otherwise the questions and candidate-visible source remain unchanged.
     assert (
         _digest(
             build_paper(RULES[f"paper_{paper}"], SYLLABUS, 123).model_dump(mode="json")
@@ -102,7 +102,7 @@ def test_early_collision_does_not_steal_a_later_original_knowledge_point() -> No
     unchanged["sections"][6]["options"][0]["questions"].pop(0)
     assert (
         _digest(unchanged)
-        == "b31db04a3bba2aa16decf0ac89eaa777442fd8ae8c1b33b92aed2b30ee24c689"
+        == "244115208175438c890b969c6301a332ee67b6b716d8a97e76f8d361444e97ba"
     )
 
 

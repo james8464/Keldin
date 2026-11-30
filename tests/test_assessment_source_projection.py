@@ -528,6 +528,9 @@ def test_real_economics_extract_questions_share_all_printed_sources(
         if board == "aqa" and task.question.kind == "data_response":
             assert "extract a" in task.question.prompt.casefold()
             assert task.question.source_references == ["Extract A"]
+        elif board == "ocr" and task.question.rule_id == "identification":
+            assert "extract 1" in task.question.prompt.casefold()
+            assert task.question.source_references == ["Extract 1"]
         else:
             assert "extracts" in task.question.prompt.casefold()
         assert len(task.option.stimulus) == (3 if board == "ocr" else 4)

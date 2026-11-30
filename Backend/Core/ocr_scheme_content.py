@@ -8,6 +8,10 @@ from pathlib import Path
 
 import pymupdf
 
+from Backend.Core.exam_blueprints import (
+    is_level_budget,
+    level_budget_summary,
+)
 from Backend.Core.json_io import read_json
 from Backend.Core.layout_master import LayoutConformanceError
 
@@ -65,8 +69,13 @@ def verify_ocr_scheme_content(
                     )
                 prompts[identifier] = question.get("prompt") or ""
                 points = [(point, "") for point in question.get("mark_scheme") or []]
-                for point in question.get("structured_mark_scheme") or []:
-                    points.append((point["text"], ""))
+                structured = question.get("structured_mark_scheme") or []
+                allocation = level_budget_summary(structured)
+                if allocation:
+                    points.append((allocation, ""))
+                for point in structured:
+                    if not is_level_budget(point):
+                        points.append((point["text"], ""))
                     for field, prefix in (
                         ("alternatives", "Accept"),
                         ("allow", "Allow"),

@@ -398,8 +398,8 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
         ]
     if topic == "4.12":
         x, y, z = rng.sample(range(2, 10), 3)
-        filtered = [v for v in (x, y, z) if v > 4]
-        filtered_answer = ",".join(map(str, filtered)) if filtered else "[]"
+        filtered_answer = str([value for value in (x, y, z) if value > 4])
+        mapped_answer = str([2 * value for value in (x, y, z)])
         return [
             _question(
                 1,
@@ -413,8 +413,8 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                         4,
                         "Complete a trace table giving the result of each call: filtered values; mapped values; total values; total (mapped values).",
                         [
-                            f"filtered values = {filtered}.",
-                            f"mapped values = [{2 * x}, {2 * y}, {2 * z}].",
+                            f"filtered values = {filtered_answer}.",
+                            f"mapped values = {mapped_answer}.",
                             f"total values = {x + y + z}.",
                             f"total (mapped values) = {2 * (x + y + z)}.",
                         ],
@@ -422,7 +422,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                         "AO2",
                         {
                             "filtered-values": filtered_answer,
-                            "mapped-values": f"{2 * x},{2 * y},{2 * z}",
+                            "mapped-values": mapped_answer,
                             "total-values": str(x + y + z),
                             "total-mapped": str(2 * (x + y + z)),
                         },
@@ -527,7 +527,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                         [
                             "Immutable values cannot be changed after creation.",
                             "Pure functions depend on inputs rather than shared mutable state, avoiding conflicting writes.",
-                            "Higher-order mapping operations apply independent computations across data partitions and combine the results.",
+                            "Map applies a function to each item independently. Servers can work on different groups in parallel, with a result for each item.",
                         ],
                         "describe",
                     ),

@@ -1546,11 +1546,8 @@
     {
       "path": "Backend/Core/mark_scheme_quality.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file semantic review within the documented boundary scope. Patch-only larger files and final release acceptance remain separate; no whole-project clearance.",
-      "source_sha256": "c66255b91fb7fde56b2121b8ffe481e4bc8df56c23ae1b7c1ca1097476b4ae01",
-      "review_evidence": "docs/quality/core-policy-boundaries-review-2026-10-29.md",
-      "review_evidence_sha256": "c472b24feceb968224a9a24e3d19c1aa0187ed66cee254f050567baa498e57e7"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/mlx_batching.py",
@@ -2494,11 +2491,8 @@
     {
       "path": "Resources/computer-science/ocr/generator/ocrcsgen/render_pdf.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete prior EOF read plus complete independently reviewed rendering repair and relevant identity/source callers; not a new whole-file read after the delta. Follow-up: complete independently reviewed Tick annotation, actual-curve intersection and font-metric label-clearance repair/test delta at new exact pins. Original EOF baseline plus reviewed deltas, not a fresh whole-file audit. Prior8139 full and588-per-mode archived checks apply only to earlier e3e source; 145 focused passes do not replace fresh final release gates.",
-      "source_sha256": "f88cc398723bad8472fb2243f2ea60774d44a9327cbdb2333b12d0c4554661cd",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/ocr/generator/ocrcsgen/syllabus.py",
@@ -3034,14 +3028,17 @@
     {
       "path": "Resources/economics/ocr/generator/ocregen/configs.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete unchanged file read through EOF with exact source pin. Bounded static review, not executed model/paper qualification.",
-      "source_sha256": "48b728e28f819879521480ed725c9a437d01780f739e821b720ee36e5e30060b",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/ocr/generator/ocregen/generator.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Resources/economics/ocr/generator/ocregen/market_diagram.py",
       "classification": "maintained-source",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
@@ -3675,6 +3672,12 @@
     },
     {
       "path": "docs/quality/cs-floating-exactness-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/cs-functional-distributed-map-credit.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
@@ -4653,6 +4656,12 @@
     },
     {
       "path": "docs/quality/ocr-economics-source-authority-review.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
+      "path": "docs/quality/ocr-microeconomics-market-diagram-credit.md",
       "classification": "historical-evidence",
       "status": "excluded",
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
@@ -7048,11 +7057,8 @@
     {
       "path": "tests/test_cs_functional_source_binding.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Complete 188-line EOF review of complete-program refusal, built-in/saved approval admission, representative canonical and parameter controls, and actual package write/read preservation. Scoped offline tests, not exhaustive seeds, model quality or release-build acceptance.",
-      "source_sha256": "606ef4fb0af162c94cf4f0f5323785100f40684dfdd213b14a1f5222f0c3c1c1",
-      "review_evidence": "docs/quality/cs-functional-source-grammar-review.md",
-      "review_evidence_sha256": "2521a17e64dd40f437c5e26c835e8dbe534f70ca7c703f5258f717b5f595fa4d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_cs_matrix_scheme.py",
@@ -8586,6 +8592,12 @@
     },
     {
       "path": "tests/test_ocr_economics_printed_credit.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "tests/test_ocr_micro_diagram_credit.py",
       "classification": "test",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."

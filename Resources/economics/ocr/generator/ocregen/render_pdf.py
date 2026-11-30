@@ -40,6 +40,8 @@ from Backend.Core.exam_blueprints import (
     GeneratedOption,
     GeneratedPaper,
     GeneratedQuestion,
+    is_level_budget,
+    level_budget_summary,
 )
 from Backend.Core.exam_cover import (
     CoverProfile,
@@ -50,6 +52,7 @@ from Backend.Core.exam_pages import ExamPage, ExamPageProfile
 from Backend.Core.fonts import register_fonts
 from Backend.Core.reportlab_theme import OCRAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
+from ocregen.market_diagram import MarginalCostChange
 
 PAGE_WIDTH, PAGE_HEIGHT = A4
 OCR_MARK_SCHEME_FRONT_SIZE = (594.96, 842.04)
@@ -673,6 +676,10 @@ def _add_economics_diagram(
     compact: bool,
 ) -> None:
     focus = _question_focus(question)
+    raw_change = question.authoring_context.get("market_marginal_cost_change")
+    marginal_cost_change = (
+        MarginalCostChange(raw_change) if raw_change is not None else None
+    )
     if "business objectives" in focus:
         _add_firm_objectives_diagram(
             drawing,
@@ -731,9 +738,13 @@ def _add_economics_diagram(
     ]
     title = focus.capitalize()
     if shifted:
-        title = next(
-            (label for token, label in shift_titles if token in focus),
-            "Change in market supply",
+        title = (
+            f"Marginal costs {marginal_cost_change.value}"
+            if marginal_cost_change is not None
+            else next(
+                (label for token, label in shift_titles if token in focus),
+                "Change in market supply",
+            )
         )
     title_size = 6 if compact else 9
     label_size = 5 if compact else 7
@@ -798,11 +809,19 @@ def _add_economics_diagram(
     equilibrium_label = "E"
     if shifted:
         shift = 14 if compact else 28
+        curve_width = width - 2 * inset
+        curve_height = height - 2 * inset
+        left, right = x0 + inset, x0 + width - inset
+        if marginal_cost_change is not None:
+            shift *= marginal_cost_change.supply_offset_sign
+            # Keep the shifted curve on the graph without changing its slope.
+            left = max(left, x0 + 2 - shift)
+            right = min(right, x0 + width - 2 - shift)
         shifted_curve = Line(
-            x0 + inset + shift,
-            y0 + inset,
-            x0 + width - inset + shift,
-            y0 + height - inset,
+            left + shift,
+            y0 + inset + (left - x0 - inset) * curve_height / curve_width,
+            right + shift,
+            y0 + inset + (right - x0 - inset) * curve_height / curve_width,
         )
         curves.append(shifted_curve)
         drawing.add(shifted_curve)
@@ -810,20 +829,20 @@ def _add_economics_diagram(
         drawing.add(
             String(
                 min(
-                    x0 + width - inset + shift + label_padding,
+                    shifted_curve.x2 + label_padding,
                     drawing.width
                     - pdfmetrics.stringWidth(shifted_supply_label, FONT, label_size)
                     - label_padding,
                 ),
-                y0 + height - inset - label_padding - ascent,
+                shifted_curve.y2 + label_padding - descent
+                if marginal_cost_change is MarginalCostChange.RISE
+                else shifted_curve.y2 - label_padding - ascent,
                 shifted_supply_label,
                 fontName=FONT,
                 fontSize=label_size,
             )
         )
         equilibrium_x += shift / 2
-        curve_width = width - 2 * inset
-        curve_height = height - 2 * inset
         equilibrium_y -= shift * curve_height / (2 * curve_width)
         equilibrium_label = "E1"
 
@@ -1759,6 +1778,9 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
     seen_labelled_guidance: set[tuple[str, str]] = set()
     answers: list[str] = []
     guidance: list[str] = []
+    allocation = level_budget_summary(question.structured_mark_scheme)
+    if allocation:
+        guidance.append(allocation)
     for point in question.mark_scheme:
         if point in seen:
             continue
@@ -1782,7 +1804,7 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
         )
         target.append(point)
     for point in question.structured_mark_scheme:
-        if point.text not in seen:
+        if not is_level_budget(point) and point.text not in seen:
             answers.append(point.text)
             seen.add(point.text)
         for prefix, values in (
@@ -1846,16 +1868,14 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
     )
     result: list[Flowable] = [table, Spacer(1, 12)]
     if question.kind == "diagram_analysis":
-        result.extend(
-            [
-                Paragraph(
-                    f"Question {escape(question.number)} diagram guidance",
-                    STYLES["heading"],
-                ),
-                _compact_economics_diagram_pair([question, question]),
-                Spacer(1, 12),
-            ]
-        )
+        diagram = [
+            Paragraph(
+                f"Question {escape(question.number)} diagram guidance",
+                STYLES["heading"],
+            ),
+            _compact_economics_diagram_pair([question, question]),
+        ]
+        result.extend([KeepTogether(diagram), Spacer(1, 12)])
     return result
 
 

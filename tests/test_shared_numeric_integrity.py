@@ -72,6 +72,49 @@ def accounting_tasks(paper_id="paper_2", seed=26083122):
     return _tasks(paper, {topic.id: topic for topic in syllabus.topics})
 
 
+@pytest.mark.parametrize("seed", [123, 26080100, 26083122])
+def test_labour_and_overhead_variances_credit_only_printed_calculations_and_labels(
+    seed,
+):
+    task = next(
+        task
+        for task in accounting_tasks(seed=seed)
+        if task.question.rule_id == "variance_2"
+    )
+    question = task.question
+    rows = [point for point in question.structured_mark_scheme if point.marks]
+    assert [point.marks for point in rows] == [1] * 8
+    assert {point.assessment_objective for point in rows} == {"AO2"}
+    assert [point.text.split(":", 1)[0] for point in rows] == [
+        "Method",
+        "Labour rate variance",
+        "Direction of labour rate variance",
+        "Method",
+        "Labour efficiency variance",
+        "Direction of labour efficiency variance",
+        "Fixed-overhead expenditure variance",
+        "Direction of fixed-overhead expenditure variance",
+    ]
+    assert all("because" not in point.text.casefold() for point in rows)
+    assert sum("attached to an amount" in point.text for point in rows) == 3
+    assert any(
+        "Award each amount mark even if its direction label is wrong or absent."
+        in point.text
+        for point in rows
+    )
+    assert "favourable or adverse" in question.prompt
+    solution = IndependentSolver().solve(question, [])
+    assert reconcile_solution(solution, question).passed
+    for index, role in (
+        (2, "labour_rate_variance"),
+        (5, "labour_efficiency_variance"),
+        (7, "fixed_overhead_expenditure_variance"),
+    ):
+        result = solution.numeric_results[role]
+        expected = "favourable" if result > 0 else "adverse" if result < 0 else "nil"
+        assert rows[index].text.split(": ", 1)[1].startswith(f"{expected},")
+
+
 def test_shared_validation_never_qualifies_given_97_as_three_variances():
     task = next(t for t in accounting_tasks() if t.question.number == "14.2")
     assert task.question.rule_id == "variance_2"
