@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import secrets
 
+from Backend.Core.subjects.computer_science_contracts import PAPER_TRACE_INSTRUCTIONS
 from Backend.Core.subjects.sql_contracts import (
     SQLSampleTableContract,
     render_sql_schema,
@@ -1298,21 +1299,24 @@ def _align_paper1_structure(
             _paper1_part(
                 "2",
                 2,
-                "Using AL, identify one cycle and explain why it proves that this graph is not a tree.",
+                "Using AL, identify one simple cycle and explain why it proves that this graph is not a tree.",
                 [
-                    "A valid cycle is 1–2–5–4–1;",
-                    "A tree is acyclic, whereas that route returns to its start using distinct edges;",
+                    "One valid simple cycle, for example 1–2–5–4–1;",
+                    "A tree has no cycles, so this graph is not a tree;",
                 ],
                 4,
                 "AO2",
+                accept=(
+                    "Any valid simple cycle of at least three edges in AL, in either direction and from any starting vertex.",
+                ),
             ),
             _paper1_part(
                 "3",
                 2,
                 "Complete every cell of the adjacency matrix for the graph represented by AL. Use 1 for an edge and 0 otherwise.",
                 [
-                    "Entries are symmetric for the undirected graph;",
-                    "All and only the listed edges are represented;",
+                    "At least 32 cells correct (1 mark);",
+                    "All 36 cells correct (1 additional mark);",
                 ],
                 5,
                 "AO2",
@@ -1328,17 +1332,18 @@ def _align_paper1_structure(
             _paper1_part(
                 "5",
                 6,
-                "Trace the call reachable(3, 6, set()). The third argument is an initially empty set. Record, in order, every recursive call and every change made to visited.",
+                "Trace the call reachable(3, 6, set()). " + PAPER_TRACE_INSTRUCTIONS,
                 [
-                    "Initial call reachable(3, 6, set()) begins with visited = {};",
-                    "Calls at current vertices 3, then 2: visited becomes {3}, then {3,2};",
+                    "Initial call has current vertex 3: visited changes from {} to {3};",
+                    "Next call has current vertex 2: visited becomes {3,2};",
                     "Calls at current vertices 1, then 4: visited becomes {3,2,1}, then {3,2,1,4};",
                     "Next call has current vertex 5: visited becomes {3,2,1,4,5}; already visited neighbours are skipped;",
                     "Next call has current vertex 6: it returns True before visited.add, so 6 is not added;",
-                    "True propagates through calls 5, 4, 1, 2, 3; final visited is {3,2,1,4,5}. Set element order is immaterial;",
+                    "The initial call returns True;",
                 ],
                 10,
                 "AO2",
+                accept=("Any order of elements within each visited set.",),
             ),
         ],
         4: [
@@ -1782,6 +1787,8 @@ def _paper1_part(
     points: list[str],
     answer_lines: int,
     ao: str | None = None,
+    *,
+    accept: tuple[str, ...] = (),
 ) -> QuestionPart:
     return QuestionPart(
         label=label,
@@ -1791,5 +1798,6 @@ def _paper1_part(
         marking=MarkingGuidance(
             ao=ao or ("AO1/AO2/AO3" if marks >= 10 else "AO1/AO2"),
             points=points,
+            accept=list(accept),
         ),
     )

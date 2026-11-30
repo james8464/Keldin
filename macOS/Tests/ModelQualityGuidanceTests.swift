@@ -3,6 +3,18 @@ import XCTest
 @testable import Keldin
 
 final class ModelQualityGuidanceTests: XCTestCase {
+    func testUnverifiedModelWarnsAboutQuestionAndAnswerAccuracy() {
+        let advice = ModelQualityAdvice.forModel(provider: .ollama, model: "unfamiliar:latest")
+        XCTAssertEqual(
+            InterfaceText.resolve(advice.detail, language: "en"),
+            "This model has not been verified for live papers. Questions or answers may be inaccurate."
+        )
+        XCTAssertEqual(
+            InterfaceText.resolve(advice.detail, language: "fr"),
+            "Ce modèle n’a pas été vérifié en génération réelle. Les questions ou les réponses peuvent contenir des erreurs."
+        )
+    }
+
     func testMacGuidanceDecodesWithoutOverwritingDiscoveredModels() throws {
         let event = try BackendEvent(jsonLine: """
         {"type":"model_guidance","conditions_verified":true,"recommendations":[{"model":"large:model","estimated_fit_now":false},{"model":"small:model","estimated_fit_now":true}]}

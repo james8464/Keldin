@@ -129,6 +129,41 @@ def test_paper1_finite_outputs_are_checked_exhaustively(
         solve(question, part, dict(list(answers.items())[1:]))
 
 
+def test_paper1_graph_credits_valid_alternatives_and_correct_matrix_cells():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=123)
+    graph = paper.questions[2]
+    cycle, matrix = graph.parts[1:3]
+    assert "simple cycle" in cycle.prompt
+    assert any(
+        "any valid simple cycle" in note.casefold() for note in cycle.marking.accept
+    )
+    assert matrix.marks == 2
+    assert len(matrix.marking.points) == 2
+    assert "At least 32 cells correct (1 mark)" in matrix.marking.points[0]
+    assert "All 36 cells correct (1 additional mark)" in matrix.marking.points[1]
+
+
+def test_paper1_trace_asks_for_each_credited_response_and_keeps_legacy_solver():
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=123)
+    graph = paper.questions[2]
+    part = graph.parts[4]
+    assert "including the initial call" in part.prompt
+    assert "initial call's return value" in part.prompt
+    assert any("initial call returns True" in point for point in part.marking.points)
+    legacy = part.model_copy(
+        update={
+            "prompt": (
+                "Trace the call reachable(3, 6, set()). The third argument is an initially "
+                "empty set. Record, in order, every recursive call and every change made to visited."
+            )
+        }
+    )
+    solver = IndependentSolver()
+    current = solver.solve(_part_solver_item(graph, part), [])
+    replayed = solver.solve(_part_solver_item(graph, legacy), [])
+    assert current.answer_slots == replayed.answer_slots
+
+
 def test_paper1_recursive_trace_is_recomputed_from_the_listing():
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     question = paper.questions[2]

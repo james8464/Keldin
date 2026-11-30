@@ -1934,14 +1934,13 @@ def _draw_adjacency_matrix_answers(
                 pdf.setFont(FONT, 8)
                 pdf.drawCentredString(x0 + cell / 2, y0 + 5, value)
         cursor -= size + 24
-    pdf.setFont(FONT, 8)
-    pdf.drawString(
-        145,
-        cursor + (4 if matrix is not None else 8),
-        "Award 1 mark for symmetry and 1 mark for all and only the listed edges."
-        if matrix is not None
-        else "Award 1 mark for symmetry and 1 mark for every edge represented once.",
-    )
+    if matrix is None:
+        pdf.setFont(FONT, 8)
+        pdf.drawString(
+            145,
+            cursor + 8,
+            "Award 1 mark for symmetry and 1 mark for every edge represented once.",
+        )
     return cursor - 4
 
 
@@ -1956,12 +1955,12 @@ def _draw_recursive_trace_answer(
             f"{current} / {trace.target}",
             visited(index),
             visited(index + 1),
-            str(trace.found) if index == len(trace.calls) - 1 else "",
+            str(trace.found) if index == 0 else "",
         )
         for index, current in enumerate(trace.calls)
     ]
     widths = [90, 110, 125, 50]
-    headers = ["Current / target", "visited on entry", "visited after step", "Result"]
+    headers = ["Current / target", "visited on entry", "visited after step", "Returns"]
     row_height = 24
     x = 125
     pdf.setFont(FONT_BOLD, 9)
