@@ -138,3 +138,69 @@ def test_build_result_serialization_and_nullable_context_are_unchanged():
         "assessment": assessment,
         "context": {"source": "fixture"},
     }
+
+
+@pytest.mark.parametrize(
+    ("module", "syllabus_path"),
+    [
+        ("cspapergen.cli", "computer-science/aqa/generator/data/syllabus_seed.json"),
+        ("pastpapergen.cli", "economics/edexcel-a/generator/data/syllabus_seed.json"),
+    ],
+)
+@pytest.mark.parametrize("bad_blueprint", [False, True])
+def test_specialised_route_validates_blueprint_before_authoring_and_output(
+    tmp_path, module, syllabus_path, bad_blueprint
+):
+    from dataclasses import replace
+    from importlib import import_module
+
+    from Backend.Core.family_adapter import BuildResult, run_family_adapter
+
+    adapter = import_module(module).ADAPTER
+    improved = []
+
+    def corrupted(paper):
+        return paper.model_copy(update={"total_marks": paper.total_marks + 1})
+
+    def build(rule, syllabus, seed):
+        paper = adapter.build(rule, syllabus, seed)
+        if not bad_blueprint:
+            return paper
+        if isinstance(paper, BuildResult):
+            return replace(paper, assessment=corrupted(paper.assessment))
+        return corrupted(paper)
+
+    def improve(paper, *_args):
+        improved.append(True)
+        return corrupted(paper)
+
+    class NoProvider:
+        model = "test"
+        provider = "test"
+
+        def generate_request(self, _request):
+            pytest.fail("invalid package contacted a model")
+
+    candidate = replace(
+        adapter,
+        build=build,
+        improve=improve,
+        calibrate_difficulty=lambda paper, *_: paper,
+    )
+    checkpoint = tmp_path / "checkpoint.json"
+    with pytest.raises(ValueError, match=r"(?i)(paper total|total marks mismatch)"):
+        run_family_adapter(
+            candidate,
+            paper="2",
+            syllabus_path=ROOT / "Resources" / syllabus_path,
+            output_dir=tmp_path / "output",
+            seed=123,
+            model="test",
+            dry_run=False,
+            client=NoProvider(),
+            checkpoint_path=checkpoint,
+        )
+    assert improved == ([] if bad_blueprint else [True])
+    assert not list(tmp_path.rglob("*.pdf"))
+    if bad_blueprint:
+        assert not checkpoint.with_suffix(".json.lock").exists()
