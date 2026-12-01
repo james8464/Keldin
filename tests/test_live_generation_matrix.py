@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import plistlib
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -489,6 +491,47 @@ def test_apple_system_matrix_rejects_invalid_requests_before_launch(
         main(args)
     assert error.value.code == 2
     assert not (tmp_path / "results").exists()
+
+
+def test_matrix_refuses_to_launch_store_helper_outside_its_app(
+    tmp_path, monkeypatch, capsys
+):
+    helper = apple_system_fixture(tmp_path)
+    destination = tmp_path / "results"
+    entitlements = plistlib.dumps(
+        {"com.apple.security.app-sandbox": True, "com.apple.security.inherit": True}
+    )
+
+    def inspect(command, **kwargs):
+        assert command == [
+            "/usr/bin/codesign",
+            "-d",
+            "--entitlements",
+            ":-",
+            str(helper),
+        ]
+        return subprocess.CompletedProcess(command, 0, stdout=entitlements, stderr=b"")
+
+    monkeypatch.setattr("tools.live_generation_matrix.sys.platform", "darwin")
+    monkeypatch.setattr(subprocess, "run", inspect)
+    monkeypatch.setattr(
+        "tools.live_generation_matrix.run_matrix",
+        lambda *a, **kw: pytest.fail("must not launch a Store helper directly"),
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main(
+            [
+                "--output",
+                str(destination),
+                "--dry-run",
+                "--backend-executable",
+                str(helper),
+            ]
+        )
+    assert error.value.code == 2
+    assert "Use a Direct-build backend" in capsys.readouterr().err
+    assert not destination.exists()
 
 
 def test_live_matrix_markdown_reports_failures_without_false_success() -> None:

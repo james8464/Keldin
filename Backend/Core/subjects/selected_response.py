@@ -27,6 +27,7 @@ SelectedOperation = Literal[
     "index_percentage_increase",
     "index_percentage_decrease",
     "index_percentage_change",
+    "consumer_price_inflation",
     "exchange_purchase_cost",
     "unit_labour_cost_reduction",
     "four_firm_concentration",

@@ -7,7 +7,9 @@ import fnmatch
 import hashlib
 import json
 import os
+import plistlib
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -17,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from xml.parsers.expat import ExpatError
 
 # Support direct script execution as well as `python -m tools.<name>`.
 if __package__ in {None, ""}:
@@ -1114,6 +1117,24 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _inherits_app_sandbox(executable: Path) -> bool:
+    if sys.platform != "darwin":
+        return False
+    result = subprocess.run(
+        ["/usr/bin/codesign", "-d", "--entitlements", ":-", str(executable.resolve())],
+        capture_output=True,
+        check=False,
+        timeout=5,
+    )
+    if result.returncode or not result.stdout:
+        # Source wrappers and unsigned tools can still run directly.
+        return False
+    entitlements = plistlib.loads(result.stdout)
+    if not isinstance(entitlements, dict):
+        raise ValueError("the backend entitlement list is not a dictionary")
+    return entitlements.get("com.apple.security.inherit") is True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Generate every advertised paper through the app backend."
@@ -1133,7 +1154,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--backend-executable",
         type=Path,
-        help="Use a packaged KeldinBackend instead of bridge.py.",
+        help="Use a Direct-build KeldinBackend instead of bridge.py.",
     )
     parser.add_argument(
         "--only",
@@ -1143,6 +1164,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Run only a specific registry job; may be repeated.",
     )
     args = parser.parse_args(argv)
+    if args.backend_executable is not None:
+        try:
+            inherits_sandbox = _inherits_app_sandbox(args.backend_executable)
+        except (OSError, ValueError, ExpatError, subprocess.TimeoutExpired) as error:
+            parser.error(f"Cannot inspect backend entitlements: {error}")
+        if inherits_sandbox:
+            parser.error(
+                "The App Store backend inherits its parent app's sandbox. "
+                "Use a Direct-build backend for the command-line matrix."
+            )
     if args.provider == "apple_intelligence":
         if args.backend_executable is None:
             parser.error(

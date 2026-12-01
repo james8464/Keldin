@@ -10,6 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 OCRCalculation = Literal[
+    "consumer_price_inflation",
     "exchange_purchase_cost",
     "unit_labour_cost_reduction",
     "four_firm_concentration",
@@ -19,6 +20,7 @@ OCRCalculation = Literal[
 
 # Slot order is part of the seeded Paper 3 blueprint.
 CALCULATION_SLOTS: dict[int, tuple[OCRCalculation, str]] = {
+    5: ("consumer_price_inflation", "macro-2"),
     10: ("exchange_purchase_cost", "macro-4"),
     15: ("unit_labour_cost_reduction", "micro-5"),
     20: ("four_firm_concentration", "micro-4"),
@@ -26,6 +28,7 @@ CALCULATION_SLOTS: dict[int, tuple[OCRCalculation, str]] = {
     30: ("simple_expenditure_multiplier", "macro-1"),
 }
 CALCULATION_PLACES: dict[OCRCalculation, int] = {
+    "consumer_price_inflation": 1,
     "exchange_purchase_cost": 2,
     "unit_labour_cost_reduction": 2,
     "four_firm_concentration": 1,
@@ -56,6 +59,29 @@ def ocr_calculation_case(
     operation: OCRCalculation, inputs: Mapping[str, str | Decimal]
 ) -> CalculationCase:
     match operation:
+        case "consumer_price_inflation":
+            before, after, producer_before, producer_after = _read(
+                inputs,
+                "consumer_previous",
+                "consumer_current",
+                "producer_previous",
+                "producer_current",
+            )
+            if not (0 < before < after and 0 < producer_before < producer_after):
+                raise ValueError("invalid public calculation inputs")
+            change = after - before
+            values = (
+                100 * change / before,
+                100 * (producer_after - producer_before) / producer_before,
+                100 * change / after,
+                change,
+            )
+            prompt = (
+                f"The consumer price index was {before} last year and {after} this year. "
+                f"The producer price index was {producer_before} and {producer_after} in those years. "
+                "What was the percentage change in prices paid by households? Give your answer to one decimal place."
+            )
+            step = "Use the consumer series for household prices. Divide its increase by its previous value and multiply by 100."
         case "exchange_purchase_cost":
             price, rate, quantity = _read(
                 inputs, "euro_price", "euros_per_pound", "quantity"
@@ -142,6 +168,21 @@ def ocr_calculation_case(
 def seeded_calculation_inputs(operation: OCRCalculation, seed: int) -> dict[str, str]:
     rng = random.Random(f"ocr-quantitative-v1:{operation}:{seed}")
     match operation:
+        case "consumer_price_inflation":
+            consumer = rng.randint(112, 135)
+            producer = rng.randint(90, 115)
+            public_values = {
+                "consumer_previous": str(consumer),
+                "consumer_current": str(consumer + rng.randint(6, 12)),
+                "producer_previous": str(producer),
+            }
+            # Both series rise. Keep the competing producer rate distinct after rounding.
+            for increase in rng.sample(range(3, 15), 12):
+                inputs = {**public_values, "producer_current": str(producer + increase)}
+                choices = ocr_calculation_case(operation, inputs).choices
+                if len(set(choices)) == 4:
+                    return inputs
+            raise ValueError("could not select distinct inflation choices")
         case "exchange_purchase_cost":
             price = rng.randint(35, 185)
             rate = rng.choice(

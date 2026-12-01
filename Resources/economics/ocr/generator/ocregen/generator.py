@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 import secrets
 from dataclasses import dataclass, replace
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from Backend.Core.exam_blueprints import (
     GeneratedOption,
@@ -1116,48 +1116,26 @@ def _mcq(
 ) -> GeneratedOption:
     authoring_context: dict[str, object] = {}
     structured_scheme: list[MarkSchemePoint] = []
-    if number % 5 == 0:
-        base = rng.randint(60, 180)
-        rate = rng.choice([5, 8, 10, 12, 15])
-        quantum = Decimal("0.1")
-        base_value = Decimal(base)
-        rate_value = Decimal(rate) / Decimal(100)
-        correct = str(
-            (base_value * (Decimal(1) + rate_value)).quantize(
-                quantum, rounding=ROUND_HALF_UP
-            )
-        )
-        distractor_values = [
-            Decimal(base + rate),
-            base_value * (Decimal(1) - rate_value),
-            base_value * (Decimal(1) + Decimal(rate + 5) / Decimal(100)),
-            base_value / (Decimal(1) + rate_value),
-        ]
-        distractors: list[str] = []
-        for value in distractor_values:
-            rendered = str(value.quantize(quantum, rounding=ROUND_HALF_UP))
-            if rendered != correct and rendered not in distractors:
-                distractors.append(rendered)
-        while len(distractors) < 3:
-            rendered = f"{base + rate + len(distractors) + 1:.1f}"
-            if rendered != correct and rendered not in distractors:
-                distractors.append(rendered)
-        choices = [correct, *distractors[:3]]
-        prompt = (
-            f"Analysts in {rng.choice(ECONOMIES)} use an index to monitor {rng.choice(topic.points)}. "
-            f"The index is {base} and then rises by {rate}% while all other measurement conventions "
-            "remain unchanged. What is its new value?"
-        )
+    calculation = CALCULATION_SLOTS.get(number)
+    topic_id = topic.id
+    if calculation:
+        # Reserve the old index-case draws so unrelated seeded content stays intact.
+        rng.randint(60, 180)
+        rng.choice([5, 8, 10, 12, 15])
+        rng.choice(ECONOMIES)
+        rng.choice(topic.points)
+        operation, topic_id = calculation
+        inputs = seeded_calculation_inputs(operation, run_seed)
+        case = ocr_calculation_case(operation, inputs)
+        choices = list(case.choices)
+        correct = choices[0]
+        prompt = case.prompt
         authoring_context = {
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
-            "selected_response_contract": {
-                "version": "selected-response-v1",
-                "operation": "index_percentage_increase",
-                "inputs": {"base": str(base), "rate_percent": str(rate)},
-                "unit": "index",
-                "decimal_places": 1,
-            },
+            "selected_response_contract": selected_response_contract(
+                operation, inputs=inputs
+            ),
         }
     else:
         authoring_context = {"app_owned_choice_position": True}
@@ -1186,19 +1164,6 @@ def _mcq(
             stem, correct, distractors = source[topic.id]
         choices = [correct, *distractors]
         prompt = stem
-    calculation = CALCULATION_SLOTS.get(number)
-    topic_id = topic.id
-    if calculation:
-        # Keep the existing RNG stream for all other questions and extracts.
-        operation, topic_id = calculation
-        inputs = seeded_calculation_inputs(operation, run_seed)
-        case = ocr_calculation_case(operation, inputs)
-        choices = list(case.choices)
-        correct = choices[0]
-        prompt = case.prompt
-        authoring_context["selected_response_contract"] = selected_response_contract(
-            operation, inputs=inputs
-        )
     rng.shuffle(choices)
     choices.insert(answer_position, choices.pop(choices.index(correct)))
     question = GeneratedQuestion(

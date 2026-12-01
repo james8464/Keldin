@@ -334,7 +334,7 @@ private struct HelpTopicPage: View {
                 title: "Ollama is unavailable",
                 rows: [
                     "Open Ollama, wait for it to start, then choose Settings > AI > Check Again.",
-                    "If a model is missing, download the exact recommended tag shown in AI Settings and check again.",
+                    "If a model is missing, use the Model Guide in AI Settings to check what fits this Mac. Download it in Ollama, then check again.",
                     "If generation repeatedly fails, keep enough free memory, stop other model workloads, and copy diagnostics before reporting the issue.",
                 ]
             )
@@ -342,7 +342,7 @@ private struct HelpTopicPage: View {
                 title: "A paper fails validation",
                 rows: [
                     "No partial package is published. The error identifies the failed provider, content, or PDF gate.",
-                    "Retry once with the recommended model. A different seed creates a new form; changing models can materially change quality.",
+                    "The Model Guide estimates memory fit. If a model keeps failing content checks, try another and review its questions and answers before using them.",
                     "Use Tools > Show Benchmark to check memory pressure, storage, thermal state, PDF speed, network, and Ollama latency.",
                 ]
             )

@@ -3271,12 +3271,12 @@
         }
       }
     },
-    "If a model is missing, download the exact recommended tag shown in AI Settings and check again." : {
+    "If a model is missing, use the Model Guide in AI Settings to check what fits this Mac. Download it in Ollama, then check again." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si un modèle manque, téléchargez la version exacte recommandée dans les réglages IA, puis vérifiez à nouveau."
+            "value" : "Si un modèle manque, consultez le guide dans les réglages IA pour savoir quels modèles conviennent à ce Mac. Téléchargez-le dans Ollama, puis vérifiez à nouveau."
           }
         }
       }
@@ -6102,16 +6102,6 @@
         }
       }
     },
-    "Retry once with the recommended model. A different seed creates a new form; changing models can materially change quality." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réessayez une fois avec le modèle recommandé. Une autre graine crée un nouveau sujet. Changer de modèle peut modifier sensiblement la qualité."
-          }
-        }
-      }
-    },
     "Reveal" : {
       "localizations" : {
         "fr" : {
@@ -7080,6 +7070,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Les PDF de référence locaux et l’index de recherche seront supprimés. Les sujets générés ne seront pas modifiés."
+          }
+        }
+      }
+    },
+    "The Model Guide estimates memory fit. If a model keeps failing content checks, try another and review its questions and answers before using them." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le guide estime si la mémoire disponible suffit pour utiliser un modèle. Si un modèle échoue plusieurs fois aux contrôles de contenu, essayez-en un autre et vérifiez ses questions et ses réponses avant de les utiliser."
           }
         }
       }
