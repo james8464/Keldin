@@ -28,6 +28,7 @@ from Backend.Core.subjects.ocr_economics_choices import (
 )
 from Backend.Core.subjects.selected_response import selected_response_contract
 from ocregen.market_diagram import MarginalCostChange
+from ocregen.retrieval_choices import seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
 
 CONTEXTS = [
@@ -85,76 +86,7 @@ EVIDENCE_LIMITS = [
     "the survey measured intentions rather than completed decisions",
     "a simultaneous change in input costs made causation uncertain",
 ]
-FACTS = {
-    "micro-1": (
-        "Which statement best describes opportunity cost?",
-        "The next best alternative forgone",
-        ["All money spent", "The total benefit received", "Any fixed production cost"],
-    ),
-    "micro-2": (
-        "Demand is price inelastic. What follows from a price rise?",
-        "Total spending rises",
-        ["Quantity demanded rises", "Supply must fall", "Total spending must fall"],
-    ),
-    "micro-3": (
-        "Where is average cost at its minimum?",
-        "Where marginal cost equals average cost",
-        [
-            "Where fixed cost is zero",
-            "Where revenue is zero",
-            "Where price always equals zero",
-        ],
-    ),
-    "micro-4": (
-        "What makes a market more contestable?",
-        "Low sunk costs",
-        [
-            "A protected monopoly",
-            "Permanent legal entry barriers",
-            "One seller with an exclusive patent",
-        ],
-    ),
-    "micro-5": (
-        "What may result from labour-market monopsony?",
-        "Wages below the competitive level",
-        [
-            "Perfectly elastic labour demand",
-            "No employer bargaining power",
-            "Every worker receiving the same wage",
-        ],
-    ),
-    "micro-6": (
-        "Where is output socially efficient with an external cost?",
-        "Where social marginal cost equals social marginal benefit",
-        [
-            "Where private cost is zero",
-            "At maximum output",
-            "Where third-party costs are ignored",
-        ],
-    ),
-    "macro-1": (
-        "What would directly increase aggregate demand?",
-        "Higher planned investment",
-        [
-            "Lower productivity",
-            "A fall in export demand",
-            "A rise in imports with no other change",
-        ],
-    ),
-    "macro-2": (
-        "Which measure adjusts output for population and inflation?",
-        "Real GDP per head",
-        ["Nominal GDP", "The consumer price index", "The money supply"],
-    ),
-    "macro-3": (
-        "Which is an interventionist supply-side policy?",
-        "Government-funded skills training",
-        [
-            "A rise in the policy interest rate",
-            "A general increase in indirect tax",
-            "A reduction in transfer payments only",
-        ],
-    ),
+MACRO_RETRIEVAL_FACTS = {
     "macro-4": (
         "When is depreciation more likely to improve net trade?",
         "When trade elasticities are sufficiently high",
@@ -1200,6 +1132,7 @@ def _mcq(
     run_seed: int,
 ) -> GeneratedOption:
     authoring_context: dict[str, object] = {}
+    structured_scheme: list[MarkSchemePoint] = []
     if number % 5 == 0:
         base = rng.randint(60, 180)
         rate = rng.choice([5, 8, 10, 12, 15])
@@ -1245,10 +1178,30 @@ def _mcq(
         }
     else:
         authoring_context = {"app_owned_choice_position": True}
-        if rule.task_operation == "analyse":
+        retrieval = seeded_retrieval_choice(number, run_seed)
+        if retrieval:
+            competency, (stem, correct, distractors) = retrieval
+            authoring_context.update(
+                retrieval_competency=competency,
+                preserve_prompt=True,
+                preserve_mark_scheme=True,
+            )
+            structured_scheme = [
+                MarkSchemePoint(
+                    text=correct,
+                    marks=1,
+                    credit_type="answer",
+                    assessment_objective=next(iter(rule.assessment_objectives)),
+                )
+            ]
+        elif rule.task_operation == "analyse":
             stem, correct, distractors = ANALYTICAL_FACTS[topic.id]
         else:
-            source = ALTERNATE_FACTS if number in _OCR_ALTERNATE_NUMBERS else FACTS
+            source = (
+                ALTERNATE_FACTS
+                if number in _OCR_ALTERNATE_NUMBERS
+                else MACRO_RETRIEVAL_FACTS
+            )
             stem, correct, distractors = source[topic.id]
         choices = [correct, *distractors]
         prompt = stem
@@ -1276,6 +1229,7 @@ def _mcq(
         topic_id=topic_id,
         prompt=prompt,
         choices=choices,
+        structured_mark_scheme=structured_scheme,
         correct_choice=answer_position,
         mark_scheme=[
             correct

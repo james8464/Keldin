@@ -710,7 +710,12 @@ def _validate_checkpoint_item(
     selected_response = isinstance(
         original.authoring_context.get("selected_response_contract"), dict
     )
-    if selected_response and (
+    fixed_choice = (
+        original.kind == "multiple_choice"
+        and original.authoring_context.get("preserve_prompt") is True
+        and original.authoring_context.get("preserve_mark_scheme") is True
+    )
+    if (selected_response or fixed_choice) and (
         candidate.choices != original.choices
         or candidate.correct_choice != original.correct_choice
     ):

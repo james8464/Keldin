@@ -55,6 +55,7 @@ from Backend.Core.reportlab_theme import OCRAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
 from Backend.Core.shared_source_scope import bound_extract_scope
 from ocregen.market_diagram import MarginalCostChange
+from ocregen.retrieval_choices import validate_retrieval_choices
 
 PAGE_WIDTH, PAGE_HEIGHT = A4
 OCR_MARK_SCHEME_FRONT_SIZE = (594.96, 842.04)
@@ -74,6 +75,7 @@ RENDERER_CONTRACT = renderer_contract(
 
 
 def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
+    validate_retrieval_choices(paper)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = _document(path, paper, "Question paper")
     story: list[Flowable] = ocr_question_cover(_cover_profile(paper), FONT, FONT_BOLD)
@@ -89,6 +91,7 @@ def render_mark_scheme(
     paper: GeneratedPaper,
     path: Path,
 ) -> None:
+    validate_retrieval_choices(paper)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = _document(path, paper, "Mark scheme")
     story: list[Flowable] = [
