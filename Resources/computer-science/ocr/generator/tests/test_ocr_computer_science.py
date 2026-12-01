@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import pymupdf as fitz
 import pytest
@@ -18,7 +19,14 @@ from ocrcsgen.render_pdf import (
 from ocrcsgen.syllabus import load_syllabus
 from pypdf import PdfReader
 
+from Backend.Core.ai_assessment import (
+    GenerationPolicy,
+    _candidate_question,
+    _generate_item_transaction,
+    _tasks,
+)
 from Backend.Core.exam_blueprints import validate_generated_paper, validate_rule
+from Backend.Core.model_review import ReviewResult
 from Backend.Core.pdf_text import extract_pdf_text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -460,22 +468,105 @@ def test_processor_design_item_has_architecture_specific_mark_scheme() -> None:
     assert "case 9320" not in scheme
 
 
-def test_low_mark_state_items_keep_verified_wording_and_key() -> None:
-    paper = build_paper(RULES["paper_2"], SYLLABUS, 26080118)
-    state_items = [
+@pytest.mark.parametrize("paper_id", ["paper_1", "paper_2"])
+def test_generic_short_answers_are_drafts_for_live_authoring(paper_id: str) -> None:
+    paper = build_paper(RULES[paper_id], SYLLABUS, 137)
+    draft_items = [
         question
         for section in paper.sections
         for option in section.options
         for question in option.questions
-        if question.command_word.casefold() == "state" and question.marks <= 2
+        if question.mark_scheme[0].startswith(
+            "One mark for each accurate, distinct point"
+        )
     ]
 
-    assert state_items
+    assert draft_items
     assert all(
-        question.authoring_context.get("preserve_prompt") is True
-        and question.authoring_context.get("preserve_mark_scheme") is True
-        for question in state_items
+        not question.authoring_context.get("preserve_prompt")
+        and not question.authoring_context.get("preserve_mark_scheme")
+        for question in draft_items
     )
+
+
+def test_ocr_live_short_answer_prints_authored_credit(tmp_path: Path) -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 137)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    assert task.question.number == "1(a)"
+    points = [
+        "Selection: the addition runs only if the reading exceeds the threshold.",
+        "Iteration: the loop repeats the threshold check for indices zero to three.",
+    ]
+    candidate = _candidate_question(
+        task,
+        {
+            "prompt": "State 2 programming constructs illustrated by the supplied pseudocode.",
+            "mark_scheme": [
+                *(
+                    {
+                        "text": text,
+                        "marks": 1,
+                        "assessment_objective": "AO1",
+                        "credit_type": "point",
+                    }
+                    for text in points
+                ),
+                {
+                    "text": "Marker check: reward a valid alternative route where it demonstrates the same assessed knowledge or skill.",
+                    "marks": 0,
+                    "credit_type": "guidance",
+                },
+            ],
+        },
+        client=SimpleNamespace(provider="fixture", model="test"),
+        policy=GenerationPolicy(),
+    )
+    paper.sections[0].options[0].questions[0] = candidate
+    output = tmp_path / "ocr-live-credit.pdf"
+
+    render_mark_scheme(paper, output)
+
+    with fitz.open(output) as document:
+        page = next(
+            " ".join(page.get_text().split())
+            for page in document
+            if re.search(r"(?m)^1\(a\)\s*$", page.get_text())
+        )
+    assert all(point in page for point in points)
+    assert "One mark for each accurate, distinct point about sequence" not in page
+
+
+@pytest.mark.parametrize("provider", ["ollama", "apple"])
+def test_local_generation_cannot_fall_back_to_generic_ocr_credit(provider: str) -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 137)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    assert task.question.number == "1(a)"
+
+    class Client:
+        model = "test"
+        requests = 0
+
+        def generate_json(self, _prompt: str) -> dict:
+            self.requests += 1
+            if self.requests <= 3:
+                return {"questions": [{"id": task.id, "prompt": task.question.prompt}]}
+            return {
+                "reviews": [{"id": task.id, **ReviewResult(approved=True).model_dump()}]
+            }
+
+    client = Client()
+    client.provider = provider
+    with pytest.raises(RuntimeError, match="only a paraphrase of the draft"):
+        _generate_item_transaction(
+            task,
+            client=client,
+            subject="OCR A-level Computer Science",
+            seed=137,
+            policy=GenerationPolicy(),
+            progress=None,
+            accepted_prompts=[],
+        )
+    assert client.requests == 3
 
 
 def test_calculation_enrichment_always_contains_explicit_method_guidance() -> None:

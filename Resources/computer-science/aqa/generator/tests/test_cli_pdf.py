@@ -1,6 +1,7 @@
 import subprocess
 
 import pymupdf as fitz
+import pytest
 from cspapergen.cli import generate_package
 
 
@@ -115,3 +116,45 @@ def test_paper_two_transition_leaf_uses_do_not_write_diagonal(tmp_path):
         assert "DO NOT WRITE ON THIS PAGE" in document[36].get_text()
     finally:
         document.close()
+
+
+@pytest.mark.parametrize("seed", [42, 124])
+def test_paper_two_assembly_question_points_to_its_printed_reference(tmp_path, seed):
+    paths = generate_package(output_dir=tmp_path, paper="2", seed=seed, dry_run=True)
+
+    with fitz.open(paths["question_paper"]) as document:
+        pages = [" ".join(page.get_text().split()) for page in document]
+        assert len(pages) == 40
+        (question_page,) = [
+            index
+            for index, text in enumerate(pages, start=1)
+            if "Program 1 executes on a processor" in text
+        ]
+        (reference_page,) = [
+            index
+            for index, text in enumerate(pages, start=1)
+            if "Standard assembly language instruction set" in text
+        ]
+        assert question_page < reference_page
+        pointer = f"Instruction reference: see page {reference_page}."
+        assert [
+            index for index, text in enumerate(pages, start=1) if pointer in text
+        ] == [question_page]
+
+
+def test_paper_two_does_not_export_with_the_assembly_reference_displaced(tmp_path):
+    from cspapergen.generator import build_paper2_blueprint
+    from cspapergen.render_pdf import render_question_paper
+    from cspapergen.syllabus import load_syllabus
+
+    blueprint = build_paper2_blueprint(load_syllabus(), seed=42)
+    assembly = next(
+        question for question in blueprint.questions if question.number == 14
+    )
+    # Enough extra writing space to invade the reserved instruction-table page,
+    # without exceeding the previous three-page limit for the question.
+    assembly.parts[0].answer_lines = 50
+    destination = tmp_path / "question-paper.pdf"
+    with pytest.raises(ValueError, match="assembly instruction reference"):
+        render_question_paper(blueprint, destination)
+    assert not destination.exists()

@@ -1006,7 +1006,10 @@ def _generate_item_transaction(
                 f"quality check: {failure}"
             )
     provider = str(getattr(client, "provider", "custom"))
-    if _seeded_fallback_allowed(provider=provider, failure=failure):
+    # An explicitly draft key cannot serve as an answer after authoring fails.
+    if task.question.authoring_context.get("preserve_mark_scheme") is not False and (
+        _seeded_fallback_allowed(provider=provider, failure=failure)
+    ):
         fallback = task.question
         if app_owns_choice_credit(fallback):
             index = fallback.correct_choice
@@ -1786,6 +1789,11 @@ def _validate_mark_points(
 def _is_examiner_meta_guidance(text: str) -> bool:
     normalised = " ".join(text.casefold().split())
     if normalised in {"answer", "guidance", "indicative content", "mark scheme"}:
+        return True
+    if re.match(
+        r"^(?:one|1|a) mark for (?:each|another|any) (?:accurate|correct|valid)\b",
+        normalised,
+    ):
         return True
     # “Credit” can be a bookkeeping noun, not an instruction to award a mark.
     # Only exempt unambiguous accounting predicates from the imperative check.

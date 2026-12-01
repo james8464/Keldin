@@ -2858,6 +2858,9 @@ def test_levels_scheme_requires_explicit_descriptors() -> None:
         "Credit is entered for any valid method.",
         "Credit is recorded in a ledger account; allow any answer.",
         "Examiner guidance: accept any other reasonable response.",
+        "One mark for each accurate, distinct point about sequence, selection and iteration.",
+        "One mark for another correct feature of control structures.",
+        "1 mark for any valid point about data structures.",
     ],
 )
 def test_awarded_mark_points_reject_examiner_meta_guidance(text: str) -> None:

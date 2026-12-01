@@ -48,13 +48,13 @@ def test_known_seed_replaces_the_colliding_knowledge_not_its_label() -> None:
     assert "functions, procedures and recursion" not in second.mark_scheme[0]
     validate_cross_paper_quality(_items(paper))
 
-    # Retains the earlier uniqueness baseline with the best-fit credit budgets.
-    # Every other task and raw source is unchanged by the collision repair.
+    # Includes the best-fit budgets and draft-credit metadata. The other
+    # tasks and raw source are unchanged by this collision repair.
     unchanged = paper.model_dump(mode="json")
     unchanged["sections"][8]["options"][0]["questions"].pop(1)
     assert (
         _digest(unchanged)
-        == "6d5b5b290589f1e2b9f4fd24fa2ffdad334a629df7612b9b19d9fc088d8aa1c7"
+        == "2fc5c23602dd54060b0d2216173dbf8ac7ac705505293aceca8b172e7adef27f"
     )
 
 
@@ -67,16 +67,16 @@ def test_finite_preview_seeds_pass_the_unmodified_duplicate_guard(seed: int) -> 
 @pytest.mark.parametrize(
     ("paper", "expected"),
     [
-        ("1", "1483ca948618b68afa8c39b155a8f2d17e91a92cd6a5013d27c47dd1c6227ab2"),
-        ("2", "ae711746e4e0023b3b0b3d228f96e30f4c4a4e54eac9cfbebce934d066a625dc"),
+        ("1", "ac85a42a4a02944a0caf9c5722420b96d92ccb8d1e4ca237bf942bb594416d71"),
+        ("2", "1301195efca52297834f5d14325c05b907ef8ff34fc96e69abbc9a061c2d451b"),
     ],
 )
-def test_noncolliding_seed_preserves_the_complete_prior_blueprint(
+def test_noncolliding_seed_preserves_the_complete_blueprint(
     paper: str,
     expected: str,
 ) -> None:
-    # Includes the Q1(b) processor-credit repair and the shared best-fit budgets.
-    # Otherwise the questions and candidate-visible source remain unchanged.
+    # Includes the Q1(b) processor-credit repair, best-fit budgets and
+    # live draft-credit metadata. The preview questions and source are unchanged.
     assert (
         _digest(
             build_paper(RULES[f"paper_{paper}"], SYLLABUS, 123).model_dump(mode="json")
@@ -102,7 +102,7 @@ def test_early_collision_does_not_steal_a_later_original_knowledge_point() -> No
     unchanged["sections"][6]["options"][0]["questions"].pop(0)
     assert (
         _digest(unchanged)
-        == "244115208175438c890b969c6301a332ee67b6b716d8a97e76f8d361444e97ba"
+        == "e0d0482fd4c999d8800ce0276d17e3a6c75849694cdf1e7553c2680bc92bfbc7"
     )
 
 

@@ -94,9 +94,12 @@ def _enrich_question(
     ) or [point.text for point in question.structured_mark_scheme if point.marks]
     if not observable_mark_points:
         observable_mark_points = list(question.mark_scheme)
+    preserve_mark_scheme = (
+        question.authoring_context.get("preserve_mark_scheme") is not False
+    )
     authoring_context = {
         **question.authoring_context,
-        "preserve_mark_scheme": True,
+        "preserve_mark_scheme": preserve_mark_scheme,
         "max_prompt_words": max(
             12,
             len(re.findall(r"\b[\w'-]+\b", prompt)) + 2,
@@ -107,7 +110,10 @@ def _enrich_question(
         "misconception_targets": [
             f"confusing {topic.title} with a superficially related concept"
         ],
-        "observable_mark_points": list(observable_mark_points),
+        # Draft credit must not override the authored credit in a renderer.
+        "observable_mark_points": list(observable_mark_points)
+        if preserve_mark_scheme
+        else [],
         **alternative_permission("equivalent-assessed-route"),
         "common_errors": ["repeating an undeveloped point for double credit"],
         "level_policy_id": (
