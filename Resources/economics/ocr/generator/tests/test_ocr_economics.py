@@ -175,11 +175,7 @@ def test_mcq_choices_are_distinct_and_contextual() -> None:
             if index % 5 == 0
         ]
         assert numeric
-        assert all(
-            question.authoring_context["selected_response_contract"]["operation"]
-            == "index_percentage_increase"
-            for question in numeric
-        )
+        assert all("selected_response_contract" in q.authoring_context for q in numeric)
 
 
 def test_paper_three_assigns_varied_answer_positions_without_long_runs() -> None:

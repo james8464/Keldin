@@ -1,0 +1,178 @@
+"""Candidate-visible inputs and exact arithmetic for OCR economics choices."""
+
+from __future__ import annotations
+
+import random
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
+
+OCRCalculation = Literal[
+    "exchange_purchase_cost",
+    "unit_labour_cost_reduction",
+    "four_firm_concentration",
+    "signed_cross_price_elasticity",
+    "simple_expenditure_multiplier",
+]
+
+# Slot order is part of the seeded Paper 3 blueprint.
+CALCULATION_SLOTS: dict[int, tuple[OCRCalculation, str]] = {
+    10: ("exchange_purchase_cost", "macro-4"),
+    15: ("unit_labour_cost_reduction", "micro-5"),
+    20: ("four_firm_concentration", "micro-4"),
+    25: ("signed_cross_price_elasticity", "micro-2"),
+    30: ("simple_expenditure_multiplier", "macro-1"),
+}
+CALCULATION_PLACES: dict[OCRCalculation, int] = {
+    "exchange_purchase_cost": 2,
+    "unit_labour_cost_reduction": 2,
+    "four_firm_concentration": 1,
+    "signed_cross_price_elasticity": 2,
+    "simple_expenditure_multiplier": 1,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class CalculationCase:
+    prompt: str
+    step: str
+    choices: tuple[str, ...]
+
+
+def _read(inputs: Mapping[str, str | Decimal], *fields: str) -> tuple[Decimal, ...]:
+    if set(inputs) != set(fields):
+        raise ValueError("invalid public calculation inputs")
+    values = tuple(str(inputs[field]) for field in fields)
+    if any(
+        not re.fullmatch(r"-?[0-9]{1,6}(?:\.[0-9]{1,4})?", value) for value in values
+    ):
+        raise ValueError("invalid public calculation inputs")
+    return tuple(Decimal(value) for value in values)
+
+
+def ocr_calculation_case(
+    operation: OCRCalculation, inputs: Mapping[str, str | Decimal]
+) -> CalculationCase:
+    match operation:
+        case "exchange_purchase_cost":
+            price, rate, quantity = _read(
+                inputs, "euro_price", "euros_per_pound", "quantity"
+            )
+            if min(price, rate, quantity) <= 0 or quantity % 1:
+                raise ValueError("invalid public calculation inputs")
+            total = price * quantity
+            values = total / rate, total, total * rate, price / rate
+            prompt = (
+                f"A UK retailer orders {quantity} identical items at €{price} each. "
+                f"The exchange rate is £1 = €{rate}. There are no fees. "
+                "What is the total cost in pounds, to two decimal places?"
+            )
+            step = (
+                "Multiply the euro price by the quantity and divide by euros per pound."
+            )
+        case "unit_labour_cost_reduction":
+            wage, before, after = _read(
+                inputs, "hourly_wage", "before_output", "after_output"
+            )
+            if not (wage > 0 and 0 < before < after):
+                raise ValueError("invalid public calculation inputs")
+            old_cost, new_cost = wage / before, wage / after
+            # One division preserves exact half-penny boundaries.
+            reduction = wage * (after - before) / (before * after)
+            values = reduction, -reduction, old_cost, new_cost
+            prompt = (
+                f"A worker earns £{wage} per hour. Their output rises from "
+                f"{before} to {after} units per hour and their hourly wage is unchanged. "
+                "By how many pounds does the labour cost per unit fall? Give your answer to two decimal places."
+            )
+            step = "Subtract the new hourly wage per unit of hourly output from the old value."
+        case "four_firm_concentration":
+            a, b, c, d, total = _read(
+                inputs, "first", "second", "third", "fourth", "total"
+            )
+            leaders = a + b + c + d
+            if not (a >= b >= c >= d > 0 and total >= leaders):
+                raise ValueError("invalid public calculation inputs")
+            values = (
+                leaders * 100 / total,
+                (a + b + c) * 100 / total,
+                a * 100 / total,
+                leaders / total,
+            )
+            prompt = (
+                f"The four largest firms in a market sell {a}, {b}, {c} and {d} thousand units. "
+                f"Total market sales are {total} thousand units. "
+                "What percentage of total sales do the four largest firms account for, to one decimal place?"
+            )
+            step = "Add the sales of the four largest firms, divide by total sales and multiply by 100."
+        case "signed_cross_price_elasticity":
+            price, demand = _read(
+                inputs, "price_increase_percent", "demand_decrease_percent"
+            )
+            if min(price, demand) <= 0:
+                raise ValueError("invalid public calculation inputs")
+            ratio, inverse = -demand / price, price / demand
+            values = ratio, -ratio, -inverse, inverse
+            prompt = (
+                f"The price of good X rises by {price}%. The quantity demanded of good Y "
+                f"falls by {demand}%, other things being equal. "
+                "What is the cross-price elasticity of demand for Y with respect to X, to two decimal places?"
+            )
+            step = "Divide the negative percentage change in quantity demanded by the positive percentage change in price."
+        case "simple_expenditure_multiplier":
+            (mpc,) = _read(inputs, "marginal_propensity_to_consume")
+            if not 0 < mpc < 1:
+                raise ValueError("invalid public calculation inputs")
+            values = 1 / (1 - mpc), 1 / mpc, mpc, 1 - mpc
+            prompt = (
+                "In a closed economy with no taxes, the marginal propensity to consume "
+                f"is {mpc}. What is the simple expenditure multiplier, to one decimal place?"
+            )
+            step = "Subtract the marginal propensity to consume from one, then take the reciprocal."
+
+    quantum = Decimal(1).scaleb(-CALCULATION_PLACES[operation])
+    choices = tuple(
+        str(value.quantize(quantum, rounding=ROUND_HALF_UP)) for value in values
+    )
+    return CalculationCase(prompt, step, choices)
+
+
+def seeded_calculation_inputs(operation: OCRCalculation, seed: int) -> dict[str, str]:
+    rng = random.Random(f"ocr-quantitative-v1:{operation}:{seed}")
+    match operation:
+        case "exchange_purchase_cost":
+            price = rng.randint(35, 185)
+            rate = rng.choice(
+                [Decimal("1.2"), Decimal("1.25"), Decimal("1.5"), Decimal("1.6")]
+            )
+            return {
+                "euro_price": f"{price * rate:.2f}",
+                "euros_per_pound": str(rate),
+                "quantity": str(rng.randint(2, 5)),
+            }
+        case "unit_labour_cost_reduction":
+            wage = rng.randint(12, 24)
+            before = rng.randint(12, 32)
+            return {
+                "hourly_wage": str(wage),
+                "before_output": str(before),
+                "after_output": str(before + rng.randint(4, 10)),
+            }
+        case "four_firm_concentration":
+            leaders = sorted(rng.sample(range(21, 65), 4), reverse=True)
+            return dict(
+                zip(
+                    ("first", "second", "third", "fourth", "total"),
+                    map(str, [*leaders, sum(leaders) + rng.randint(80, 175)]),
+                    strict=True,
+                )
+            )
+        case "signed_cross_price_elasticity":
+            return {
+                "price_increase_percent": str(rng.randint(10, 20)),
+                "demand_decrease_percent": str(rng.randint(1, 5)),
+            }
+        case "simple_expenditure_multiplier":
+            return {"marginal_propensity_to_consume": f"0.{rng.randint(55, 89)}"}

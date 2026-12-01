@@ -29,7 +29,7 @@ BASELINE = {
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
     # Q35 identifies a source-backed relationship rather than two disconnected features.
-    "paper_3": "ed70aa2a64750323924cbee8a0b0ba28747734df5a693e190e3d42b4b98133e0",
+    "paper_3": "23b0f85e05c765158505cdf1032b526faddb5b905a418aa889a100c70153c816",
 }
 
 

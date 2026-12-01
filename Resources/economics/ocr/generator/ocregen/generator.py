@@ -21,6 +21,12 @@ from Backend.Core.exam_blueprints import (
     validate_rule,
 )
 from Backend.Core.mark_scheme_enrichment import enrich_paper
+from Backend.Core.subjects.ocr_economics_choices import (
+    CALCULATION_SLOTS,
+    ocr_calculation_case,
+    seeded_calculation_inputs,
+)
+from Backend.Core.subjects.selected_response import selected_response_contract
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.syllabus import Syllabus, Topic
 
@@ -378,7 +384,12 @@ def build_paper(
                 if topic_id:
                     topic = next(item for item in topics if item.id == topic_id)
                 option = _mcq(
-                    number, topic, rng, question_rules[0], positions[option_index]
+                    number,
+                    topic,
+                    rng,
+                    question_rules[0],
+                    positions[option_index],
+                    run_seed,
                 )
             else:
                 option = _written_option(
@@ -1186,6 +1197,7 @@ def _mcq(
     rng: random.Random,
     rule: QuestionRule,
     answer_position: int,
+    run_seed: int,
 ) -> GeneratedOption:
     authoring_context: dict[str, object] = {}
     if number % 5 == 0:
@@ -1240,6 +1252,19 @@ def _mcq(
             stem, correct, distractors = source[topic.id]
         choices = [correct, *distractors]
         prompt = stem
+    calculation = CALCULATION_SLOTS.get(number)
+    topic_id = topic.id
+    if calculation:
+        # Keep the existing RNG stream for all other questions and extracts.
+        operation, topic_id = calculation
+        inputs = seeded_calculation_inputs(operation, run_seed)
+        case = ocr_calculation_case(operation, inputs)
+        choices = list(case.choices)
+        correct = choices[0]
+        prompt = case.prompt
+        authoring_context["selected_response_contract"] = selected_response_contract(
+            operation, inputs=inputs
+        )
     rng.shuffle(choices)
     choices.insert(answer_position, choices.pop(choices.index(correct)))
     question = GeneratedQuestion(
@@ -1248,7 +1273,7 @@ def _mcq(
         marks=1,
         kind="multiple_choice",
         command_word="Select",
-        topic_id=topic.id,
+        topic_id=topic_id,
         prompt=prompt,
         choices=choices,
         correct_choice=answer_position,
