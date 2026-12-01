@@ -1585,11 +1585,8 @@
     {
       "path": "Backend/Core/numeric_integrity.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Author and independent reviewer read the repaired 310-line file through EOF, with scoped caller and test review. Full-suite and packaged release acceptance remain separate; no whole-project or generated-answer correctness claim.",
-      "source_sha256": "5196aa7c1531b1589c838f7a5350651f3218982f470cb0b2d4275b81deaca9fc",
-      "review_evidence": "docs/quality/numeric-variance-currency-boundary-review.md",
-      "review_evidence_sha256": "9337ccba5e660f32659a715f379558757aab6df977972a4dea5030204cdcc32d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/ocr_scheme_content.py",

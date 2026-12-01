@@ -3785,8 +3785,8 @@
     "semantic_hash": ""
   },
   "tests/test_generation_policy_validation.py": {
-    "mtime": 1796064493.2752037,
-    "ast_hash": "dd8e6a8aab52072e06b7399f031ed72c",
+    "mtime": 1796135514.655391,
+    "ast_hash": "f4d4e012932a692b66e125db0a7b2fde",
     "semantic_hash": ""
   },
   "tests/test_mcq_prompt_options.py": {
@@ -3860,8 +3860,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796134310.5862453,
-    "ast_hash": "5a58f5913b680a31ad1da89170b34ccc",
+    "mtime": 1796135514.9543743,
+    "ast_hash": "b0b59fd046050065285eb26a44a6bfb6",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -4575,8 +4575,8 @@
     "semantic_hash": ""
   },
   "tests/test_hosted_generation_cancellation.py": {
-    "mtime": 1796064493.2759085,
-    "ast_hash": "df6770cd7ceffddb9557666b474c439c",
+    "mtime": 1796135514.6566417,
+    "ast_hash": "458722b2cc7913c8577c912afd4608d5",
     "semantic_hash": ""
   },
   "docs/quality/hosted-generation-cancellation-2026-10-29.md": {
