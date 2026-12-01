@@ -1,9 +1,10 @@
 """Bound and verify cross-question findings before targeted regeneration."""
 
 import json
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from itertools import combinations, combinations_with_replacement, product
 from typing import get_args
@@ -630,6 +631,23 @@ def _review_windows(
     return windows
 
 
+def _review_owner_aliases(items: tuple[ReviewItem, ...]) -> dict[str, str]:
+    """Keep the printed question label; never substitute its position."""
+    aliases = {}
+    seen = set()
+    for item in items:
+        label, separator, _ = item.id.partition("@")
+        if (
+            not separator
+            or re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", label) is None
+            or label in seen
+        ):
+            return {}
+        aliases[item.id] = f"Q{label}"
+        seen.add(label)
+    return aliases
+
+
 def _findings(
     items: tuple[ReviewItem, ...],
     client: JSONGenerationClient,
@@ -662,27 +680,54 @@ def _findings(
             isinstance(staged_evidence, BoundedStagedReview)
             and staged_evidence.numbered_references
         )
+        review_items = items
+        original_ids: dict[str, str] = {}
+        if (
+            isinstance(staged_evidence, BoundedStagedReview)
+            and staged_evidence.compact_owner_ids
+        ):
+            aliases = _review_owner_aliases(items)
+            if aliases:
+                review_items = tuple(
+                    replace(item, id=aliases[item.id]) for item in items
+                )
+                original_ids = {alias: item_id for item_id, alias in aliases.items()}
+        review_items_by_id = {item.id: item for item in review_items}
         plan = (
-            *_within_item_windows(items, payload_bytes=budget),
-            *_cross_item_windows(items, payload_bytes=budget),
+            *_within_item_windows(review_items, payload_bytes=budget),
+            *_cross_item_windows(review_items, payload_bytes=budget),
         )
         preflight(len(plan))
         for window in plan:
             presented = {
-                source.item_id: items_by_id[source.item_id]
+                source.item_id: review_items_by_id[source.item_id]
                 for source in window.references.values()
             }
-            yield (
-                presented,
-                _review_staged(
-                    window,
-                    client,
-                    french_transport=french_transport,
-                    presented=presented,
-                    window_checkpoint=window_checkpoint,
-                    numbered_references=numbered_references,
-                ),
+            findings = _review_staged(
+                window,
+                client,
+                french_transport=french_transport,
+                presented=presented,
+                window_checkpoint=window_checkpoint,
+                numbered_references=numbered_references,
             )
+            if original_ids:
+                # Translate only after the staged reviewer has validated the
+                # cited aliases against the exact packet.
+                presented = {
+                    original_ids[alias]: items_by_id[original_ids[alias]]
+                    for alias in presented
+                }
+                findings = tuple(
+                    finding.model_copy(
+                        update={
+                            "target_id": original_ids[finding.target_id],
+                            "peer_id": original_ids[finding.peer_id],
+                        }
+                    )
+                    for finding in findings
+                )
+            yield presented, findings
 
     def scan():
         if staged_evidence:

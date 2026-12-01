@@ -477,13 +477,18 @@ def test_apple_staged_review_rejects_invalid_numbered_evidence(invalid_reference
 
 
 @pytest.mark.parametrize("reply", ["malformed", "out_of_packet"])
-def test_compact_uk_packet_retries_shape_but_not_invalid_evidence(tmp_path, reply):
+@pytest.mark.parametrize("compact_owners", [False, True])
+def test_compact_uk_packet_retries_shape_but_not_invalid_evidence(
+    tmp_path, reply, compact_owners
+):
     from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
     from Backend.Core.paper_review_contract import BoundedStagedReview
     from tests.test_assessment_checkpoints import identity
 
     controller = _controller()
-    item = controller.ReviewItem("1", "Name a sorting method.", "Merge sort.")
+    item = controller.ReviewItem(
+        "01@sections.0.options.0.questions.0", "Name a sorting method.", "Merge sort."
+    )
 
     class Reviewer:
         def __init__(self):
@@ -514,7 +519,9 @@ def test_compact_uk_packet_retries_shape_but_not_invalid_evidence(tmp_path, repl
             (item,),
             reviewer,
             repair=lambda *_: pytest.fail("No valid finding was supplied"),
-            staged_evidence=BoundedStagedReview(8_000, numbered_references=True),
+            staged_evidence=BoundedStagedReview(
+                8_000, numbered_references=True, compact_owner_ids=compact_owners
+            ),
             window_checkpoint=store,
         )
 
@@ -533,15 +540,17 @@ def test_compact_uk_packet_retries_shape_but_not_invalid_evidence(tmp_path, repl
         assert len(reviewer.requests) == 2
 
 
-def test_prompt_only_compact_review_applies_nonempty_numbered_finding():
+@pytest.mark.parametrize("compact_owners", [False, True])
+def test_prompt_only_compact_review_applies_nonempty_numbered_finding(compact_owners):
     from Backend.Core.paper_review_contract import BoundedStagedReview
 
     controller = _controller()
+    owner = "01@sections.0.options.0.questions.0"
     original = controller.ReviewItem(
-        "1", "Name the method.", "Merge sort.", context=("The method is merge sort.",)
+        owner, "Name the method.", "Merge sort.", context=("The method is merge sort.",)
     )
     repaired = controller.ReviewItem(
-        "1", original.prompt, original.mark_scheme, context=("The list is unsorted.",)
+        owner, original.prompt, original.mark_scheme, context=("The list is unsorted.",)
     )
     prompts = []
 
@@ -551,6 +560,8 @@ def test_prompt_only_compact_review_applies_nonempty_numbered_finding():
             instructions, payload = prompt.rsplit("\n", 1)
             assert "kind, target_ref, peer_ref and reason" in instructions
             rows = json.loads(payload)["references"]
+            marks = json.loads(payload)["marks"]
+            assert list(marks) == (["Q01"] if compact_owners else [owner])
             refs = {field: int(next(iter(owners))) for field, _, owners in rows}
             return {
                 "findings": [
@@ -567,6 +578,7 @@ def test_prompt_only_compact_review_applies_nonempty_numbered_finding():
 
     def repair(item, findings):
         assert item == original
+        assert findings[0].target_id == findings[0].peer_id == owner
         assert findings[0].target_quote == original.context[0]
         assert findings[0].peer_quote == original.mark_scheme
         return repaired
@@ -575,11 +587,111 @@ def test_prompt_only_compact_review_applies_nonempty_numbered_finding():
         (original,),
         PromptOnlyReviewer(),
         repair=repair,
-        staged_evidence=BoundedStagedReview(8_000, numbered_references=True),
+        staged_evidence=BoundedStagedReview(
+            8_000, numbered_references=True, compact_owner_ids=compact_owners
+        ),
     )
     assert report.items == (repaired,)
-    assert report.repaired_ids == ("1",)
+    assert report.repaired_ids == (owner,)
     assert len(prompts) == 2
+
+
+def test_staged_owner_aliases_restore_both_cross_question_ids():
+    from dataclasses import replace
+
+    from Backend.Core.paper_review_contract import BoundedStagedReview
+
+    controller = _controller()
+    items = tuple(
+        replace(
+            item, id=f"{('12', '15.2')[index]}@sections.0.options.0.questions.{index}"
+        )
+        for index, item in enumerate(_items(controller))
+    )
+    items = (
+        items[0],
+        replace(items[1], prompt="Question 12 uses merge sort. What is 2 + 2?"),
+    )
+
+    class Reviewer:
+        def generate_request(self, request):
+            payload = json.loads(request.prompt.rsplit("\n", 1)[1])
+            assert set(payload["marks"]) <= {"Q12", "Q15.2"}
+            stage = request.schema["properties"]["findings"]["items"]["properties"][
+                "kind"
+            ]
+            if "answer_leakage" not in stage["enum"]:
+                return {"findings": []}
+            refs = {
+                (owner, field): int(ref)
+                for field, _, owners in payload["references"]
+                for ref, owner in owners.items()
+            }
+            if not {("Q15.2", "prompt"), ("Q12", "mark_scheme")} <= refs.keys():
+                return {"findings": []}
+            return {
+                "findings": [
+                    {
+                        "kind": "answer_leakage",
+                        "target_ref": refs["Q15.2", "prompt"],
+                        "peer_ref": refs["Q12", "mark_scheme"],
+                        "reason": "The second prompt reveals the first answer.",
+                    }
+                ]
+            }
+
+    findings = controller._findings(
+        items,
+        Reviewer(),
+        french_transport=False,
+        reference_evidence=False,
+        staged_evidence=BoundedStagedReview(
+            8_000, numbered_references=True, compact_owner_ids=True
+        ),
+        window_checkpoint=None,
+        check_finding=None,
+    )
+    (finding,) = findings
+    assert (finding.target_id, finding.peer_id) == (items[1].id, items[0].id)
+    assert (finding.target_quote, finding.peer_quote) == (
+        items[1].prompt,
+        items[0].mark_scheme,
+    )
+
+
+@pytest.mark.parametrize(
+    "second_id", ["01@sections.1.options.1.questions.0", "question-two"]
+)
+def test_staged_owner_aliases_do_not_hide_ambiguous_printed_numbers(second_id):
+    controller = _controller()
+    items = tuple(
+        controller.ReviewItem(owner, "Name an algorithm.", "Merge sort.")
+        for owner in ("01@sections.0.options.0.questions.0", second_id)
+    )
+    assert controller._review_owner_aliases(items) == {}
+
+
+def test_accounting_paper_two_enables_printed_question_aliases():
+    from pathlib import Path
+
+    from aqaaccountgen.cli import _LIVE_ADAPTER
+
+    from Backend.Core.assessment_package import whole_paper_review_items
+
+    controller = _controller()
+    adapter = _LIVE_ADAPTER
+    rule = adapter.load_rule("2")
+    policy = adapter.staged_paper_review(rule)
+    assert policy.numbered_references and policy.compact_owner_ids
+    assert not adapter.staged_paper_review(adapter.load_rule("1"))
+    syllabus = adapter.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = adapter.build(rule, syllabus, 123)
+    items = whole_paper_review_items(paper, subject="accounting_aqa", paper_number="2")
+    aliases = controller._review_owner_aliases(items)
+    assert len(aliases) == len(items) == 24
+    assert "Q15.2" in set(aliases.values())
 
 
 def test_staged_review_refuses_a_cross_question_finding_during_own_item_review():
