@@ -50,7 +50,7 @@ def _short_answer_content(
     index: int,
     point: str,
     evidence: str,
-) -> tuple[str, list[str]]:
+) -> tuple[str, list[str], bool]:
     if rule.marks == 1:
         aspect = SHORT_ANSWER_ASPECTS[(index - 1) % len(SHORT_ANSWER_ASPECTS)]
         if aspect == "limitation" and "fetch-decode-execute" in point.casefold():
@@ -64,6 +64,7 @@ def _short_answer_content(
                     "such as the time taken by the control unit to decode the instruction.",
                     "Do not accept merely naming a stage without identifying the delay.",
                 ],
+                True,
             )
         prompt = (
             f"State one {aspect} associated with {point} when it is used in {evidence}."
@@ -74,10 +75,14 @@ def _short_answer_content(
             "that should be "
             f"considered when developing {evidence}, with particular reference to {_technical_focus(point)}."
         )
-    return prompt, [
-        f"One mark for each accurate, distinct point about {point}.",
-        f"Accept a technically equivalent answer applied to {evidence}.",
-    ]
+    return (
+        prompt,
+        [
+            f"One mark for each accurate, distinct point about {point}.",
+            f"Accept a technically equivalent answer applied to {evidence}.",
+        ],
+        False,
+    )
 
 
 def _distinct_short_answer_points(tasks: list[_ShortAnswerTask]) -> None:
@@ -112,8 +117,13 @@ def _distinct_short_answer_points(tasks: list[_ShortAnswerTask]) -> None:
                     )
                 point = unused[0]
                 reserved.add(point)
-                question.prompt, question.mark_scheme = _short_answer_content(
+                prompt, scheme, verified = _short_answer_content(
                     rule, index, point, evidence
+                )
+                question.prompt = prompt
+                question.mark_scheme = scheme
+                question.authoring_context.update(
+                    preserve_prompt=verified, preserve_mark_scheme=verified
                 )
             seen.add(point)
 
@@ -388,13 +398,6 @@ def _question(
         if rule.kind == "extended_response"
         else 55
     )
-    if rule.command_word.casefold() == "state" and rule.marks <= 2:
-        authoring_context.update(
-            {
-                "preserve_prompt": True,
-                "preserve_mark_scheme": True,
-            }
-        )
     if "fetch-decode-execute" in point.casefold():
         authoring_context.update(
             {
@@ -403,7 +406,11 @@ def _question(
             }
         )
     if rule.kind == "short_answer":
-        prompt, scheme = _short_answer_content(rule, index, point, evidence)
+        # A short mark budget does not make an indicative draft a verified key.
+        prompt, scheme, verified = _short_answer_content(rule, index, point, evidence)
+        authoring_context.update(
+            preserve_prompt=verified, preserve_mark_scheme=verified
+        )
     elif rule.kind == "analysis":
         prompt = _analysis_prompt(point, evidence, index)
         scheme = [

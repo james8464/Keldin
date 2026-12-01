@@ -18,7 +18,11 @@ from ocrcsgen.render_pdf import (
 from ocrcsgen.syllabus import load_syllabus
 from pypdf import PdfReader
 
-from Backend.Core.exam_blueprints import validate_generated_paper, validate_rule
+from Backend.Core.exam_blueprints import (
+    MarkSchemePoint,
+    validate_generated_paper,
+    validate_rule,
+)
 from Backend.Core.pdf_text import extract_pdf_text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -460,22 +464,54 @@ def test_processor_design_item_has_architecture_specific_mark_scheme() -> None:
     assert "case 9320" not in scheme
 
 
-def test_low_mark_state_items_keep_verified_wording_and_key() -> None:
-    paper = build_paper(RULES["paper_2"], SYLLABUS, 26080118)
-    state_items = [
+@pytest.mark.parametrize("paper_id", ["paper_1", "paper_2"])
+def test_generic_short_answers_are_drafts_for_live_authoring(paper_id: str) -> None:
+    paper = build_paper(RULES[paper_id], SYLLABUS, 137)
+    draft_items = [
         question
         for section in paper.sections
         for option in section.options
         for question in option.questions
-        if question.command_word.casefold() == "state" and question.marks <= 2
+        if question.mark_scheme[0].startswith(
+            "One mark for each accurate, distinct point"
+        )
     ]
 
-    assert state_items
+    assert draft_items
     assert all(
-        question.authoring_context.get("preserve_prompt") is True
-        and question.authoring_context.get("preserve_mark_scheme") is True
-        for question in state_items
+        not question.authoring_context.get("preserve_prompt")
+        and not question.authoring_context.get("preserve_mark_scheme")
+        for question in draft_items
     )
+
+
+def test_ocr_live_short_answer_prints_authored_credit(tmp_path: Path) -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 137)
+    question = paper.sections[0].options[0].questions[0]
+    assert question.number == "1(a)"
+    points = [
+        "Check whether the reading exceeds the threshold before adding it.",
+        "Repeat the check until each reading has been processed.",
+    ]
+    question.structured_mark_scheme = [
+        MarkSchemePoint(
+            text=text, marks=1, assessment_objective="AO1", credit_type="point"
+        )
+        for text in points
+    ]
+    question.mark_scheme = points
+    output = tmp_path / "ocr-live-credit.pdf"
+
+    render_mark_scheme(paper, output)
+
+    with fitz.open(output) as document:
+        page = next(
+            " ".join(page.get_text().split())
+            for page in document
+            if re.search(r"(?m)^1\(a\)\s*$", page.get_text())
+        )
+    assert all(point in page for point in points)
+    assert "One mark for each accurate, distinct point about sequence" not in page
 
 
 def test_calculation_enrichment_always_contains_explicit_method_guidance() -> None:
