@@ -29,8 +29,8 @@ BASELINE = {
     # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
-    # Section B directs candidates to the figure instead of transcribing its readings.
-    "paper_3": "6dd57f999a639ae5ca04f92b95fcdee90ea9903e6079319cec21a4765113564e",
+    # Q9 tests firm demand without supplying the later ferry case's reasoning.
+    "paper_3": "0d5c0b3032453adae45f189b140d69da9d9e00aa87fc8a026065992301f19435",
 }
 
 

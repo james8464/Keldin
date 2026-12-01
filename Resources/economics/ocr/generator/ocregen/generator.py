@@ -33,6 +33,12 @@ from ocregen.investment_scenario import (
     investment_choice,
 )
 from ocregen.market_diagram import MarginalCostChange
+from ocregen.market_structure_scenario import (
+    MARKET_STRUCTURE_SCENARIO,
+    MARKET_STRUCTURE_SLOT,
+    MARKET_STRUCTURE_VERSION,
+    market_structure_choice,
+)
 from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
 from ocregen.themes_cases import (
@@ -1259,6 +1265,21 @@ def _mcq(
                 }
             )
             structured_scheme = [investment.credit()]
+        elif number == MARKET_STRUCTURE_SLOT:
+            market = market_structure_choice(run_seed)
+            stem, correct, distractors = (
+                market.prompt,
+                market.correct,
+                list(market.distractors),
+            )
+            authoring_context.update(
+                {
+                    MARKET_STRUCTURE_SCENARIO: MARKET_STRUCTURE_VERSION,
+                    "preserve_prompt": True,
+                    "preserve_mark_scheme": True,
+                }
+            )
+            structured_scheme = [market.credit()]
         elif rule.task_operation == "analyse":
             stem, correct, distractors = ANALYTICAL_FACTS[topic.id]
         else:
