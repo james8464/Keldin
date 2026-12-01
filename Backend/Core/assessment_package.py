@@ -947,9 +947,28 @@ def whole_paper_review_items(
                 context=context,
                 options=options,
                 marks=item["marks"],
+                printed_label=(
+                    _aqa_cs_printed_review_label(blueprint, item_path, raw)
+                    if subject == "computer_science"
+                    else None
+                ),
             )
         )
     return tuple(result)
+
+
+def _aqa_cs_printed_review_label(
+    blueprint: dict[str, Any], path: str, part: dict[str, Any]
+) -> str | None:
+    match = re.fullmatch(r"questions\.([0-9]+)\.parts\.[0-9]+", path)
+    if match is None:
+        return None
+    question = blueprint["questions"][int(match[1])]
+    number, part_label = question.get("number"), part.get("label")
+    if type(number) is not int or not isinstance(part_label, str):
+        return None
+    label = f"{number:02d}"
+    return f"{label}.{part_label}" if len(question["parts"]) > 1 else label
 
 
 def _aqa_cs_printed_credit(part: dict[str, Any]) -> list[str]:

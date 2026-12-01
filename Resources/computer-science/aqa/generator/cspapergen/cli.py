@@ -115,7 +115,7 @@ ADAPTER = FamilyAdapter(
     ),
     improve=_improve,
     staged_paper_review=lambda paper: (
-        BoundedStagedReview(payload_bytes=8_000)
+        BoundedStagedReview(payload_bytes=8_000, compact_owner_ids=True)
         if paper == "1"
         else paper.startswith("bank-")
     ),
