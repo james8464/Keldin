@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import random
+from itertools import groupby
 from typing import NamedTuple
 
-from Backend.Core.exam_blueprints import GeneratedPaper
+from Backend.Core.exam_blueprints import GeneratedPaper, MarkSchemePoint
 
 
 class RetrievalChoice(NamedTuple):
     prompt: str
     correct: str
     distractors: tuple[str, str, str]
+
+    def credit(self) -> MarkSchemePoint:
+        return MarkSchemePoint(
+            text=self.correct, marks=1, credit_type="answer", assessment_objective="AO1"
+        )
 
 
 # The slot keeps its original topic and one-mark retrieval objective.
@@ -217,37 +223,59 @@ def seeded_retrieval_choice(
     return competency, rng.choice(variants)
 
 
+def section_answer_positions(count: int, seed: int) -> list[int]:
+    # Separate from the content RNG so placement cannot change the extracts.
+    rng = random.Random(f"ocr-economics-answer-positions-v1:{seed}")
+    each, remainder = divmod(count, 4)
+    labels = rng.sample(range(4), 4)
+    positions = [*range(4)] * each + labels[:remainder]
+    for _ in range(64):
+        rng.shuffle(positions)
+        if all(sum(1 for _ in run) <= 3 for _, run in groupby(positions)):
+            return positions
+    # A bounded fallback keeps counts without requiring another lucky shuffle.
+    return [
+        position for _ in range(each) for position in rng.sample(range(4), 4)
+    ] + labels[:remainder]
+
+
 def validate_retrieval_choices(paper: GeneratedPaper) -> None:
     """Refuse source/key drift at export; older markerless papers stay readable."""
-    for section in paper.sections:
-        for index, option in enumerate(section.options, start=1):
-            for question in option.questions:
-                context = question.authoring_context
-                if "retrieval_competency" not in context:
-                    continue
-                expected = seeded_retrieval_choice(index, paper.seed)
-                position = question.correct_choice
-                if (
-                    expected is None
-                    or paper.paper_id != "paper_3"
-                    or section.id != "A"
-                    or question.number != str(index)
-                    or context["retrieval_competency"] != expected[0]
-                    or context.get("app_owned_choice_position") is not True
-                    or type(position) is not int
-                    or not 0 <= position < len(question.choices)
-                ):
-                    raise ValueError(
-                        f"Invalid locked OCR retrieval question {question.number}"
-                    )
-                choice = expected[1]
-                if (
-                    question.prompt != choice.prompt
-                    or sorted(question.choices)
-                    != sorted((choice.correct, *choice.distractors))
-                    or question.choices[position] != choice.correct
-                    or question.mark_scheme != [choice.correct]
-                ):
-                    raise ValueError(
-                        f"Invalid locked OCR retrieval question {question.number}"
-                    )
+    marked = [
+        (section.id, index, question)
+        for section in paper.sections
+        for index, option in enumerate(section.options, start=1)
+        for question in option.questions
+        if "retrieval_competency" in question.authoring_context
+    ]
+    if not marked:
+        return
+    if paper.paper_id != "paper_3" or [(sid, i) for sid, i, _ in marked] != [
+        ("A", index) for index in _RETRIEVAL
+    ]:
+        raise ValueError("Invalid locked OCR retrieval slots")
+    positions = section_answer_positions(30, paper.seed)
+    for _, index, question in marked:
+        expected = seeded_retrieval_choice(index, paper.seed)
+        if expected is None:
+            raise ValueError(f"Invalid locked OCR retrieval question {question.number}")
+        competency, choice = expected
+        context = question.authoring_context
+        position = positions[index - 1]
+        if (
+            question.number != str(index)
+            or context["retrieval_competency"] != competency
+            or context.get("app_owned_choice_position") is not True
+            or context.get("preserve_prompt") is not True
+            or context.get("preserve_mark_scheme") is not True
+            or question.marks != 1
+            or question.assessment_objectives != {"AO1": 1}
+            or type(question.correct_choice) is not int
+            or question.correct_choice != position
+            or question.prompt != choice.prompt
+            or sorted(question.choices) != sorted((choice.correct, *choice.distractors))
+            or question.choices[position] != choice.correct
+            or question.mark_scheme != [choice.correct]
+            or question.structured_mark_scheme != [choice.credit()]
+        ):
+            raise ValueError(f"Invalid locked OCR retrieval question {question.number}")

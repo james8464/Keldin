@@ -66,3 +66,30 @@ def test_pdf_refuses_a_detached_retrieval_key(render, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="locked OCR retrieval question 2"):
         render(paper, destination)
     assert not destination.exists()
+
+
+@pytest.mark.parametrize("case", ["credit", "reordered", "missing_marker"])
+def test_export_requires_all_seeded_retrieval_content(
+    case: str, tmp_path: Path
+) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    question = paper.sections[0].options[1].questions[0]
+    original = question.correct_choice
+    assert original is not None
+    next_position = (original + 1) % 4
+    if case == "credit":
+        question.structured_mark_scheme[0].allow.append(question.choices[next_position])
+    elif case == "reordered":
+        choices = question.choices
+        choices[original], choices[next_position] = (
+            choices[next_position],
+            choices[original],
+        )
+        question.correct_choice = next_position
+    else:
+        question.authoring_context.pop("retrieval_competency")
+
+    destination = tmp_path / "altered.pdf"
+    with pytest.raises(ValueError, match="locked OCR retrieval"):
+        render_mark_scheme(paper, destination)
+    assert not destination.exists()

@@ -6,7 +6,6 @@ import random
 import secrets
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
-from itertools import groupby
 
 from Backend.Core.exam_blueprints import (
     GeneratedOption,
@@ -28,7 +27,7 @@ from Backend.Core.subjects.ocr_economics_choices import (
 )
 from Backend.Core.subjects.selected_response import selected_response_contract
 from ocregen.market_diagram import MarginalCostChange
-from ocregen.retrieval_choices import seeded_retrieval_choice
+from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
 
 CONTEXTS = [
@@ -267,22 +266,6 @@ _OCR_ANALYTICAL_TOPICS = {
 }
 
 
-def _section_answer_positions(count: int, seed: int) -> list[int]:
-    # Separate from the content RNG so placement cannot change the extracts.
-    rng = random.Random(f"ocr-economics-answer-positions-v1:{seed}")
-    each, remainder = divmod(count, 4)
-    labels = rng.sample(range(4), 4)
-    positions = [*range(4)] * each + labels[:remainder]
-    for _ in range(64):
-        rng.shuffle(positions)
-        if all(sum(1 for _ in run) <= 3 for _, run in groupby(positions)):
-            return positions
-    # A bounded fallback keeps counts without requiring another lucky shuffle.
-    return [
-        position for _ in range(each) for position in rng.sample(range(4), 4)
-    ] + labels[:remainder]
-
-
 def build_paper(
     rule: PaperRule, syllabus: Syllabus, seed: int | None = None
 ) -> GeneratedPaper:
@@ -300,7 +283,7 @@ def build_paper(
         options: list[GeneratedOption] = []
         is_choice_section = rule.id == "paper_3" and section_rule.id == "A"
         positions = (
-            _section_answer_positions(section_rule.option_count, run_seed)
+            section_answer_positions(section_rule.option_count, run_seed)
             if is_choice_section
             else []
         )
@@ -1180,20 +1163,18 @@ def _mcq(
         authoring_context = {"app_owned_choice_position": True}
         retrieval = seeded_retrieval_choice(number, run_seed)
         if retrieval:
-            competency, (stem, correct, distractors) = retrieval
+            competency, choice = retrieval
+            stem, correct, distractors = (
+                choice.prompt,
+                choice.correct,
+                list(choice.distractors),
+            )
             authoring_context.update(
                 retrieval_competency=competency,
                 preserve_prompt=True,
                 preserve_mark_scheme=True,
             )
-            structured_scheme = [
-                MarkSchemePoint(
-                    text=correct,
-                    marks=1,
-                    credit_type="answer",
-                    assessment_objective=next(iter(rule.assessment_objectives)),
-                )
-            ]
+            structured_scheme = [choice.credit()]
         elif rule.task_operation == "analyse":
             stem, correct, distractors = ANALYTICAL_FACTS[topic.id]
         else:

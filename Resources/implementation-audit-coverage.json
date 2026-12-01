@@ -3056,6 +3056,12 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Resources/economics/ocr/generator/ocregen/retrieval_choices.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Resources/economics/ocr/generator/ocregen/syllabus.py",
       "classification": "maintained-source",
       "status": "reviewed",
@@ -3078,6 +3084,12 @@
     },
     {
       "path": "Resources/economics/ocr/generator/tests/test_ocr_economics.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Resources/economics/ocr/generator/tests/test_retrieval_coverage.py",
       "classification": "test",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
