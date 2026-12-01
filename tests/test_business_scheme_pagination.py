@@ -440,6 +440,8 @@ def test_business_policy_preserves_published_non_numeric_credit_not_seed_answers
         ("removed", "Business source/chart facts differ"),
         ("missing-layout", "requires a scheme marker"),
         ("credit", "case analysis differs from the owned case"),
+        ("structured-credit", "case analysis differs from the owned case"),
+        ("observable-credit", "case analysis differs from the owned case"),
         ("prompt", "case analysis differs from the owned case"),
     ],
 )
@@ -464,6 +466,14 @@ def test_business_case_revision_rejects_resealed_drift(paths, mutation, message)
                 del question["authoring_context"][BUSINESS_SCHEME_MARKER]
         elif mutation == "credit":
             questions[2]["mark_scheme"][0] = "Reward an unrelated claim."
+        elif mutation == "structured-credit":
+            questions[2]["structured_mark_scheme"][1]["text"] = (
+                "Credit an unrelated change to wages as the only applied fact."
+            )
+        elif mutation == "observable-credit":
+            questions[2]["authoring_context"]["observable_mark_points"][1] = (
+                "Credit an unrelated change to wages as the only applied fact."
+            )
         else:
             questions[2]["prompt"] = "Analyse an unrelated claim."
 

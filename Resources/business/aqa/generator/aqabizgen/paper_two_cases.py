@@ -88,7 +88,7 @@ CASE_ANALYSES = {
         extract=3,
         topic_id="business-9",
         decision="distribution partnership",
-        outcome="rate of revenue growth",
+        outcome="the rate of revenue growth",
         facts=(
             "Under the proposed distribution partnership, the larger rival would "
             "make room for the company's products in established sales channels. "
@@ -109,7 +109,7 @@ CASE_ANALYSES = {
         extract=2,
         topic_id="business-6",
         decision="training programme",
-        outcome="ability to meet delivery deadlines",
+        outcome="the ability to meet delivery deadlines",
         facts=(
             "The training programme would qualify more staff to carry out the final "
             "order checks. Completed orders or bookings must be approved before "
@@ -119,8 +119,8 @@ CASE_ANALYSES = {
         knowledge="Training can improve workforce flexibility by increasing the tasks staff can perform.",
         analysis=(
             "More qualified staff can clear the queue for final checks when shifts "
-            "are busy. Earlier confirmation gives staff more time to fulfil orders, improving the "
-            "ability to meet delivery deadlines."
+            "are busy. Earlier confirmation leaves more time to fulfil orders and improves "
+            "the ability to meet delivery deadlines."
         ),
         limitation=(
             "Training takes staff away from their regular work at first. Even with "

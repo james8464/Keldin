@@ -225,6 +225,16 @@ def verify_business_paper_three_scheme(
     )
 
 
+def _owned_case_content(question: GeneratedQuestion) -> dict:
+    # Dates and difficulty receipts belong to the run, not the case source.
+    return question.model_dump(
+        exclude={
+            "provenance": True,
+            "authoring_context": {BUSINESS_SCHEME_DATE, "difficulty_evidence"},
+        }
+    )
+
+
 def _verify_business_scheme(
     pdf_path: Path,
     assessment_path: Path | None,
@@ -329,13 +339,8 @@ def _verify_business_scheme(
                     if (
                         not legacy_case
                         and original.number in CASE_ANALYSES
-                        and (
-                            question.prompt != original.prompt
-                            or question.source_references != original.source_references
-                            or question.mark_scheme != original.mark_scheme
-                            or question.authoring_context.get("level_policy_id")
-                            != original.authoring_context.get("level_policy_id")
-                        )
+                        and _owned_case_content(question)
+                        != _owned_case_content(original)
                     ):
                         raise ValueError(
                             "Business case analysis differs from the owned case"
