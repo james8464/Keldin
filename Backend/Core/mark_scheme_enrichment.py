@@ -140,6 +140,20 @@ def _enrich_question(
             }
         )
     if question.authoring_context.get("item_specific_mark_scheme") is not True:
+        if "bound_concepts" in question.authoring_context:
+            bound = question.authoring_context["bound_concepts"]
+            if (
+                not isinstance(bound, list)
+                or not bound
+                or any(
+                    not isinstance(concept, str) or concept not in points
+                    for concept in bound
+                )
+            ):
+                raise ValueError(
+                    f"{question.number}: invalid source-bound marking concepts"
+                )
+            selected = list(dict.fromkeys(bound))
         scheme.extend(_objective_guidance(question, topic.title, selected, subject))
     if registered_guidance is not None:
         scheme.extend(registered_guidance)
@@ -275,12 +289,13 @@ def _objective_guidance(
             ]
         )
     if "AO3" in objectives:
-        guidance.extend(
-            [
-                f"AO3: develop a complete chain of reasoning from {points[0]} through an intermediate effect to a supported outcome.",
-                f"AO3: a second valid route may use {points[1]} and {points[2]}; reward the reasoning rather than the wording of this guidance.",
-            ]
+        guidance.append(
+            f"AO3: develop a complete chain of reasoning from {points[0]} through an intermediate effect to a supported outcome."
         )
+        if alternatives := " and ".join(points[1:3]):
+            guidance.append(
+                f"AO3: a second valid route may use {alternatives}; reward the reasoning rather than the wording of this guidance."
+            )
     if subject == "computer science":
         guidance.extend(
             [

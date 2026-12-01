@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from Backend.Core.exam_blueprints import GeneratedQuestion
 from Backend.Core.mark_scheme_enrichment import _enrich_question
 
@@ -189,6 +191,38 @@ def test_enriched_written_item_locks_guidance_and_calibrates_stem_length() -> No
     assert enriched.authoring_context["max_prompt_words"] == max(
         12, len(draft.prompt.split()) + 2
     )
+
+
+def test_single_bound_concept_does_not_invent_an_alternative_route() -> None:
+    draft = question(
+        kind="extended_response",
+        command_word="Evaluate",
+        marks=15,
+        authoring_context={"bound_concepts": ["reserves"]},
+        assessment_objectives={"AO1": 2, "AO2": 3, "AO3": 4, "AO4": 6},
+    )
+    enriched = _enrich_question(draft, topic(), "economics")
+
+    analysis_guidance = [
+        point for point in enriched.mark_scheme if point.startswith("AO3:")
+    ]
+    assert "reserves" in analysis_guidance[0]
+    assert not any("second valid route" in point for point in analysis_guidance)
+
+
+@pytest.mark.parametrize("bound", [[], "reserves", ["unrelated concept"]])
+def test_invalid_bound_concepts_do_not_fall_back_to_the_whole_topic(
+    bound: object,
+) -> None:
+    draft = question(
+        kind="extended_response",
+        command_word="Evaluate",
+        marks=15,
+        authoring_context={"bound_concepts": bound},
+    )
+
+    with pytest.raises(ValueError, match="invalid source-bound marking concepts"):
+        _enrich_question(draft, topic(), "economics")
 
 
 def test_enrichment_keeps_explicit_observable_mark_points() -> None:
