@@ -12,6 +12,7 @@ from ocregen import render_pdf as renderer
 from ocregen.configs import RULES
 from ocregen.generator import build_paper
 from ocregen.syllabus import load_syllabus
+from ocregen.themes_cases import FIGURE_READINGS_LAYOUT
 from reportlab.pdfbase import pdfmetrics
 
 from Backend.Core.ai_assessment import _tasks
@@ -28,9 +29,8 @@ BASELINE = {
     # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
-    # Section B uses the island ferry case with three different source-led decisions.
-    # Sections outside this change were compared with the pre-case generator.
-    "paper_3": "b13a5cff51b2ba03b9c166d2e90f3082857860f5f88e2fcb977e14ff71cae3a2",
+    # Section B directs candidates to the figure instead of transcribing its readings.
+    "paper_3": "6dd57f999a639ae5ca04f92b95fcdee90ea9903e6079319cec21a4765113564e",
 }
 
 
@@ -368,6 +368,9 @@ def test_entire_blueprint_matches_reference_after_normalising_format_and_timing(
                             == question["source_references"][0]
                         )
                         assert figure["title"].endswith("(index points)")
+                        assert (
+                            figure.pop("reading_table_layout") == FIGURE_READINGS_LAYOUT
+                        )
                         figure["title"] = figure["title"].replace(
                             "(index points)", "(2019 = 100)"
                         )

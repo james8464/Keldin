@@ -57,6 +57,7 @@ from Backend.Core.shared_source_scope import bound_extract_scope
 from ocregen.investment_scenario import validate_investment_scenario
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import validate_retrieval_choices
+from ocregen.themes_cases import FIGURE_READINGS_LAYOUT
 
 PAGE_WIDTH, PAGE_HEIGHT = A4
 OCR_MARK_SCHEME_FRONT_SIZE = (594.96, 842.04)
@@ -1453,7 +1454,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                 *_intro(data_section),
                 Paragraph(data.stimulus[0], STYLES["extract"]),
                 Spacer(1, 3 * mm),
-                _paper_three_figure(data, 1),
+                *_paper_three_figure_with_readings(data, 1),
             ],
             [
                 *_question_with_answer_lines(
@@ -1477,10 +1478,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                 Spacer(1, 3 * mm),
                 Paragraph(data.stimulus[1], STYLES["extract"]),
                 Spacer(1, 3 * mm),
-                _paper_three_figure(data, 2),
-                Paragraph("Figure 2.1 data (index points)", STYLES["body"]),
-                Spacer(1, 2 * mm),
-                _figure_two_data_table(data),
+                *_paper_three_figure_with_readings(data, 2),
             ],
             [
                 *_question_with_answer_lines(
@@ -1506,7 +1504,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                 Spacer(1, 3 * mm),
                 Paragraph(data.stimulus[2], STYLES["extract"]),
                 Spacer(1, 3 * mm),
-                _paper_three_figure(data, 3),
+                *_paper_three_figure_with_readings(data, 3),
                 *_question_with_answer_lines(
                     data.questions[6],
                     6,
@@ -1529,8 +1527,31 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
     return _page_sequence(pages)
 
 
-def _figure_two_data_table(option: GeneratedOption) -> Table:
-    figure = _paper_three_figure_source(option, 2)
+def _paper_three_figure_with_readings(
+    option: GeneratedOption, extract_number: int
+) -> list[Flowable]:
+    figure = _paper_three_figure_source(option, extract_number)
+    layout = figure.get("reading_table_layout")
+    if layout not in (None, FIGURE_READINGS_LAYOUT):
+        raise ValueError("Unsupported OCR Themes figure-readings layout")
+    components: list[Flowable] = [
+        _paper_three_figure(option, extract_number, figure=figure)
+    ]
+    # Older packages already print readings for Figure 2.1, but not 1.1 or 3.1.
+    if extract_number == 2 or layout == FIGURE_READINGS_LAYOUT:
+        components.extend(
+            [
+                Paragraph(
+                    f"Figure {extract_number}.1 data (index points)", STYLES["body"]
+                ),
+                Spacer(1, 2 * mm),
+                _figure_data_table(figure),
+            ]
+        )
+    return components
+
+
+def _figure_data_table(figure: dict) -> Table:
     table = Table(
         [
             ["Index", *figure["labels"]],
@@ -1572,8 +1593,11 @@ def _paper_three_figure_source(option: GeneratedOption, extract_number: int) -> 
     return question.authoring_context.get("figure", {})
 
 
-def _paper_three_figure(option: GeneratedOption, extract_number: int) -> Drawing:
-    figure = _paper_three_figure_source(option, extract_number)
+def _paper_three_figure(
+    option: GeneratedOption, extract_number: int, *, figure: dict | None = None
+) -> Drawing:
+    if figure is None:
+        figure = _paper_three_figure_source(option, extract_number)
     labels = [str(label) for label in figure.get("labels", option.chart_labels)]
     series = figure.get("series", [])
     if not labels or not series:

@@ -35,7 +35,13 @@ from ocregen.investment_scenario import (
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
-from ocregen.themes_cases import Decision, Theme, TrendEvidence, theme_for_seed
+from ocregen.themes_cases import (
+    FIGURE_READINGS_LAYOUT,
+    Decision,
+    Theme,
+    TrendEvidence,
+    theme_for_seed,
+)
 
 _THEMES_LEVEL_POLICIES = {
     "extract_1_eval": "ocr-economics-themes-15-mark",
@@ -410,17 +416,18 @@ def _written_option(
         for index, (decision, figure) in enumerate(
             zip(theme.decisions, figure_contexts, strict=True), 1
         ):
-            observations = " ".join(
-                f"The {series['label'].lower()} changed from {series['values'][0]:g} "
-                f"to {series['values'][-1]:g} index points."
-                for series in figure["series"]
+            # Keep numerical readings in the figure, rather than answering
+            # the data-reading questions in the adjoining extract.
+            measures = " and ".join(
+                series["label"].lower() for series in figure["series"]
+            )
+            evidence = (
+                f"Figure {figure['number']} shows the {measures} before the proposal."
             )
             if index == 1:
                 first, *_, last = figure["labels"]
-                observations = (
-                    f"{theme.opening_trend.observations(first, last)} {observations}"
-                )
-            extract = decision.extract(index, observations)
+                evidence = f"{evidence} {theme.opening_trend.observations(first, last)}"
+            extract = decision.extract(index, evidence)
             figure["extract_text"] = extract
             extracts.append(
                 _SourceExtract(extract, decision.policy, decision.constraint)
@@ -1146,6 +1153,7 @@ def _theme_figure(
         "labels": labels,
         "series": series,
         "units": "index points",
+        "reading_table_layout": FIGURE_READINGS_LAYOUT,
     }
 
 
