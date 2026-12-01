@@ -35,7 +35,13 @@ from ocregen.investment_scenario import (
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
-from ocregen.themes_cases import Decision, Theme, TrendEvidence, theme_for_seed
+from ocregen.themes_cases import (
+    FIGURE_READINGS_LAYOUT,
+    Decision,
+    Theme,
+    TrendEvidence,
+    theme_for_seed,
+)
 
 _THEMES_LEVEL_POLICIES = {
     "extract_1_eval": "ocr-economics-themes-15-mark",
@@ -1147,6 +1153,7 @@ def _theme_figure(
         "labels": labels,
         "series": series,
         "units": "index points",
+        "reading_table_layout": FIGURE_READINGS_LAYOUT,
     }
 
 

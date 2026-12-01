@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+FIGURE_READINGS_LAYOUT = "ocr-themes-figure-readings-v1"
+
 
 @dataclass(frozen=True)
 class Decision:

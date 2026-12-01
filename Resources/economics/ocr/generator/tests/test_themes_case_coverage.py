@@ -102,6 +102,22 @@ def test_ferry_question_pdf_keeps_the_endpoint_values_in_the_figure(
     assert "new bus connections improved access to the ferry terminal" in text
 
 
+def test_legacy_pdf_replay_keeps_its_original_figure_layout(tmp_path: Path) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    for question in paper.sections[1].options[0].questions:
+        question.authoring_context["figure"].pop("reading_table_layout", None)
+    path = tmp_path / "historical-question-paper.pdf"
+    render_question_paper(paper, path)
+    with pymupdf.open(path) as document:
+        pages = [page.get_text() for page in document]
+    assert len(pages) == 28
+    assert "Figure 1.1 data" not in "".join(pages)
+    assert "Figure 2.1 data" in pages[19]
+    assert "Figure 3.1 data" not in "".join(pages)
+    assert "37 Using Figure 3.1" in pages[23]
+    assert "[2]" in pages[23]
+
+
 def test_case_scheme_does_not_supply_an_unasked_for_exchange_rate_diagram(
     tmp_path: Path,
 ) -> None:

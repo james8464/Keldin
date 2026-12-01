@@ -12,6 +12,7 @@ from ocregen import render_pdf as renderer
 from ocregen.configs import RULES
 from ocregen.generator import build_paper
 from ocregen.syllabus import load_syllabus
+from ocregen.themes_cases import FIGURE_READINGS_LAYOUT
 from reportlab.pdfbase import pdfmetrics
 
 from Backend.Core.ai_assessment import _tasks
@@ -367,6 +368,9 @@ def test_entire_blueprint_matches_reference_after_normalising_format_and_timing(
                             == question["source_references"][0]
                         )
                         assert figure["title"].endswith("(index points)")
+                        assert (
+                            figure.pop("reading_table_layout") == FIGURE_READINGS_LAYOUT
+                        )
                         figure["title"] = figure["title"].replace(
                             "(index points)", "(2019 = 100)"
                         )

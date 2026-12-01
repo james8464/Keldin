@@ -57,6 +57,7 @@ from Backend.Core.shared_source_scope import bound_extract_scope
 from ocregen.investment_scenario import validate_investment_scenario
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import validate_retrieval_choices
+from ocregen.themes_cases import FIGURE_READINGS_LAYOUT
 
 PAGE_WIDTH, PAGE_HEIGHT = A4
 OCR_MARK_SCHEME_FRONT_SIZE = (594.96, 842.04)
@@ -1529,16 +1530,28 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
 def _paper_three_figure_with_readings(
     option: GeneratedOption, extract_number: int
 ) -> list[Flowable]:
-    return [
-        _paper_three_figure(option, extract_number),
-        Paragraph(f"Figure {extract_number}.1 data (index points)", STYLES["body"]),
-        Spacer(1, 2 * mm),
-        _figure_data_table(option, extract_number),
-    ]
-
-
-def _figure_data_table(option: GeneratedOption, extract_number: int) -> Table:
     figure = _paper_three_figure_source(option, extract_number)
+    layout = figure.get("reading_table_layout")
+    if layout not in (None, FIGURE_READINGS_LAYOUT):
+        raise ValueError("Unsupported OCR Themes figure-readings layout")
+    components: list[Flowable] = [
+        _paper_three_figure(option, extract_number, figure=figure)
+    ]
+    # Older packages already print readings for Figure 2.1, but not 1.1 or 3.1.
+    if extract_number == 2 or layout == FIGURE_READINGS_LAYOUT:
+        components.extend(
+            [
+                Paragraph(
+                    f"Figure {extract_number}.1 data (index points)", STYLES["body"]
+                ),
+                Spacer(1, 2 * mm),
+                _figure_data_table(figure),
+            ]
+        )
+    return components
+
+
+def _figure_data_table(figure: dict) -> Table:
     table = Table(
         [
             ["Index", *figure["labels"]],
@@ -1580,8 +1593,11 @@ def _paper_three_figure_source(option: GeneratedOption, extract_number: int) -> 
     return question.authoring_context.get("figure", {})
 
 
-def _paper_three_figure(option: GeneratedOption, extract_number: int) -> Drawing:
-    figure = _paper_three_figure_source(option, extract_number)
+def _paper_three_figure(
+    option: GeneratedOption, extract_number: int, *, figure: dict | None = None
+) -> Drawing:
+    if figure is None:
+        figure = _paper_three_figure_source(option, extract_number)
     labels = [str(label) for label in figure.get("labels", option.chart_labels)]
     series = figure.get("series", [])
     if not labels or not series:
