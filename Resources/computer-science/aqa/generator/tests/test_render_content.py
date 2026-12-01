@@ -15,6 +15,7 @@ from cspapergen.syllabus import load_syllabus
 
 from Backend.Core.generation_date import GENERATION_DATE_ENV
 from Backend.Core.pdf_text import extract_pdf_text
+from Backend.Core.pdf_validation import extract_pdf_evidence
 
 
 def test_question_paper_contains_aqa_style_cover_and_rail(tmp_path):
@@ -39,6 +40,16 @@ def test_mark_scheme_contains_aqa_style_table_headings(tmp_path):
     assert "Marking guidance" in data
     assert "Total" in data
     assert "marks" in data
+
+
+def test_paper1_cover_rules_meet_the_print_minimum(tmp_path):
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    output = tmp_path / "paper1.pdf"
+    render_question_paper(paper, output)
+
+    width = extract_pdf_evidence(output)["pages"][0]["minimum_rule_width"]
+    assert width is not None
+    assert width >= 0.35
 
 
 def test_paper1_prints_the_rehash_rule_and_credits_its_full_table_case(tmp_path):
