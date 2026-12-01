@@ -3413,6 +3413,12 @@
       "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
     },
     {
+      "path": "docs/project-analysis/ui-audit-french-archive/french-nsi-workspace.png",
+      "classification": "design-asset",
+      "status": "excluded",
+      "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
+    },
+    {
       "path": "docs/qualification/2026-08-cambridge-engineering-foundation.md",
       "classification": "documentation",
       "status": "excluded",
@@ -5835,18 +5841,6 @@
       "source_sha256": "277705fd066f1993b212e95456d38e63d9a07cc4ef500fc1a17b08c239dfec5c",
       "review_evidence": "docs/quality/hosted-and-french-full-file-review-2026-10-30.md",
       "review_evidence_sha256": "b7a3ff04f6a4a638cef56a16de250d8632a243968adb58aecc5b36d92fdd2755"
-    },
-    {
-      "path": "macOS/Keldin/Assets.xcassets/TutorialFrenchNSI.imageset/Contents.json",
-      "classification": "configuration-or-runtime-data",
-      "status": "pending",
-      "reason": "No file-level semantic implementation review recorded in this ledger."
-    },
-    {
-      "path": "macOS/Keldin/Assets.xcassets/TutorialFrenchNSI.imageset/TutorialFrenchNSI.png",
-      "classification": "design-asset",
-      "status": "excluded",
-      "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
     },
     {
       "path": "macOS/Keldin/Assets.xcassets/TutorialModelSettings.imageset/Contents.json",

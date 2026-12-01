@@ -890,7 +890,10 @@ final class KeldinTests: XCTestCase {
     func testTutorialScreenshotsAreBundled() {
         XCTAssertNotNil(NSImage(named: NSImage.Name("TutorialWorkspace")))
         XCTAssertNotNil(NSImage(named: NSImage.Name("TutorialModelSettings")))
-        XCTAssertNotNil(NSImage(named: NSImage.Name("TutorialFrenchNSI")))
+    }
+
+    func testArchivedFrenchTutorialIsNotBundled() {
+        XCTAssertNil(NSImage(named: NSImage.Name("TutorialFrenchNSI")))
     }
 
     func testModelGuidanceUsesSelectedLanguageAndStatesReviewLimits() throws {

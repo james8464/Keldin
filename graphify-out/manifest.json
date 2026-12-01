@@ -1260,8 +1260,8 @@
     "semantic_hash": ""
   },
   "macOS/Tests/AppTests.swift": {
-    "mtime": 1796054556.4574509,
-    "ast_hash": "78074c5af1ef01ed24e3714b4cf012b2",
+    "mtime": 1796112347.362877,
+    "ast_hash": "97d83e7fd4fd5d7617886392a6b6b474",
     "semantic_hash": ""
   },
   "macOS/Tests/CoordinatorTests.swift": {
@@ -1535,7 +1535,7 @@
     "semantic_hash": ""
   },
   "tests/test_live_generation_matrix.py": {
-    "mtime": 1796109798.501108,
+    "mtime": 1796110327.5770104,
     "ast_hash": "89c1b4b4d05ba19dca7d7894b65ea542",
     "semantic_hash": ""
   },
@@ -1770,7 +1770,7 @@
     "semantic_hash": ""
   },
   "tools/live_generation_matrix.py": {
-    "mtime": 1796109798.5011082,
+    "mtime": 1796110327.577337,
     "ast_hash": "ce03dbb56ccab861a165678d2584ffe1",
     "semantic_hash": ""
   },
@@ -1845,8 +1845,8 @@
     "semantic_hash": ""
   },
   "tools/build_occitanie_submission.py": {
-    "mtime": 1796054556.5212731,
-    "ast_hash": "314c0075c97b5c2a5c5f77791b810714",
+    "mtime": 1796112431.5960703,
+    "ast_hash": "af9c13205c90e413760a8a20a2c2de5f",
     "semantic_hash": ""
   },
   "tools/french_nsi_benchmark.py": {
@@ -3324,11 +3324,6 @@
     "ast_hash": "9deb2ada1cc834bbebf8bbad9c8978a1",
     "semantic_hash": ""
   },
-  "macOS/Keldin/Assets.xcassets/TutorialFrenchNSI.imageset/Contents.json": {
-    "mtime": 1796054556.4385977,
-    "ast_hash": "e8270678d3e64e880eb3af1ac31ee069",
-    "semantic_hash": ""
-  },
   "macOS/Keldin/Assets.xcassets/TutorialModelSettings.imageset/Contents.json": {
     "mtime": 1796054556.4416778,
     "ast_hash": "df6d22d25373f0137b1083444705c04a",
@@ -3582,11 +3577,6 @@
   "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-512x512@2x.png": {
     "mtime": 1796054556.437361,
     "ast_hash": "69266787c898303d07f8a927f514b47e",
-    "semantic_hash": ""
-  },
-  "macOS/Keldin/Assets.xcassets/TutorialFrenchNSI.imageset/TutorialFrenchNSI.png": {
-    "mtime": 1796054556.4415133,
-    "ast_hash": "d950e10843fb3016ca764bc6834c8635",
     "semantic_hash": ""
   },
   "macOS/Keldin/Assets.xcassets/TutorialModelSettings.imageset/TutorialModelSettings.png": {
@@ -3870,8 +3860,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796109421.5356884,
-    "ast_hash": "4454560304ecd39956a79198f812e35a",
+    "mtime": 1796112431.7787778,
+    "ast_hash": "6c28e573fbbd6d92ae740c49c87cb55b",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -4435,7 +4425,7 @@
     "semantic_hash": ""
   },
   "tests/test_mlx_matrix_identity.py": {
-    "mtime": 1796109701.4322417,
+    "mtime": 1796110327.577151,
     "ast_hash": "6e295eaeab60ae453f8763dc5b42e438",
     "semantic_hash": ""
   },
@@ -6652,6 +6642,11 @@
   "Resources/economics/ocr/generator/tests/test_market_structure_scenario.py": {
     "mtime": 1796105195.290994,
     "ast_hash": "9bc8be9b00578a00317762767e6cf1b4",
+    "semantic_hash": ""
+  },
+  "docs/project-analysis/ui-audit-french-archive/french-nsi-workspace.png": {
+    "mtime": 1796112384.2054932,
+    "ast_hash": "d950e10843fb3016ca764bc6834c8635",
     "semantic_hash": ""
   }
 }
