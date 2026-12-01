@@ -1919,6 +1919,12 @@
       "review_evidence_sha256": "0d0fe0dd3e01b2739fa5321d40675e60e8cb275c1d56cefe60d462838789e6f1"
     },
     {
+      "path": "Backend/Core/subjects/ocr_economics_choices.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Backend/Core/subjects/physics.py",
       "classification": "maintained-source",
       "status": "reviewed",
@@ -3050,6 +3056,12 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Resources/economics/ocr/generator/ocregen/retrieval_choices.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Resources/economics/ocr/generator/ocregen/syllabus.py",
       "classification": "maintained-source",
       "status": "reviewed",
@@ -3065,7 +3077,19 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Resources/economics/ocr/generator/tests/test_calculation_variety.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Resources/economics/ocr/generator/tests/test_ocr_economics.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Resources/economics/ocr/generator/tests/test_retrieval_coverage.py",
       "classification": "test",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."

@@ -29,7 +29,7 @@ BASELINE = {
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
     # Q35 identifies a source-backed relationship rather than two disconnected features.
-    "paper_3": "e2038c1aeb9815d46b89a0b5a2a5f8e35d630bb3ba97de1a5cf0c30258766fef",
+    "paper_3": "23c526204b597eb1fd441da201200a6454b7915437b5fc56310ddfe6a8706f65",
 }
 
 
@@ -177,7 +177,15 @@ def test_existing_source_levels_are_the_only_printed_bands(paper_and_pdfs):
             )
         )
         for point in source:
-            assert point in printed, (question.number, point)
+            position = question.correct_choice
+            expected = (
+                f"Option {'ABCD'[position]}: {point}"
+                if question.authoring_context.get("app_owned_choice_position") is True
+                and position is not None
+                and point == question.choices[position]
+                else point
+            )
+            assert expected in printed, (question.number, point)
         expected_levels = [point for point in source if point.startswith("Level ")]
         actual_levels = [point for point in printed if point.startswith("Level ")]
         assert actual_levels == expected_levels, question.number

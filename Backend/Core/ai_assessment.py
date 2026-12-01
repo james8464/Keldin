@@ -43,6 +43,7 @@ from Backend.Core.exam_blueprints import (
     authoring_mark_scheme_locked,
     is_level_budget,
     level_allocation_text,
+    validate_choice_credit_projection,
     validate_generated_paper,
 )
 from Backend.Core.generation_diagnostics import GenerationEvidenceError
@@ -655,6 +656,19 @@ def _validate_checkpoint_item(
     original = task.question
     if candidate.kind == "multiple_choice":
         _require_unique_mcq_choices(candidate.choices, candidate.number)
+    if original.authoring_context.get("app_owned_choice_position") is True:
+        if (
+            type(candidate.correct_choice) is not int
+            or candidate.correct_choice != original.correct_choice
+        ):
+            raise ValueError(f"checkpoint item {task.id} changed its choice position")
+        _require_position_neutral_choice(
+            original.number,
+            candidate.prompt,
+            candidate.choices,
+            candidate.structured_mark_scheme,
+        )
+        validate_choice_credit_projection(candidate)
     if (
         original.authoring_context.get("preserve_prompt")
         and candidate.prompt != original.prompt
@@ -696,7 +710,12 @@ def _validate_checkpoint_item(
     selected_response = isinstance(
         original.authoring_context.get("selected_response_contract"), dict
     )
-    if selected_response and (
+    fixed_choice = (
+        original.kind == "multiple_choice"
+        and original.authoring_context.get("preserve_prompt") is True
+        and original.authoring_context.get("preserve_mark_scheme") is True
+    )
+    if (selected_response or fixed_choice) and (
         candidate.choices != original.choices
         or candidate.correct_choice != original.correct_choice
     ):
@@ -1225,6 +1244,56 @@ def _strip_ordered_mcq_labels(choices: list[str]) -> list[str]:
     return unlabelled
 
 
+_CHOICE_REFERENCE_WRAPPERS = str.maketrans("", "", "*_`\"'“”‘’")
+_CHOICE_LETTER = r"[\[(]*(?:[A-D]\b|[a-d]\b(?=\s*(?:$|[.)\]:;!?]|(?i:is|are)\b)))"
+_CHOICE_CORRECTNESS = (
+    r"(?i:(?:is|are)\s+(?:the\s+)?(?:both\s+)?(?:correct|incorrect|wrong|right))\b"
+)
+_MCQ_POSITION_REFERENCE = re.compile(
+    r"^\s*\(?[A-Da-d]\)?[.)]?\s*$"
+    r"|^\s*[A-Da-d]\s*[.):–—-]\s+"
+    r"|\b(?i:(?:options?|choices?|answers?|statements?|responses?)"
+    r"(?:\s*[:=]\s*|\s+is\s+|\s+))"
+    + _CHOICE_LETTER
+    + r"|\b(?i:(?:credit|accept|reject|pick|choose|select)\s+)"
+    + _CHOICE_LETTER
+    + r"|\b[A-Da-d]\s+"
+    + _CHOICE_CORRECTNESS
+    + r"|^\s*(?i:(?:(?:both|either|neither|only)\s+)?)"
+    r"(?:[A-Da-d]\s*(?:[&/,]|(?i:and|or))\s*)+[A-Da-d]"
+    r"(?:[.)!]?\s*$|\s+)" + r"(?=" + _CHOICE_CORRECTNESS + r"|$)"
+    r"|(?i:\b(?:all|none|both|either|neither)\s+(?:of\s+)?(?:the\s+)?(?:above|below)\b)"
+    r"|(?i:\b(?:first|second|third|fourth|last|preceding|previous|next|following)"
+    r"\s+(?:option|choice|answer|response)\b)"
+)
+
+
+def _require_position_neutral_choice(
+    number: str, prompt: str, choices: list[str], points: list[MarkSchemePoint]
+) -> None:
+    _require_unlabelled_mcq_choices(choices, number)
+    credit = (
+        text
+        for point in points
+        for text in (
+            point.text,
+            *point.alternatives,
+            *point.allow,
+            *point.do_not_accept,
+            *point.ignore,
+            *point.depends_on,
+        )
+    )
+    if any(
+        _MCQ_POSITION_REFERENCE.search(text.translate(_CHOICE_REFERENCE_WRAPPERS))
+        or _MCQ_OPTION_LABEL.match(text)
+        for text in (prompt, *choices, *credit)
+    ):
+        raise ValueError(
+            f"question {number} contains position-dependent choice content"
+        )
+
+
 def _candidate_question(
     task: _Task,
     raw: dict[str, Any],
@@ -1387,6 +1456,11 @@ def _candidate_question(
                     f"question {original.number} requires four unique choices and a valid answer"
                 )
             rendered_choices = [str(choice).strip() for choice in choices]
+            if original.authoring_context.get("app_owned_choice_position") is True:
+                rendered_choices = _strip_ordered_mcq_labels(rendered_choices)
+                _require_position_neutral_choice(
+                    original.number, prompt, rendered_choices, points
+                )
             if app_owned_credit:
                 rendered_choices = _strip_ordered_mcq_labels(rendered_choices)
                 _require_unlabelled_mcq_choices(rendered_choices, original.number)
@@ -1408,6 +1482,14 @@ def _candidate_question(
                 )
         _validate_mcq_prompt_options(original, prompt, rendered_choices)
         _require_unique_mcq_choices(rendered_choices, original.number)
+        if original.authoring_context.get("app_owned_choice_position") is True:
+            position = original.correct_choice
+            if type(position) is not int or position not in range(4):
+                raise ValueError(
+                    f"question {original.number} has no assigned choice position"
+                )
+            rendered_choices.insert(position, rendered_choices.pop(correct_choice))
+            correct_choice = position
     else:
         rendered_choices = []
         correct_choice = None

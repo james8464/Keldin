@@ -42,6 +42,7 @@ from Backend.Core.exam_blueprints import (
     GeneratedQuestion,
     is_level_budget,
     level_budget_summary,
+    validate_choice_credit_projection,
 )
 from Backend.Core.exam_cover import (
     CoverProfile,
@@ -54,6 +55,7 @@ from Backend.Core.reportlab_theme import OCRAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
 from Backend.Core.shared_source_scope import bound_extract_scope
 from ocregen.market_diagram import MarginalCostChange
+from ocregen.retrieval_choices import validate_retrieval_choices
 
 PAGE_WIDTH, PAGE_HEIGHT = A4
 OCR_MARK_SCHEME_FRONT_SIZE = (594.96, 842.04)
@@ -73,6 +75,7 @@ RENDERER_CONTRACT = renderer_contract(
 
 
 def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
+    validate_retrieval_choices(paper)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = _document(path, paper, "Question paper")
     story: list[Flowable] = ocr_question_cover(_cover_profile(paper), FONT, FONT_BOLD)
@@ -88,6 +91,7 @@ def render_mark_scheme(
     paper: GeneratedPaper,
     path: Path,
 ) -> None:
+    validate_retrieval_choices(paper)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = _document(path, paper, "Mark scheme")
     story: list[Flowable] = [
@@ -1823,6 +1827,18 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
     seen_labelled_guidance: set[tuple[str, str]] = set()
     answers: list[str] = []
     guidance: list[str] = []
+    if question.authoring_context.get("app_owned_choice_position") is True:
+        validate_choice_credit_projection(question)
+        position = question.correct_choice
+        if (
+            type(position) is not int
+            or len(question.choices) != 4
+            or position not in range(4)
+        ):
+            raise ValueError(f"OCR question {question.number} has no verified key")
+        answer = question.choices[position]
+        answers.append(f"Option {'ABCD'[position]}: {answer}")
+        seen.add(answer)
     allocation = level_budget_summary(question.structured_mark_scheme)
     if allocation:
         guidance.append(allocation)

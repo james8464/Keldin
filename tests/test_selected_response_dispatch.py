@@ -12,7 +12,7 @@ def test_dispatch_registry_names_every_declared_operation_once():
     assert set(solver._OPERATION_HANDLERS) == set(get_args(solver.SelectedOperation))
     assert set(solver._OPERATION_HANDLERS) == set(solver._OPERATION_FORMAT_POLICY)
     assert (
-        len({handler.__name__ for handler in solver._OPERATION_HANDLERS.values()}) == 15
+        len({handler.__name__ for handler in solver._OPERATION_HANDLERS.values()}) == 16
     )
 
 

@@ -6,13 +6,18 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from Backend.Core.subjects.accounting_selected_response import (
     ACCOUNTING_SELECTED_RESPONSE_VERSION,
     solve_accounting_selected_response,
+)
+from Backend.Core.subjects.ocr_economics_choices import (
+    CALCULATION_PLACES,
+    OCRCalculation,
+    ocr_calculation_case,
 )
 
 SELECTED_RESPONSE_VERSION = "selected-response-v1"
@@ -22,6 +27,11 @@ SelectedOperation = Literal[
     "index_percentage_increase",
     "index_percentage_decrease",
     "index_percentage_change",
+    "exchange_purchase_cost",
+    "unit_labour_cost_reduction",
+    "four_firm_concentration",
+    "signed_cross_price_elasticity",
+    "simple_expenditure_multiplier",
     "economic_shift",
     "opportunity_cost_change",
     "elastic_revenue_change",
@@ -40,6 +50,10 @@ SelectedUnit = Literal[
 ]
 
 _OPERATION_FORMAT_POLICY: dict[str, tuple[str, int]] = {
+    **{
+        operation: ("quantity", places)
+        for operation, places in CALCULATION_PLACES.items()
+    },
     "index_percentage_increase": ("index", 1),
     "index_percentage_decrease": ("index", 1),
     "index_percentage_change": ("percent", 1),
@@ -873,6 +887,27 @@ _OPERATION_HANDLERS: dict[SelectedOperation, _OperationHandler] = {
     "break_even_change": _solve_break_even_change,
     "strategic_drift": _solve_strategic_drift,
 }
+
+
+def _solve_ocr_calculation(
+    item: dict[str, Any], contract: SelectedResponseContract, choices: list[str]
+) -> _SelectedResult:
+    operation = contract.operation
+    if operation not in CALCULATION_PLACES or contract.rows:
+        raise ValueError("invalid public calculation inputs")
+    case = ocr_calculation_case(cast(OCRCalculation, operation), contract.inputs)
+    prompt = item.get("prompt")
+    if not isinstance(prompt, str) or " ".join(prompt.split()) != case.prompt:
+        raise ValueError("selected response does not match the public calculation stem")
+    expected = Decimal(case.choices[0])
+    return _SelectedResult(
+        _numeric_choice(choices, expected, contract.decimal_places),
+        [case.step],
+        {"selected_value": float(expected)},
+    )
+
+
+_OPERATION_HANDLERS.update(dict.fromkeys(CALCULATION_PLACES, _solve_ocr_calculation))
 
 
 def _plain_decimal(value: str) -> Decimal | None:

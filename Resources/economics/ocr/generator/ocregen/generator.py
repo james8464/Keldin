@@ -20,7 +20,14 @@ from Backend.Core.exam_blueprints import (
     validate_rule,
 )
 from Backend.Core.mark_scheme_enrichment import enrich_paper
+from Backend.Core.subjects.ocr_economics_choices import (
+    CALCULATION_SLOTS,
+    ocr_calculation_case,
+    seeded_calculation_inputs,
+)
+from Backend.Core.subjects.selected_response import selected_response_contract
 from ocregen.market_diagram import MarginalCostChange
+from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
 
 CONTEXTS = [
@@ -78,76 +85,7 @@ EVIDENCE_LIMITS = [
     "the survey measured intentions rather than completed decisions",
     "a simultaneous change in input costs made causation uncertain",
 ]
-FACTS = {
-    "micro-1": (
-        "Which statement best describes opportunity cost?",
-        "The next best alternative forgone",
-        ["All money spent", "The total benefit received", "Any fixed production cost"],
-    ),
-    "micro-2": (
-        "Demand is price inelastic. What follows from a price rise?",
-        "Total spending rises",
-        ["Quantity demanded rises", "Supply must fall", "Total spending must fall"],
-    ),
-    "micro-3": (
-        "Where is average cost at its minimum?",
-        "Where marginal cost equals average cost",
-        [
-            "Where fixed cost is zero",
-            "Where revenue is zero",
-            "Where price always equals zero",
-        ],
-    ),
-    "micro-4": (
-        "What makes a market more contestable?",
-        "Low sunk costs",
-        [
-            "A protected monopoly",
-            "Permanent legal entry barriers",
-            "One seller with an exclusive patent",
-        ],
-    ),
-    "micro-5": (
-        "What may result from labour-market monopsony?",
-        "Wages below the competitive level",
-        [
-            "Perfectly elastic labour demand",
-            "No employer bargaining power",
-            "Every worker receiving the same wage",
-        ],
-    ),
-    "micro-6": (
-        "Where is output socially efficient with an external cost?",
-        "Where social marginal cost equals social marginal benefit",
-        [
-            "Where private cost is zero",
-            "At maximum output",
-            "Where third-party costs are ignored",
-        ],
-    ),
-    "macro-1": (
-        "What would directly increase aggregate demand?",
-        "Higher planned investment",
-        [
-            "Lower productivity",
-            "A fall in export demand",
-            "A rise in imports with no other change",
-        ],
-    ),
-    "macro-2": (
-        "Which measure adjusts output for population and inflation?",
-        "Real GDP per head",
-        ["Nominal GDP", "The consumer price index", "The money supply"],
-    ),
-    "macro-3": (
-        "Which is an interventionist supply-side policy?",
-        "Government-funded skills training",
-        [
-            "A rise in the policy interest rate",
-            "A general increase in indirect tax",
-            "A reduction in transfer payments only",
-        ],
-    ),
+MACRO_RETRIEVAL_FACTS = {
     "macro-4": (
         "When is depreciation more likely to improve net trade?",
         "When trade elasticities are sufficiently high",
@@ -343,18 +281,31 @@ def build_paper(
     topic_cursor = 0
     for section_rule in rule.sections:
         options: list[GeneratedOption] = []
+        is_choice_section = rule.id == "paper_3" and section_rule.id == "A"
+        positions = (
+            section_answer_positions(section_rule.option_count, run_seed)
+            if is_choice_section
+            else []
+        )
         for option_index in range(section_rule.option_count):
             question_rules = resolve_question_rules(section_rule, option_index + 1)
             topic = topics[topic_cursor % len(topics)]
             topic_cursor += 1
-            if rule.id == "paper_3" and section_rule.id == "A":
+            if is_choice_section:
                 number = option_index + 1
                 topic_id = _OCR_RETRIEVAL_TOPICS.get(
                     number
                 ) or _OCR_ANALYTICAL_TOPICS.get(number)
                 if topic_id:
                     topic = next(item for item in topics if item.id == topic_id)
-                option = _mcq(option_index + 1, topic, rng, question_rules[0])
+                option = _mcq(
+                    number,
+                    topic,
+                    rng,
+                    question_rules[0],
+                    positions[option_index],
+                    run_seed,
+                )
             else:
                 option = _written_option(
                     rule, section_rule.id, option_index, topic, question_rules, rng
@@ -1160,8 +1111,11 @@ def _mcq(
     topic: Topic,
     rng: random.Random,
     rule: QuestionRule,
+    answer_position: int,
+    run_seed: int,
 ) -> GeneratedOption:
     authoring_context: dict[str, object] = {}
+    structured_scheme: list[MarkSchemePoint] = []
     if number % 5 == 0:
         base = rng.randint(60, 180)
         rate = rng.choice([5, 8, 10, 12, 15])
@@ -1206,26 +1160,63 @@ def _mcq(
             },
         }
     else:
-        if rule.task_operation == "analyse":
+        authoring_context = {"app_owned_choice_position": True}
+        retrieval = seeded_retrieval_choice(number, run_seed)
+        if retrieval:
+            competency, choice = retrieval
+            stem, correct, distractors = (
+                choice.prompt,
+                choice.correct,
+                list(choice.distractors),
+            )
+            authoring_context.update(
+                retrieval_competency=competency,
+                preserve_prompt=True,
+                preserve_mark_scheme=True,
+            )
+            structured_scheme = [choice.credit()]
+        elif rule.task_operation == "analyse":
             stem, correct, distractors = ANALYTICAL_FACTS[topic.id]
         else:
-            source = ALTERNATE_FACTS if number in _OCR_ALTERNATE_NUMBERS else FACTS
+            source = (
+                ALTERNATE_FACTS
+                if number in _OCR_ALTERNATE_NUMBERS
+                else MACRO_RETRIEVAL_FACTS
+            )
             stem, correct, distractors = source[topic.id]
         choices = [correct, *distractors]
         prompt = stem
+    calculation = CALCULATION_SLOTS.get(number)
+    topic_id = topic.id
+    if calculation:
+        # Keep the existing RNG stream for all other questions and extracts.
+        operation, topic_id = calculation
+        inputs = seeded_calculation_inputs(operation, run_seed)
+        case = ocr_calculation_case(operation, inputs)
+        choices = list(case.choices)
+        correct = choices[0]
+        prompt = case.prompt
+        authoring_context["selected_response_contract"] = selected_response_contract(
+            operation, inputs=inputs
+        )
     rng.shuffle(choices)
-    answer = choices.index(correct)
+    choices.insert(answer_position, choices.pop(choices.index(correct)))
     question = GeneratedQuestion(
         rule_id="mcq",
         number=str(number),
         marks=1,
         kind="multiple_choice",
         command_word="Select",
-        topic_id=topic.id,
+        topic_id=topic_id,
         prompt=prompt,
         choices=choices,
-        correct_choice=answer,
-        mark_scheme=[f"Option {'ABCD'[answer]}: {correct}."],
+        structured_mark_scheme=structured_scheme,
+        correct_choice=answer_position,
+        mark_scheme=[
+            correct
+            if authoring_context.get("app_owned_choice_position") is True
+            else f"Option {'ABCD'[answer_position]}: {correct}."
+        ],
         authoring_context=authoring_context,
         assessment_objectives=dict(rule.assessment_objectives),
         intended_demand=rule.intended_demand or "low",

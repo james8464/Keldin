@@ -349,6 +349,184 @@ def test_multiple_choice_answer_shorthand_is_normalised_to_the_full_choice() -> 
     )
 
 
+def _position_owned_choice():
+    question = GeneratedQuestion(
+        rule_id="mcq",
+        number="1",
+        marks=1,
+        kind="multiple_choice",
+        command_word="Select",
+        topic_id="opportunity_cost",
+        prompt="Select the opportunity cost of opening an extra clinic.",
+        choices=[
+            "Paid wages",
+            "Additional clinics",
+            "Forgone school meals",
+            "Higher tax",
+        ],
+        correct_choice=2,
+        mark_scheme=["Forgone school meals"],
+        assessment_objectives={"AO1": 1},
+        authoring_context={"app_owned_choice_position": True},
+    )
+    task = _Task(
+        key=(0, 0, 0),
+        question=question,
+        option=GeneratedOption(
+            id="option", title="Opportunity cost", questions=[question]
+        ),
+        topic=object(),
+    )
+    raw = {
+        "prompt": (
+            "The council spends its last grant on health care instead of school meals. "
+            "Select the benefit it gives up."
+        ),
+        "choices": [
+            "Forgone school meals",
+            "Paid wages",
+            "Additional clinics",
+            "Higher tax",
+        ],
+        "correct_choice": 0,
+        "mark_scheme": [
+            {
+                "text": "Forgone school meals",
+                "marks": 1,
+                "assessment_objective": "AO1",
+                "credit_type": "answer",
+            },
+            {
+                "text": "Reward the best alternative forgone.",
+                "marks": 0,
+                "credit_type": "guidance",
+            },
+        ],
+    }
+    return task, raw
+
+
+def _positioned_candidate(task, raw):
+    return _candidate_question(
+        task,
+        raw,
+        client=type("Client", (), {"provider": "test", "model": "test"})(),
+        policy=GenerationPolicy(),
+    )
+
+
+def test_model_choice_moves_to_blueprint_position_without_changing_credit() -> None:
+    task, raw = _position_owned_choice()
+
+    candidate = _positioned_candidate(task, raw)
+
+    assert candidate.correct_choice == 2
+    assert candidate.choices == [
+        "Paid wages",
+        "Additional clinics",
+        "Forgone school meals",
+        "Higher tax",
+    ]
+    assert candidate.mark_scheme == [
+        "Forgone school meals",
+        "Reward the best alternative forgone.",
+    ]
+    _validate_checkpoint_item(task, candidate)
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        "choice",
+        "scheme",
+        "prompt",
+        "alternative",
+        "allow",
+        "ignore",
+        "refusal",
+        "depends_on",
+    ],
+)
+def test_app_owned_position_refuses_position_dependent_content(part: str) -> None:
+    task, raw = _position_owned_choice()
+    if part == "choice":
+        raw["choices"][3] = "None of the above"
+    elif part == "scheme":
+        raw["mark_scheme"][1]["text"] = "Option A is the correct answer."
+    elif part == "prompt":
+        raw["prompt"] = "Select whether option A identifies the opportunity cost."
+    else:
+        field = {"alternative": "alternatives", "refusal": "do_not_accept"}.get(
+            part, part
+        )
+        raw["mark_scheme"][0][field] = ["Option A identifies the opportunity cost."]
+    with pytest.raises(ValueError, match="position-dependent"):
+        _positioned_candidate(task, raw)
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("choice", "Both A & B"),
+        ("choice", "The preceding answer and higher tax"),
+        ("choice", "D — Higher tax"),
+        ("choice", "Both A and B are correct"),
+        ("choice", "**A.** Higher tax"),
+        ("scheme", "The correct answer is A."),
+        ("scheme", "Correct answer: A."),
+        ("scheme", "The correct answer is “A”."),
+        ("scheme", "Option a is the correct choice."),
+        ("scheme", "A is correct because it states the forgone benefit."),
+        ("scheme", "Do not credit B."),
+    ],
+)
+def test_app_owned_position_refuses_informal_letter_references(
+    field: str, text: str
+) -> None:
+    task, raw = _position_owned_choice()
+    if field == "choice":
+        raw["choices"][3] = text
+    else:
+        raw["mark_scheme"][1]["text"] = text
+    with pytest.raises(ValueError, match="position-dependent"):
+        _positioned_candidate(task, raw)
+
+
+def test_saved_choice_cannot_add_a_contradictory_legacy_key() -> None:
+    task, raw = _position_owned_choice()
+    candidate = _positioned_candidate(task, raw)
+    contradictory = candidate.model_copy(
+        update={"mark_scheme": [*candidate.mark_scheme, "Option A: Paid wages."]}
+    )
+
+    with pytest.raises(ValueError, match="does not match structured choice credit"):
+        _validate_checkpoint_item(task, contradictory)
+
+
+def test_app_owned_position_preserves_named_projects_and_statements() -> None:
+    task, raw = _position_owned_choice()
+    raw["prompt"] = (
+        "The council assessed projects A and B. The first statement describes its budget. "
+        "After it awards funding to the clinic, select the benefit it gives up."
+    )
+
+    candidate = _positioned_candidate(task, raw)
+
+    assert "projects A and B" in candidate.prompt
+    assert candidate.correct_choice == 2
+
+
+def test_saved_choice_cannot_bypass_the_blueprint_position() -> None:
+    task, raw = _position_owned_choice()
+    candidate = _positioned_candidate(task, raw)
+    reordered = candidate.model_copy(
+        update={"choices": raw["choices"], "correct_choice": 0}
+    )  # Correct text, but a position not assigned by the app.
+
+    with pytest.raises(ValueError, match="changed its choice position"):
+        _validate_checkpoint_item(task, reordered)
+
+
 # A model must not corrupt units or precision in deterministic MCQ options.
 def test_candidate_question_preserves_selected_response_choices_owned_by_contract() -> (
     None
