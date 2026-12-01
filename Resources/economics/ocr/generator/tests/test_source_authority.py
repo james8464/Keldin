@@ -28,9 +28,9 @@ BASELINE = {
     # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
-    # Q35 identifies a source-backed relationship rather than two disconnected features.
-    # Q19 states its supply assumptions; Q24/26/27/29 vary their retrieval decisions.
-    "paper_3": "9005baf2eec68b3fe92c0f3c509bf5b2f215901d42d5a8e055b145ad3a9b822f",
+    # Section B uses the island ferry case with three different source-led decisions.
+    # Sections outside this change were compared with the pre-case generator.
+    "paper_3": "b13a5cff51b2ba03b9c166d2e90f3082857860f5f88e2fcb977e14ff71cae3a2",
 }
 
 
@@ -87,18 +87,11 @@ def test_macro_identification_credits_two_distinct_extract_details(seed):
 @pytest.mark.parametrize(
     ("seed", "topic", "knowledge", "trend"),
     [
-        (0, "micro-1", "opportunity cost", "fell"),
+        (0, "micro-6", "private installation costs", "fell"),
+        (1, "micro-2", "demand curve", "rose"),
+        (8, "micro-6", "private installation costs", "ended unchanged"),
+        (11, "micro-2", "demand curve", "fell"),
         (123, "micro-2", "demand curve", "rose"),
-        (13, "micro-3", "revenue and total cost", "fell"),
-        (25, "micro-4", "sunk costs", "fell"),
-        (17, "micro-5", "derived demand", "rose"),
-        (5, "micro-6", "external cost", "rose"),
-        (7, "macro-1", "aggregate demand", "fell"),
-        (6, "macro-2", "real income per head", "rose"),
-        (3, "macro-3", "productive capacity", "rose"),
-        (2, "macro-4", "exchange rate", "fell"),
-        (11, "macro-5", "cost of borrowing", "fell"),
-        (8, "macro-1", "aggregate demand", "ended unchanged"),
     ],
 )
 def test_extract_explanation_allocates_knowledge_and_application_to_different_work(
@@ -200,7 +193,9 @@ def test_existing_source_levels_are_the_only_printed_bands(paper_and_pdfs):
     with fitz.open(path) as document:
         text = _compact("\n".join(page.get_text() for page in document))
     if paper.paper_id == "paper_3":
-        assert "Level4(13–15):" in text
+        assert text.count("Level3(11–15):") == 2
+        assert "Level2(5–8):" in text
+        assert "Level4(" not in text
         assert "Level3(9–12marks):" not in text
 
 

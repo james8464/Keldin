@@ -18,6 +18,42 @@ resources, types of demand, revenue measures, and market structure and conduct.
 The question, four options and single AO1 mark are reviewed as a unit. The
 other choices, Section B and live review requirements are unchanged.
 
+A separate Section B finding was the use of generic four-band grids for the
+Themes paper. The 15-mark evaluations now use 1–5, 6–10 and 11–15; the
+8-mark evaluation uses 1–4 and 5–8. The same registered policies drive
+the printed scheme and the internal validation, with original descriptors.
+See the [OCR 2024 Themes mark scheme](https://www.ocr.org.uk/Images/726758-mark-scheme-themes-in-economics.pdf#page=19),
+printed pages 18, 24 and 28. This does not resolve the separate issue of
+generic case wording and task-specific indicative credit in long answers.
+
+### OCR Themes case design
+
+A 128-seed comparison found that all eight written questions on each old
+Themes paper shared one syllabus topic. All three evaluations asked for the
+“main influence on outcomes.” These prompts and schemes were already owned
+by the app, so changing models would not fix the design.
+
+The new case contracts give each extract a distinct microeconomic or
+macroeconomic topic, with a named decision, evidence, an economic mechanism,
+an objection and a conditional judgement. The first two cases cover home
+energy upgrades and island ferry links. The figures describe observations
+before the proposals; the schemes do not treat those trends as measured
+policy effects. Short questions continue to assess the printed figures and
+extracts. The opening index says what was measured, and the scheme gives
+worked explanations for a rise, fall or unchanged endpoints using details
+from the printed period. The comparison questions specify the period:
+returning to the starting value is no net change, not a flat series.
+The question paper retains 38 questions and 80 marks. It does not import
+OCR questions or cases. See the [2024 Themes question paper](https://www.ocr.org.uk/Images/726593-question-paper-themes-in-economics.pdf#page=18)
+for the comparator.
+
+In 384 comparisons with the pre-case generator, Papers 1 and 2 and Paper 3
+Section A were unchanged. Both revised cases produced complete offline
+preview packages. The mark scheme puts case-specific reasoning in the
+answer column and no longer adds generic topic diagrams for those questions.
+This tests the app-owned content and publication path, not live model
+qualification or the range of variation needed for release.
+
 The seed 123 run at revision `70a32f30` produced no completed paper with
 `opencode-go/deepseek-v4.1-flash`. The plan covered 21 A-level routes, including
 three Computer Science topic banks. Of the 18 routes with a final result,

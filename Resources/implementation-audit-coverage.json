@@ -3077,6 +3077,12 @@
       "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
     },
     {
+      "path": "Resources/economics/ocr/generator/ocregen/themes_cases.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Resources/economics/ocr/generator/pyproject.toml",
       "classification": "configuration-or-runtime-data",
       "status": "pending",
@@ -3114,6 +3120,24 @@
     },
     {
       "path": "Resources/economics/ocr/generator/tests/test_source_authority.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Resources/economics/ocr/generator/tests/test_themes_case_coverage.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Resources/economics/ocr/generator/tests/test_themes_directional_credit.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Resources/economics/ocr/generator/tests/test_themes_level_policies.py",
       "classification": "test",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."

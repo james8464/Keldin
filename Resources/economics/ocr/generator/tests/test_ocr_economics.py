@@ -146,8 +146,8 @@ def test_ocr_figure_identification_prints_exact_paired_readings(tmp_path: Path) 
     _, heading, readings = page.partition("Figure 2.1 data (index points)")
     assert heading
     assert "2019 2020 2021 2022 2023" in readings
-    assert "Market demand index 89 94.4" in readings
-    assert "Price pressure index 118 116" in readings
+    assert "Export volume index 89 94.4" in readings
+    assert "Freight cost index 118 116" in readings
 
 
 def test_multi_seed_validity_and_uniqueness() -> None:
@@ -343,8 +343,8 @@ def test_paper_three_comparisons_bind_named_series_extract_and_credit() -> None:
         assert comparison["label"].casefold() in question.prompt.casefold()
         assert primary["label"].casefold() in extract_text.casefold()
         assert comparison["label"].casefold() in extract_text.casefold()
-        assert primary["label"] in scheme
-        assert comparison["label"] in scheme
+        assert primary["label"].casefold() in scheme.casefold()
+        assert comparison["label"].casefold() in scheme.casefold()
         assert "relate them" not in question.prompt.casefold()
         assert "accurate knowledge of the global context" not in scheme.casefold()
         assert (
@@ -614,10 +614,9 @@ def test_paper_three_questions_share_bound_extract_and_figure_data() -> None:
     for question in option.questions:
         context = question.authoring_context
         assert context["extract_text"]
-        assert all(
-            concept in context["extract_text"] for concept in context["bound_concepts"]
-        )
         figure = context["figure"]
+        extract_number = int(figure["number"].split(".")[0])
+        assert context["extract_text"] == option.stimulus[extract_number - 1]
         primary = figure["series"][0]["values"]
         assert f"{float(primary[0]):g}" in context["extract_text"]
         assert f"{float(primary[-1]):g}" in context["extract_text"]
@@ -634,11 +633,15 @@ def test_paper_three_evaluation_credit_stays_with_its_extract() -> None:
         if question.number == "36"
     )
     guidance = "\n".join(evaluation.mark_scheme)
-    primary = next(line for line in evaluation.mark_scheme if line.startswith("AO3:"))
+    primary = next(
+        line for line in evaluation.mark_scheme if line.startswith("AO3, one analysis")
+    )
 
-    assert "demand, supply and equilibrium" in primary
-    assert "elasticity and economic welfare" in guidance
-    assert "specialisation and trade" not in guidance
+    assert "export consolidation hub" in primary
+    assert "foreign demand responds" in primary
+    assert "part-empty freight units" in guidance
+    assert "off-peak fare cap" not in guidance
+    assert "reserved berth window" not in guidance
     assert evaluation.assessment_objectives == {"AO1": 2, "AO2": 3, "AO3": 4, "AO4": 6}
 
 
@@ -674,7 +677,7 @@ def test_paper_three_review_uses_only_bound_extract_and_complete_figure(
     assert "chart_labels" not in review_source
     if number == "38":
         assert '"values": [108.0,' in evidence[figure_id]
-        assert '"label": "Well-being index"' in evidence[figure_id]
+        assert '"label": "Sailing frequency index"' in evidence[figure_id]
         assert '"values": [94.0,' in evidence[figure_id]
         assert '"values": [88.0,' not in evidence[figure_id]
 
@@ -688,7 +691,7 @@ def test_paper_three_export_uses_the_same_bound_reviewer_evidence() -> None:
     )[-1]
     extract, figure = item["context"]
     assert extract == option.stimulus[2]
-    assert json.loads(figure)["series"][1]["label"] == "Well-being index"
+    assert json.loads(figure)["series"][1]["label"] == "Sailing frequency index"
     expected_source = task_source(
         AssessmentPromptTask((1, 0, 7), question, option, None, paper.paper_code)
     )

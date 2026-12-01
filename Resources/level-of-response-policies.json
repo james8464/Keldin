@@ -139,6 +139,31 @@
       "misconception_cap_level": 1
     },
     {
+      "id": "ocr-economics-themes-15-mark",
+      "board": "ocr",
+      "maximum_mark": 15,
+      "best_fit": true,
+      "levels": [
+        {"level": 0, "minimum_mark": 0, "maximum_mark": 0, "minimum_coverage": 0.0, "descriptor": "No creditworthy material."},
+        {"level": 1, "minimum_mark": 1, "maximum_mark": 5, "minimum_coverage": 0.01, "descriptor": "Shows some relevant knowledge, with brief or unsupported reasoning and little use of the case."},
+        {"level": 2, "minimum_mark": 6, "maximum_mark": 10, "minimum_coverage": 0.35, "descriptor": "Uses relevant economic ideas and parts of the evidence. Gives some reasoned analysis and evaluation, though the links or judgement may be uneven."},
+        {"level": 3, "minimum_mark": 11, "maximum_mark": 15, "minimum_coverage": 0.75, "descriptor": "Builds developed economic arguments using the case, weighs the competing explanations and supports a judgement. Integrates a relevant, accurate diagram where the task calls for one."}
+      ],
+      "misconception_cap_level": 1
+    },
+    {
+      "id": "ocr-economics-themes-8-mark",
+      "board": "ocr",
+      "maximum_mark": 8,
+      "best_fit": true,
+      "levels": [
+        {"level": 0, "minimum_mark": 0, "maximum_mark": 0, "minimum_coverage": 0.0, "descriptor": "No creditworthy material."},
+        {"level": 1, "minimum_mark": 1, "maximum_mark": 4, "minimum_coverage": 0.01, "descriptor": "States relevant knowledge or a simple reasoning link. Evidence, evaluation or the judgement may be limited."},
+        {"level": 2, "minimum_mark": 5, "maximum_mark": 8, "minimum_coverage": 0.6, "descriptor": "Uses relevant case evidence to develop a clear economic argument, tests it against a competing consideration and reaches a reasoned judgement."}
+      ],
+      "misconception_cap_level": 1
+    },
+    {
       "id": "ocr-standard-4-level",
       "board": "ocr",
       "maximum_mark": 20,

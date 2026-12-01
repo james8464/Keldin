@@ -35,6 +35,13 @@ from ocregen.investment_scenario import (
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
+from ocregen.themes_cases import Decision, Theme, TrendEvidence, theme_for_seed
+
+_THEMES_LEVEL_POLICIES = {
+    "extract_1_eval": "ocr-economics-themes-15-mark",
+    "extract_2_eval": "ocr-economics-themes-15-mark",
+    "extract_3_eval": "ocr-economics-themes-8-mark",
+}
 
 CONTEXTS = [
     "regional ferry services",
@@ -282,6 +289,7 @@ def build_paper(
     run_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(run_seed)
     topics = [topic for topic in syllabus.topics if topic.id in rule.allowed_topic_ids]
+    topics_by_id = {topic.id: topic for topic in topics}
     rng.shuffle(topics)
     sections: list[GeneratedSection] = []
     topic_cursor = 0
@@ -314,7 +322,14 @@ def build_paper(
                 )
             else:
                 option = _written_option(
-                    rule, section_rule.id, option_index, topic, question_rules, rng
+                    rule,
+                    section_rule.id,
+                    option_index,
+                    topic,
+                    question_rules,
+                    rng,
+                    theme=theme_for_seed(run_seed) if rule.id == "paper_3" else None,
+                    topics_by_id=topics_by_id,
                 )
             options.append(option)
         instructions = _instructions(rule.id, section_rule.id)
@@ -337,7 +352,12 @@ def build_paper(
         seed=run_seed,
         sections=sections,
     )
-    paper = enrich_paper(paper, syllabus.topics, subject="economics")
+    paper = enrich_paper(
+        paper,
+        syllabus.topics,
+        subject="economics",
+        printed_level_policies=_THEMES_LEVEL_POLICIES if rule.id == "paper_3" else None,
+    )
     validate_generated_paper(paper, rule, syllabus.topic_ids)
     return paper
 
@@ -356,6 +376,9 @@ def _written_option(
     topic: Topic,
     rules: list[QuestionRule],
     rng: random.Random,
+    *,
+    theme: Theme | None,
+    topics_by_id: dict[str, Topic],
 ) -> GeneratedOption:
     case_id = rng.randint(1000, 9999)
     context = rng.choice(CONTEXTS_BY_TOPIC.get(topic.id, CONTEXTS))
@@ -364,28 +387,44 @@ def _written_option(
         values.append(round(values[-1] * (1 + rng.randint(-8, 13) / 100), 1))
     figure_contexts: list[dict[str, object]] = []
     marginal_cost_change = None
-    if paper_rule.id == "paper_3":
-        title = f"Synoptic theme: {context.title()}"
-        figure_contexts = [
-            _theme_figure(topic, context, rng, index) for index in range(1, 4)
+    if theme is not None:
+        context = theme.title
+        title = f"Synoptic theme: {context}"
+        strand_topics = [
+            topics_by_id[decision.topic_id] for decision in theme.decisions
         ]
-        extracts = [
-            _extract(
-                topic,
+        figure_contexts = [
+            _theme_figure(
+                strand,
                 context,
-                case_id,
                 rng,
                 index,
-                figure=figure_contexts[index - 1],
+                primary_label=theme.opening_trend.label if index == 1 else None,
+                comparison_label=theme.comparison_labels[index - 2]
+                if index > 1
+                else None,
             )
-            for index in range(1, 4)
+            for index, strand in enumerate(strand_topics, 1)
         ]
-        for figure_context, extract in zip(
-            figure_contexts,
-            extracts,
-            strict=True,
+        extracts = []
+        for index, (decision, figure) in enumerate(
+            zip(theme.decisions, figure_contexts, strict=True), 1
         ):
-            figure_context["extract_text"] = extract.text
+            observations = " ".join(
+                f"The {series['label'].lower()} changed from {series['values'][0]:g} "
+                f"to {series['values'][-1]:g} index points."
+                for series in figure["series"]
+            )
+            if index == 1:
+                first, *_, last = figure["labels"]
+                observations = (
+                    f"{theme.opening_trend.observations(first, last)} {observations}"
+                )
+            extract = decision.extract(index, observations)
+            figure["extract_text"] = extract
+            extracts.append(
+                _SourceExtract(extract, decision.policy, decision.constraint)
+            )
         numbers = [str(31 + index) for index in range(len(rules))]
     elif section_id == "A":
         title = f"Question 1: {context.title()}"
@@ -413,21 +452,35 @@ def _written_option(
         title = f"Question {number}"
         extracts = []
         numbers = [str(number)]
-    questions = [
-        _question(
-            rule,
-            number,
-            topic,
-            context,
-            case_id,
-            values,
-            rng,
-            figure_contexts=figure_contexts,
-            identification_extract=extracts[0] if rule.id == "identification" else None,
-            marginal_cost_change=marginal_cost_change if rule.id == "diagram" else None,
+    questions = []
+    for rule, number in zip(rules, numbers, strict=True):
+        question_topic, decision = topic, None
+        if theme is not None:
+            extract_number = _extract_number(rule.id)
+            if extract_number is None:
+                raise ValueError(f"OCR Themes question {number} has no extract")
+            decision = theme.decisions[extract_number - 1]
+            question_topic = topics_by_id[decision.topic_id]
+        questions.append(
+            _question(
+                rule,
+                number,
+                question_topic,
+                context,
+                case_id,
+                values,
+                rng,
+                figure_contexts=figure_contexts,
+                identification_extract=extracts[0]
+                if rule.id == "identification"
+                else None,
+                marginal_cost_change=marginal_cost_change
+                if rule.id == "diagram"
+                else None,
+                theme_decision=decision,
+                opening_trend=theme.opening_trend if theme is not None else None,
+            )
         )
-        for rule, number in zip(rules, numbers, strict=True)
-    ]
     chart_values = (
         list(figure_contexts[0]["series"][0]["values"])
         if figure_contexts
@@ -466,6 +519,8 @@ def _question(
     figure_contexts: list[dict[str, object]] | None = None,
     identification_extract: _SourceExtract | None = None,
     marginal_cost_change: MarginalCostChange | None = None,
+    theme_decision: Decision | None = None,
+    opening_trend: TrendEvidence | None = None,
 ) -> GeneratedQuestion:
     extract_number = _extract_number(rule.id)
     if extract_number is None:
@@ -515,11 +570,12 @@ def _question(
                 key: value for key, value in figure.items() if key != "extract_text"
             },
             "extract_text": figure.get("extract_text", ""),
-            "bound_concepts": bound_concepts,
             "required_prompt_terms": [context, point],
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
         }
+        if theme_decision is None:
+            authoring_context["bound_concepts"] = bound_concepts
         source_references = [f"Extract {extract_number}"]
     elif rule.id in {"calculation", "comparison", "relationship_3", "relationship_4"}:
         authoring_context = {
@@ -706,9 +762,9 @@ def _question(
             }
         )
     elif rule.id == "extract_1_explain":
-        if figure is None:
-            raise ValueError("OCR Paper 3 explanation requires its printed figure")
-        prompt, structured_scheme = _extract_explanation_credit(topic, figure)
+        if figure is None or opening_trend is None:
+            raise ValueError("OCR Paper 3 explanation requires its printed evidence")
+        prompt, structured_scheme = _extract_explanation_credit(opening_trend, figure)
         source_references.append(f"Figure {figure['number']}")
         scheme = [row.text for row in structured_scheme]
         authoring_context.update(
@@ -733,8 +789,10 @@ def _question(
             figure_number = f"{extract_number}.1"
             if rule.command_word == "Compare" and comparison_series is not None:
                 primary_series = figure["series"][0]
+                first, *_, last = figure["labels"]
                 prompt = (
-                    f"Using Figure {figure_number}, compare the change in the "
+                    f"Using Figure {figure_number}, compare the overall change from "
+                    f"{first} to {last} in the "
                     f"{primary_series['label'].lower()} with the "
                     f"{comparison_series['label'].lower()}."
                 )
@@ -778,38 +836,48 @@ def _question(
             ]
         elif rule.id.startswith("extract_") and comparison_series is not None:
             primary_series = figure["series"][0]
-            primary_change = question_values[-1] - question_values[0]
+            figure_prefix = f"In Figure {figure['number']}, the "
+            primary_change = Decimal(str(question_values[-1])) - Decimal(
+                str(question_values[0])
+            )
             comparison_values = [float(value) for value in comparison_series["values"]]
-            comparison_change = comparison_values[-1] - comparison_values[0]
+            comparison_change = Decimal(str(comparison_values[-1])) - Decimal(
+                str(comparison_values[0])
+            )
 
-            def change_text(value: float) -> str:
-                direction = "increases" if value >= 0 else "decreases"
+            def change_text(value: Decimal) -> str:
+                if value == 0:
+                    return "has no net change"
+                direction = "increases" if value > 0 else "decreases"
                 return f"{direction} by {abs(value):.1f} index points"
 
+            if primary_change == comparison_change == 0:
+                relationship = "Neither index has a net change."
+            elif primary_change == 0 or comparison_change == 0:
+                relationship = "Only one index has a nonzero net change."
+            elif primary_change * comparison_change > 0:
+                relationship = "The indices move in the same direction."
+            else:
+                relationship = "The indices move in opposite directions."
+            comparison = (
+                f"{relationship} Their signed changes differ by "
+                f"{abs(primary_change - comparison_change):.1f} index points."
+            )
             if rule.marks == 3:
                 scheme = [
-                    f"The {primary_series['label']} {change_text(primary_change)}, "
+                    f"{figure_prefix}{primary_series['label'].lower()} {change_text(primary_change)}, "
                     f"from {question_values[0]} to {question_values[-1]}.",
                     f"The {comparison_series['label']} {change_text(comparison_change)}, "
                     f"from {comparison_values[0]} to {comparison_values[-1]}.",
-                    (
-                        "Both indices move in the same direction; "
-                        if primary_change * comparison_change >= 0
-                        else "The indices move in opposite directions; "
-                    )
-                    + f"their changes differ by {abs(primary_change - comparison_change):.1f} index points.",
+                    comparison,
                 ]
             else:
                 scheme = [
-                    f"The {primary_series['label']} {change_text(primary_change)} while "
+                    f"{figure_prefix}{primary_series['label'].lower()} {change_text(primary_change)} while "
                     f"the {comparison_series['label']} {change_text(comparison_change)}.",
-                    (
-                        "Both indices move in the same direction; "
-                        if primary_change * comparison_change >= 0
-                        else "The indices move in opposite directions; "
-                    )
-                    + f"their changes differ by {abs(primary_change - comparison_change):.1f} index points.",
+                    comparison,
                 ]
+            authoring_context["item_specific_mark_scheme"] = True
         elif rule.id == "comparison":
             labels = authoring_context["figure"]["labels"]
             direction = (
@@ -850,6 +918,21 @@ def _question(
                 f"{comparison_series['values'][0]} to "
                 f"{comparison_series['values'][-1]}.",
             )
+    elif theme_decision is not None and rule.id in _THEMES_LEVEL_POLICIES:
+        assert extract_number is not None
+        prompt = theme_decision.prompt(extract_number)
+        scheme = theme_decision.guidance(extract_number)
+        authoring_context.update(
+            {
+                "case_specific_evaluation": True,
+                "item_specific_mark_scheme": True,
+                "required_prompt_terms": [
+                    evidence,
+                    theme_decision.policy,
+                    theme_decision.outcome,
+                ],
+            }
+        )
     elif rule.kind == "essay":
         prompt = f"Evaluate, using an appropriate diagram where relevant, the impact of {point} on {topic.title.lower()}."
         scheme = _evaluation_scheme(topic, point, rule.marks)
@@ -870,7 +953,9 @@ def _question(
                 f"Evaluate, using evidence from {evidence}, the extent to which {point} is the "
                 "main influence on outcomes."
             )
-        scheme = _evaluation_scheme(topic, point, rule.marks)
+        scheme = _evaluation_scheme(
+            topic, point, rule.marks, registered=rule.id in _THEMES_LEVEL_POLICIES
+        )
     if rule.id in {"relationship_3", "relationship_4"}:
         structured_scheme = [
             MarkSchemePoint(
@@ -898,23 +983,8 @@ def _question(
     )
 
 
-_EXPLANATION_MECHANISMS = {
-    "micro-1": "Reallocating scarce resources to a more productive use increases output, but has an opportunity cost in the activity forgone.",
-    "micro-2": "A non-price change in households’ willingness or ability to buy shifts the demand curve. Do not assume that supply also shifted.",
-    "micro-3": "Profit is the difference between total revenue and total cost. Higher efficiency can reduce unit costs and raise profit at unchanged sales and prices.",
-    "micro-4": "Lower sunk costs reduce the irreversible loss from failed entry, making entry more attractive to potential competitors.",
-    "micro-5": "Labour demand is derived demand. A rise in demand for the firm's output can raise hiring if productivity and labour costs are otherwise unchanged.",
-    "micro-6": "An external cost is borne by third parties. If producers do not face that cost, they have less incentive to reduce environmentally harmful output.",
-    "macro-1": "A change in a component of aggregate demand, such as investment, can change short-run real output when there is spare capacity.",
-    "macro-2": "Average real income per head adjusts total income for prices and population. A rise in nominal income alone need not increase purchasing power per person.",
-    "macro-3": "Investment in skills or productive capital can raise productive capacity by increasing the output obtainable from available resources.",
-    "macro-4": "A depreciation in the exchange rate can lower foreign-currency export prices and raise export volume if exporters pass it through and buyers respond.",
-    "macro-5": "A lower cost of borrowing can encourage lending and borrowing, if banks pass on the change and creditworthiness is unchanged.",
-}
-
-
 def _extract_explanation_credit(
-    topic: Topic, figure: dict
+    evidence: TrendEvidence, figure: dict
 ) -> tuple[str, list[MarkSchemePoint]]:
     series = figure["series"][0]
     index = series["label"]
@@ -934,7 +1004,7 @@ def _extract_explanation_credit(
         MarkSchemePoint(
             text=(
                 "Award 1 mark for a relevant economic mechanism. For example: "
-                + _EXPLANATION_MECHANISMS[topic.id]
+                + evidence.mechanism
             ),
             marks=1,
             assessment_objective="AO1",
@@ -953,7 +1023,7 @@ def _extract_explanation_credit(
         MarkSchemePoint(
             text=(
                 "Award 1 mark for a reasoned link between a specific detail in Extract 1 "
-                f"and why {trend}."
+                f"and why {trend}. For example: {evidence.example(start, end)}"
             ),
             marks=1,
             assessment_objective="AO2",
@@ -1030,6 +1100,9 @@ def _theme_figure(
     context: str,
     rng: random.Random,
     index: int,
+    *,
+    primary_label: str | None,
+    comparison_label: str | None,
 ) -> dict[str, object]:
     labels = [str(year) for year in range(2019, 2024)]
 
@@ -1043,27 +1116,29 @@ def _theme_figure(
         values.append(end)
         return values
 
-    primary_label = {
-        "micro-1": "Productive output index",
-        "micro-2": "Market demand index",
-        "micro-3": "Operating profit index",
-        "micro-4": "Market entry index",
-        "micro-5": "Employment index",
-        "micro-6": "Environmental quality index",
-        "macro-1": "Real output index",
-        "macro-2": "Real income per head index",
-        "macro-3": "Productive capacity index",
-        "macro-4": "Export volume index",
-        "macro-5": "Credit activity index",
-    }[topic.id]
+    primary_label = (
+        primary_label
+        or {
+            "micro-1": "Productive output index",
+            "micro-2": "Market demand index",
+            "micro-3": "Operating profit index",
+            "micro-4": "Market entry index",
+            "micro-5": "Employment index",
+            "micro-6": "Environmental quality index",
+            "macro-1": "Real output index",
+            "macro-2": "Real income per head index",
+            "macro-3": "Productive capacity index",
+            "macro-4": "Export volume index",
+            "macro-5": "Credit activity index",
+        }[topic.id]
+    )
     series = [
         {
             "label": primary_label,
             "values": series_values(),
         }
     ]
-    if index in {2, 3}:
-        comparison_label = "Price pressure index" if index == 2 else "Well-being index"
+    if comparison_label is not None:
         series.append({"label": comparison_label, "values": series_values()})
     return {
         "number": f"{index}.1",
@@ -1074,7 +1149,18 @@ def _theme_figure(
     }
 
 
-def _evaluation_scheme(topic: Topic, point: str, marks: int) -> list[str]:
+def _evaluation_scheme(
+    topic: Topic, point: str, marks: int, *, registered: bool = False
+) -> list[str]:
+    indicative = [
+        f"Accurate knowledge and application of {topic.title}.",
+        f"Developed analysis of {point} through incentives, behaviour and outcomes.",
+        "Evaluation of assumptions, magnitude, time period, distribution and alternatives.",
+        "A supported judgement that answers the precise question.",
+    ]
+    if registered:
+        # The shared enrichment path prints the exact board tariff used by validation.
+        return indicative
     level_bands = {
         25: [
             "Level 5 (21–25): precise knowledge, consistently developed contextual analysis, sustained evaluation and a fully supported judgement.",
@@ -1082,12 +1168,6 @@ def _evaluation_scheme(topic: Topic, point: str, marks: int) -> list[str]:
             "Level 3 (11–15): sound knowledge and some developed analysis; evaluation is present but partial or not consistently contextual.",
             "Level 2 (6–10): limited knowledge with short chains of reasoning; evaluation is asserted or weakly supported.",
             "Level 1 (1–5): isolated relevant points with little economic reasoning and no supported judgement.",
-        ],
-        15: [
-            "Level 4 (13–15): accurate contextual knowledge, developed analysis, balanced evaluation and a supported judgement.",
-            "Level 3 (10–12): good knowledge and linked analysis; evaluation is relevant but may be uneven.",
-            "Level 2 (7–9): some accurate knowledge and analysis; evaluation is limited or generic.",
-            "Level 1 (1–6): fragmentary knowledge, undeveloped reasoning or unsupported assertions.",
         ],
         12: [
             "Level 4 (10–12): accurate contextual knowledge, developed analysis, balanced evaluation and a supported judgement.",
@@ -1103,10 +1183,7 @@ def _evaluation_scheme(topic: Topic, point: str, marks: int) -> list[str]:
         ],
     }
     return [
-        f"Accurate knowledge and application of {topic.title}.",
-        f"Developed analysis of {point} through incentives, behaviour and outcomes.",
-        "Evaluation of assumptions, magnitude, time period, distribution and alternatives.",
-        "A supported judgement that answers the precise question.",
+        *indicative,
         *level_bands[marks],
         "Level 0 (0): no creditworthy material.",
     ]
