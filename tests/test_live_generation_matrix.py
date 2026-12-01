@@ -21,6 +21,41 @@ from tools.live_generation_matrix import (
 from tools.live_process import BackendRun
 
 
+@pytest.mark.parametrize("resume", [False, True])
+def test_fresh_live_attempt_does_not_inherit_failed_run_checkpoint(
+    tmp_path, monkeypatch, resume
+):
+    attempts: list[Path] = []
+
+    def incomplete_run(command, **_kwargs):
+        output = Path(command[command.index("--output") + 1])
+        checkpoint = output / ".keldin-checkpoints" / "accepted-item.json"
+        assert not checkpoint.exists(), "A fresh attempt inherited a previous question"
+        checkpoint.parent.mkdir()
+        checkpoint.write_text('{"fixture":"retained item"}')
+        attempts.append(checkpoint)
+        return BackendRun(
+            1, False, '{"type":"error","message":"fixture stop"}\n', "", 1000
+        )
+
+    monkeypatch.setattr("tools.live_generation_matrix.run_backend", incomplete_run)
+    options = dict(
+        output_root=tmp_path,
+        command_prefix=["backend"],
+        model="gemma4:12b",
+        provider="ollama",
+        ollama_url="http://localhost:11434",
+        base_seed=42,
+        timeout_seconds=30,
+        dry_run=False,
+    )
+    job = jobs()[0]
+    assert run_matrix([job], **options, resume=False)["summary"]["passed"] == 0
+    assert run_matrix([job], **options, resume=resume)["summary"]["passed"] == 0
+    assert len(attempts) == 2 and attempts[0] != attempts[1]
+    assert attempts[0].read_text() == '{"fixture":"retained item"}'
+
+
 @pytest.mark.parametrize(
     "observations, matched, missing, mismatched, state",
     [
@@ -373,7 +408,8 @@ def published_files(
 def test_matrix_qualifies_only_the_bound_published_pdfs(tmp_path, monkeypatch, defect):
     job = jobs()[0]
 
-    def backend(_command, *, run_dir, **_kwargs):
+    def backend(command, **_kwargs):
+        run_dir = Path(command[command.index("--output") + 1])
         files = published_files(run_dir, job)
         manifest = Path(files["package_manifest"])
         packet = json.loads(manifest.read_text())
@@ -424,14 +460,21 @@ def test_matrix_qualifies_only_the_bound_published_pdfs(tmp_path, monkeypatch, d
 
 @pytest.mark.parametrize(
     "wrong_evidence",
-    ["duplicate_role", "outside_job", "shared_file", "external_symlink"],
+    [
+        "duplicate_role",
+        "outside_job",
+        "previous_attempt",
+        "shared_file",
+        "external_symlink",
+    ],
 )
 def test_matrix_refuses_file_events_not_owned_by_this_job(
     tmp_path, monkeypatch, wrong_evidence
 ):
     job = jobs()[0]
 
-    def complete(command, *, run_dir, **_kwargs):
+    def complete(command, **_kwargs):
+        run_dir = Path(command[command.index("--output") + 1])
         files = {}
         for role in (*job.expected_roles, "package_manifest"):
             path = run_dir / f"{role}.json"
@@ -442,8 +485,13 @@ def test_matrix_refuses_file_events_not_owned_by_this_job(
             return BackendRun(
                 0, False, events.splitlines()[0] + "\n" + events, "", 1000
             )
-        if wrong_evidence in {"outside_job", "external_symlink"}:
-            other_paper = tmp_path / "past-paper.json"
+        if wrong_evidence in {"outside_job", "previous_attempt", "external_symlink"}:
+            if wrong_evidence == "previous_attempt":
+                previous = run_dir.parent / "attempt-prior"
+                previous.mkdir()
+                other_paper = previous / "past-paper.json"
+            else:
+                other_paper = tmp_path / "past-paper.json"
             other_paper.write_text("{}", encoding="utf-8")
             if wrong_evidence == "external_symlink":
                 alias = run_dir / "paper-alias.json"
@@ -784,7 +832,9 @@ def test_resume_backfills_qualification_evidence_without_regenerating(
     job = jobs()[0]
     run_dir = tmp_path / job.backend_subject / f"paper-{job.paper}"
     run_dir.mkdir(parents=True)
-    files = published_files(run_dir, job, seed=99)
+    attempt = run_dir / "attempt-retained"
+    attempt.mkdir()
+    files = published_files(attempt, job, seed=99)
     (run_dir / "events.jsonl").write_text(file_event_stream(files), encoding="utf-8")
     previous = {
         "id": job.id,
@@ -797,6 +847,7 @@ def test_resume_backfills_qualification_evidence_without_regenerating(
         "model": "gemma4:12b",
         "provider": "ollama",
         "preview": False,
+        "generation_attempt": attempt.name,
         "duration_seconds": 10,
         "return_code": 0,
         "timed_out": False,
@@ -832,7 +883,13 @@ def test_resume_backfills_qualification_evidence_without_regenerating(
 
     manifest = Path(report["results"][0]["qualification_manifest"])
     assert manifest.is_file()
+    assert report["results"][0]["run_origin"] == "retained_run"
     assert (tmp_path / "qualification-run-manifest.json").is_file()
+    current_identity = previous["request_identity"].copy()
+    previous["request_identity"]["version"] = 2
+    result_path.write_text(json.dumps(previous), encoding="utf-8")
+    assert _resumable_result(result_path, request_identity=current_identity) is None
+    previous["request_identity"] = current_identity
     substituted = run_dir / "substituted.json"
     substituted.write_text("{}", encoding="utf-8")
     previous["files"]["question_paper"] = str(substituted)
@@ -936,7 +993,8 @@ def test_final_aggregate_does_not_reissue_an_edited_earlier_review(
 
     def backend(command, **_kwargs):
         run_dir = Path(command[command.index("--output") + 1])
-        job = next(job for job in selected if run_dir.name == f"paper-{job.paper}")
+        paper = command[command.index("--paper") + 1]
+        job = next(job for job in selected if job.paper == paper)
         if job is selected[1]:
             payload = json.loads(earliest.read_bytes())
             payload["gate_results"]["visual"] = "passed"
@@ -962,6 +1020,60 @@ def test_final_aggregate_does_not_reissue_an_edited_earlier_review(
     assert fresh.parent == earliest.parent and fresh != earliest
     assert json.loads(fresh.read_bytes())["gate_results"]["visual"] == "not_run"
     assert json.loads(earliest.read_bytes())["gate_results"]["visual"] == "passed"
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_aggregate_only_indexes_the_original_failed_route_receipt(
+    tmp_path, monkeypatch, edited
+):
+    first, second = jobs()[:2]
+    original = (
+        tmp_path
+        / first.backend_subject
+        / f"paper-{first.paper}"
+        / "qualification-manifest.json"
+    )
+
+    def backend(command, **_kwargs):
+        second_paper = command[command.index("--paper") + 1] == second.paper
+        job = second if second_paper else first
+        output = Path(command[command.index("--output") + 1])
+        if second_paper and edited:
+            receipt = json.loads(original.read_text())
+            receipt["gate_results"]["visual"] = "passed"
+            original.write_text(json.dumps(receipt))
+        files = published_files(
+            output, job, seed=42 + job.seed_offset, demand=second_paper
+        )
+        return BackendRun(0, False, file_event_stream(files), "", 1000)
+
+    monkeypatch.setattr("tools.live_generation_matrix.run_backend", backend)
+    report = run_matrix(
+        [first, second],
+        output_root=tmp_path,
+        command_prefix=["backend"],
+        model="gemma4:12b",
+        provider="ollama",
+        ollama_url="http://localhost:11434",
+        base_seed=42,
+        timeout_seconds=30,
+        dry_run=False,
+        resume=False,
+    )
+    assert report["summary"] == {"papers": 2, "passed": 1, "failed": 1}
+    aggregate = json.loads((tmp_path / "qualification-run-manifest.json").read_text())
+    indexed = {
+        record["id"]: record["sha256"] for record in aggregate["paper_manifests"]
+    }
+    assert second.id in indexed
+    expected = "passed" if edited else "not_run"
+    assert json.loads(original.read_text())["gate_results"]["visual"] == expected
+    if edited:
+        assert first.id not in indexed
+        assert aggregate["omitted_paper_manifests"] == [first.id]
+    else:
+        assert indexed[first.id] == _sha256(original)
+        assert aggregate.get("omitted_paper_manifests", []) == []
 
 
 @pytest.mark.parametrize(
@@ -1157,7 +1269,8 @@ def test_final_matrix_rechecks_earlier_evidence(tmp_path, monkeypatch, drift):
         raising=False,
     )
 
-    def complete(command, *, run_dir, **kwargs):
+    def complete(command, **kwargs):
+        run_dir = Path(command[command.index("--output") + 1])
         paper = command[command.index("--paper") + 1]
         job = next(item for item in selected if item.paper == paper)
         files = published_files(run_dir, job, seed=42 + job.seed_offset)

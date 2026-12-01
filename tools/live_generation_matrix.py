@@ -178,6 +178,7 @@ def run_matrix(
                     job, previous, run_dir, output_root
                 )
                 previous["qualification_manifest"] = str(qualification_path)
+                previous["qualification_manifest_sha256"] = _sha256(qualification_path)
                 write_json_atomically(result_path, previous)
                 print(f"[{index + 1}/{len(jobs)}] {job.id}: already passed", flush=True)
                 results.append(previous)
@@ -196,6 +197,17 @@ def run_matrix(
                 )
                 continue
 
+        # A fresh live test must not inherit authoring checkpoints that belong
+        # to an earlier run, even if the request uses the same model alias.
+        generation_dir = (
+            run_dir
+            if dry_run
+            else Path(tempfile.mkdtemp(prefix="attempt-", dir=run_dir))
+        )
+        attempt = {
+            "generation_attempt": None if dry_run else generation_dir.name,
+            "run_origin": "current_run",
+        }
         command = [
             *command_prefix,
             "generate",
@@ -204,7 +216,7 @@ def run_matrix(
             "--paper",
             job.paper,
             "--output",
-            str(run_dir),
+            str(generation_dir),
             "--seed",
             str(seed),
             "--model",
@@ -230,6 +242,7 @@ def run_matrix(
             "model": None if dry_run else model,
             "provider": None if dry_run else provider,
             "model_digest": model_digest,
+            **attempt,
         }
         write_json_atomically(
             result_path, active_result, indent=None, ensure_ascii=True
@@ -279,7 +292,9 @@ def run_matrix(
 
         events = _events(stdout)
         expected = set(job.expected_roles) | {"package_manifest"}
-        file_events, artifact_error = _generation_files(events, run_dir, expected)
+        file_events, artifact_error = _generation_files(
+            events, generation_dir, expected
+        )
         missing_roles = sorted(expected - file_events.keys())
         missing_files = sorted(
             role for role, path in file_events.items() if not path.is_file()
@@ -366,6 +381,7 @@ def run_matrix(
             "status": "completed",
             "request_identity": request_identity,
             "model_digest": model_digest,
+            **attempt,
             "peak_backend_rss_bytes": completed.peak_backend_rss_bytes,
             "memory_scope": "Backend peak resident memory; separate model-server/GPU memory excluded.",
             "duration_seconds": duration,
@@ -394,6 +410,7 @@ def run_matrix(
             output_root=output_root,
         )
         result["qualification_manifest"] = str(qualification_path)
+        result["qualification_manifest_sha256"] = _sha256(qualification_path)
         write_json_atomically(result_path, result)
         results.append(result)
         verdict = "passed" if passed else "failed"
@@ -471,11 +488,18 @@ def _save_matrix_report(
             )
         # Later jobs must not cause an edited record to enter the final
         # aggregate. Preserve earlier evidence even if a new check fails.
-        manifest = str(
-            _resume_qualification_manifest(job, result, run_dir, output_root)
+        manifest_path = _resume_qualification_manifest(
+            job, result, run_dir, output_root
         )
-        if not result["passed"] or result.get("qualification_manifest") != manifest:
+        manifest = str(manifest_path)
+        digest = _sha256(manifest_path)
+        if (
+            not result["passed"]
+            or result.get("qualification_manifest") != manifest
+            or result.get("qualification_manifest_sha256") != digest
+        ):
             result["qualification_manifest"] = manifest
+            result["qualification_manifest_sha256"] = digest
             write_json_atomically(result_path, result, ensure_ascii=True)
     passed_count = sum(bool(result["passed"]) for result in results)
     report = {
@@ -753,7 +777,7 @@ def _request_identity(
     runtime_sha256: str | None = None,
 ) -> dict[str, Any]:
     identity: dict[str, Any] = {
-        "version": 2,
+        "version": 2 if dry_run else 3,
         "job": job.id,
         "seed": seed,
         "preview": dry_run,
@@ -892,6 +916,19 @@ def _resumable_result(
         return None
     if result.get("request_identity") != request_identity:
         return None
+    generation_dir = path.parent
+    if not request_identity["preview"]:
+        attempt = result.get("generation_attempt")
+        if (
+            not isinstance(attempt, str)
+            or not attempt.startswith("attempt-")
+            or attempt == "attempt-"
+            or Path(attempt).name != attempt
+        ):
+            return None
+        generation_dir /= attempt
+        if generation_dir.is_symlink() or not generation_dir.is_dir():
+            return None
     if (
         request_identity["provider"] in {"ollama", "apple"}
         and not request_identity["model_digest"]
@@ -921,7 +958,7 @@ def _resumable_result(
         events = _events(event_data.decode("utf-8"))
         if _completion_protocol_error(events):
             return None
-        event_files, error = _generation_files(events, path.parent, expected)
+        event_files, error = _generation_files(events, generation_dir, expected)
         if error or {role: str(value) for role, value in event_files.items()} != files:
             return None
         if any(
@@ -945,6 +982,7 @@ def _resumable_result(
         result["hosted_model_evidence"] = _hosted_model_evidence(
             events, provider=request_identity["provider"], retained=True
         )
+    result["run_origin"] = "retained_run"
     result["generation_passed"] = True
     result["reference_demand_passed"] = True
     return result
@@ -1066,7 +1104,7 @@ def _qualification_manifest(
         evidence=evidence,
         reviewer_identity_class="automation",
         tool_versions={
-            "live-generation-matrix": "3",
+            "live-generation-matrix": "3" if identity["preview"] else "4",
             "keldin-backend": str(backend.get("version", BACKEND_VERSION)),
         },
         created_at=datetime.now(UTC),
@@ -1144,19 +1182,33 @@ def _write_run_qualification_manifest(
     base_seed: int,
 ) -> Path:
     paper_manifests = []
+    omitted = []
     for result in report["results"]:
         value = result.get("qualification_manifest")
-        if not value:
-            continue
-        path = Path(str(value))
-        if path.is_file():
-            paper_manifests.append(
-                {
-                    "id": result["id"],
-                    "path": str(path.relative_to(output_root)),
-                    "sha256": _sha256(path),
-                }
-            )
+        expected = result.get("qualification_manifest_sha256")
+        path = Path(value) if isinstance(value, str) else None
+        # Do not adopt a review edit merely because the file still exists.
+        try:
+            if (
+                path is not None
+                and isinstance(expected, str)
+                and path.is_relative_to(output_root)
+                and not path.is_symlink()
+                and path.resolve().is_relative_to(output_root)
+                and path.is_file()
+                and _sha256(path) == expected
+            ):
+                paper_manifests.append(
+                    {
+                        "id": result["id"],
+                        "path": str(path.relative_to(output_root)),
+                        "sha256": expected,
+                    }
+                )
+                continue
+        except (OSError, RuntimeError):
+            pass
+        omitted.append(result["id"])
     payload = {
         "schema_version": 1,
         "created_at": datetime.now(UTC).isoformat(),
@@ -1168,6 +1220,7 @@ def _write_run_qualification_manifest(
         "expected_jobs": report["expected_jobs"],
         "excluded_jobs": report.get("excluded_jobs", []),
         "paper_manifests": paper_manifests,
+        "omitted_paper_manifests": omitted,
     }
     path = output_root / "qualification-run-manifest.json"
     write_json_atomically(path, payload, sort_keys=True)
@@ -1224,7 +1277,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ollama-url", default="http://localhost:11434")
     parser.add_argument("--seed", type=int, default=26_080_100)
     parser.add_argument("--timeout-seconds", type=int, default=3_600)
-    parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Reuse verified completed results; any new live attempt starts without saved questions.",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
         "--backend-executable",

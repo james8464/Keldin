@@ -94,13 +94,16 @@ def test_mlx_result_requires_model_pin_before_resume(tmp_path, pin, expected):
         model_digest=pin,
         runtime_sha256="b" * 64,
     )
-    files = published_files(tmp_path, job, model="cached/model", provider="apple")
+    attempt = tmp_path / "attempt-recorded"
+    attempt.mkdir()
+    files = published_files(attempt, job, model="cached/model", provider="apple")
     events = tmp_path / "events.jsonl"
     events.write_text(file_event_stream(files), encoding="utf-8")
     result = {
         "passed": True,
         "family_id": job.family_id,
         "request_identity": identity,
+        "generation_attempt": attempt.name,
         "files": files,
         "artifact_sha256": {role: _sha256(Path(path)) for role, path in files.items()},
         "events_sha256": _sha256(events),
