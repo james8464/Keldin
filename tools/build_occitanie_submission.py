@@ -399,8 +399,7 @@ def build_technical_dossier() -> Path:
         "Teachers need additional practice without introducing errors in questions or marking. Keldin prepares a draft from its limited catalogue. The teacher decides whether to share it; the app neither marks student work nor collects student responses."
     )
     screenshot = (
-        ROOT
-        / "macOS/Keldin/Assets.xcassets/TutorialFrenchNSI.imageset/TutorialFrenchNSI.png"
+        ROOT / "docs/project-analysis/ui-audit-french-archive/french-nsi-workspace.png"
     )
     picture = doc.add_picture(str(screenshot), width=Cm(16.2))
     picture.height = Cm(12.3)
