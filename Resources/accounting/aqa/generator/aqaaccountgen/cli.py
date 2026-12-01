@@ -51,7 +51,7 @@ ADAPTER = FamilyAdapter(
 _LIVE_ADAPTER = replace(
     ADAPTER,
     build=partial(build_paper, live_choice_credit=True),
-    prompt_version="ai-assessment-v20-accounting-contextual-standard-cost",
+    prompt_version="ai-assessment-v19-accounting-ratio-terminology",
     redundant_whole_paper_finding=redundant_budget_leakage,
     staged_paper_review=lambda rule: (
         BoundedStagedReview(payload_bytes=8_000, numbered_references=True)

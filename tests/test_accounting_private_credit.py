@@ -7,7 +7,15 @@ from aqaaccountgen.configs import RULES
 from aqaaccountgen.generator import build_paper
 from aqaaccountgen.syllabus import load_syllabus
 
-from Backend.Core.ai_assessment import _independently_validate_candidate, _tasks
+from Backend.Core.ai_assessment import (
+    _independently_validate_candidate,
+    _tasks,
+    _validate_checkpoint_item,
+)
+from Backend.Core.assessment_checkpoints import (
+    AssessmentCheckpointStore,
+    identity_for_blueprint,
+)
 from Backend.Core.exam_blueprints import app_owns_choice_credit
 from Backend.Core.independent_solver import IndependentSolver
 from tests.support.solver_responses import complete_solver_response
@@ -59,12 +67,51 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
                 assert questions[question.rule_id] == question
 
 
-def test_public_and_credit_contract_changes_have_a_new_accounting_identity():
+def test_preview_keeps_its_accounting_identity():
     assert ADAPTER.prompt_version == "ai-assessment-v17-accounting-prime-entry"
-    assert (
-        _LIVE_ADAPTER.prompt_version
-        == "ai-assessment-v20-accounting-contextual-standard-cost"
+
+
+@pytest.mark.parametrize("paper", [1, 2])
+def test_contextual_standard_cost_preserves_compatible_checkpoints(tmp_path, paper):
+    syllabus = load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
     )
+    blueprint = _LIVE_ADAPTER.build(RULES[f"paper_{paper}"], syllabus, 123)
+    tasks = _tasks(blueprint, {topic.id: topic for topic in syllabus.topics})
+    unchanged, changed = tasks[3], tasks[5]
+    old_question = changed.question.model_copy(
+        update={
+            "prompt": "Which description identifies a standard production cost per unit?"
+        }
+    )
+    identity_fields = {"provider": "ollama", "model": "qwen3:4b"}
+    identity = identity_for_blueprint(
+        blueprint, **identity_fields, prompt_version=_LIVE_ADAPTER.prompt_version
+    )
+    previous_identity = identity_for_blueprint(
+        blueprint,
+        **identity_fields,
+        prompt_version="ai-assessment-v19-accounting-ratio-terminology",
+    )
+    if paper == 2:
+        # A previous Paper 2 blueprint has a different hash, but the same policy.
+        previous_identity = previous_identity.model_copy(
+            update={"blueprint_sha256": "a" * 64}
+        )
+    path = tmp_path / "checkpoint.json"
+    saved = AssessmentCheckpointStore(path, previous_identity)
+    saved.save_item(unchanged.id, unchanged.question)
+    if paper == 2:
+        saved.save_item(changed.id, old_question)
+    resumed = AssessmentCheckpointStore(path, identity)
+    retained = resumed.load_item(unchanged.id)
+    assert retained == unchanged.question
+    _validate_checkpoint_item(unchanged, retained)
+    if paper == 2:
+        stale = resumed.load_item(changed.id)
+        assert stale == old_question
+        with pytest.raises(ValueError, match="immutable preserved prompt"):
+            _validate_checkpoint_item(changed, stale)
 
 
 @pytest.mark.parametrize(
