@@ -35,7 +35,7 @@ from ocregen.investment_scenario import (
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
-from ocregen.themes_cases import Decision, Theme, theme_for_seed
+from ocregen.themes_cases import Decision, Theme, TrendEvidence, theme_for_seed
 
 _THEMES_LEVEL_POLICIES = {
     "extract_1_eval": "ocr-economics-themes-15-mark",
@@ -399,6 +399,7 @@ def _written_option(
                 context,
                 rng,
                 index,
+                primary_label=theme.opening_trend.label if index == 1 else None,
                 comparison_label=theme.comparison_labels[index - 2]
                 if index > 1
                 else None,
@@ -414,6 +415,11 @@ def _written_option(
                 f"to {series['values'][-1]:g} index points."
                 for series in figure["series"]
             )
+            if index == 1:
+                first, *_, last = figure["labels"]
+                observations = (
+                    f"{theme.opening_trend.observations(first, last)} {observations}"
+                )
             extract = decision.extract(index, observations)
             figure["extract_text"] = extract
             extracts.append(
@@ -472,6 +478,7 @@ def _written_option(
                 if rule.id == "diagram"
                 else None,
                 theme_decision=decision,
+                opening_trend=theme.opening_trend if theme is not None else None,
             )
         )
     chart_values = (
@@ -513,6 +520,7 @@ def _question(
     identification_extract: _SourceExtract | None = None,
     marginal_cost_change: MarginalCostChange | None = None,
     theme_decision: Decision | None = None,
+    opening_trend: TrendEvidence | None = None,
 ) -> GeneratedQuestion:
     extract_number = _extract_number(rule.id)
     if extract_number is None:
@@ -754,9 +762,9 @@ def _question(
             }
         )
     elif rule.id == "extract_1_explain":
-        if figure is None:
-            raise ValueError("OCR Paper 3 explanation requires its printed figure")
-        prompt, structured_scheme = _extract_explanation_credit(topic, figure)
+        if figure is None or opening_trend is None:
+            raise ValueError("OCR Paper 3 explanation requires its printed evidence")
+        prompt, structured_scheme = _extract_explanation_credit(opening_trend, figure)
         source_references.append(f"Figure {figure['number']}")
         scheme = [row.text for row in structured_scheme]
         authoring_context.update(
@@ -781,8 +789,10 @@ def _question(
             figure_number = f"{extract_number}.1"
             if rule.command_word == "Compare" and comparison_series is not None:
                 primary_series = figure["series"][0]
+                first, *_, last = figure["labels"]
                 prompt = (
-                    f"Using Figure {figure_number}, compare the change in the "
+                    f"Using Figure {figure_number}, compare the overall change from "
+                    f"{first} to {last} in the "
                     f"{primary_series['label'].lower()} with the "
                     f"{comparison_series['label'].lower()}."
                 )
@@ -837,20 +847,20 @@ def _question(
 
             def change_text(value: Decimal) -> str:
                 if value == 0:
-                    return "does not change"
+                    return "has no net change"
                 direction = "increases" if value > 0 else "decreases"
                 return f"{direction} by {abs(value):.1f} index points"
 
             if primary_change == comparison_change == 0:
-                relationship = "Neither index changes."
+                relationship = "Neither index has a net change."
             elif primary_change == 0 or comparison_change == 0:
-                relationship = "Only one index changes."
+                relationship = "Only one index has a nonzero net change."
             elif primary_change * comparison_change > 0:
                 relationship = "The indices move in the same direction."
             else:
                 relationship = "The indices move in opposite directions."
             comparison = (
-                f"{relationship} Their changes differ by "
+                f"{relationship} Their signed changes differ by "
                 f"{abs(primary_change - comparison_change):.1f} index points."
             )
             if rule.marks == 3:
@@ -973,23 +983,8 @@ def _question(
     )
 
 
-_EXPLANATION_MECHANISMS = {
-    "micro-1": "Reallocating scarce resources to a more productive use increases output, but has an opportunity cost in the activity forgone.",
-    "micro-2": "A non-price change in households’ willingness or ability to buy shifts the demand curve. Do not assume that supply also shifted.",
-    "micro-3": "Profit is the difference between total revenue and total cost. Higher efficiency can reduce unit costs and raise profit at unchanged sales and prices.",
-    "micro-4": "Lower sunk costs reduce the irreversible loss from failed entry, making entry more attractive to potential competitors.",
-    "micro-5": "Labour demand is derived demand. A rise in demand for the firm's output can raise hiring if productivity and labour costs are otherwise unchanged.",
-    "micro-6": "An external cost is borne by third parties. If producers do not face that cost, they have less incentive to reduce environmentally harmful output.",
-    "macro-1": "A change in a component of aggregate demand, such as investment, can change short-run real output when there is spare capacity.",
-    "macro-2": "Average real income per head adjusts total income for prices and population. A rise in nominal income alone need not increase purchasing power per person.",
-    "macro-3": "Investment in skills or productive capital can raise productive capacity by increasing the output obtainable from available resources.",
-    "macro-4": "A depreciation in the exchange rate can lower foreign-currency export prices and raise export volume if exporters pass it through and buyers respond.",
-    "macro-5": "A lower cost of borrowing can encourage lending and borrowing, if banks pass on the change and creditworthiness is unchanged.",
-}
-
-
 def _extract_explanation_credit(
-    topic: Topic, figure: dict
+    evidence: TrendEvidence, figure: dict
 ) -> tuple[str, list[MarkSchemePoint]]:
     series = figure["series"][0]
     index = series["label"]
@@ -1009,7 +1004,7 @@ def _extract_explanation_credit(
         MarkSchemePoint(
             text=(
                 "Award 1 mark for a relevant economic mechanism. For example: "
-                + _EXPLANATION_MECHANISMS[topic.id]
+                + evidence.mechanism
             ),
             marks=1,
             assessment_objective="AO1",
@@ -1028,7 +1023,7 @@ def _extract_explanation_credit(
         MarkSchemePoint(
             text=(
                 "Award 1 mark for a reasoned link between a specific detail in Extract 1 "
-                f"and why {trend}."
+                f"and why {trend}. For example: {evidence.example(start, end)}"
             ),
             marks=1,
             assessment_objective="AO2",
@@ -1106,6 +1101,7 @@ def _theme_figure(
     rng: random.Random,
     index: int,
     *,
+    primary_label: str | None,
     comparison_label: str | None,
 ) -> dict[str, object]:
     labels = [str(year) for year in range(2019, 2024)]
@@ -1120,19 +1116,22 @@ def _theme_figure(
         values.append(end)
         return values
 
-    primary_label = {
-        "micro-1": "Productive output index",
-        "micro-2": "Market demand index",
-        "micro-3": "Operating profit index",
-        "micro-4": "Market entry index",
-        "micro-5": "Employment index",
-        "micro-6": "Environmental quality index",
-        "macro-1": "Real output index",
-        "macro-2": "Real income per head index",
-        "macro-3": "Productive capacity index",
-        "macro-4": "Export volume index",
-        "macro-5": "Credit activity index",
-    }[topic.id]
+    primary_label = (
+        primary_label
+        or {
+            "micro-1": "Productive output index",
+            "micro-2": "Market demand index",
+            "micro-3": "Operating profit index",
+            "micro-4": "Market entry index",
+            "micro-5": "Employment index",
+            "micro-6": "Environmental quality index",
+            "macro-1": "Real output index",
+            "macro-2": "Real income per head index",
+            "macro-3": "Productive capacity index",
+            "macro-4": "Export volume index",
+            "macro-5": "Credit activity index",
+        }[topic.id]
+    )
     series = [
         {
             "label": primary_label,

@@ -39,7 +39,10 @@ an objection and a conditional judgement. The first two cases cover home
 energy upgrades and island ferry links. The figures describe observations
 before the proposals; the schemes do not treat those trends as measured
 policy effects. Short questions continue to assess the printed figures and
-extracts. Comparison credit distinguishes a flat series from an increase.
+extracts. The opening index says what was measured, and the scheme gives
+worked explanations for a rise, fall or unchanged endpoints using details
+from the printed period. The comparison questions specify the period:
+returning to the starting value is no net change, not a flat series.
 The question paper retains 38 questions and 80 marks. It does not import
 OCR questions or cases. See the [2024 Themes question paper](https://www.ocr.org.uk/Images/726593-question-paper-themes-in-economics.pdf#page=18)
 for the comparator.

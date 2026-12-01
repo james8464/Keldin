@@ -30,7 +30,7 @@ BASELINE = {
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
     # Section B uses the island ferry case with three different source-led decisions.
     # Sections outside this change were compared with the pre-case generator.
-    "paper_3": "fd39c0bfc61dc891c3fe3acfb3c568ef56f3264c74ae99fc2067807a61afffaf",
+    "paper_3": "b13a5cff51b2ba03b9c166d2e90f3082857860f5f88e2fcb977e14ff71cae3a2",
 }
 
 
@@ -87,9 +87,9 @@ def test_macro_identification_credits_two_distinct_extract_details(seed):
 @pytest.mark.parametrize(
     ("seed", "topic", "knowledge", "trend"),
     [
-        (0, "micro-6", "external cost", "fell"),
+        (0, "micro-6", "private installation costs", "fell"),
         (1, "micro-2", "demand curve", "rose"),
-        (8, "micro-6", "external cost", "ended unchanged"),
+        (8, "micro-6", "private installation costs", "ended unchanged"),
         (11, "micro-2", "demand curve", "fell"),
         (123, "micro-2", "demand curve", "rose"),
     ],

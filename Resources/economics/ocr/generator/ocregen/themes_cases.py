@@ -42,10 +42,39 @@ class Decision:
 
 
 @dataclass(frozen=True)
+class TrendEvidence:
+    label: str
+    measure: str
+    rising_source: str
+    falling_source: str
+    mechanism: str
+    rise_explanation: str
+    fall_explanation: str
+
+    def observations(self, first_year: str, last_year: str) -> str:
+        return (
+            f"The {self.label.lower()} measures {self.measure}. "
+            f"From {first_year} to {last_year}, {self.rising_source}; "
+            f"{self.falling_source}."
+        )
+
+    def example(self, start: float, end: float) -> str:
+        if end > start:
+            return self.rise_explanation
+        if end < start:
+            return self.fall_explanation
+        return (
+            f"{self.rise_explanation} {self.fall_explanation} "
+            "The two effects could offset one another over the period."
+        )
+
+
+@dataclass(frozen=True)
 class Theme:
     title: str
     decisions: tuple[Decision, Decision, Decision]
     comparison_labels: tuple[str, str]
+    opening_trend: TrendEvidence
 
 
 _THEMES = (
@@ -57,7 +86,7 @@ _THEMES = (
                 title="A rebate for home insulation",
                 policy="installation rebate",
                 outcome="reduce household heating emissions",
-                fact="A survey found that 36% of homes in the area have uninsulated lofts. Some owners said high installation quotes had delayed work; others reported that a local buying group had brought quotes down.",
+                fact="A survey found that 36% of homes in the area have uninsulated lofts.",
                 proposal="The council would reimburse 40% of the installation cost in homes that still use gas boilers.",
                 constraint="Suppliers report that there are few qualified installers and landlords pay for work while tenants pay fuel bills.",
                 knowledge="A positive external benefit arises when an action benefits third parties who do not pay for it.",
@@ -93,6 +122,15 @@ _THEMES = (
             ),
         ),
         ("Vacancy index for skilled installers", "Rural travel-time index"),
+        TrendEvidence(
+            label="Loft insulation uptake index",
+            measure="the number of households completing a loft insulation upgrade each year",
+            rising_source="a local buying group negotiated lower installation quotes in some districts",
+            falling_source="owners in other districts reported high installation quotes",
+            mechanism="Lower private installation costs make an upgrade more attractive, even if households do not take account of the external benefit from reduced emissions.",
+            rise_explanation="The buying group could have lowered upfront costs enough for more households to complete upgrades.",
+            fall_explanation="High installation quotes could have led households to delay work, reducing the number of completed upgrades.",
+        ),
     ),
     Theme(
         "Island ferry links",
@@ -102,7 +140,7 @@ _THEMES = (
                 title="Passenger fares and spare seats",
                 policy="off-peak fare cap",
                 outcome="improve island residents’ access to ferry travel",
-                fact="The operator reports that weekday midday sailings fill 58% of seats, compared with 91% at peak times. New bus connections made the crossing more useful for some residents, while remote work reduced commuting trips.",
+                fact="The operator reports that weekday midday sailings fill 58% of seats, compared with 91% at peak times.",
                 proposal="The authority would limit the fare paid by island residents on weekday midday trips.",
                 constraint="The operator receives no automatic compensation for ticket revenue lost under the cap.",
                 knowledge="A price ceiling is binding if it is set below the price the market would otherwise charge.",
@@ -138,6 +176,15 @@ _THEMES = (
             ),
         ),
         ("Freight cost index", "Sailing frequency index"),
+        TrendEvidence(
+            label="Ferry journeys index",
+            measure="the annual number of passenger journeys on the ferry route",
+            rising_source="new bus connections improved access to the ferry terminal",
+            falling_source="some island residents switched to remote work",
+            mechanism="At an unchanged fare, better connections or a change in the need to travel can shift the demand curve for ferry journeys.",
+            rise_explanation="The new bus connections could have made the crossing more attractive by reducing the time or inconvenience of getting to the ferry terminal.",
+            fall_explanation="Remote work could have removed the need for some commuting trips and reduced passenger journeys.",
+        ),
     ),
 )
 

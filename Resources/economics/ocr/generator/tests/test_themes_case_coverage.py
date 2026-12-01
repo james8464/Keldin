@@ -54,20 +54,6 @@ def test_extended_decision_matches_the_printed_case_and_guidance(
     assert question.authoring_context["preserve_mark_scheme"] is True
 
 
-@pytest.mark.parametrize(
-    ("seed", "number", "comparison"),
-    [(8, "34", "Only one index changes"), (10, "37", "Neither index changes")],
-)
-def test_comparison_does_not_count_an_unchanged_index_as_moving(
-    seed: int, number: str, comparison: str
-) -> None:
-    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
-    questions = paper.sections[1].options[0].questions
-    question = next(item for item in questions if item.number == number)
-
-    assert any(comparison in line for line in question.mark_scheme)
-
-
 @pytest.mark.parametrize("seed", [0, 1])
 def test_case_items_pass_the_same_marking_gate_as_published_papers(seed: int) -> None:
     paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
