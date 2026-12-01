@@ -7,8 +7,11 @@ import secrets
 from decimal import Decimal
 
 from aqabizgen.financials import FinancialPosition, format_number
+from aqabizgen.paper_two_cases import CASE_ANALYSES, CASE_MARKETS
 from aqabizgen.syllabus import Syllabus, Topic
 from Backend.Core.business_scheme_content import (
+    BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_TWO_CASE_ANALYSIS,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_POLICIES,
@@ -23,6 +26,7 @@ from Backend.Core.exam_blueprints import (
     QuestionRule,
     resolve_question_rules,
     validate_generated_paper,
+    validate_rule,
 )
 from Backend.Core.generation_date import generation_date
 from Backend.Core.mark_scheme_enrichment import enrich_paper
@@ -31,6 +35,19 @@ from Backend.Core.numeric_integrity import (
     display,
     percentage_change_context,
 )
+
+_PRINTED_LEVEL_POLICIES = {
+    "paper_2": {
+        "analyse": "aqa-business-9-mark-analysis",
+        "analyse_1": "aqa-business-9-mark-analysis",
+        "analyse_2": "aqa-business-9-mark-analysis",
+    },
+    "paper_3": {
+        "analyse_1": "aqa-business-12-mark-analysis",
+        "analyse_2": "aqa-business-12-mark-analysis",
+        "evaluate_4": "aqa-business-24-mark-evaluation",
+    },
+}
 
 BUSINESSES = [
     "Aster Cycles",
@@ -129,9 +146,18 @@ ALTERNATE_FACTS = {
 
 
 def build_paper(
-    rule: PaperRule, syllabus: Syllabus, seed: int | None = None
+    rule: PaperRule,
+    syllabus: Syllabus,
+    seed: int | None = None,
+    *,
+    legacy_paper_two: bool = False,
 ) -> GeneratedPaper:
     run_seed = seed if seed is not None else secrets.randbits(64)
+    with_case_analysis = rule.id == "paper_2" and not legacy_paper_two
+    if with_case_analysis:
+        # Materialise timing before enrichment so fresh builds and replay agree.
+        rule = rule.model_copy(deep=True)
+        validate_rule(rule, syllabus.topic_ids)
     scheme_policy = BUSINESS_SCHEME_POLICIES.get(rule.id)
     scheme_date = generation_date().isoformat() if scheme_policy else None
     rng = random.Random(run_seed)
@@ -162,9 +188,12 @@ def build_paper(
                     business = replacement
                 case_names.add(business)
             market = rng.choice(MARKETS)
+            if with_case_analysis:
+                market = CASE_MARKETS[business]
             case_id = rng.randint(1000, 9999)
             values = _values(rng)
             questions: list[GeneratedQuestion] = []
+            case_details: dict[int, list[str]] = {}
             for question_index, question_rule in enumerate(question_rules):
                 topic = topics[topic_cursor % len(topics)]
                 topic_cursor += 1
@@ -185,9 +214,23 @@ def build_paper(
                         values,
                         rng,
                     )
+                    decision = (
+                        CASE_ANALYSES.get(question.number)
+                        if with_case_analysis
+                        else None
+                    )
+                    if decision is not None:
+                        question = decision.apply(question, business)
+                        case_details.setdefault(decision.extract, []).append(
+                            decision.facts
+                        )
                 if scheme_policy:
                     question.authoring_context[BUSINESS_SCHEME_MARKER] = scheme_policy
                     question.authoring_context[BUSINESS_SCHEME_DATE] = scheme_date
+                if with_case_analysis:
+                    question.authoring_context[BUSINESS_CASE_SOURCE_REVISION] = (
+                        BUSINESS_PAPER_TWO_CASE_ANALYSIS
+                    )
                 questions.append(question)
             stimulus_count = _stimulus_count(rule.id, section_rule.id)
             has_shared_chart = not (rule.id == "paper_1" and section_rule.id == "A")
@@ -203,6 +246,20 @@ def build_paper(
                 ["2021", "2022", "2023", "2024", "2025"] if has_shared_chart else []
             )
             chart_values = values if has_shared_chart else []
+            stimulus = [
+                _extract(
+                    topics[(topic_cursor + index) % len(topics)],
+                    business,
+                    market,
+                    case_id,
+                    rng,
+                    index + 1,
+                    paper_two=with_case_analysis,
+                )
+                for index in range(stimulus_count)
+            ]
+            for index, facts in case_details.items():
+                stimulus[index - 1] = " ".join((stimulus[index - 1], *facts))
             options.append(
                 GeneratedOption(
                     id=f"{section_rule.id}{option_index + 1}",
@@ -211,17 +268,7 @@ def build_paper(
                         if stimulus_count
                         else f"Question {_number(rule.id, section_rule.id, option_index, 0)}"
                     ),
-                    stimulus=[
-                        _extract(
-                            topics[(topic_cursor + index) % len(topics)],
-                            business,
-                            market,
-                            case_id,
-                            rng,
-                            index + 1,
-                        )
-                        for index in range(stimulus_count)
-                    ],
+                    stimulus=stimulus,
                     chart_title=chart_title,
                     chart_labels=chart_labels,
                     chart_values=chart_values,
@@ -247,20 +294,15 @@ def build_paper(
         seed=run_seed,
         sections=sections,
     )
-    printed_level_policies = (
-        {
-            "analyse_1": "aqa-business-12-mark-analysis",
-            "analyse_2": "aqa-business-12-mark-analysis",
-            "evaluate_4": "aqa-business-24-mark-evaluation",
-        }
-        if rule.id == "paper_3"
-        else None
-    )
     paper = enrich_paper(
         paper,
         syllabus.topics,
         subject="business",
-        printed_level_policies=printed_level_policies,
+        printed_level_policies=(
+            None
+            if rule.id == "paper_2" and legacy_paper_two
+            else _PRINTED_LEVEL_POLICIES.get(rule.id)
+        ),
     )
     validate_paper(paper, rule, syllabus)
     return paper
@@ -938,6 +980,8 @@ def _extract(
     case_id: int,
     rng: random.Random,
     index: int,
+    *,
+    paper_two: bool = False,
 ) -> str:
     employee_count = rng.randint(80, 2400)
     share = rng.randint(9, 58)
@@ -951,35 +995,47 @@ def _extract(
     time_horizon = rng.randint(2, 6)
     role = (index - 1) % 6
     if role == 0:
+        review = "" if paper_two else f"Managers are reviewing {point}. "
         return (
             f"Extract {index}. {business} competes in the {market} market. It employs "
             f"{employee_count} people, holds an estimated {share}% market share and recorded "
             f"revenue growth of {growth}% last year. Its average selling price is £{price}, "
             f"compared with a unit cost of £{unit_cost}. Demand is strongest among customers "
             f"who value reliability and transparent pricing, but two new entrants are offering "
-            f"lower prices. Managers are reviewing {point}. The forecast assumes that current "
+            f"lower prices. {review}The forecast assumes that current "
             "customer preferences continue, although the market-research sample was small and "
             "competitor responses are uncertain."
         )
     if role == 1:
+        forecast = (
+            "expects the redesign to improve"
+            if paper_two
+            else f"argues that {point} would improve"
+        )
         return (
             f"Extract {index}. Operations at {business} are running at {capacity}% capacity. "
             f"Employee engagement is {engagement}%, while absence and labour turnover have "
             "increased in the busiest site. A proposed process redesign would require £"
             f"{investment}m of investment and six weeks of training. The operations director "
-            f"argues that {point} would improve consistency and reduce waste. Employee "
+            f"{forecast} consistency and reduce waste. Employee "
             "representatives support better training but are concerned about workload, job "
             "security and the reliability of the implementation timetable. Suppliers have "
             "also warned that energy and transport costs may remain volatile."
         )
     if role == 2:
+        review = "" if paper_two else f"{point}, "
+        expansion = (
+            "Organic expansion would be funded from retained profit."
+            if paper_two
+            else "Organic growth would be slower and funded from retained profit."
+        )
         return (
             f"Extract {index}. The board of {business} must choose between organic expansion "
             f"and a partnership with a larger rival. The partnership could provide access to "
             f"{rng.randint(4, 14)} new regional markets within {time_horizon} years, but it "
-            "would reduce management control and require shared investment decisions. Organic "
-            "growth would be slower and funded from retained profit. Directors are assessing "
-            f"{point}, the effect on the brand and whether expected economies of scale would "
+            "would reduce management control and require shared investment decisions. "
+            f"{expansion} Directors are assessing "
+            f"{review}the effect on the brand and whether expected economies of scale would "
             "actually be achieved. Forecast cash flows are sensitive to demand growth and the "
             "partner's future pricing policy."
         )

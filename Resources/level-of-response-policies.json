@@ -57,6 +57,19 @@
       "misconception_cap_level": 1
     },
     {
+      "id": "aqa-business-9-mark-analysis",
+      "board": "aqa",
+      "maximum_mark": 9,
+      "best_fit": true,
+      "levels": [
+        {"level": 0, "minimum_mark": 0, "maximum_mark": 0, "minimum_coverage": 0.0, "descriptor": "No creditworthy material."},
+        {"level": 1, "minimum_mark": 1, "maximum_mark": 3, "minimum_coverage": 0.01, "descriptor": "Some relevant knowledge with a largely descriptive or weakly applied response."},
+        {"level": 2, "minimum_mark": 4, "maximum_mark": 6, "minimum_coverage": 0.35, "descriptor": "Relevant knowledge supports a line of analysis applied to the business. The reasoning addresses some of the demands of the question."},
+        {"level": 3, "minimum_mark": 7, "maximum_mark": 9, "minimum_coverage": 0.75, "descriptor": "Secure, well-selected business knowledge and case evidence support developed reasoning focused on the question."}
+      ],
+      "misconception_cap_level": 1
+    },
+    {
       "id": "aqa-business-12-mark-analysis",
       "board": "aqa",
       "maximum_mark": 12,

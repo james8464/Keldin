@@ -8,10 +8,14 @@ from pathlib import Path
 import pymupdf as fitz
 import pytest
 from aqabizgen.cli import generate_package
+from aqabizgen.configs import load_rule
+from aqabizgen.generator import build_paper
 from aqabizgen.render_pdf import render_mark_scheme
+from aqabizgen.syllabus import load_syllabus
 
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.business_scheme_content import (
+    BUSINESS_CASE_SOURCE_REVISION,
     BUSINESS_PAPER_THREE_SCHEME_PAGINATION,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
@@ -161,7 +165,7 @@ def test_business_public_policy_preserves_reference_and_all_printed_credit(paths
     result = conform_generated_documents("business_aqa", "2", paths)["mark_scheme"]
     assert result["policy"] == BUSINESS_SCHEME_PAGINATION
     assert result["reference_page_count"] == 20
-    assert result["actual_page_count"] == 19
+    assert result["actual_page_count"] == 17
     assert result["checked_parts"] == 11
     assert result["complete_printed_credit"]
     assert result["blank_padding_pages"] == 0
@@ -428,6 +432,62 @@ def test_business_policy_preserves_published_non_numeric_credit_not_seed_answers
     )["complete_printed_credit"]
 
 
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    [
+        ("partial", "partial or unknown Business case source revision"),
+        ("unknown", "partial or unknown Business case source revision"),
+        ("removed", "Business source/chart facts differ"),
+        ("missing-layout", "requires a scheme marker"),
+        ("credit", "case analysis differs from the owned case"),
+        ("structured-credit", "case analysis differs from the owned case"),
+        ("observable-credit", "case analysis differs from the owned case"),
+        ("prompt", "case analysis differs from the owned case"),
+    ],
+)
+def test_business_case_revision_rejects_resealed_drift(paths, mutation, message):
+    def alter(package):
+        questions = [
+            q
+            for section in package["blueprint"]["sections"]
+            for option in section["options"]
+            for q in option["questions"]
+        ]
+        context = questions[0]["authoring_context"]
+        if mutation == "partial":
+            del context[BUSINESS_CASE_SOURCE_REVISION]
+        elif mutation == "unknown":
+            context[BUSINESS_CASE_SOURCE_REVISION] = "unknown"
+        elif mutation == "removed":
+            for question in questions:
+                del question["authoring_context"][BUSINESS_CASE_SOURCE_REVISION]
+        elif mutation == "missing-layout":
+            for question in questions:
+                del question["authoring_context"][BUSINESS_SCHEME_MARKER]
+        elif mutation == "credit":
+            questions[2]["mark_scheme"][0] = "Reward an unrelated claim."
+        elif mutation == "structured-credit":
+            questions[2]["structured_mark_scheme"][1]["text"] = (
+                "Credit an unrelated change to wages as the only applied fact."
+            )
+        elif mutation == "observable-credit":
+            questions[2]["authoring_context"]["observable_mark_points"][1] = (
+                "Credit an unrelated change to wages as the only applied fact."
+            )
+        else:
+            questions[2]["prompt"] = "Analyse an unrelated claim."
+
+    package = _rewrite_package(paths, alter, refresh_items=True)
+    with preview_presentation(True):
+        render_mark_scheme(
+            GeneratedPaper.model_validate(package["blueprint"]), paths["mark_scheme"]
+        )
+    with pytest.raises(LayoutConformanceError, match=message):
+        verify_business_paper_two_scheme(
+            paths["mark_scheme"], paths["assessment_package"], 20
+        )
+
+
 def test_business_historical_unmarked_policy_retains_exact_twenty_pages(paths):
     def body_fingerprints(path):
         with fitz.open(path) as document:
@@ -446,9 +506,19 @@ def test_business_historical_unmarked_policy_retains_exact_twenty_pages(paths):
                     result.append(hashlib.sha256(raster.samples).digest())
             return result
 
-    current_bodies = body_fingerprints(paths["mark_scheme"])
+    with fitz.open(paths["mark_scheme"]) as document:
+        current_page_count = len(document)
+
+    legacy = build_paper(
+        load_rule("2"), load_syllabus(SYLLABUS), 123, legacy_paper_two=True
+    )
+    with preview_presentation(True):
+        marked = paths["mark_scheme"].with_name("historical-marked.pdf")
+        render_mark_scheme(legacy, marked)
+    legacy_bodies = body_fingerprints(marked)
 
     def unmark(package):
+        package["blueprint"] = legacy.model_dump(mode="json")
         for section in package["blueprint"]["sections"]:
             for option in section["options"]:
                 for question in option["questions"]:
@@ -461,7 +531,9 @@ def test_business_historical_unmarked_policy_retains_exact_twenty_pages(paths):
         )
         is None
     )
-    with pytest.raises(LayoutConformanceError, match="19 pages; expected 20"):
+    with pytest.raises(
+        LayoutConformanceError, match=f"{current_page_count} pages; expected 20"
+    ):
         conform_generated_documents("business_aqa", "2", paths)
     with preview_presentation(True):
         render_mark_scheme(
@@ -469,7 +541,7 @@ def test_business_historical_unmarked_policy_retains_exact_twenty_pages(paths):
         )
     with fitz.open(paths["mark_scheme"]) as document:
         assert len(document) == 20
-    assert body_fingerprints(paths["mark_scheme"]) == current_bodies
+    assert body_fingerprints(paths["mark_scheme"]) == legacy_bodies
     assert "mark_scheme" not in conform_generated_documents("business_aqa", "2", paths)
 
 

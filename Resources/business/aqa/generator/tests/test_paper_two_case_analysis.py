@@ -1,0 +1,176 @@
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from aqabizgen.configs import RULES, load_rule
+from aqabizgen.generator import build_paper
+from aqabizgen.render_pdf import render_mark_scheme
+from aqabizgen.syllabus import load_syllabus
+
+from Backend.Core.assessment_package import _extract_items
+from Backend.Core.assessment_prompts import AssessmentPromptTask, task_source
+from Backend.Core.business_scheme_content import verify_business_paper_two_scheme
+from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
+from Backend.Core.preview_presentation import preview_presentation
+
+SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
+
+
+@pytest.mark.parametrize("seed", [123, 140])
+@pytest.mark.parametrize(
+    ("section", "index", "source", "decision", "outcome"),
+    [
+        (0, 2, 1, "service guarantee", "customer retention"),
+        (1, 2, 2, "automatic quality checks", "operating costs"),
+        (2, 0, 3, "distribution partnership", "rate of revenue growth"),
+        (2, 1, 2, "training programme", "ability to meet delivery deadlines"),
+    ],
+)
+def test_paper_two_analysis_uses_the_same_named_evidence_in_print_review_and_credit(
+    seed: int, section: int, index: int, source: int, decision: str, outcome: str
+) -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    option = paper.sections[section].options[0]
+    question = option.questions[index]
+    reference = f"Extract {source}"
+    printed = option.stimulus[source - 1]
+
+    assert question.marks == 9
+    assert question.assessment_objectives == {"AO1": 2, "AO2": 3, "AO3": 4}
+    assert question.source_references == [reference]
+    assert all(term in question.prompt for term in (reference, decision, outcome))
+    assert decision in printed
+    assert question.authoring_context["preserve_prompt"] is True
+    assert question.authoring_context["preserve_mark_scheme"] is True
+    assert any(
+        reference in credit and decision in credit for credit in question.mark_scheme
+    )
+    assert any(
+        outcome in credit for credit in question.mark_scheme if credit.startswith("AO3")
+    )
+
+    reviewer_source = task_source(
+        AssessmentPromptTask(
+            (section, 0, index), question, option, None, paper.paper_code
+        )
+    )
+    assert {row["id"]: row["text"] for row in reviewer_source["evidence"]}[
+        reference
+    ] == printed
+    items = _extract_items(
+        paper.model_dump(mode="json"), subject="business_aqa", paper_number="2"
+    )
+    export = next(
+        item for item in items if item["id"].startswith(f"{question.number}@")
+    )
+    assert export["evidence_ids"] == [reference]
+    assert any(printed in passage for passage in export["context"])
+    validate_mark_scheme_item(export)
+
+
+def test_paper_two_operations_case_names_the_redesign_not_an_unrelated_topic() -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 123)
+    extract = paper.sections[1].options[0].stimulus[1]
+
+    assert "expects the redesign to improve consistency and reduce waste" in extract
+    assert "business ownership and external environment would improve" not in extract
+
+
+def test_paper_two_growth_case_gives_facts_not_the_answer() -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 129)
+    option = paper.sections[2].options[0]
+    question = option.questions[0]
+    printed = option.stimulus[2]
+
+    assert "Organic expansion would be funded from retained profit." in printed
+    assert "Organic growth would be slower" not in printed
+    assert "rate of revenue growth" in question.prompt
+
+
+def test_paper_two_prompt_does_not_misform_a_plural_business_name() -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 129)
+    option = paper.sections[0].options[0]
+    assert option.title == "Beacon Foods"
+    assert "customer retention at Beacon Foods" in option.questions[2].prompt
+
+
+def test_service_cases_can_reason_from_order_approval_without_physical_delivery() -> (
+    None
+):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 140)
+    software = paper.sections[1].options[0]
+    tourism = paper.sections[2].options[0]
+    assert software.title == "Harbour Analytics"
+    assert tourism.title == "Fjord Outdoor"
+    assert "correct the record and contact the customer again" in software.stimulus[1]
+    assert "transport spending" not in " ".join(software.questions[2].mark_scheme)
+    assert "orders or bookings must be approved" in tourism.stimulus[1]
+    assert "before dispatch" not in " ".join(tourism.questions[1].mark_scheme)
+
+
+def test_marked_legacy_case_reproduces_its_original_source_and_still_verifies(
+    tmp_path: Path,
+) -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 129, legacy_paper_two=True)
+    raw = paper.model_dump(mode="json")
+    projection = [
+        (
+            {key: value for key, value in option.items() if key != "questions"},
+            [
+                (question["number"], question["topic_id"])
+                for question in option["questions"]
+            ],
+        )
+        for section in raw["sections"]
+        for option in section["options"]
+    ]
+    # From a retained, pre-case seed 129 package, not the current generator.
+    digest = hashlib.sha256(
+        json.dumps(projection, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
+    assert digest == "948535a9431f5dff50bed631088fec57c126b71685d568ae0bf1d9a24ba00ccc"
+    package = tmp_path / "historical.json"
+    package.write_text(
+        json.dumps(
+            {
+                "subject": "business_aqa",
+                "paper": "2",
+                "preview": True,
+                "blueprint": raw,
+                "items": _extract_items(raw, subject="business_aqa", paper_number="2"),
+            }
+        )
+    )
+    scheme = tmp_path / "historical.pdf"
+    with preview_presentation(True):
+        render_mark_scheme(paper, scheme)
+    result = verify_business_paper_two_scheme(scheme, package, 20)
+    assert result is not None and result["complete_printed_credit"]
+
+
+def test_fresh_unhydrated_case_rule_replays_its_own_assessment(tmp_path: Path) -> None:
+    paper = build_paper(load_rule("2"), SYLLABUS, 129)
+    raw = paper.model_dump(mode="json")
+    package = tmp_path / "assessment.json"
+    package.write_text(
+        json.dumps(
+            {
+                "subject": "business_aqa",
+                "paper": "2",
+                "preview": True,
+                "blueprint": raw,
+                "items": _extract_items(raw, subject="business_aqa", paper_number="2"),
+            }
+        )
+    )
+    scheme = tmp_path / "mark-scheme.pdf"
+    with preview_presentation(True):
+        render_mark_scheme(paper, scheme)
+    result = verify_business_paper_two_scheme(scheme, package, 20)
+    assert result is not None and result["complete_printed_credit"]
+    question = paper.sections[0].options[0].questions[2]
+    assert (
+        question.authoring_context["completion_time_minutes"]
+        == question.expected_minutes
+    )

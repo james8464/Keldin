@@ -2174,6 +2174,12 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Resources/business/aqa/generator/aqabizgen/paper_two_cases.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Resources/business/aqa/generator/aqabizgen/render_pdf.py",
       "classification": "maintained-source",
       "status": "pending",
@@ -2226,6 +2232,18 @@
       "source_sha256": "6d718fd138afaebcf712c8d10897d84a3318232c5c191332ce3b7f51b309e39d",
       "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
       "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+    },
+    {
+      "path": "Resources/business/aqa/generator/tests/test_paper_two_analysis_bands.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Resources/business/aqa/generator/tests/test_paper_two_case_analysis.py",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/catalog.json",
@@ -6964,11 +6982,8 @@
     {
       "path": "tests/test_business_scheme_pagination.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Complete test-file read-only review at the recorded hash; scope and limits are in the linked note.",
-      "source_sha256": "aaf08a3873dacf1c46516295e3d9bedfb3ddfbaf676c3bdbd61c6ffbf7877649",
-      "review_evidence": "docs/quality/aqa-business-paper-three-flow-review.md",
-      "review_evidence_sha256": "4d8c093f3f669062f8422875d9d2dd68ed855e3787adb3416ce2dc74973fc5ea"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_business_strategic_rate_domain.py",
