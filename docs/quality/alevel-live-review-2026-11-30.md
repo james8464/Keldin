@@ -243,6 +243,19 @@ and mechanism, with application credit reserved for using the figure or
 extract. Their question text and source data are unchanged. The 80-mark paper
 retains the 18/20/20/22 objective totals.
 
+## Business Paper 2 analysis bands
+
+The four nine-mark analysis tasks previously used the generic cutoffs
+1–5, 6–7 and 8–9. The [June 2024 AQA Business Paper 2 mark scheme](https://www.aqa.org.uk/files/sample-papers-and-mark-schemes.2024.June.AQA-71322-MS-JUN24_PDF#page=7)
+uses 1–3, 4–6 and 7–9 for its comparable nine-mark analysis tasks, with
+the same 2/3/4 objective allocation. The four tasks now share one registered
+Business policy with those bands and original descriptors. The printed
+scheme and the internal policy use the same cutoffs.
+
+Across 384 seeded comparisons, Papers 1 and 3 and the other items on
+Paper 2 were unchanged. This corrects the band boundaries; it does not
+qualify the cases, their indicative guidance or live model output.
+
 ## Accounting variance credit
 
 The live continuation cleared question 11 and reached 15 of 24 AI items

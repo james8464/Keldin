@@ -32,6 +32,19 @@ from Backend.Core.numeric_integrity import (
     percentage_change_context,
 )
 
+_PRINTED_LEVEL_POLICIES = {
+    "paper_2": {
+        "analyse": "aqa-business-9-mark-analysis",
+        "analyse_1": "aqa-business-9-mark-analysis",
+        "analyse_2": "aqa-business-9-mark-analysis",
+    },
+    "paper_3": {
+        "analyse_1": "aqa-business-12-mark-analysis",
+        "analyse_2": "aqa-business-12-mark-analysis",
+        "evaluate_4": "aqa-business-24-mark-evaluation",
+    },
+}
+
 BUSINESSES = [
     "Aster Cycles",
     "Beacon Foods",
@@ -247,20 +260,11 @@ def build_paper(
         seed=run_seed,
         sections=sections,
     )
-    printed_level_policies = (
-        {
-            "analyse_1": "aqa-business-12-mark-analysis",
-            "analyse_2": "aqa-business-12-mark-analysis",
-            "evaluate_4": "aqa-business-24-mark-evaluation",
-        }
-        if rule.id == "paper_3"
-        else None
-    )
     paper = enrich_paper(
         paper,
         syllabus.topics,
         subject="business",
-        printed_level_policies=printed_level_policies,
+        printed_level_policies=_PRINTED_LEVEL_POLICIES.get(rule.id),
     )
     validate_paper(paper, rule, syllabus)
     return paper
