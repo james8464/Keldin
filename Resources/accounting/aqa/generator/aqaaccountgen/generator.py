@@ -1190,6 +1190,7 @@ def _management_calculation(
             "invoice_b_total": total_b,
         }
         answers = {
+            "total_quantity_purchased": quantity_a + quantity_b,
             "actual_purchase_cost": actual,
             "standard_cost_for_actual_quantity": standard,
             "direct_material_price_variance": variance,

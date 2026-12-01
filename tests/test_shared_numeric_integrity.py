@@ -874,7 +874,7 @@ def test_top_level_numeric_alternative_must_name_and_match_its_output_role():
     assert not reconcile_solution(solution, raw).passed
 
 
-@pytest.mark.parametrize("unit", ["kg", "GBP/hour", "USD", "unknown"])
+@pytest.mark.parametrize("unit", ["litres", "GBP/hour", "USD", "unknown"])
 def test_unsupported_numeric_unit_contract_never_becomes_dimensionless(unit):
     from Backend.Core.numeric_integrity import NUMBER
 

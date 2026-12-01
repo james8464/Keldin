@@ -285,9 +285,11 @@ def accounting_outputs(rule: str, context: dict[str, Any]) -> list[NumericOutput
     elif rule == "variance_1":
         if _uses_invoice_variance(context.get("source_data", {})):
             patterns = {
+                "total_quantity_purchased": rf"^Total quantity purchased:[^\n=]*=\s*(?P<value>{NUMBER})",
                 "actual_purchase_cost": rf"^Actual purchase cost:[^\n=]*=\s*{MONEY}",
                 "standard_cost_for_actual_quantity": rf"^Standard cost for actual quantity:[^\n=]*=\s*{MONEY}",
             }
+            units["total_quantity_purchased"] = "kg"
         else:
             patterns = {
                 "price_difference": rf"^Price difference:[^\n=]*=\s*{MONEY} per kg"
@@ -501,6 +503,7 @@ def _management(context: dict[str, Any], rule: str) -> dict[str, Any]:
         quantity = data["invoice_a_quantity_kg"] + data["invoice_b_quantity_kg"]
         standard = data["standard_price_per_kg"] * quantity
         values = {
+            "total_quantity_purchased": quantity,
             "actual_purchase_cost": actual,
             "standard_cost_for_actual_quantity": standard,
             "direct_material_price_variance": standard - actual,

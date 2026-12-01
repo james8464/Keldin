@@ -67,11 +67,11 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
                 assert questions[question.rule_id] == question
 
 
-@pytest.mark.parametrize("invalid_late_fixed_item", [False, True])
+@pytest.mark.parametrize(
+    "fault", [None, "no_credit", "key", "invoice", "quantity", "quantity_unit"]
+)
 @pytest.mark.parametrize("parallel", [False, True])
-def test_paper_two_checks_fixed_items_before_model_authoring(
-    tmp_path, invalid_late_fixed_item, parallel
-):
+def test_paper_two_checks_fixed_items_before_model_authoring(tmp_path, fault, parallel):
     class FirstRequest(RuntimeError):
         pass
 
@@ -90,23 +90,49 @@ def test_paper_two_checks_fixed_items_before_model_authoring(
 
     def build(rule, syllabus, seed):
         paper = original(rule, syllabus, seed)
-        if invalid_late_fixed_item:
+        if fault is not None:
             question = next(
                 item.question
                 for item in _tasks(
                     paper, {topic.id: topic for topic in syllabus.topics}
                 )
-                if item.question.rule_id == "variance_1"
+                if item.question.rule_id
+                == ("mcq_6" if fault == "key" else "variance_1")
             )
-            question.structured_mark_scheme = []
-            question.mark_scheme = []
+            if fault == "no_credit":
+                question.structured_mark_scheme = []
+                question.mark_scheme = []
+            elif fault == "key":
+                question.correct_choice = (question.correct_choice + 1) % 4
+            elif fault == "invoice":
+                question.prompt = question.prompt.replace("Invoice B:", "Invoice C:")
+            elif fault in {"quantity", "quantity_unit"}:
+
+                def wrong_quantity(text):
+                    wrong = "999 kg" if fault == "quantity" else "9,100 lb"
+                    return text.replace("= 9,100 kg", f"= {wrong}")
+
+                question.mark_scheme = [
+                    wrong_quantity(text) for text in question.mark_scheme
+                ]
+                question.structured_mark_scheme = [
+                    point.model_copy(update={"text": wrong_quantity(point.text)})
+                    for point in question.structured_mark_scheme
+                ]
         return paper
 
     from dataclasses import replace
 
     adapter = replace(_LIVE_ADAPTER, build=build)
-    if invalid_late_fixed_item:
-        error = pytest.raises(ValueError, match="14\\.1")
+    if fault is not None:
+        diagnostic = {
+            "no_credit": r"14\.1",
+            "key": "independent solution",
+            "invoice": "printed invoice",
+            "quantity": "total_quantity_purchased",
+            "quantity_unit": "total_quantity_purchased",
+        }[fault]
+        error = pytest.raises(ValueError, match=diagnostic)
     else:
         error = pytest.raises(FirstRequest, match="batch_review")
     with error:
@@ -121,7 +147,7 @@ def test_paper_two_checks_fixed_items_before_model_authoring(
             dry_run=False,
             client=Client(),
         )
-    assert calls == ([] if invalid_late_fixed_item else ["batch_review"])
+    assert calls == ([] if fault is not None else ["batch_review"])
 
 
 @pytest.mark.parametrize("seed", [123, 270100, 270101])
@@ -143,6 +169,8 @@ def test_live_price_variance_uses_both_invoices_and_binds_the_printed_facts(seed
     )
     solution = IndependentSolver().solve(question, [])
     assert solution.numeric_results == {
+        "total_quantity_purchased": data["invoice_a_quantity_kg"]
+        + data["invoice_b_quantity_kg"],
         "actual_purchase_cost": actual,
         "standard_cost_for_actual_quantity": standard,
         "direct_material_price_variance": standard - actual,

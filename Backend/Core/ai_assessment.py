@@ -153,15 +153,22 @@ def _fixed_question(task: _Task) -> bool:
 
 def _preflight_fixed_questions(tasks: list[_Task]) -> list[_Task]:
     fixed = [task for task in tasks if _fixed_question(task)]
+    solver = IndependentSolver()
     for task in fixed:
         question = task.question
         try:
             _validate_release_mark_scheme(question)
             _validate_prompt_length(question, question.prompt)
-            if isinstance(
-                question.authoring_context.get("selected_response_contract"), dict
-            ):
-                solve_selected_response(question.model_dump(mode="json"))
+            sources = [
+                EvidenceRecord.model_validate(source)
+                for source in _task_source(task).get("evidence", [])
+            ]
+            solution = solver.solve_if_deterministic(question, sources)
+            if solution is not None:
+                check = reconcile_solution(solution, question)
+                if not check.passed:
+                    summary = "; ".join(issue.message for issue in check.issues)
+                    raise ValueError(f"independent solution disagrees: {summary}")
         except ValueError as error:
             raise ValueError(f"Fixed question {question.number}: {error}") from error
     return fixed
