@@ -99,6 +99,13 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
         assessment, context = built, None
     original = assessment
 
+    # Specialised papers do not enter the shared fixed-item preflight. Use
+    # their existing blueprint validator before either authoring or checkpoint
+    # setup, and keep the separate validation of the generated assessment.
+    if not dry_run and adapter.improve is not None and adapter.validate is not None:
+        emit("Checking the paper blueprint before generation")
+        adapter.validate(original, rule, syllabus)
+
     # Preview uses the seeded blueprint and makes no authoring requests.
     question_client = client
     demand_profile = None
