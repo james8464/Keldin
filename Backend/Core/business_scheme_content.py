@@ -42,6 +42,32 @@ _MAX_RENDERED_CHARACTERS = 100_000
 _MAX_PAGES = 128
 
 
+def registered_business_level_rows(question: GeneratedQuestion) -> list[str]:
+    """Keep the bands already attached to Business drafts by the source builder."""
+    if (
+        question.scheme_mode != "levels"
+        or question.authoring_context.get(BUSINESS_SCHEME_MARKER)
+        not in BUSINESS_SCHEME_POLICIES.values()
+        or "Levels-based marking" not in question.mark_scheme
+    ):
+        return []
+    return [row for row in question.mark_scheme if row.startswith("Level ")]
+
+
+def validate_business_level_projection(
+    original: GeneratedQuestion, candidate: GeneratedQuestion
+) -> None:
+    rows = registered_business_level_rows(original)
+    if rows and (
+        candidate.mark_scheme.count("Levels-based marking") != 1
+        or [row for row in candidate.mark_scheme if row.casefold().startswith("level ")]
+        != rows
+    ):
+        raise ValueError(
+            f"Business question {original.number} has incorrect marking bands"
+        )
+
+
 def uses_business_scheme_policy(paper: GeneratedPaper) -> bool:
     policy = BUSINESS_SCHEME_POLICIES.get(paper.paper_id)
     questions = [q for s in paper.sections for o in s.options for q in o.questions]
@@ -350,6 +376,7 @@ def _verify_business_scheme(
                         raise ValueError(
                             "Business scheme has forged question identifiers or source owners"
                         )
+                    validate_business_level_projection(original, question)
                     if original.number in owned_slots and _owned_case_content(
                         question
                     ) != _owned_case_content(original):

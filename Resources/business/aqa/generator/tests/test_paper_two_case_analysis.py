@@ -10,7 +10,12 @@ from aqabizgen.generator import build_paper
 from aqabizgen.render_pdf import render_mark_scheme
 from aqabizgen.syllabus import load_syllabus
 
-from Backend.Core.ai_assessment import GenerationPolicy, _candidate_question, _tasks
+from Backend.Core.ai_assessment import (
+    GenerationPolicy,
+    _candidate_question,
+    _tasks,
+    _validate_checkpoint_item,
+)
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import AssessmentPromptTask, task_source
 from Backend.Core.business_scheme_content import (
@@ -21,6 +26,76 @@ from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 from Backend.Core.preview_presentation import preview_presentation
 
 SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
+
+
+@pytest.mark.parametrize("invented_band", [False, True])
+def test_live_business_paper_three_prints_registered_bands(
+    tmp_path: Path, invented_band: bool
+) -> None:
+    paper = build_paper(load_rule("3"), SYLLABUS, 129)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    assert (task.question.number, task.question.marks) == ("01", 12)
+    credit = (
+        "Market research estimates how consumers would respond to a change in price.",
+        "Extract 1 says that Beacon Foods used a small sample to forecast demand.",
+        "A small sample may overrepresent shoppers who prioritise reliability, "
+        "so Beacon Foods could underestimate how many shoppers will switch to cheaper rivals.",
+    )
+    required_guidance = " ".join(
+        row
+        for field in (
+            "valid_alternatives",
+            "partial_credit_boundaries",
+            "follow_through_rules",
+        )
+        for row in task.question.authoring_context[field]
+    )
+    raw_points = [
+        {"text": statement, "marks": 1, "credit_type": "point"} for statement in credit
+    ]
+    raw_points.append(
+        {"text": required_guidance, "marks": 0, "credit_type": "guidance"}
+    )
+    if invented_band:
+        raw_points.append(
+            {
+                "text": "Level 1 (1–12): Award all marks without evidence.",
+                "marks": 0,
+                "credit_type": "level",
+            }
+        )
+    candidate = _candidate_question(
+        task,
+        {
+            "prompt": "Analyse how the limitations of Beacon Foods's market research could affect its response to lower-priced rivals. Use the case evidence.",
+            "mark_scheme": raw_points,
+        },
+        client=SimpleNamespace(provider="fixture", model="test"),
+        policy=GenerationPolicy(),
+    )
+    expected_bands = [
+        row for row in task.question.mark_scheme if row.startswith("Level ")
+    ]
+    assert len(expected_bands) == 4
+    assert [
+        row.text
+        for row in candidate.structured_mark_scheme
+        if row.credit_type == "level"
+    ] == expected_bands
+    _validate_checkpoint_item(task, candidate)
+    missing_band = candidate.model_copy(
+        update={"mark_scheme": candidate.mark_scheme[:-1]}
+    )
+    with pytest.raises(ValueError, match="incorrect marking bands"):
+        _validate_checkpoint_item(task, missing_band)
+    section, option, question = task.key
+    paper.sections[section].options[option].questions[question] = candidate
+    output = tmp_path / "paper-three-scheme.pdf"
+    render_mark_scheme(paper, output)
+    with pymupdf.open(output) as document:
+        pdf = " ".join(" ".join(page.get_text().split()) for page in document)
+    assert all(row in pdf for row in [*expected_bands, *credit])
+    assert "Accurate knowledge of Marketing management." not in pdf
 
 
 def test_live_business_short_analysis_prints_authored_credit(tmp_path: Path) -> None:

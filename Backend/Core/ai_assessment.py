@@ -27,6 +27,10 @@ from Backend.Core.assessment_quality import (
     validate_economics_causal_direction,
     validate_keyed_choice_not_disclosed,
 )
+from Backend.Core.business_scheme_content import (
+    registered_business_level_rows,
+    validate_business_level_projection,
+)
 from Backend.Core.candidate_identity import (
     candidate_content_identity,
     shared_difficulty_candidate_projection,
@@ -795,6 +799,7 @@ def _validate_checkpoint_item(
     _validate_prompt_length(original, candidate.prompt)
     if not preserves_scheme:
         _validate_mark_points(original, candidate.structured_mark_scheme)
+    validate_business_level_projection(original, candidate)
     _validate_release_mark_scheme(candidate)
     if demand_profile is not None:
         validate_saved_difficulty_evidence(
@@ -1542,13 +1547,17 @@ def _candidate_question(
 
     provider = str(getattr(client, "provider", "custom"))
     model = str(getattr(client, "model", "unknown"))
+    registered_bands = registered_business_level_rows(original)
     rendered_scheme = (
         list(original.mark_scheme)
         if preserve_mark_scheme
         else [
-            point.text
-            for point in points
-            if original.scheme_mode != "levels" or point.credit_type == "guidance"
+            *(
+                point.text
+                for point in points
+                if original.scheme_mode != "levels" or point.credit_type == "guidance"
+            ),
+            *(["Levels-based marking", *registered_bands] if registered_bands else []),
         ]
     )
     candidate = original.model_copy(
@@ -1566,6 +1575,7 @@ def _candidate_question(
         # Reject invalid public stems inside the repair loop, before review or
         # checkpointing, even when optional independent model solving is off.
         solve_selected_response(candidate.model_dump(mode="json"))
+    validate_business_level_projection(original, candidate)
     _validate_release_mark_scheme(candidate)
     return candidate
 
@@ -1855,11 +1865,18 @@ def _normalise_level_allocations(
         )
         for objective in objectives
     ]
-    level_entries = [
-        point.model_copy(update={"marks": 0, "assessment_objective": None})
-        for point in points
-        if point.credit_type == "level"
-    ]
+    registered_bands = registered_business_level_rows(question)
+    if registered_bands:
+        level_entries = [
+            MarkSchemePoint(text=row, marks=0, credit_type="level")
+            for row in registered_bands
+        ]
+    else:
+        level_entries = [
+            point.model_copy(update={"marks": 0, "assessment_objective": None})
+            for point in points
+            if point.credit_type == "level"
+        ]
     indicative_entries = [
         point.model_copy(
             update={
