@@ -590,8 +590,8 @@
     "semantic_hash": ""
   },
   "Resources/business/aqa/generator/aqabizgen/generator.py": {
-    "mtime": 1796094724.933279,
-    "ast_hash": "96a4e647ef3528f8c0c374e7d13b9bd6",
+    "mtime": 1796096040.0005524,
+    "ast_hash": "4812e9c365f4e644614a857ca819d6b2",
     "semantic_hash": ""
   },
   "Resources/business/aqa/generator/aqabizgen/render_pdf.py": {
@@ -620,7 +620,7 @@
     "semantic_hash": "00676eda6813fab704c97b89dc20ad62"
   },
   "Resources/business/aqa/generator/tests/test_aqa_business.py": {
-    "mtime": 1796094725.081936,
+    "mtime": 1796096039.9613602,
     "ast_hash": "9362efd2196b3e16fb40c914663ff964",
     "semantic_hash": ""
   },
@@ -1195,7 +1195,7 @@
     "semantic_hash": "727165e801a90250a489b93f10dc7ff9"
   },
   "Resources/level-of-response-policies.json": {
-    "mtime": 1796094016.066611,
+    "mtime": 1796096039.8271408,
     "ast_hash": "feb50e8b5e5297290bfb38f2b4153878",
     "semantic_hash": ""
   },
@@ -1235,8 +1235,8 @@
     "semantic_hash": "9089fa356046b0e497da7729dfba8605"
   },
   "Resources/repository-inventory.json": {
-    "mtime": 1796094088.0820286,
-    "ast_hash": "50fea9574c202df0f3dfa120565d7560",
+    "mtime": 1796096039.96263,
+    "ast_hash": "e9eb5fc39e6b82cba6a1ddead849c96a",
     "semantic_hash": ""
   },
   "bridge.py": {
@@ -1530,7 +1530,7 @@
     "semantic_hash": ""
   },
   "tests/test_level_of_response.py": {
-    "mtime": 1796094016.0674465,
+    "mtime": 1796096039.859859,
     "ast_hash": "aea9046ebdd51804259a905538eb23bb",
     "semantic_hash": ""
   },
@@ -3870,8 +3870,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796094087.9605901,
-    "ast_hash": "abc38ff43d67bb5296cd456891aece7e",
+    "mtime": 1796096039.9623516,
+    "ast_hash": "1a58f64543722a715cd657b9dc077b42",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -5940,8 +5940,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/business_scheme_content.py": {
-    "mtime": 1796064492.966669,
-    "ast_hash": "1e9a9c47cc16e5f214d41612030edc36",
+    "mtime": 1796096040.0003676,
+    "ast_hash": "7307e67a7d411ea1e5ef177e0e5e93c2",
     "semantic_hash": ""
   },
   "tests/test_accounting_variance_contract.py": {
@@ -5950,8 +5950,8 @@
     "semantic_hash": ""
   },
   "tests/test_business_scheme_pagination.py": {
-    "mtime": 1796064493.2418575,
-    "ast_hash": "293ca39b15c0cbad2762222e112aa8af",
+    "mtime": 1796096040.0009634,
+    "ast_hash": "e39f5ea587f505e3aaf3d46924c61dfc",
     "semantic_hash": ""
   },
   "docs/quality/accounting-variance-public-contract-review.md": {
@@ -6550,7 +6550,7 @@
     "semantic_hash": ""
   },
   "docs/quality/alevel-live-review-2026-11-30.md": {
-    "mtime": 1796094787.1859744,
+    "mtime": 1796096039.9628794,
     "ast_hash": "5650c6cb7577ca6aeb8538be4ffe7882",
     "semantic_hash": ""
   },
@@ -6630,18 +6630,18 @@
     "semantic_hash": ""
   },
   "Resources/business/aqa/generator/tests/test_paper_two_analysis_bands.py": {
-    "mtime": 1796094016.06774,
+    "mtime": 1796096039.8254628,
     "ast_hash": "018b9ea6367b0cb468efa596b4b450b3",
     "semantic_hash": ""
   },
   "Resources/business/aqa/generator/aqabizgen/paper_two_cases.py": {
-    "mtime": 1796094724.9336703,
-    "ast_hash": "c77adf000f823e8729cab92cd5385f8b",
+    "mtime": 1796096040.000689,
+    "ast_hash": "0d1f991a70ca7cb9a1fb9e16b6f10e28",
     "semantic_hash": ""
   },
   "Resources/business/aqa/generator/tests/test_paper_two_case_analysis.py": {
-    "mtime": 1796094702.2964482,
-    "ast_hash": "c4a77323e5c6db3ea3e8bc4fff304831",
+    "mtime": 1796096040.0008109,
+    "ast_hash": "262488a548f3ff90f14e388c5e01b517",
     "semantic_hash": ""
   }
 }

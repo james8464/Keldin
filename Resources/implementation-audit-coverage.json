@@ -6982,11 +6982,8 @@
     {
       "path": "tests/test_business_scheme_pagination.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Complete test-file read-only review at the recorded hash; scope and limits are in the linked note.",
-      "source_sha256": "aaf08a3873dacf1c46516295e3d9bedfb3ddfbaf676c3bdbd61c6ffbf7877649",
-      "review_evidence": "docs/quality/aqa-business-paper-three-flow-review.md",
-      "review_evidence_sha256": "4d8c093f3f669062f8422875d9d2dd68ed855e3787adb3416ce2dc74973fc5ea"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_business_strategic_rate_domain.py",
