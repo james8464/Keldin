@@ -829,7 +829,9 @@ def _printed_figure_text(figure: dict[str, Any], option: GeneratedOption) -> str
 
 def demand_item(task: AssessmentPromptTask) -> dict[str, object]:
     value = task.question.model_dump(mode="json")
-    if accounting_choice_requires_unit_cost_calculation(
+    if not value.get(
+        "task_operation"
+    ) and accounting_choice_requires_unit_cost_calculation(
         task.question.authoring_context.get("selected_response_contract")
     ):
         value["task_operation"] = "transform"

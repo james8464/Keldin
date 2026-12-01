@@ -56,6 +56,9 @@ from Backend.Core.shared_source_scope import (
     bound_extract_scope,
     shared_source_requires_context,
 )
+from Backend.Core.subjects.accounting_selected_response import (
+    accounting_choice_requires_unit_cost_calculation,
+)
 from Backend.Core.subjects.sql_contracts import (
     SQLSourceContract,
     render_sql_schema,
@@ -1241,7 +1244,16 @@ def _extract_items(
             "intended_demand": raw.get("intended_demand"),
             "expected_minutes": raw.get("expected_minutes"),
             "task_operation": raw.get("task_operation")
-            or (raw.get("authoring_context") or {}).get("task_operation"),
+            or (raw.get("authoring_context") or {}).get("task_operation")
+            or (
+                "transform"
+                if accounting_choice_requires_unit_cost_calculation(
+                    (raw.get("authoring_context") or {}).get(
+                        "selected_response_contract"
+                    )
+                )
+                else None
+            ),
             "source_dependency": raw.get("source_dependency")
             or (raw.get("authoring_context") or {}).get("source_dependency"),
             "reference_source_dependency": raw.get("reference_source_dependency"),

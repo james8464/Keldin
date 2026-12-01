@@ -22,6 +22,7 @@ from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     identity_for_blueprint,
 )
+from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import demand_item
 from Backend.Core.exam_blueprints import app_owns_choice_credit
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
@@ -118,6 +119,14 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
     )
     assert target.response_mode == "selected-response"
     assert target.requires_data_transformation
+    flattened = _extract_items(
+        live.model_dump(mode="json"), subject=_LIVE_ADAPTER.id, paper_number="2"
+    )
+    exported = next(item for item in flattened if item["id"].startswith("06@"))
+    assert exported["task_operation"] == "transform"
+    assert (
+        build_item_demand_target(exported, profile_for(_LIVE_ADAPTER.id, "2")) == target
+    )
     assert "next quarter" in choice.prompt
     assert all(fact in choice.prompt for fact in ("£18", "£2,100", "100 units", "£34"))
     printed_amounts = set(re.findall(r"£[\d,]+", choice.prompt))
