@@ -7,7 +7,7 @@ from ocregen.generator import build_paper
 from ocregen.render_pdf import render_mark_scheme, render_question_paper
 from ocregen.syllabus import load_syllabus
 
-from Backend.Core.assessment_package import _extract_items
+from Backend.Core.assessment_package import _extract_items, whole_paper_review_items
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 from Backend.Core.shared_source_scope import bound_extract_scope
 
@@ -116,6 +116,81 @@ def test_legacy_pdf_replay_keeps_its_original_figure_layout(tmp_path: Path) -> N
     assert "Figure 3.1 data" not in "".join(pages)
     assert "37 Using Figure 3.1" in pages[23]
     assert "[2]" in pages[23]
+
+
+def test_review_distinguishes_the_supplied_case_fact_from_the_assessed_judgement():
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    review = whole_paper_review_items(paper, subject="economics_ocr", paper_number="3")
+    decision = next(item for item in review if item.id.startswith("38@"))
+    chart_reading = next(item for item in review if item.id.startswith("32@"))
+    supplied = "The incumbent holds all eight morning departure slots at the only vehicle berth."
+
+    assert any(supplied in extract for extract in decision.context)
+    assert supplied not in decision.mark_scheme
+    assert "credible threat of entry" in decision.mark_scheme
+    assert "binding entry barrier" in decision.mark_scheme
+    assert "88 to 98.6" in chart_reading.mark_scheme
+    old_review = whole_paper_review_items(
+        paper,
+        subject="economics_ocr",
+        paper_number="3",
+        policy="whole-paper-review-v2",
+    )
+    assert supplied in next(
+        item.mark_scheme for item in old_review if item.id.startswith("38@")
+    )
+
+
+def test_review_keeps_an_ao2_claim_that_is_not_the_literal_supplied_fact():
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    question = paper.sections[1].options[0].questions[7]
+    original = next(row for row in question.mark_scheme if row.startswith("AO2 ("))
+    false_claim = "AO2 (Extract 3): The incumbent holds six morning departure slots."
+    question.mark_scheme = [
+        false_claim if row == original else row for row in question.mark_scheme
+    ]
+    question.structured_mark_scheme = [
+        row.model_copy(update={"text": false_claim}) if row.text == original else row
+        for row in question.structured_mark_scheme
+    ]
+    review = whole_paper_review_items(paper, subject="economics_ocr", paper_number="3")
+    assert false_claim in next(
+        item.mark_scheme for item in review if item.id.startswith("38@")
+    )
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_review_changes_only_the_role_of_supplied_evidence(seed: int) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+    review = whole_paper_review_items(paper, subject="economics_ocr", paper_number="3")
+    for number in ("33", "36", "38"):
+        question = next(
+            q for q in paper.sections[1].options[0].questions if q.number == number
+        )
+        item = next(
+            candidate for candidate in review if candidate.id.startswith(f"{number}@")
+        )
+        row = next(
+            point
+            for point in question.structured_mark_scheme
+            if point.text.startswith("AO2 (")
+        )
+        _, _, fact = row.text.partition("): ")
+        assert any(fact in extract for extract in item.context)
+        assert fact not in item.mark_scheme
+        assert row.text in question.mark_scheme
+
+        # If the row actually carries a mark, an answer check must still see it.
+        index = question.structured_mark_scheme.index(row)
+        question.structured_mark_scheme[index] = row.model_copy(update={"marks": 1})
+        marked_review = whole_paper_review_items(
+            paper, subject="economics_ocr", paper_number="3"
+        )
+        marked_item = next(
+            candidate for candidate in marked_review if candidate.id == item.id
+        )
+        assert row.text in marked_item.mark_scheme
+        question.structured_mark_scheme[index] = row
 
 
 def test_case_scheme_does_not_supply_an_unasked_for_exchange_rate_diagram(

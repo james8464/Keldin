@@ -77,6 +77,7 @@ _EDEXCEL_PAPERS_ONE_TWO_REVIEW = (
 _EDEXCEL_PAPER_THREE_REVIEW = "edexcel-economics-paper-three-printed-source-review-v1"
 _BUSINESS_PAPER_ONE_REVIEW = "business-paper-one-printed-source-review-v1"
 _BUSINESS_CASE_REVIEW = "business-papers-two-three-printed-source-review-v1"
+_OCR_THEMES_REVIEW = "ocr-economics-themes-evidence-role-review-v1"
 
 
 # The package cannot be upgraded safely by this application version.
@@ -560,6 +561,8 @@ def _whole_paper_review_policy(subject: str, paper_number: str) -> str:
         return _BUSINESS_PAPER_ONE_REVIEW
     if subject == "business_aqa" and paper_number in ("2", "3"):
         return _BUSINESS_CASE_REVIEW
+    if (subject, paper_number) == ("economics_ocr", "3"):
+        return _OCR_THEMES_REVIEW
     return _CANONICAL_WHOLE_PAPER_REVIEW
 
 
@@ -887,7 +890,10 @@ def whole_paper_review_items(
             _aqa_cs_printed_credit(raw)
             if policy == _AQA_CS_PAPER_ONE_REVIEW
             else _whole_paper_answer_evidence(
-                item, canonical=policy != WHOLE_PAPER_REVIEW_V1
+                _ocr_themes_answer_item(item, raw, blueprint)
+                if policy == _OCR_THEMES_REVIEW
+                else item,
+                canonical=policy != WHOLE_PAPER_REVIEW_V1,
             )
         )
         key = item["correct_choice"]
@@ -954,6 +960,52 @@ def _aqa_cs_printed_credit(part: dict[str, Any]) -> list[str]:
         *(f"R. {entry}" for entry in marking.get("reject", ())),
         *marking.get("levels", ()),
     ]
+
+
+def _ocr_themes_answer_item(
+    item: dict[str, Any], raw: dict[str, Any], blueprint: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep the supplied case sentence in context, not in the assessed answer."""
+    context = raw.get("authoring_context") or {}
+    if not (
+        context.get("case_specific_evaluation") is True
+        and context.get("preserve_prompt") is True
+        and context.get("preserve_mark_scheme") is True
+        and raw.get("task_operation") == "judge"
+        and raw.get("number") in ("33", "36", "38")
+    ):
+        return item
+    path = item["id"].split("@")[-1].split(".")
+    if path[:5] != ["sections", "1", "options", "0", "questions"]:
+        return item
+    option = blueprint["sections"][1]["options"][0]
+    bound = bound_extract_scope(raw, option)
+    if bound is None:
+        return item
+    _, ending, paragraph = bound.extract_text.partition(". ")
+    if not ending or not any(
+        bound.extract_text == printed for printed in item["context"]
+    ):
+        return item
+
+    prefix = f"AO2 ({bound.extract_id}): "
+    points = item["structured_mark_scheme"]
+    for point in points:
+        text = point.get("text", "")
+        if not (
+            text.startswith(prefix)
+            and point.get("credit_type") == "guidance"
+            and point.get("marks") == 0
+        ):
+            continue
+        fact = text.removeprefix(prefix)
+        if fact.endswith(".") and ". " not in fact and paragraph.startswith(f"{fact} "):
+            return {
+                **item,
+                "mark_scheme": [row for row in item["mark_scheme"] if row != text],
+                "structured_mark_scheme": [row for row in points if row is not point],
+            }
+    return item
 
 
 def _whole_paper_answer_evidence(item: dict[str, Any], *, canonical: bool) -> list[str]:
