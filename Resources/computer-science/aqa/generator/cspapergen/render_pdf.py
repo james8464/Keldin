@@ -739,7 +739,7 @@ def _cover_page(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
         _examiner_table(pdf, len(blueprint.questions), y_top=390)
     else:
         pdf.setStrokeColor(colors.HexColor("#cccccc"))
-        pdf.setLineWidth(0.25)
+        pdf.setLineWidth(0.35)
         pdf.line(38.6, AQA_A4[1] - 773.95, 541.4, AQA_A4[1] - 773.95)
         _draw_on_screen_footer(pdf, blueprint)
         pdf.setFont(FONT_BOLD, 20.04)
