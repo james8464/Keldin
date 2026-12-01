@@ -5195,8 +5195,8 @@
     "semantic_hash": ""
   },
   "tests/test_ocr_preview_uniqueness.py": {
-    "mtime": 1796145136.8534746,
-    "ast_hash": "1a3099917a82d798b52d9b55dabab9a3",
+    "mtime": 1796150285.014609,
+    "ast_hash": "f7779c1eb6928d979abfb70270130f0a",
     "semantic_hash": ""
   },
   "docs/quality/native-backend-and-document-access-review-2026-11-02.md": {
