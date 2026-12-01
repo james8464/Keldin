@@ -668,6 +668,7 @@ def _findings(
     window_checkpoint: AssessmentCheckpointStore | None,
     check_finding: Callable[[PaperFinding], None] | None,
     redundant_finding: Callable[[PaperFinding], bool] | None = None,
+    packet_progress: Callable[[int, int], None] | None = None,
 ) -> tuple[PaperFinding, ...]:
     unique: dict[tuple[str, ...], PaperFinding] = {}
     items_by_id = {item.id: item for item in items}
@@ -708,7 +709,9 @@ def _findings(
             *_cross_item_windows(review_items, payload_bytes=budget),
         )
         preflight(len(plan))
-        for window in plan:
+        if packet_progress is not None:
+            packet_progress(0, len(plan))
+        for index, window in enumerate(plan, start=1):
             presented = {
                 source.item_id: review_items_by_id[source.item_id]
                 for source in window.references.values()
@@ -738,6 +741,8 @@ def _findings(
                     for finding in findings
                 )
             yield presented, findings
+            if packet_progress is not None:
+                packet_progress(index, len(plan))
 
     def scan():
         if staged_evidence:
@@ -758,7 +763,9 @@ def _findings(
             # only if it fits the same remaining request and token limits.
             yield from scan_staged()
             return
-        for window, payload in windows:
+        if packet_progress is not None:
+            packet_progress(0, len(windows))
+        for index, (window, payload) in enumerate(windows, start=1):
             presented = {item.id: item for item in window}
             yield (
                 presented,
@@ -779,6 +786,8 @@ def _findings(
                     ).findings
                 ),
             )
+            if packet_progress is not None:
+                packet_progress(index, len(windows))
 
     def preflight(window_count: int) -> None:
         if french_transport and isinstance(client, FrenchGenerationBudget):
@@ -1027,6 +1036,7 @@ def review_and_repair_paper(
     window_checkpoint: AssessmentCheckpointStore | None = None,
     check_finding: Callable[[PaperFinding], None] | None = None,
     redundant_finding: Callable[[PaperFinding], bool] | None = None,
+    review_progress: Callable[[int, int, int], None] | None = None,
 ) -> ReviewedPaper:
     """Review bounded item windows; allow at most one targeted repair round."""
     if reference_evidence and staged_evidence:
@@ -1047,6 +1057,11 @@ def review_and_repair_paper(
         raise ValueError("paper review requires distinct, complete items")
     owners = {key: owner(key) if owner is not None else key for key in by_id}
     by_target: dict[str, list[PaperFinding]] = defaultdict(list)
+
+    def report_progress(round_number: int, completed: int, total: int) -> None:
+        if review_progress is not None:
+            review_progress(round_number, completed, total)
+
     for finding in _findings(
         items,
         client,
@@ -1056,6 +1071,7 @@ def review_and_repair_paper(
         window_checkpoint=window_checkpoint,
         check_finding=check_finding,
         redundant_finding=redundant_finding,
+        packet_progress=lambda completed, total: report_progress(1, completed, total),
     ):
         by_target[owners[finding.target_id]].append(finding)
     if not by_target:
@@ -1091,6 +1107,7 @@ def review_and_repair_paper(
         window_checkpoint=window_checkpoint,
         check_finding=check_finding,
         redundant_finding=redundant_finding,
+        packet_progress=lambda completed, total: report_progress(2, completed, total),
     ):
         raise PaperRepairRejected("paper still has findings after targeted repair")
     return ReviewedPaper(repaired, tuple(key for key in by_id if key in repaired_ids))

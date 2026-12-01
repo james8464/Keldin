@@ -735,6 +735,75 @@ def test_aqa_cs_review_labels_follow_printed_parent_and_part(paper):
     )
 
 
+def test_whole_paper_review_reports_each_validated_packet_in_order(tmp_path):
+    from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+    from Backend.Core.paper_review_contract import BoundedStagedReview
+    from tests.test_assessment_checkpoints import identity
+
+    controller = _controller()
+    items = _items(controller)
+    store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
+    progress = []
+    requests = []
+
+    class CompleteReviewer:
+        def generate_request(self, request):
+            requests.append(request)
+            assert progress[-1][1] == len(requests) - 1
+            return {"findings": []}
+
+    def run():
+        return controller.review_and_repair_paper(
+            items,
+            CompleteReviewer(),
+            repair=lambda *args: pytest.fail("No findings should trigger repair"),
+            staged_evidence=BoundedStagedReview(8_000),
+            window_checkpoint=store,
+            review_progress=lambda round_number, completed, total: progress.append(
+                (round_number, completed, total)
+            ),
+        )
+
+    assert run().items == items
+    total = len(requests)
+    assert total > 1
+    assert progress == [(1, n, total) for n in range(total + 1)]
+    progress.clear()
+    assert run().items == items
+    assert len(requests) == total
+    assert progress == [(1, n, total) for n in range(total + 1)]
+
+
+def test_whole_paper_review_distinguishes_the_repair_round():
+    from dataclasses import replace
+
+    controller = _controller()
+    items = _items(controller)
+    repaired = replace(items[1], prompt="What is two plus two?")
+    progress = []
+    report = controller.review_and_repair_paper(
+        items,
+        ScriptedReviewer(_leakage("merge sort"), {"findings": []}),
+        repair=lambda *_: repaired,
+        review_progress=lambda *update: progress.append(update),
+    )
+    assert report.items == (items[0], repaired)
+    assert progress == [(1, 0, 1), (1, 1, 1), (2, 0, 1), (2, 1, 1)]
+
+
+def test_whole_paper_review_does_not_count_an_invalid_packet():
+    controller = _controller()
+    progress = []
+    with pytest.raises(ValueError, match="source evidence"):
+        controller.review_and_repair_paper(
+            _items(controller),
+            ScriptedReviewer(_leakage("This phrase does not appear")),
+            repair=lambda *_: pytest.fail("Invalid findings cannot start repair"),
+            review_progress=lambda *update: progress.append(update),
+        )
+    assert progress == [(1, 0, 1)]
+
+
 def test_staged_review_refuses_a_cross_question_finding_during_own_item_review():
     controller = _controller()
     reviewer = ScriptedReviewer(

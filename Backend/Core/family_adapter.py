@@ -206,6 +206,14 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
             if check_route is not None:
                 check_route(original, rule, finding)
 
+        def review_progress(round_number: int, completed: int, total: int) -> None:
+            phase = (
+                "Reviewing the paper"
+                if round_number == 1
+                else "Checking the revised paper"
+            )
+            emit(f"{phase}: {completed} of {total} checks complete")
+
         def redundant_finding(finding: PaperFinding) -> bool:
             return redundant_route is not None and redundant_route(
                 assessment, rule, finding
@@ -279,6 +287,7 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
                 window_checkpoint=checkpoint_store,
                 check_finding=check_finding if check_route is not None else None,
                 redundant_finding=redundant_finding if redundant_route else None,
+                review_progress=review_progress,
             )
         except PaperRepairRejected:
             # Preserve original items and verified review windows. Only the
