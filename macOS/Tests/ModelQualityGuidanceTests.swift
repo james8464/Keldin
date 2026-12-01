@@ -39,7 +39,6 @@ final class ModelQualityGuidanceTests: XCTestCase {
     func testModelEvidenceIsScopedToExactProviderAndModelNotMemoryOrParameterCount() {
         XCTAssertEqual(ModelQualityAdvice.forModel(provider: .apple, model: "mlx-community/Llama-3.2-3B-Instruct-4bit"), .answerChecksFailed)
         XCTAssertEqual(ModelQualityAdvice.forModel(provider: .ollama, model: "gemma4:12b"), .accountingFalseAcceptance)
-        XCTAssertEqual(ModelQualityAdvice.forModel(provider: .ollama, model: "qwen3.5:9b"), .nsiProbeFailed)
         XCTAssertEqual(ModelQualityAdvice.forModel(provider: .apple, model: "qwen3.5:9b"), .unverified)
         XCTAssertEqual(ModelQualityAdvice.forModel(provider: .ollama, model: "qwen3.5:27b"), .unverified)
         XCTAssertEqual(ModelQualityAdvice.forModel(provider: .anthropic, model: "claude-sonnet-4-20250514"), .retiredModel)
@@ -50,6 +49,15 @@ final class ModelQualityGuidanceTests: XCTestCase {
         }
         XCTAssertEqual(InterfaceText.resolve(ModelQualityAdvice.unverified.title, language: "fr"), "Qualité des sujets non vérifiée")
         XCTAssertEqual(InterfaceText.resolve(ModelQualityAdvice.answerChecksFailed.title, language: "en"), "Known answer-check failure")
+    }
+
+    func testArchivedFrenchProbeDoesNotStandInForUKPaperEvidence() {
+        let advice = ModelQualityAdvice.forModel(provider: .ollama, model: "qwen3.5:9b")
+        XCTAssertEqual(advice, .unverified)
+        XCTAssertEqual(
+            InterfaceText.resolve(advice.detail, language: "en"),
+            "This model has not been verified for live papers. Questions or answers may be inaccurate."
+        )
     }
 
     func testGemmaAccountingFalseAcceptanceEvidenceIsBoundedAndLocalized() {
