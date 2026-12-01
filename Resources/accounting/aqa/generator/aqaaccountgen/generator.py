@@ -53,10 +53,10 @@ from Backend.Core.subjects.accounting import (
     management_input_contract,
 )
 from Backend.Core.subjects.accounting_selected_response import (
-    STANDARD_PRODUCTION_COST_PROMPT,
     accounting_selected_response_contract,
     derive_accounting_choice,
     material_variance_prompt,
+    planned_standard_production_cost_prompt,
 )
 
 BUSINESSES = [
@@ -611,9 +611,15 @@ def _mcq(
         if live_choice_credit:
             # The later case already assesses the direction of variances.
             public_contract = accounting_selected_response_contract(
-                "standard_production_cost", {"basis": "standard_per_unit"}
+                "planned_standard_production_cost",
+                {
+                    "previous_unit_cost": "18",
+                    "planned_unit_cost": "21",
+                    "planned_total_cost": "63000",
+                    "unit_price": "34",
+                },
             )
-            stem = STANDARD_PRODUCTION_COST_PROMPT
+            stem = planned_standard_production_cost_prompt(public_contract)
             working = derive_accounting_choice(public_contract)
             correct = working.answer
             distractors = [

@@ -28,9 +28,8 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
     choice = questions["mcq_6"]
     assert (choice.number, choice.topic_id, choice.marks) == ("06", "accounting-11", 1)
     assert choice.assessment_objectives == {"AO1": 1}
-    assert choice.prompt == (
-        "Which description identifies a standard production cost per unit?"
-    )
+    assert "next quarter" in choice.prompt
+    assert all(fact in choice.prompt for fact in ("£18", "£21", "£63,000", "£34"))
     assert not any(
         term in " ".join(choice.choices).casefold()
         for term in ("variance", "favourable", "adverse")
@@ -39,12 +38,18 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
         mode="json", exclude={"correct_choice", "mark_scheme", "structured_mark_scheme"}
     )
     answer = IndependentSolver().solve(public, []).answer
-    assert answer == (
-        "The expected production cost of one unit under specified conditions"
-    )
+    assert answer == "£21"
     assert choice.choices[choice.correct_choice] == answer
+    public["prompt"] = choice.prompt.replace("£21", "£22")
+    with pytest.raises(ValueError, match="visible wording differs"):
+        IndependentSolver().solve(public, [])
+    public["prompt"] = choice.prompt
+    public["choices"] = ["£18", "£21", "£63,000", "£35"]
+    with pytest.raises(ValueError, match="public classification domain"):
+        IndependentSolver().solve(public, [])
+    public["choices"] = choice.choices
     public["prompt"] = (
-        "Which description identifies an actual production cost per unit?"
+        "Which description identifies a standard production cost per unit?"
     )
     with pytest.raises(ValueError, match="visible wording differs"):
         IndependentSolver().solve(public, [])
@@ -57,7 +62,8 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
 def test_public_and_credit_contract_changes_have_a_new_accounting_identity():
     assert ADAPTER.prompt_version == "ai-assessment-v17-accounting-prime-entry"
     assert (
-        _LIVE_ADAPTER.prompt_version == "ai-assessment-v19-accounting-ratio-terminology"
+        _LIVE_ADAPTER.prompt_version
+        == "ai-assessment-v20-accounting-contextual-standard-cost"
     )
 
 
@@ -154,7 +160,7 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
             live_questions[5]["authoring_context"]["selected_response_contract"][
                 "operation"
             ]
-            == "standard_production_cost"
+            == "planned_standard_production_cost"
         )
         assert (
             preview_questions[5]["authoring_context"]["selected_response_contract"][
