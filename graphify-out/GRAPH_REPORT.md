@@ -1,56 +1,56 @@
 # Graph Report - Past Paper Creation  (2026-12-01)
 
 ## Corpus Check
-- 1287 files · ~1,510,869 words
+- 1287 files · ~1,510,958 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 16059 nodes · 47733 edges · 703 communities (597 shown, 106 thin omitted)
+- 16060 nodes · 47734 edges · 672 communities (564 shown, 108 thin omitted)
 - Extraction: 94% EXTRACTED · 6% INFERRED · 0% AMBIGUOUS · INFERRED: 3045 edges (avg confidence: 0.68)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f7566905`
+- Built from commit: `8fcca6f5`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- generate_assessment
+- NSIExercise
 - GeneratedQuestion
 - CodingKeys
 - load_syllabus
 - test_aqa_business.py
-- NSIExercise
+- HostedLLMClient
 - cspapergen/render_pdf.py
 - build_paper_blueprint
 - register_fonts
 - require_difficulty_review
-- QuestionRule
-- SecretStoreTests
+- GeneratedPaper
+- String
 - ControlledRunBackend
-- build_database_contract
+- runtime.py
 - test_mlx_batching.py
-- CustomAssessmentSourceMetadata
+- AppleIntelligenceAvailability
 - pastpapergen/generator.py
-- build_database_reconciliation_contract
-- .initialEstimate
-- generate
+- test_checkpoint_ownership.py
+- .board
+- llm_pipeline.py
 - Paragraph
-- HostedLLMClient
+- OutputContract
 - test_french_preauthoring_marks.py
 - nsi.py
-- computer_science_contracts.py
+- NumericOutput
 - properties
 - build_question
 - build_network_depth_contract
 - IndependentSolver
-- verify_contract
-- test_mark_scheme_layout.py
+- build_graph_two_outage_contract
+- test_render_pdf.py
 - render_pdf_atomically
 - UKArtifactPublisher
-- AISettingsTab
+- SettingsActionPresentation
 - test_deepseek_provider.py
-- Sendable
+- KeldinMigration
 - test_assessment_source_projection.py
 - paper_fidelity_audit.py
 - test_sql_answer_verification.py
@@ -64,17 +64,17 @@
 - database_case_prose.py
 - test_computer_science_objectives.py
 - type
-- llm_pipeline.py
+- test_assessment_checkpoint_admission.py
 - assessment_package.py
 - test_french_directory_case.py
-- live_generation_matrix.py
-- GeneratedPaper
+- test_qualification_manifest.py
+- numeric_integrity.py
 - ApplicationCoordinator
-- String
+- CatalogStore
 - Size
-- DistributionMode
+- AIProvider
 - build_case
-- profile_for
+- system_case_families.py
 - properties
 - build_network_incident_contract
 - test_edexcel_checkpoint_admission.py
@@ -87,37 +87,37 @@
 - AssessmentContract
 - build_network_reasoning_contract
 - Review Focus
-- reference_evidence.py
+- test_reference_evidence_validation.py
 - properties
 - test_computer_science_subject.py
 - test_invalid_pdf_page_counts_fail_with_document_and_command_context
-- test_custom_assessment_contract.py
+- aqabizgen/generator.py
 - FrenchLLMAssessmentRequest
 - providers.py
-- RecordingCanvas
+- live_generation_matrix.py
 - QuickLookCoordinator
 - ShareholderCase
-- test_french_sql_source_binding.py
+- verify_contract
 - pipeline.py
 - Approved-Improvement Traceability
 - mathematics.py
-- build_paper
-- exam_blueprints.py
-- accounting_selected_response.py
+- ocrcsgen/generator.py
+- WorkNotification
+- NativeInterfaceAuditTests
 - test_app_backend.py
 - graphs.py
 - test_reference_demand.py
-- .testNavigationAndSettingsDuringControlledImport
+- ContentView
 - properties
 - test_coverage_matrix.py
 - CodingKeys
 - Foundation
-- build_database_audit_contract
+- required
 - reference-demand-profile.schema.json
 - Contract-First Paper Generation and Release Qualification
 - psychometrics.py
 - $defs
-- pdf_validation.py
+- calibration_store.py
 - conform_generated_documents
 - properties
 - reference_demand_profiles.py
@@ -127,28 +127,28 @@
 - required
 - test_trusted_generation_requests.py
 - qualification_levels
-- test_stimulus_diagrams.py
-- load_level_policies
+- calibrate_student_responses.py
+- test_accounting_marking_policy.py
 - AssessmentCheckpointStore
 - properties
 - required
-- candidate_content_identity
+- CalibrationStore
 - properties
 - pastpapergen/render_pdf.py
-- test_assessment_prompt_characterisation.py
+- test_repository_hygiene.py
 - French NSI authoring redesign
 - properties
 - DocumentPreviewView
 - pastpapergen/ollama_client.py
 - cspapergen/ollama_client.py
-- custom_assessment_evidence.py
+- pdf
 - occitanie-project.md
-- FrenchDraftQualityReport
+- View
 - id
 - test_science_overlay.py
 - required
 - test_whole_paper_review.py
-- test_french_graph_field_schema.py
+- test_french_positive_credit_schema.py
 - test_science_subjects.py
 - allocation_exercise.py
 - properties
@@ -158,19 +158,19 @@
 - Review Focus
 - properties
 - properties
-- test_finite_response_slots.py
+- aqa_accounting_calibration.py
 - QualityReviewView
 - French NSI incident audit V21 — versioned design
 - accounting.py
 - test_edexcel_console_runtime.py
-- JSONGenerationClient
+- GenerationRequest
 - additionalProperties
 - generation.py
-- build_database_depth_contract
+- _hash
 - test_ollama_headroom.py
-- test_accounting_marking_policy.py
+- test_cs_floating_exactness.py
 - enum
-- test_reference_evidence_validation.py
+- exam_cover.py
 - test_french_benchmark_runner.py
 - test_mlx_download_info.py
 - Review focus
@@ -181,17 +181,17 @@
 - ExamPageProfile
 - Keldin: deep project analysis
 - Accounting V11 public-case and credit review
-- validate_package_novelty
-- rendering.py
+- QuestionPaperCover
+- test_french_fence_boundaries.py
 - generator-capability.schema.json
-- test_french_provider_contract_retry.py
-- mark_scheme_enrichment.py
-- FrenchReviewDecision
+- run_backend
+- test_accounting_level_contracts.py
+- load_calibration_policy
 - Continued qualification — 31 August
-- _hash
-- analyze_custom_source_page
+- system_case_prose.py
+- .prepareForShutdown
 - required
-- test_accounting_variance_contract.py
+- BackendTerminationDelegate
 - generator_registry.py
 - properties
 - build_paper
@@ -199,10 +199,10 @@
 - required
 - required
 - 31 August continued qualification findings
-- configuredgen/render_pdf.py
-- run_family_adapter
+- test_document_dsl.py
+- test_family_publication.py
 - Controlled French NSI network exercise — 7 October 2026
-- test_french_trace_bindings.py
+- FinancialPosition
 - required
 - enum
 - test_french_loan_case.py
@@ -216,10 +216,10 @@
 - French NSI graph/tree depth — versioned design
 - Teacher-feedback follow-up — 27 September 2026
 - Review Focus
-- subject_plugins.py
+- discover_subject_plugin
 - 2026-10-07-french-nsi-controlled-network.md
 - Python trace name bindings
-- .makeApplication
+- EssaySubjectPlugin
 - Reference-Demand Calibration Design
 - Publication cleanup cancellation review
 - xcbuild.sh
@@ -231,7 +231,7 @@
 - app_subject
 - French NSI evaluation protocol
 - File Structure
-- pdf
+- PanelEmptyState
 - Review Focus
 - WorkspaceLayoutMode
 - build_graph_tree_depth_contract
@@ -241,8 +241,8 @@
 - resolve_agent_name.sh
 - read_json
 - job
-- LocalPaperMemoryMonitor
-- test_hosted_generation_cancellation.py
+- .cancel
+- .collect
 - DocumentActionController
 - aqa-economics-practice-generator
 - cspapergen
@@ -265,7 +265,7 @@
 - French Baccalauréat implementation
 - Review focus
 - Complete symbol inventory
-- assessment_quality.py
+- empirical-calibration.schema.json
 - Global Constraints
 - Rendering and Mark-Scheme Reliability Implementation Plan
 - test_occitanie_pages_sources.py
@@ -300,7 +300,7 @@
 - ResponseSimulator
 - Review Focus
 - test_french_database_reconciliation_contract.py
-- View
+- BenchmarkChart
 - test_french_round_robin_case.py
 - Review Focus
 - Review focus
@@ -317,9 +317,9 @@
 - French NSI V24 — incident reconciliation and algorithm trace
 - Controlled database and debugging exercise for French NSI
 - keldin-configured-generators
-- SettingsWindowConfiguration
-- llm_runtime.py
-- NavigationRecorder
+- ocr_computer_science_calibration.py
+- test_ollama_resource_admission.py
+- HelpTopic
 - French NSI network reasoning depth implementation plan
 - Review Focus
 - French NSI network reasoning depth — versioned design
@@ -327,7 +327,7 @@
 - items
 - French NSI route-trace V22 — versioned design
 - French NSI V23 network incident — implementation plan
-- BlockingLaunchProcess
+- LifecycleProcess
 - French NSI V23 — sustained network incident case
 - French NSI V27 live comparison — 23 October 2026
 - Native run isolation and UTF-8 event review
@@ -338,14 +338,14 @@
 - test_apple_intelligence_packaging.py
 - Review Focus
 - test_build_script_integrity.py
-- document_dsl/__init__.py
-- test_french_positive_credit_schema.py
+- model.py
+- .retrieve
 - French NSI V28 construction and response flow
 - French NSI V25 two-outage graph case — design
 - French NSI V28 live comparison — 24 October 2026
 - French formatting and saved-data review
 - french-nsi-v26-incident-timeline-live-diagnostic-2026-10-16.md
-- test_selected_response_dispatch.py
+- required
 - BackendProcessLifecycle
 - French NSI V30 live comparison - 24 October 2026
 - test_topic_reference_evidence.py
@@ -356,7 +356,7 @@
 - french-nsi-v30-route-selection-design-2026-10-24.md
 - test_app_branding.py
 - Native history and build evidence integrity
-- test_family_adapter_typing.py
+- JSONGenerationClient
 - validate_whole_case_pdf
 - Bounded French model capability smoke, 29 October 2026
 - Optional AQA Computer Science notes-cache integrity
@@ -364,14 +364,14 @@
 - French NSI V34 public flow acceptance
 - paper1_reference_code
 - V31 sequential originality failure - 24 October 2026
-- QuickLookPresentationState
+- .startLoad
 - french-nsi-v31-task-families-design-2026-10-24.md
 - test_build_cleanup_safety.py
-- EvidenceRecord
+- independent_solver.py
 - occitanie-v35-report-review-2026-10-28.md
 - Accounting component scope review
 - JSONValue
-- configuredgen/cli.py
+- configuredgen/render_pdf.py
 - French NSI V34 curriculum and variety review
 - paths.py
 - pdf_page_count
@@ -388,9 +388,9 @@
 - Native history, credentials and publication integrity
 - Accounting V10 live Paper 1 review
 - cs-functional-distributed-map-credit.md
-- aqaaccountgen/generator.py
+- test_family_registration.py
 - Core/cli.py
-- originality.py
+- _ActivityCanvas
 - Accounting independent solver completeness
 - Generation-policy and PDF-tool boundaries
 - Accounting public-case and marking contracts
@@ -406,14 +406,12 @@
 - generator_roots
 - Advertised generator configuration parity
 - .localizedResource
-- FakeChild
-- derive_task_semantics
 - required
 - Bounded native interface audit
 - Bounded file-level implementation reviews
 - Selected-response dispatch review
 - Findings and narrow fixes
-- test_economics_checkpoint_namespace.py
+- notes.py
 - PDF safety implementation review
 - compare_physical_answers
 - _check
@@ -424,7 +422,6 @@
 - Release safety: cleanup, console startup and scoped static checks
 - _isolated_python
 - Bounded release configuration review
-- _written
 - Python formatter boundaries
 - Trusted generation requests
 - Accounting V11 retained-attempt review
@@ -443,15 +440,13 @@
 - json-client-boundary-review-2026-10-28.md
 - Window and Settings release acceptance
 - occitanie-2026/README.md
-- generation_diagnostics.py
-- stimulus_diagrams.py
 - test_french_llm_runtime.py
 - Native generation and history file review
 - Model guidance validation
 - Bounded French whole-exercise re-drafting
 - Foundation subject boundary review
 - Numeric labels and printed ratio validation
-- FrenchAssessmentRequest
+- .isolatedDefaults
 - Private records and document-only publication
 - export_icons
 - accounting-equal-priority-correction-2026-10-29.md
@@ -472,12 +467,10 @@
 - French Python range verification
 - Bounded MLX batching design
 - required
-- test_candidate_paths.py
 - test_french_review.py
 - A-level generation: findings from the 30 November live test
 - DeepSeek French draft validation
 - Typed MLX output budgets, 29 October 2026
-- test_french_generic_table_policy.py
 - Control flows examined
 - Local PDF admission
 - README.md
@@ -485,8 +478,7 @@
 - Backend runner capacity review, 2 November 2026
 - french-ollama-context-capacity-2026-10-29.md
 - Apple Intelligence helper
-- layout_master.py
-- HelpTopic
+- Rect
 - backend-event-concurrency-2026-10-29.md
 - solver-choice-validity-review-2026-10-29.md
 - Renderer audit and release follow-ups
@@ -510,7 +502,6 @@
 - English Occitanie report review
 - datetime
 - French structured-output repetition policy
-- selected_response_contract
 - Private recovery integration
 - edexcel-declared-inputs.md
 - french-provider-contract-regeneration-2026-10-30.md
@@ -536,7 +527,6 @@
 - Remaining native and backend boundary reviews, 2 November 2026
 - CLI publication recovery and AQA CS print review
 - accounting-choice-format-review.md
-- test_surplus_graph_geometry.py
 - Visually empty PDF page review
 - French NSI prototype: architecture and operation
 - Apple guided UK requests, 2 November 2026
@@ -556,7 +546,7 @@
 - Accounting costing questions and AQA subpart labels
 - Reference distributions and fixed text slots
 - Economics stimulus figure repair
-- build_paper
+- ocregen/render_pdf.py
 - Bounded CS floating-point encoding
 - Edexcel specialist checkpoint admission
 - OCR Economics source authority: bounded repair
@@ -575,7 +565,7 @@
 - Qualification state projection review
 - cs1-command-protocol-review.md
 - Business rounding and benchmark completion
-- test_calibration_helpers.py
+- paper_content_fingerprint
 - Native read-only PDF acceptance
 - Reference re-admission and runtime review
 - Edexcel answer-frame clearance
@@ -590,21 +580,18 @@
 - family-document-set-publication-review.md
 - PDF loading isolation
 - Preview notice raster order review
-- test_document_dsl.py
+- document_dsl/__init__.py
 - CustomAssessmentPreview
 - Computer Science answer document continuation review
-- test_authoring_response_shapes.py
 - Ollama metadata cancellation review
 - test_cs_paper1_on_screen_flow.py
-- test_source_credit_integrity.py
+- EconomicsSource
 - CLI publication lease review
 - Numeric variance and currency boundary review
 - French generation error presentation
 - PDF image geometry review
 - solver-evidence-contract-review.md
-- test_ocr_preview_uniqueness.py
 - economics-source-binding-review.md
-- test_pdf_widget_clearance.py
 - cli-dispatch-boundary-review.md
 - generation-evidence-presentation-review.md
 - SubjectValidation
@@ -620,20 +607,19 @@
 - test_business_scheme_pagination.py
 - AppCommands
 - Business calculation and figure integrity
-- enum
 - business-strategic-rate-domain-review.md
 - generation-dispatch-eof-review.md
 - reference-evidence-eof-review.md
 - macOS interaction and HIG review
 - sql-count-alias-review.md
 - Response simulation answer projection review
-- source_figures.py
+- assessment_prompts.py
 - shared-generation-boundary-audit.md
 - cs-table-source-fidelity-review.md
 - matrix-manifest-evidence-review.md
 - Local model memory checks
-- pastpapergen/cli.py
-- generation_requests.py
+- test_model_recommendations.py
+- test_french_generation_budget.py
 - Source-bound overlay market geometry
 - test_cs_notes_cache_integrity.py
 - End-to-end runtime
@@ -641,18 +627,15 @@
 - implementation-audit-reconciliation-2026-11-10.md
 - aqa-queue-operation-contract-review.md
 - Accounting public variance classification
-- pastpapergen/__init__.py
 - subject_plugin
 - calibration-test-consolidation-review.md
 - entrypoint-topic-evidence-review.md
 - originality-report-isolation-review.md
-- labour_market_diagram
 - PhysicsPlugin
 - french-cancellation-and-print-boundaries-2026-11-11.md
-- required
+- items
 - ReportLabBackend
 - Shared contract
-- Action
 - test_answer_frame_clearance.py
 - computer-science-notes-test-fixtures.md
 - sql_contracts.py
@@ -662,7 +645,6 @@
 - subject
 - Current local-model headroom
 - AQA Computer Science Paper 1: exact recursive-call credit
-- required
 - pdf-text-inspection-memory-review.md
 - French V36 generic table print policy
 - French publication cleanup review
@@ -671,15 +653,12 @@
 - SalesLedgerCase
 - french-cancelled-publication-recovery-review.md
 - Use source references in AQA topic-bank paper review
-- draw_barcode
 - ocr-microeconomics-market-diagram-credit.md
 - enum
-- properties
 - macOS UI audit
 - Apple on-device provider: bounded acceptance, 30 October 2026
-- required
 - french-local-memory-pressure-review-2026-11-29.md
-- .errorResponse
+- .executeSupported
 - paper-publication-order-2026-11-29.md
 - aqa-economics-investigation-evidence-review.md
 - accounting-paper-two-case-identity-2026-11-29.md
@@ -687,25 +666,15 @@
 - uk-paper-completion-contract-review.md
 - Implementation and fidelity report
 - aqa-business-paper-three-flow-review.md
-- non_comparable_features
-- test_cs_floating_evidence_version.py
 - HelperFailure
 - Prix Occitanie 2026 submission pack
 - French NSI prototype verification — 2026-09-28
-- Role
 - sample
-- type
 - KeldinCreationContext
 - Offline Occitanie NSI activity
-- test_component_scope.py
 - ObjectivePolicy
-- CapabilityProbe.swift
-- test_publication_concurrency.py
-- PDFScopeGrant
-- progress
-- CostingCase
-- .model_operations_must_be_unique
-- event_id
+- Main.swift
+- PDFReadLease
 
 ## God Nodes (most connected - your core abstractions)
 1. `NSIExercise` - 311 edges
@@ -734,111 +703,111 @@
 ## Import Cycles
 - None detected.
 
-## Communities (703 total, 106 thin omitted)
+## Communities (672 total, 108 thin omitted)
 
-### Community 0 - "generate_assessment"
-Cohesion: 0.03
-Nodes (182): bind_explicit_material_ids(), digest(), generate_assessment(), _named_figure_ids(), _prompt(), _replay_targeted_repairs(), require_algorithm_premises(), require_tree_complexity_premise() (+174 more)
+### Community 0 - "NSIExercise"
+Cohesion: 0.02
+Nodes (231): render_case(), NSIExercise, NSISQLDescriptor, BaseModel, Candidate-visible SQLite interpretation of a printed table., solver_prompt(), bind_explicit_material_ids(), digest() (+223 more)
 
 ### Community 1 - "GeneratedQuestion"
 Cohesion: 0.04
-Nodes (171): _app_owned_choice_credit_point(), AssessmentLLMClient, _batches_for_client(), _bounded_text(), _candidate_question(), _checkpointed_difficulty(), _checkpointed_review(), _choice_identity() (+163 more)
+Nodes (172): _app_owned_choice_credit_point(), AssessmentLLMClient, _batches_for_client(), _bounded_text(), _candidate_question(), _checkpointed_difficulty(), _checkpointed_review(), _choice_identity() (+164 more)
 
 ### Community 2 - "CodingKeys"
 Cohesion: 0.04
-Nodes (45): CodingKeys, backendVersion, cached, capabilities, code, command, cpuLoad, cpuMBs (+37 more)
+Nodes (46): CodingKeys, backendVersion, cached, capabilities, code, command, cpuLoad, cpuMBs (+38 more)
 
 ### Community 3 - "load_syllabus"
 Cohesion: 0.03
-Nodes (170): printed_credit_points(), extract_pdf_text(), _build(), default_output_dir(), generate_package(), _improve(), main(), Path (+162 more)
+Nodes (176): printed_credit_points(), extract_pdf_text(), _artifacts(), _build(), default_output_dir(), generate_package(), _improve(), main() (+168 more)
 
 ### Community 4 - "test_aqa_business.py"
-Cohesion: 0.04
-Nodes (97): _difficulty_candidate(), candidate_review_content(), _artifacts(), generate_package(), generate_request(), Path, load_rule(), mcq() (+89 more)
+Cohesion: 0.07
+Nodes (62): generate_package(), generate_request(), Path, format_number(), build_paper(), Syllabus, validate_paper(), _chart() (+54 more)
 
-### Community 5 - "NSIExercise"
+### Community 5 - "HostedLLMClient"
 Cohesion: 0.05
-Nodes (72): render_case(), CriterionContent, BaseModel, Allocation-free content wire and assembly from a product-owned mark plan.…, graph_edge_manifest(), build_graph_two_outage_contract(), NSIExercise, NSISQLDescriptor (+64 more)
+Nodes (82): Any, Choose advertised Ollama controls without changing structured-output contracts., structured_thinking_policy(), HostedLLMClient, _retry_delay(), urllib_request(), InterruptedError, test_full_french_pipeline_and_registry_do_not_claim_system_model_support() (+74 more)
 
 ### Community 6 - "cspapergen/render_pdf.py"
-Cohesion: 0.10
-Nodes (78): RecursiveTrace, _artifacts(), _answer_line_count(), _answer_lines_paginated(), _candidate_fields(), _cover_page(), _cover_section(), _cover_title() (+70 more)
+Cohesion: 0.08
+Nodes (87): CanvasBarcodeStyle, draw_barcode(), draw_glyph_answer_rules(), draw_solid_answer_rules(), GlyphRuleStyle, Canvas, SolidRuleStyle, _answer_line_count() (+79 more)
 
 ### Community 7 - "build_paper_blueprint"
-Cohesion: 0.05
-Nodes (153): build_paper_blueprint(), PaperBlueprint, Syllabus, load_builtin_paper_config(), render_question_paper(), review_table_rows(), load_syllabus(), Path (+145 more)
+Cohesion: 0.06
+Nodes (131): pdf_font_names(), Path, build_paper_blueprint(), PaperBlueprint, Syllabus, load_builtin_paper_config(), render_mark_scheme(), _source_backed_mark_scheme_lines() (+123 more)
 
 ### Community 8 - "register_fonts"
 Cohesion: 0.19
 Nodes (15): register_font(), register_fonts(), _standard_fallback(), _check_cover_and_body(), parametrize, _spans(), test_aqa_cover_faces_are_embedded_and_body_fonts_unchanged(), test_shared_mark_scheme_cover_embeds_measured_open_sans_roles() (+7 more)
 
 ### Community 9 - "require_difficulty_review"
-Cohesion: 0.12
-Nodes (58): _bound_index_chart(), _candidate_task_facts(), difficulty_review(), DifficultyReviewResult, independent_review(), _public_task_operation_evidence(), Any, require_difficulty_review() (+50 more)
+Cohesion: 0.09
+Nodes (66): CandidateContentIdentity, _bound_index_chart(), _candidate_task_facts(), chart_marking_digest(), difficulty_review(), DifficultyReviewResult, independent_review(), _public_task_operation_evidence() (+58 more)
 
-### Community 10 - "QuestionRule"
+### Community 10 - "GeneratedPaper"
 Cohesion: 0.04
-Nodes (98): AppliedMCQSource, QuestionRule, display(), _equivalent_quantity(), numeric_result(), NumericOutput, percentage_change_context(), _published_unit_boundary() (+90 more)
+Nodes (126): AppliedMCQSource, _demand_band(), GeneratedPaper, GeneratedSection, _hydrate_assessment_metadata(), _objective_allocation(), PaperRule, _prompt_uses_command_word() (+118 more)
 
-### Community 11 - "SecretStoreTests"
+### Community 11 - "String"
 Cohesion: 0.05
-Nodes (46): KeychainAccessing, KeychainReadResult, SecretStore, SecretStoreError, .errorDescription, incompleteClear, invalidData, status (+38 more)
+Nodes (48): KeychainAccessing, KeychainReadResult, SecretStore, SecretStoreError, .errorDescription, incompleteClear, invalidData, status (+40 more)
 
 ### Community 12 - "ControlledRunBackend"
-Cohesion: 0.03
-Nodes (54): ExamCatalog, .loadError, .subjects, Result, FrenchReviewRequest, .arguments, .isComplete, Int (+46 more)
+Cohesion: 0.04
+Nodes (44): ExamCatalog, .loadError, .subjects, Result, FrenchReviewRequest, .arguments, .isComplete, Int (+36 more)
 
-### Community 13 - "build_database_contract"
-Cohesion: 0.11
-Nodes (46): author_database_selection(), database_selection_prompt(), _hash(), _identity(), Path, replay_database_selection(), _save(), canonical_database_answer() (+38 more)
+### Community 13 - "runtime.py"
+Cohesion: 0.04
+Nodes (106): author_database_audit_selection(), database_audit_selection_prompt(), _identity(), Path, replay_database_audit_selection(), build_database_audit_contract(), _count(), DatabaseAuditContract (+98 more)
 
 ### Community 14 - "test_mlx_batching.py"
-Cohesion: 0.06
-Nodes (46): ProviderOutputContractError, A completed DeepSeek output failed syntax/shape, not semantic review., BatchUnavailable, CoalescingRunner, generate_batch(), output_budget(), _Pending, Any (+38 more)
+Cohesion: 0.07
+Nodes (39): BatchUnavailable, CoalescingRunner, generate_batch(), output_budget(), _Pending, Any, BaseException, Event (+31 more)
 
-### Community 15 - "CustomAssessmentSourceMetadata"
-Cohesion: 0.13
-Nodes (21): CustomAssessmentSourceMetadata, .isValid, CustomPageLayoutObservation, .isValid, Layout, .isValid, Bool, Int (+13 more)
+### Community 15 - "AppleIntelligenceAvailability"
+Cohesion: 0.06
+Nodes (27): Finding, .id, .locationResource, FrenchDraftQualityReport, Int, LocalizedStringResource, Self, String (+19 more)
 
 ### Community 16 - "pastpapergen/generator.py"
 Cohesion: 0.06
-Nodes (67): MultipleChoiceOption, _adapt_paper_three_case_guidance(), _build_part(), _build_parts(), _choice_group_name(), _choice_lookup(), _choose_topic(), _compatible_stimulus_kind() (+59 more)
+Nodes (68): MultipleChoiceOption, _adapt_paper_three_case_guidance(), _build_part(), _build_parts(), _choice_group_name(), _choice_lookup(), _choose_topic(), _compatible_stimulus_kind() (+60 more)
 
-### Community 17 - "build_database_reconciliation_contract"
-Cohesion: 0.11
-Nodes (34): construction_blueprint(), database_catalogue_identity(), database_construction_catalogue_digest(), render_database_construction_candidate(), author_database_reconciliation_selection(), database_reconciliation_selection_prompt(), _identity(), Path (+26 more)
+### Community 17 - "test_checkpoint_ownership.py"
+Cohesion: 0.12
+Nodes (36): checkpoint_job_lease(), checkpoint_receipt(), _file_lock(), Path, Own one CLI authoring/publication job on a local macOS/Linux filesystem., Retire only the exact checkpoint observed after authoring, not later work., retire_checkpoint(), _sync_directory() (+28 more)
 
-### Community 18 - ".initialEstimate"
-Cohesion: 0.03
-Nodes (44): EstimateTuning, GenerationEstimator, Bool, Date, Double, GenerationJobRecord, Int, String (+36 more)
+### Community 18 - ".board"
+Cohesion: 0.06
+Nodes (34): EstimateTuning, GenerationEstimator, Bool, Date, Double, GenerationJobRecord, Int, String (+26 more)
 
-### Community 19 - "generate"
-Cohesion: 0.05
-Nodes (95): test_french_package_keeps_the_requested_vendor_identity(), test_current_recovery_package_cannot_drop_captured_layout_mode(), test_long_answer_has_only_two_structural_attempts_and_no_blind_calls(), test_replay_rechecks_changed_mode_against_actual_lines(), test_unknown_layout_policy_cannot_replay(), test_unsafe_code_does_not_become_a_layout_regeneration(), test_current_package_requires_its_versioned_fence_print_policy(), test_new_generation_records_current_graph_policy() (+87 more)
+### Community 19 - "llm_pipeline.py"
+Cohesion: 0.04
+Nodes (148): _audit_python_tokens(), _bare_python_suite(), _blind_note_warnings(), curriculum_plan(), _digest(), _display_python_tree(), generate(), _identity_authoring_schema_policy() (+140 more)
 
 ### Community 20 - "Paragraph"
-Cohesion: 0.04
-Nodes (151): aqa_lozenge(), aqa_section_intro(), AQAQuestionHeaderFactory, flowable_question_block(), independent_practice_page(), OCRQuestionHeaderFactory, page_sequence(), Color (+143 more)
+Cohesion: 0.03
+Nodes (185): aqa_lozenge(), aqa_section_intro(), AQAQuestionHeaderFactory, flowable_question_block(), independent_practice_page(), OCRQuestionHeaderFactory, page_sequence(), Color (+177 more)
 
-### Community 21 - "HostedLLMClient"
-Cohesion: 0.04
-Nodes (115): complete_prompt(), _constant(), _finite(), generate(), helper_path(), _pairs(), Any, Path (+107 more)
+### Community 21 - "OutputContract"
+Cohesion: 0.06
+Nodes (76): complete_prompt(), _constant(), _finite(), generate(), helper_path(), _pairs(), Any, Path (+68 more)
 
 ### Community 22 - "test_french_preauthoring_marks.py"
-Cohesion: 0.09
-Nodes (48): assemble_exercise(), content_schema(), Use portable exact object properties; object key order is immaterial., _amount(), build_mark_plan(), build_mark_plans(), CriterionAllocation, decimal_text() (+40 more)
+Cohesion: 0.08
+Nodes (55): assemble_exercise(), content_schema(), ContentContractError, CriterionContent, BaseModel, ValueError, Allocation-free content wire and assembly from a product-owned mark plan.…, The wire keys do not match their independently owned plan slots. (+47 more)
 
 ### Community 23 - "nsi.py"
-Cohesion: 0.04
-Nodes (103): _check_archived_french_catalogue(), AssessmentDefinition, CurriculumVersion, EducationContext, points(), Decimal, recevoir(), _build() (+95 more)
+Cohesion: 0.03
+Nodes (116): AssessmentDefinition, CurriculumVersion, EducationContext, points(), Decimal, recevoir(), _build(), _catalogue() (+108 more)
 
-### Community 24 - "computer_science_contracts.py"
-Cohesion: 0.11
-Nodes (37): CheckedTextOutput, BaseModel, aqa_published_adjacency_rows(), aqa_published_recursive_calls(), aqa_recursive_trace(), BitmapBytes, BooleanEvaluation, DenaryHex (+29 more)
+### Community 24 - "NumericOutput"
+Cohesion: 0.17
+Nodes (28): CheckedTextOutput, NumericOutput, BaseModel, aqa_adjacency_matrix_rows(), aqa_published_adjacency_rows(), aqa_published_recursive_calls(), aqa_recursive_trace(), BitmapBytes (+20 more)
 
 ### Community 25 - "properties"
 Cohesion: 0.04
-Nodes (60): printed-conflicting, published-item-allocation, reconciled-published-aggregate, unknown, anyOf, default, title, const (+52 more)
+Nodes (59): printed-conflicting, published-item-allocation, reconciled-published-aggregate, unknown, anyOf, default, title, const (+51 more)
 
 ### Community 26 - "build_question"
 Cohesion: 0.14
@@ -849,16 +818,16 @@ Cohesion: 0.13
 Nodes (40): author_network_depth_selection(), _hash(), _identity(), network_depth_selection_prompt(), Path, replay_network_depth_selection(), _save(), _validate_failures() (+32 more)
 
 ### Community 28 - "IndependentSolver"
-Cohesion: 0.03
-Nodes (192): _independently_validate_candidate(), collect_credit_rules(), credit_rule(), CreditRule, declared_rule_metadata_present(), Any, BaseModel, _as_mapping() (+184 more)
+Cohesion: 0.04
+Nodes (154): IndependentSolver, reconcile_solution(), test_asset_scheme_reconciles_with_an_independent_exact_solution(), _part_solver_item(), test_classification_slot_contract_reaches_solver_without_answers(), parametrize, solve(), test_assembly_trace_checks_every_register_series_and_stored_value() (+146 more)
 
-### Community 29 - "verify_contract"
-Cohesion: 0.06
-Nodes (65): construction_expected(), author_graph_two_outage_selection(), graph_two_outage_selection_prompt(), _identity(), Path, replay_graph_two_outage_selection(), GraphTwoOutageContract, _canonical() (+57 more)
+### Community 29 - "build_graph_two_outage_contract"
+Cohesion: 0.08
+Nodes (51): author_graph_two_outage_selection(), graph_two_outage_selection_prompt(), _identity(), Path, replay_graph_two_outage_selection(), build_graph_two_outage_contract(), GraphTwoOutageContract, _canonical() (+43 more)
 
-### Community 30 - "test_mark_scheme_layout.py"
+### Community 30 - "test_render_pdf.py"
 Cohesion: 0.12
-Nodes (44): pdf_font_names(), Path, _cleanup_graph_cache(), _draw_ms_row(), _ms_bold_line(), _ms_centered_line(), _ms_italic_line(), _ms_row_height() (+36 more)
+Nodes (53): _apply_edexcel_page_boxes(), _cleanup_graph_cache(), Path, render_question_paper(), _answer_rule_count(), _blank_axis_lines(), _blueprint_with_section_a_question(), _dark_pixels() (+45 more)
 
 ### Community 31 - "render_pdf_atomically"
 Cohesion: 0.11
@@ -868,33 +837,33 @@ Nodes (37): add_page_structure_tree(), has_logical_page_order(), _has_structure_
 Cohesion: 0.13
 Nodes (15): Bool, GeneratedFile, Set, String, URL, Void, UKArtifactPublisher, Data (+7 more)
 
-### Community 33 - "AISettingsTab"
-Cohesion: 0.09
-Nodes (31): LocalizedStringKey, AISettingsTab, .body, .canDownloadSuggestedModel, .checkingLocalGuidance, .guideOption, .providerSettings, AppleCloudPlaceholder (+23 more)
+### Community 33 - "SettingsActionPresentation"
+Cohesion: 0.04
+Nodes (65): LocalizedStringKey, AISettingsTab, .body, .canDownloadSuggestedModel, .checkingLocalGuidance, .guideOption, .providerSettings, AppleCloudPlaceholder (+57 more)
 
 ### Community 34 - "test_deepseek_provider.py"
 Cohesion: 0.21
 Nodes (31): parametrize, DeepSeek receives a system JSON contract without changing requested content., test_explicit_instructions_never_repair_or_retry_invalid_final_json(), test_plain_user_prompt_receives_exact_typed_schema_in_system_instructions(), test_requested_python_fences_and_french_markup_remain_allowed_inside_json_strings(), client(), mock_transport(), parametrize (+23 more)
 
-### Community 35 - "Sendable"
-Cohesion: 0.05
-Nodes (40): FileManager, KeldinImportError, containsCurrentDataFolder, currentDataFolder, .errorDescription, .resource, KeldinMigration, PreviousAppDataFileImporter (+32 more)
+### Community 35 - "KeldinMigration"
+Cohesion: 0.07
+Nodes (33): FileManager, KeldinImportError, containsCurrentDataFolder, currentDataFolder, .errorDescription, .resource, KeldinMigration, PreviousAppDataFileImporter (+25 more)
 
 ### Community 36 - "test_assessment_source_projection.py"
 Cohesion: 0.16
-Nodes (34): CapturedSolverPrompt, CaptureSolverClient, editorial_item(), model_sources(), printed_stimulus(), Exception, parametrize, solver_payload() (+26 more)
+Nodes (33): CapturedSolverPrompt, CaptureSolverClient, editorial_item(), model_sources(), printed_stimulus(), Exception, parametrize, solver_payload() (+25 more)
 
 ### Community 37 - "paper_fidelity_audit.py"
 Cohesion: 0.06
 Nodes (99): Pixmap, CaptureFixture, parametrize, Path, test_compact_profile_omits_raster_geometry(), test_contact_sheets_make_visual_review_artifacts(), test_fidelity_summary_retains_order_evidence_provenance(), test_generated_document_falls_back_to_nested_transaction_output() (+91 more)
 
 ### Community 38 - "test_sql_answer_verification.py"
-Cohesion: 0.12
-Nodes (47): fitness_centre_sql_contract(), sql_source_intent_sha256(), validate_sql_response(), _part_solver_projection(), candidate_stimulus_data(), _contract_and_intent(), _difficulty_payload(), parametrize (+39 more)
+Cohesion: 0.09
+Nodes (59): fitness_centre_sql_contract(), sql_source_intent_sha256(), validate_sql_response(), _difficulty_solution(), _part_solver_projection(), EvidenceRecord, QuestionPart, _solve_and_reconcile_part() (+51 more)
 
 ### Community 39 - "validate_llm_pdf"
-Cohesion: 0.05
-Nodes (103): _centres(), _near(), validate_graph(), _validate_routed_graph(), inline_markup(), inline_text(), _line_parts(), _parts() (+95 more)
+Cohesion: 0.04
+Nodes (131): _centres(), _near(), validate_graph(), _validate_routed_graph(), inline_markup(), inline_text(), _line_parts(), _parts() (+123 more)
 
 ### Community 40 - "properties"
 Cohesion: 0.05
@@ -905,8 +874,8 @@ Cohesion: 0.13
 Nodes (45): MonkeyPatch, Path, test_document_path_requires_filename(), test_document_path_stays_inside_corpus(), test_download_manifest_records_failure_and_continues(), test_parse_aqa_resources_filters_modified_papers(), test_parse_ocr_resources_uses_a_level_tab_only(), test_parse_ocr_specifications_keeps_a_level_not_as_level() (+37 more)
 
 ### Community 42 - "test_solver_source_adapter.py"
-Cohesion: 0.19
-Nodes (24): _assert_public_stimulus(), _difficulty_candidate(), EvidenceRecord, QuestionPart, _question_solver_projection(), _validate_solver_projection(), _paper(), parametrize (+16 more)
+Cohesion: 0.12
+Nodes (41): _export_difficulty_candidate_projection(), with_task_review_source(), candidate_content_identity(), candidate_review_content(), difficulty_candidate_projection(), DifficultyCandidateProjection, edexcel_difficulty_candidate_projection(), ensure_difficulty_candidate_projection() (+33 more)
 
 ### Community 43 - "mlx_setup.py"
 Cohesion: 0.07
@@ -917,64 +886,64 @@ Cohesion: 0.13
 Nodes (37): author_network_selection(), _hash(), _identity(), network_selection_prompt(), Path, replay_network_selection(), _save(), _validate_failures() (+29 more)
 
 ### Community 45 - "subjects/selected_response.py"
-Cohesion: 0.14
-Nodes (47): _business_paper_one_review_context(), _better_than_target(), business_selected_response_printed_table(), _decimal(), _display_decimal(), _money_choice(), _numeric_choice(), _opportunity_cost_source_values() (+39 more)
+Cohesion: 0.05
+Nodes (108): AccountingOperation, accounting_selected_response_contract(), AccountingChoiceWorking, AccountingSelectedResponseContract, _carriage(), _cash_budget(), _checked_accounting_working(), _credit_sale() (+100 more)
 
 ### Community 46 - "database_case_prose.py"
-Cohesion: 0.09
-Nodes (61): author_case(), _build(), catalogue_digest(), replay_case(), build_case(), _canonical(), _check_algorithm(), _evidence() (+53 more)
+Cohesion: 0.08
+Nodes (64): author_case(), _build(), catalogue_digest(), replay_case(), build_case(), _canonical(), _check_algorithm(), _evidence() (+56 more)
 
 ### Community 47 - "test_computer_science_objectives.py"
-Cohesion: 0.11
-Nodes (36): load_rule(), parametrize, test_all_ocr_ao1_explanation_rubrics_credit_concrete_knowledge_features(), test_aqa_banks_use_declared_45_minute_allowance(), test_aqa_binary_validator_credits_an_equivalent_whole_string_expression(), test_aqa_binary_validator_rejection_isolates_the_invalid_suffix(), test_aqa_boolean_scheme_preserves_operator_glyphs_and_visible_ink(), test_aqa_cs_explicit_component_budgets_and_allotted_time() (+28 more)
+Cohesion: 0.07
+Nodes (64): _artifacts(), generate_package(), Path, load_rule(), build_paper(), Syllabus, _assessment_objective_guidance(), render_mark_scheme() (+56 more)
 
 ### Community 48 - "type"
-Cohesion: 0.05
-Nodes (47): maximum, minimum, type, additionalProperties, $ref, title, type, additionalProperties (+39 more)
+Cohesion: 0.06
+Nodes (40): type, additionalProperties, $ref, title, type, additionalProperties, title, type (+32 more)
 
-### Community 49 - "llm_pipeline.py"
-Cohesion: 0.09
-Nodes (62): validate_content_response(), _audit_python_tokens(), _bare_python_suite(), _blind_note_warnings(), curriculum_plan(), _digest(), _display_python_tree(), generate() (+54 more)
+### Community 49 - "test_assessment_checkpoint_admission.py"
+Cohesion: 0.17
+Nodes (27): progress_emitter(), CaptureFixture, test_structured_item_progress_emits_truthful_units(), fixture(), parametrize, Checkpoint durability follows cumulative caller-owned item admission., run(), SchemaClient (+19 more)
 
 ### Community 50 - "assessment_package.py"
-Cohesion: 0.09
-Nodes (59): _accounting_decision_review_context(), _accounting_paper_one_review_context(), _accounting_paper_two_review_context(), _aqa_cs_printed_credit(), AssessmentPackageCompatibilityError, _authoring_provenance(), _business_paper_one_section_b_context(), _contains_non_finite() (+51 more)
+Cohesion: 0.07
+Nodes (70): _accounting_decision_review_context(), _accounting_paper_one_review_context(), _accounting_paper_two_review_context(), _aqa_cs_printed_credit(), _assessment_contract(), AssessmentPackageCompatibilityError, _authoring_provenance(), _business_paper_one_review_context() (+62 more)
 
 ### Community 51 - "test_french_directory_case.py"
 Cohesion: 0.19
 Nodes (20): build_case(), build_objects(), distance_minimale(), Dossier, explorer(), render_case(), parametrize, source() (+12 more)
 
-### Community 52 - "live_generation_matrix.py"
-Cohesion: 0.08
-Nodes (43): ArtifactEvidence, EvidenceRecord, GateState, ModelIdentity, BaseModel, field_validator, Path, StrEnum (+35 more)
+### Community 52 - "test_qualification_manifest.py"
+Cohesion: 0.12
+Nodes (26): ArtifactEvidence, EvidenceRecord, GateState, ModelIdentity, BaseModel, field_validator, Path, StrEnum (+18 more)
 
-### Community 53 - "GeneratedPaper"
-Cohesion: 0.07
-Nodes (86): GeneratedPaper, aqa_front_matter_pages(), Flowable, AQAAnswerLines, KeepTogether, apply_marking_policy(), credit_total(), explicit_credit_points() (+78 more)
+### Community 53 - "numeric_integrity.py"
+Cohesion: 0.17
+Nodes (28): check_numeric_alternatives(), check_published_outputs(), CheckedNumericOutput, display(), _equivalent_quantity(), numeric_result(), _published_unit_boundary(), Decimal (+20 more)
 
 ### Community 54 - "ApplicationCoordinator"
 Cohesion: 0.02
-Nodes (138): AnyCancellable, async, DateFormatter, AppDefaults, AppLinks, AppStorageKey, SecretAccount, Bool (+130 more)
+Nodes (103): AnyCancellable, async, DateFormatter, AppDefaults, AppLinks, AppStorageKey, SecretAccount, Bool (+95 more)
 
-### Community 55 - "String"
+### Community 55 - "CatalogStore"
 Cohesion: 0.02
-Nodes (118): CodingKey, Decodable, Hashable, LocalizedError, MainWindowIdentity, primary, AssessmentKind, fullPaper (+110 more)
+Nodes (133): CodingKey, Decodable, Hashable, LocalizedError, MainWindowIdentity, primary, AssessmentKind, fullPaper (+125 more)
 
 ### Community 56 - "Size"
-Cohesion: 0.14
-Nodes (22): AnswerSpace, BaseComponent, BlankPage, Component, ContinuationPage, Cover, InstructionBlock, LevelTable (+14 more)
+Cohesion: 0.15
+Nodes (8): Component, InstructionBlock, BoardProfile, Protocol, _text_lines(), Length, Size, test_instruction_split_does_not_return_an_oversized_first_item()
 
-### Community 57 - "DistributionMode"
-Cohesion: 0.04
-Nodes (47): .subtitleResource, DistributionMode, appStore, .canGenerateFrenchNSI, .canManageOllama, direct, .title, .titleResource (+39 more)
+### Community 57 - "AIProvider"
+Cohesion: 0.03
+Nodes (66): CaseIterable, Identifiable, FrenchReviewDecision, approved, .id, .localizationKey, rejected, revise (+58 more)
 
 ### Community 58 - "build_case"
-Cohesion: 0.06
-Nodes (76): combine_erronee(), render_case(), _values(), variation(), verify_candidate(), compile_tree(), execute(), _integer() (+68 more)
+Cohesion: 0.04
+Nodes (113): combine_erronee(), render_case(), _values(), variation(), verify_candidate(), compile_tree(), execute(), _integer() (+105 more)
 
-### Community 59 - "profile_for"
+### Community 59 - "system_case_families.py"
 Cohesion: 0.18
-Nodes (24): load_reference_demand_document(), profile_for(), Path, load_rule(), test_ocr_figure_identification_keeps_application_not_a_causal_chain(), paper_for(), parametrize, test_abc_assessment_compares_the_printed_costing_methods() (+16 more)
+Nodes (26): _adjacency(), build_case(), _canonical(), _checked_jobs(), _cycle_oracle(), deadlocked_processes(), _delivery(), _delivery_oracle() (+18 more)
 
 ### Community 60 - "properties"
 Cohesion: 0.04
@@ -982,7 +951,7 @@ Nodes (57): $ref, anyOf, title, minLength, title, type, SourcePath, const (+49 m
 
 ### Community 61 - "build_network_incident_contract"
 Cohesion: 0.06
-Nodes (79): author_network_incident_selection(), _hash(), _identity(), network_incident_selection_prompt(), Path, replay_network_incident_selection(), _save(), _validate_failures() (+71 more)
+Nodes (85): author_network_incident_selection(), _hash(), _identity(), network_incident_selection_prompt(), Path, replay_network_incident_selection(), _save(), _validate_failures() (+77 more)
 
 ### Community 62 - "test_edexcel_checkpoint_admission.py"
 Cohesion: 0.36
@@ -994,27 +963,27 @@ Nodes (33): assign_splits(), check_download(), check_url(), discover_links(), do
 
 ### Community 64 - "test_aqa_economics.py"
 Cohesion: 0.04
-Nodes (127): _tasks(), resolve_question_rules(), preview_paragraph(), Retain the source-cover subject in its existing single-line kicker slot., AQACompactAnswerLines, _artifacts(), generate_package(), main() (+119 more)
+Nodes (129): _tasks(), AQACompactAnswerLines, _artifacts(), generate_package(), main(), Path, build_paper(), Syllabus (+121 more)
 
 ### Community 65 - "generator/tests/test_assessment_contracts.py"
-Cohesion: 0.13
-Nodes (34): _question_solver_item(), paper(), parametrize, test_actual_level_tariffs_have_distinct_usable_band_descriptors(), test_all_seeded_styles_have_contract_credit_not_topic_note_filler(), test_business_expansion_short_credit_marks_one_complete_route(), test_complete_declared_numeric_operations_have_literal_answers(), test_content_driven_scheme_policy_rejects_missing_printed_assessment() (+26 more)
+Cohesion: 0.08
+Nodes (53): BaseModel, model_validator, SourceCell, _question_solver_item(), paper(), parametrize, test_actual_level_tariffs_have_distinct_usable_band_descriptors(), test_all_seeded_styles_have_contract_credit_not_topic_note_filler() (+45 more)
 
 ### Community 66 - "exercise_request"
-Cohesion: 0.06
-Nodes (87): CodeFenceError, fenced_parts(), FencedPart, printed_text(), ValueError, Recognise standalone code delimiters without changing their source contents., Alternate prose/fence parts; optionally retain fence delimiters verbatim., A real opening delimiter has no matching standalone closing line. (+79 more)
+Cohesion: 0.07
+Nodes (75): _author(), exercise_request(), Exception, Keep candidate values in private evidence, not repair instructions., Regenerate one malformed structure; never patch its answer or rubric., _structural_feedback(), _trace(), test_french_owner_does_not_retry_an_unreturned_system_candidate() (+67 more)
 
 ### Community 67 - "validate_authored_exercise"
-Cohesion: 0.05
-Nodes (92): _adjudication_schema(), Rebuild the accepted-review shape from the unchanged returned objects., Require a separate decision for every original blind-solver note., _require_distinct_questions(), _review(), _review_evidence(), _review_schema(), _solution_schema() (+84 more)
+Cohesion: 0.04
+Nodes (108): _adjudication_schema(), Rebuild the accepted-review shape from the unchanged returned objects., Require a separate decision for every original blind-solver note., _require_distinct_questions(), _review(), _review_evidence(), _review_schema(), _solution_schema() (+100 more)
 
 ### Community 68 - "benchmark.py"
 Cohesion: 0.11
-Nodes (32): apple_cpu_core_split(), available_memory_gb(), avg(), clamp(), cpu_brand(), cpu_load_percent(), cpu_probe(), disk_probe() (+24 more)
+Nodes (33): apple_cpu_core_split(), available_memory_gb(), avg(), clamp(), cpu_brand(), cpu_load_percent(), cpu_probe(), disk_probe() (+25 more)
 
 ### Community 69 - "AssessmentContract"
-Cohesion: 0.13
-Nodes (31): AssessmentContract, GeneratedNumericField, GraphContract, _numeric_contracts(), NumericRole, NumericValueContract, BaseModel, model_validator (+23 more)
+Cohesion: 0.06
+Nodes (75): AssessmentContract, GeneratedNumericField, GraphContract, _numeric_contracts(), NumericRole, NumericValueContract, BaseModel, model_validator (+67 more)
 
 ### Community 70 - "build_network_reasoning_contract"
 Cohesion: 0.12
@@ -1024,9 +993,9 @@ Nodes (40): author_network_reasoning_selection(), _hash(), _identity(), network_
 Cohesion: 0.25
 Nodes (7): French NSI Authoring Redesign Implementation Plan, Global Constraints, Review Focus, Task 1: Coherent archetypes and source-backed question intents, Task 2: Exact material binding and immutable plan assembly, Task 3: Per-question alignment and bounded targeted repair, Task 4: Live qualification and publication decision
 
-### Community 72 - "reference_evidence.py"
-Cohesion: 0.13
-Nodes (23): CandidatePath, CandidateTopology, enumerate_candidate_paths(), identity(), path_metrics(), PathOption, PathSection, Any (+15 more)
+### Community 72 - "test_reference_evidence_validation.py"
+Cohesion: 0.07
+Nodes (52): audit_candidate_paths(), CandidatePath, CandidateTopology, enumerate_candidate_paths(), identity(), path_metrics(), PathOption, PathSection (+44 more)
 
 ### Community 73 - "properties"
 Cohesion: 0.06
@@ -1034,43 +1003,43 @@ Nodes (36): aqa-topic-operation-records-v3, edition-leaf-path-features-v2, full-
 
 ### Community 74 - "test_computer_science_subject.py"
 Cohesion: 0.17
-Nodes (16): _computer_science(), ComputerSciencePlugin, _evaluate_boolean(), normalise_pseudocode(), pseudocode_equivalent(), Any, truth_table(), test_four_mark_boolean_tasks_have_equivalent_explicit_working() (+8 more)
+Nodes (16): ComputerSciencePlugin, _evaluate_boolean(), normalise_pseudocode(), pseudocode_equivalent(), Any, truth_table(), test_four_mark_boolean_tasks_have_equivalent_explicit_working(), parametrize (+8 more)
 
 ### Community 75 - "test_invalid_pdf_page_counts_fail_with_document_and_command_context"
 Cohesion: 0.54
 Nodes (7): MonkeyPatch, parametrize, Path, test_calibration_direct_script_help_still_works_outside_the_repository(), test_calibration_pdf_failures_identify_the_document_and_tool(), test_calibration_pdf_tools_keep_their_output_and_have_a_finite_deadline(), test_invalid_pdf_page_counts_fail_with_document_and_command_context()
 
-### Community 76 - "test_custom_assessment_contract.py"
-Cohesion: 0.20
-Nodes (20): confirm_custom_format(), ConfirmedCustomFormat, CustomFormatDraft, DraftSection, PageCitation, BaseModel, model_validator, Bind a proposed custom format to the private evidence a user reviewed. (+12 more)
+### Community 76 - "aqabizgen/generator.py"
+Cohesion: 0.12
+Nodes (22): percentage_change_context(), Any, _evaluation_content(), _extract(), _instructions(), _levels(), _mcq(), _number() (+14 more)
 
 ### Community 77 - "FrenchLLMAssessmentRequest"
-Cohesion: 0.14
-Nodes (16): Artifact, ArtifactManifest, FrenchLLMAssessmentRequest, .arguments, Identity, Publication, Bool, Data (+8 more)
+Cohesion: 0.09
+Nodes (26): Artifact, ArtifactManifest, FrenchLLMAssessmentRequest, .arguments, Identity, Publication, Bool, Data (+18 more)
 
 ### Community 78 - "providers.py"
-Cohesion: 0.06
-Nodes (67): GenerationEvidenceError, _AmbiguousResponseEnvelope, _aqa_cs_part_count(), _batch_identifier_schema(), _edexcel_part_count(), _finite_json_float(), _hosted_output_budget(), _legacy_schema_operation() (+59 more)
+Cohesion: 0.07
+Nodes (46): _AmbiguousResponseEnvelope, _aqa_cs_part_count(), _batch_identifier_schema(), _DuplicateJSONField, _edexcel_part_count(), _finite_json_float(), _hosted_output_budget(), _legacy_schema_operation() (+38 more)
 
-### Community 79 - "RecordingCanvas"
-Cohesion: 0.17
-Nodes (21): draw_text_slot(), TextSlot, wrap_text(), parametrize, Owned fixed-slot helper controls; no app renderer or saved paper is exercised., RecordingCanvas, slot(), test_draw_tries_allowed_smaller_fonts_before_refusing_a_word() (+13 more)
+### Community 79 - "live_generation_matrix.py"
+Cohesion: 0.25
+Nodes (25): _completion_protocol_error(), _events(), _generation_files(), _inherits_app_sandbox(), MatrixJob, _mlx_model_digest(), _model_digest(), _packaged_apple_system_helper() (+17 more)
 
 ### Community 80 - "QuickLookCoordinator"
-Cohesion: 0.13
-Nodes (13): .canQuickLookDocument, PDFDocumentView, QuickLookCoordinator, QuickLookPDFView, Bool, Context, Int, String (+5 more)
+Cohesion: 0.09
+Nodes (21): .canQuickLookDocument, PDFDocumentView, QuickLookCoordinator, QuickLookPDFView, QuickLookPresentationState, .activeClaimant, .pendingClaimant, .url (+13 more)
 
 ### Community 81 - "ShareholderCase"
 Cohesion: 0.08
-Nodes (4): AccountingSystemCase, _published_paragraphs(), ShareholderCase, test_shareholder_case_keeps_equity_and_investor_figures_in_consistent_units()
+Nodes (3): _published_paragraphs(), ShareholderCase, test_shareholder_case_keeps_equity_and_investor_figures_in_consistent_units()
 
-### Community 82 - "test_french_sql_source_binding.py"
-Cohesion: 0.14
-Nodes (40): NSITableMaterial, model_validator, _cell(), _has_collation(), Connection, Bind bounded SQL execution to typed, candidate-visible table rows., Called only during owned inspection, before enabling query-only access., sql_caption() (+32 more)
+### Community 82 - "verify_contract"
+Cohesion: 0.09
+Nodes (64): NSITableMaterial, bound_materials(), _cell(), _has_collation(), Connection, Bind bounded SQL execution to typed, candidate-visible table rows., Called only during owned inspection, before enabling query-only access., sql_caption() (+56 more)
 
 ### Community 83 - "pipeline.py"
 Cohesion: 0.04
-Nodes (156): archetype_for_seed(), ExerciseArchetype, QuestionIntent, apply_closed_prose_repair(), apply_graph_tree_repair(), author_closed_prose_parts(), author_graph_tree_parts(), _check_closed_failures() (+148 more)
+Nodes (150): archetype_for_seed(), ExerciseArchetype, QuestionIntent, apply_closed_prose_repair(), apply_graph_tree_repair(), author_closed_prose_parts(), author_graph_tree_parts(), _check_closed_failures() (+142 more)
 
 ### Community 84 - "Approved-Improvement Traceability"
 Cohesion: 0.07
@@ -1080,33 +1049,33 @@ Nodes (27): 31 August qualification corrections, Approved-Improvement Traceabili
 Cohesion: 0.11
 Nodes (33): AnswerComparison, compare_mathematical_answers(), _literal_significant_figures(), MarkAward, _marking_rules(), MarkingRule, MathematicalAnswer, MathematicsPlugin (+25 more)
 
-### Community 86 - "build_paper"
-Cohesion: 0.07
-Nodes (52): SumTrace, generate_package(), Path, _analysis_prompt(), build_paper(), _distinct_short_answer_points(), _levels(), _programming_prompt() (+44 more)
+### Community 86 - "ocrcsgen/generator.py"
+Cohesion: 0.15
+Nodes (21): _analysis_prompt(), _distinct_short_answer_points(), _levels(), _programming_prompt(), _programming_scheme(), Random, Topic, _question() (+13 more)
 
-### Community 87 - "exam_blueprints.py"
+### Community 87 - "WorkNotification"
 Cohesion: 0.10
-Nodes (44): _demand_band(), _hydrate_assessment_metadata(), level_allocation_text(), _level_budget(), level_budget_summary(), _objective_allocation(), _prompt_uses_command_word(), _structured_scheme() (+36 more)
+Nodes (17): String, WorkNotification, mlxFailed, mlxReady, mlxStarted, modelFailed, modelReady, modelStarted (+9 more)
 
-### Community 88 - "accounting_selected_response.py"
-Cohesion: 0.16
-Nodes (38): AccountingOperation, accounting_selected_response_contract(), AccountingChoiceWorking, AccountingSelectedResponseContract, _carriage(), _cash_budget(), _checked_accounting_working(), _credit_sale() (+30 more)
+### Community 88 - "NativeInterfaceAuditTests"
+Cohesion: 0.12
+Nodes (7): Bool, .createButtonTitle, AuditSecrets, NativeInterfaceAuditTests, GeneratedFile, GenerationJobRecord, String
 
 ### Community 89 - "test_app_backend.py"
-Cohesion: 0.09
-Nodes (44): progress_emitter(), absolute_user_path(), Path, _safe_provider_detail(), CaptureFixture, CompletedProcess, parametrize, Path (+36 more)
+Cohesion: 0.11
+Nodes (37): _check_archived_french_catalogue(), handle_bundle_check(), absolute_user_path(), Path, _safe_provider_detail(), CompletedProcess, parametrize, Path (+29 more)
 
 ### Community 90 - "graphs.py"
-Cohesion: 0.26
-Nodes (28): Axes, ad_as_diagram(), _arrow_axes(), _ax(), circular_flow_diagram(), consumer_producer_surplus(), demand_supply_diagram(), _ensure_style() (+20 more)
+Cohesion: 0.07
+Nodes (75): Axes, ad_as_diagram(), _arrow_axes(), _ax(), circular_flow_diagram(), consumer_producer_surplus(), demand_supply_diagram(), _ensure_style() (+67 more)
 
 ### Community 91 - "test_reference_demand.py"
-Cohesion: 0.11
-Nodes (38): PublicTaskOperationEvidence, BaseModel, model_validator, module(), profile_payload(), parametrize, Path, test_calculation_reasoning_ceiling_scales_with_tariff() (+30 more)
+Cohesion: 0.12
+Nodes (35): module(), profile_payload(), parametrize, Path, test_calculation_reasoning_ceiling_scales_with_tariff(), test_committed_profiles_cover_every_advertised_assessment_without_source_text(), test_committed_profiles_include_unadvertised_aqa_mathematics_evidence(), test_empty_context_does_not_create_an_application_requirement() (+27 more)
 
-### Community 92 - ".testNavigationAndSettingsDuringControlledImport"
-Cohesion: 0.07
-Nodes (30): ContentView, .interfaceLocale, ContentViewPreview, .previews, ApplicationCoordinator, Locale, GenerationNavigationInteractiveTests, NavigationCheckSecrets (+22 more)
+### Community 92 - "ContentView"
+Cohesion: 0.06
+Nodes (26): App, AppLaunchPolicy, KeldinApp, .body, ApplicationCoordinator, Bool, String, TestHostSecrets (+18 more)
 
 ### Community 93 - "properties"
 Cohesion: 0.07
@@ -1122,11 +1091,11 @@ Nodes (43): CodingKeys, appContextWindow, contextWindow, defaultModel, detail, d
 
 ### Community 96 - "Foundation"
 Cohesion: 0.03
-Nodes (55): AppKit, Combine, CryptoKit, Darwin, Dispatch, Error, Foundation, Keldin (+47 more)
+Nodes (56): AppKit, Combine, CryptoKit, Darwin, Error, Foundation, Keldin, AssessmentBundleExporter (+48 more)
 
-### Community 97 - "build_database_audit_contract"
-Cohesion: 0.10
-Nodes (36): author_database_audit_selection(), database_audit_selection_prompt(), _identity(), Path, replay_database_audit_selection(), build_database_audit_contract(), _count(), DatabaseAuditContract (+28 more)
+### Community 97 - "required"
+Cohesion: 0.12
+Nodes (20): comparable_metrics, extraction_policy, feature_basis, non_comparable_features, objective_basis, paths, printed_marks, source_sha256 (+12 more)
 
 ### Community 98 - "reference-demand-profile.schema.json"
 Cohesion: 0.08
@@ -1137,36 +1106,36 @@ Cohesion: 0.06
 Nodes (31): 1. Assessment Contract, 2. Deterministic Assessment Data, 3. Item-Level AI Workflow, 4. Evidence Binding and Factual Quality, 5. Mark-Scheme Quality, 6. Board Layout Adapters, 7. Bounded Rendering, 8. Progress, Cancellation, and Resume (+23 more)
 
 ### Community 100 - "psychometrics.py"
-Cohesion: 0.07
-Nodes (75): CalibrationMetadata, CalibrationStore, ConsentRecord, _normalise_row(), Any, Path, _read_rows(), _validate_pseudonym() (+67 more)
+Cohesion: 0.17
+Nodes (28): calibrate_responses(), CalibrationPolicy, _candidate_item_means(), _cronbach_alpha(), _dif(), evidence_fingerprint(), _finite_positive_number(), _item_statistics() (+20 more)
 
 ### Community 101 - "$defs"
-Cohesion: 0.07
-Nodes (28): answer_options, candidate_marks, options, $defs, distribution, PathSection, QuarantinedForm, SourceForm (+20 more)
+Cohesion: 0.09
+Nodes (23): maximum, minimum, $defs, distribution, Observations, SourceForm, SourceItem, tolerance (+15 more)
 
-### Community 102 - "pdf_validation.py"
-Cohesion: 0.13
-Nodes (31): Rect, compare_page_evidence(), _contrast_against_white(), _contrast_ratio(), _count_score(), _font_embedding(), _font_evidence(), GlyphMetric (+23 more)
+### Community 102 - "calibration_store.py"
+Cohesion: 0.22
+Nodes (7): CalibrationMetadata, ConsentRecord, _normalise_row(), Any, Path, _read_rows(), _validate_pseudonym()
 
 ### Community 103 - "conform_generated_documents"
-Cohesion: 0.10
-Nodes (47): conform_generated_documents(), _package(), parametrize, _questions(), _replace_cell(), _save(), test_actual_printed_award_total_is_independent_of_shared_row_filters(), test_alternatives_exclusions_dependencies_and_literal_text_survive() (+39 more)
+Cohesion: 0.09
+Nodes (48): conform_generated_documents(), _package(), paths(), parametrize, _questions(), _replace_cell(), _save(), test_actual_printed_award_total_is_independent_of_shared_row_filters() (+40 more)
 
 ### Community 104 - "properties"
-Cohesion: 0.13
-Nodes (15): type, type, type, properties, backend_version, job_id, message, protocol (+7 more)
+Cohesion: 0.05
+Nodes (37): benchmark_done, benchmark_metric, benchmark_sample, done, error, file, hello, models (+29 more)
 
 ### Community 105 - "reference_demand_profiles.py"
-Cohesion: 0.15
-Nodes (30): operation_response_mode(), Pattern, build_document(), CorpusFamily, _distribution(), extract_reference_features(), extract_reference_items(), _item_demand() (+22 more)
+Cohesion: 0.13
+Nodes (34): operation_response_mode(), Pattern, test_discounted_2025_item_is_not_reference_demand_evidence(), build_document(), CorpusFamily, _distribution(), extract_reference_features(), extract_reference_items() (+26 more)
 
 ### Community 106 - "solve_selected_response"
-Cohesion: 0.11
-Nodes (36): solve_selected_response(), item_for(), parametrize, Closed Accounting choices are derived from public multi-step cases., test_accounting_distractor_rejects_exponent_without_formatting_it(), test_accounting_distractors_accept_zero_and_negative_grouped_pounds(), test_accounting_distractors_require_canonical_currency(), test_changed_printed_case_cannot_reuse_the_scoped_demand_budget() (+28 more)
+Cohesion: 0.04
+Nodes (109): solve_selected_response(), budget_task(), digest(), parametrize, Bind new cash/profit budget givens to the printed task, preserving legacy data., test_author_and_checkpoint_cannot_drop_new_assumptions_while_retaining_context(), test_current_candidate_cannot_downgrade_the_public_declaration_to_legacy(), test_declared_budget_assumptions_cannot_diverge_from_the_printed_task() (+101 more)
 
 ### Community 107 - "Text"
-Cohesion: 0.13
-Nodes (26): GeneratedFilesTable, .body, ApplicationCoordinator, GeneratedFile, PanelEmptyState, .body, LocalizedStringResource, String (+18 more)
+Cohesion: 0.17
+Nodes (20): KeldinCreationTips, ModelRecommendationTip, .image, .message, .title, PreviewTip, .image, .message (+12 more)
 
 ### Community 108 - "Keldin Excellence Programme Design"
 Cohesion: 0.08
@@ -1174,27 +1143,27 @@ Nodes (23): Assessment Validity and Mark Schemes, Baseline on 26 August 2026, De
 
 ### Community 109 - "required"
 Cohesion: 0.13
-Nodes (23): assessment_kind, cognitive_operation_distribution, command_family_distribution, command_word_distribution, comparison_basis, demand_distribution, evidence_gaps, evidence_policy_id (+15 more)
+Nodes (24): assessment_kind, cognitive_operation_distribution, command_family_distribution, command_word_distribution, comparison_basis, demand_distribution, evidence_gaps, evidence_policy_id (+16 more)
 
 ### Community 110 - "test_trusted_generation_requests.py"
-Cohesion: 0.16
-Nodes (32): _ollama_seed(), api(), capture_ollama(), mlx_client(), parametrize, test_boolean_batch_cardinality_is_not_an_integer(), test_candidate_markers_do_not_control_trusted_review(), test_class_level_legacy_override_remains_in_control() (+24 more)
+Cohesion: 0.17
+Nodes (30): api(), capture_ollama(), mlx_client(), parametrize, test_boolean_batch_cardinality_is_not_an_integer(), test_candidate_markers_do_not_control_trusted_review(), test_class_level_legacy_override_remains_in_control(), test_client_internal_type_error_is_not_retried_as_another_signature() (+22 more)
 
 ### Community 111 - "qualification_levels"
-Cohesion: 0.29
-Nodes (7): empirically_calibrated, engineering_validated, visually_calibrated, qualification_levels, additionalProperties, required, type
+Cohesion: 0.14
+Nodes (14): empirically_calibrated, engineering_validated, visually_calibrated, type, type, empirically_calibrated, engineering_validated, qualification_levels (+6 more)
 
-### Community 112 - "test_stimulus_diagrams.py"
-Cohesion: 0.18
-Nodes (19): _capture(), parametrize, A declared economic stimulus must depict that model, not a spare graph., test_admitted_aliases_render_the_declared_model(), test_balanced_extreme_scales_do_not_overflow_intermediate_products(), test_description_accepts_the_same_supported_extras_as_rendering(), test_invalid_or_unrelated_parameters_refuse_before_render(), test_monopsonist_hires_at_mcl_mrp_and_pays_acl() (+11 more)
+### Community 112 - "calibrate_student_responses.py"
+Cohesion: 0.27
+Nodes (14): calibration(), parametrize, test_invalid_calibration_actions_refuse_before_keys_stores_or_data(), test_invalid_timeout_refuses_before_log_mutation_or_process_spawn(), test_positive_integer_and_fractional_timeouts_keep_launch_failure_contract(), test_valid_secure_actions_call_only_requested_fake_store_operation(), test_valid_secure_import_and_existing_aggregation_remain_available(), _load_key() (+6 more)
 
-### Community 113 - "load_level_policies"
-Cohesion: 0.15
-Nodes (27): accounting_level_policy(), _policies(), Any, Bind Accounting's printed mark bands to its exported response policy., validate_accounting_level_contract(), BoardLevelPolicy, LevelDescriptor, LevelOfResponseEngine (+19 more)
+### Community 113 - "test_accounting_marking_policy.py"
+Cohesion: 0.08
+Nodes (52): accounting_level_policy(), _policies(), Any, Bind Accounting's printed mark bands to its exported response policy., validate_accounting_level_contract(), _validate_grouped_reason_bands(), _validate_response_bands(), BoardLevelPolicy (+44 more)
 
 ### Community 114 - "AssessmentCheckpointStore"
-Cohesion: 0.04
-Nodes (103): generate_unique_paper(), Any, Regenerate a single owned draft item with its existing quality gates., regenerate_generic_paper_item(), AssessmentCheckpointStore, CheckpointCorrupt, CheckpointIdentity, CheckpointMismatch (+95 more)
+Cohesion: 0.05
+Nodes (84): AssessmentCheckpointStore, CheckpointCorrupt, CheckpointIdentity, CheckpointMismatch, _decode_question(), DeferredCheckpoints, identity_for_blueprint(), Any (+76 more)
 
 ### Community 115 - "properties"
 Cohesion: 0.11
@@ -1204,21 +1173,21 @@ Nodes (18): type, format, type, type, minLength, type, minLength, type (+10 more
 Cohesion: 0.09
 Nodes (22): advertised, app_board, app_subject, backend_subject, blueprint_version, board, board_profile, content_mode (+14 more)
 
-### Community 117 - "candidate_content_identity"
-Cohesion: 0.17
-Nodes (22): _export_difficulty_candidate_projection(), with_task_review_source(), candidate_content_identity(), CandidateContentIdentity, difficulty_candidate_projection(), DifficultyCandidateProjection, edexcel_difficulty_candidate_projection(), ensure_difficulty_candidate_projection() (+14 more)
+### Community 117 - "CalibrationStore"
+Cohesion: 0.47
+Nodes (14): CalibrationStore, _consents(), _csv(), _metadata(), parametrize, Path, test_aggregate_report_never_exposes_rows_and_small_cohort_cannot_promote(), test_aggregate_schema_requires_privacy_and_evidence_fields() (+6 more)
 
 ### Community 118 - "properties"
 Cohesion: 0.10
 Nodes (21): minLength, type, minLength, type, minLength, type, format, type (+13 more)
 
 ### Community 119 - "pastpapergen/render_pdf.py"
-Cohesion: 0.05
-Nodes (134): BoardLayout, preview_font_size(), Keep long preview subtitles inside their existing fixed cover slots., section_b_extract_indices(), economics_exam_schedule(), ExamSchedule, formatted_economics_exam_date(), date (+126 more)
+Cohesion: 0.04
+Nodes (145): BoardLayout, preview_font_size(), Keep long preview subtitles inside their existing fixed cover slots., section_b_extract_indices(), economics_exam_schedule(), ExamSchedule, formatted_economics_exam_date(), date (+137 more)
 
-### Community 120 - "test_assessment_prompt_characterisation.py"
-Cohesion: 0.16
-Nodes (12): capture_snapshots(), CapturingClient, parametrize, _snapshot(), test_editorial_request_has_one_authoritative_rubric_when_points_are_typed(), test_editorial_request_retains_an_untyped_legacy_scheme(), test_editorial_request_retains_distinct_printed_marking_text_without_extra_credit(), test_exact_prompt_bytes_and_trusted_metadata_match_current_policy_snapshot() (+4 more)
+### Community 120 - "test_repository_hygiene.py"
+Cohesion: 0.23
+Nodes (12): type, path, test_committed_inventory_matches_the_current_repository(), test_every_tracked_file_has_a_durable_classification(), test_generated_and_binary_outputs_are_rejected(), test_maintained_visual_assets_are_classified_without_allowing_arbitrary_pngs(), test_root_lint_configuration_is_release_configuration(), Classification (+4 more)
 
 ### Community 121 - "French NSI authoring redesign"
 Cohesion: 0.33
@@ -1229,32 +1198,32 @@ Cohesion: 0.12
 Nodes (17): type, pattern, type, minLength, type, minLength, type, minLength (+9 more)
 
 ### Community 123 - "DocumentPreviewView"
-Cohesion: 0.17
-Nodes (11): DocumentPreviewView, .body, .exportAlertBinding, .provenanceRecord, .selectedBinding, .selectedFile, ApplicationCoordinator, Binding (+3 more)
+Cohesion: 0.16
+Nodes (13): DocumentPreviewView, .body, .exportAlertBinding, .provenanceRecord, .selectedBinding, .selectedFile, ApplicationCoordinator, Binding (+5 more)
 
 ### Community 124 - "pastpapergen/ollama_client.py"
 Cohesion: 0.05
-Nodes (89): validate_assessment_contract(), CandidateSectionRule, ChoiceSelection, GraphParams, MultipleChoiceOption, PaperBlueprint, PaperConfig, BaseModel (+81 more)
+Nodes (85): multipart_review_owner(), validate_assessment_contract(), _improve(), CandidateSectionRule, ChoiceSelection, GraphParams, MultipleChoiceOption, PaperBlueprint (+77 more)
 
 ### Community 125 - "cspapergen/ollama_client.py"
-Cohesion: 0.08
-Nodes (63): numeric_tokens(), SQLProgramAttemptAudit, assert_materially_new(), render_sql_schema(), SQLSourceContract, SQLValidationResult, BaseModel, ReferenceTaskContract (+55 more)
+Cohesion: 0.07
+Nodes (62): SQLProgramAttemptAudit, OllamaClient, render_sql_schema(), _result(), selected_sql_answer_contract(), SQLSourceContract, SQLValidationFinding, SQLValidationResult (+54 more)
 
-### Community 126 - "custom_assessment_evidence.py"
-Cohesion: 0.12
-Nodes (22): _extract_pages(), inspect_custom_files(), LocalPageEvidence, _open_source(), Document, Path, Extract private, page-bound evidence without invoking a model or network., Compare bounded page rasters, ignoring metadata and PDF compression. (+14 more)
+### Community 126 - "pdf"
+Cohesion: 0.06
+Nodes (79): main(), confirm_custom_format(), ConfirmedCustomFormat, CustomFormatDraft, DraftSection, PageCitation, BaseModel, model_validator (+71 more)
 
 ### Community 127 - "occitanie-project.md"
 Cohesion: 0.09
 Nodes (12): French NSI v12 extracted-PDF and visual check — 6 October 2026, Page-level observations, Pinned comparison, Publication gate and remaining gaps, French NSI V16 live diagnostic 8 October 2026, French NSI V19 database reasoning live diagnostic 10 October 2026, French NSI V20 graph resilience live diagnostic — 10 October 2026, French NSI V21 incident audit live diagnostic — 10 October 2026 (+4 more)
 
-### Community 128 - "FrenchDraftQualityReport"
-Cohesion: 0.12
-Nodes (20): Finding, .id, .locationResource, FrenchDraftQualityReport, Int, LocalizedStringResource, Self, String (+12 more)
+### Community 128 - "View"
+Cohesion: 0.13
+Nodes (22): View, FrenchDraftQualitySummarySection, .body, ModelQualityAdviceView, .body, PaperQualitySummarySection, .body, .standardSummary (+14 more)
 
 ### Community 129 - "id"
-Cohesion: 0.09
-Nodes (22): exclusiveMinimum, title, type, exclusiveMinimum, title, type, PathOption, minLength (+14 more)
+Cohesion: 0.07
+Nodes (30): answer_options, candidate_marks, options, exclusiveMinimum, title, type, exclusiveMinimum, title (+22 more)
 
 ### Community 130 - "test_science_overlay.py"
 Cohesion: 0.35
@@ -1268,9 +1237,9 @@ Nodes (13): artifacts, created_at, evidence, gate_results, generator_id, model, 
 Cohesion: 0.14
 Nodes (41): _controller(), _items(), _leakage(), parametrize, ScriptedReviewer, test_addressed_repeated_source_is_sent_once_without_losing_owners(), test_addressed_review_resolves_exact_ownership_without_model_quotes(), test_apple_staged_review_rejects_invalid_numbered_evidence() (+33 more)
 
-### Community 133 - "test_french_graph_field_schema.py"
-Cohesion: 0.14
-Nodes (24): _mlx_decoder_schema(), constrained_schema(), parametrize, Generation schemas describe credit syntax and existing table-cell limits., test_authoring_schema_accepts_valid_machine_credit(), test_authoring_schema_rejects_invalid_machine_credit(), test_authoring_schema_rejects_invalid_table_cell(), test_installed_mlx_compiles_authoring_schema_constraints() (+16 more)
+### Community 133 - "test_french_positive_credit_schema.py"
+Cohesion: 0.06
+Nodes (55): authoring_schema(), Credit, _mlx_decoder_schema(), constrained_schema(), parametrize, Generation schemas describe credit syntax and existing table-cell limits., test_authoring_schema_accepts_valid_machine_credit(), test_authoring_schema_rejects_invalid_machine_credit() (+47 more)
 
 ### Community 134 - "test_science_subjects.py"
 Cohesion: 0.15
@@ -1285,8 +1254,8 @@ Cohesion: 0.12
 Nodes (17): type, properties, type, type, type, type, type, type (+9 more)
 
 ### Community 137 - "validate_pdf_for_release"
-Cohesion: 0.09
-Nodes (55): extract_pdf_evidence(), _layout_profiles(), _normalise_font(), _page_has_visible_marks(), Counter, Path, validate_pdf_for_release(), _validate_typography_profile() (+47 more)
+Cohesion: 0.06
+Nodes (86): compare_page_evidence(), _contrast_against_white(), _contrast_ratio(), _count_score(), extract_pdf_evidence(), _font_embedding(), _font_evidence(), GlyphMetric (+78 more)
 
 ### Community 138 - "test_occitanie_submission.py"
 Cohesion: 0.17
@@ -1308,13 +1277,13 @@ Nodes (9): type, null, string, properties, type, digest, name, provider (+1 more
 Cohesion: 0.12
 Nodes (16): minLength, type, minLength, type, minLength, type, blueprint, contract (+8 more)
 
-### Community 143 - "test_finite_response_slots.py"
-Cohesion: 0.17
-Nodes (33): _part_solver_item(), parametrize, solve(), test_assembly_trace_checks_every_register_series_and_stored_value(), test_finite_outputs_are_keyed_and_reject_a_changed_value(), test_full_truth_table_requires_every_input_combination(), test_functional_list_export_uses_the_same_notation_as_printed_credit(), test_functional_list_trace_is_derived_without_model_arithmetic() (+25 more)
+### Community 143 - "aqa_accounting_calibration.py"
+Cohesion: 0.26
+Nodes (13): test_accounting_uses_owned_public_cases_and_typed_mcq_demand(), build_generated_profile(), build_reference_profile(), build_report(), Any, Path, range, integer_band() (+5 more)
 
 ### Community 144 - "QualityReviewView"
-Cohesion: 0.09
-Nodes (34): GenerationBlockerSection, .body, GenerationQualityState, .color, .systemImage, GenerationSettingsSection, .body, .modelAccessibilityValue (+26 more)
+Cohesion: 0.15
+Nodes (19): GenerationQualityState, .color, .systemImage, LatestPackageQualitySection, .body, QualityReviewView, .body, .originalityDetail (+11 more)
 
 ### Community 145 - "French NSI incident audit V21 — versioned design"
 Cohesion: 0.33
@@ -1324,65 +1293,65 @@ Nodes (5): French NSI incident audit V21 — versioned design, Immutable case an
 Cohesion: 0.39
 Nodes (18): _accounting_endings(), accounting_outputs(), _appropriation(), _assets(), derive_accounting_open_response_context(), _exact(), _income(), _ledger() (+10 more)
 
-### Community 148 - "JSONGenerationClient"
-Cohesion: 0.05
-Nodes (91): _hosted_client(), _OutputNames, Reserve the whole document set's names, including on case-folded volumes., BuildResult, FamilyAdapter, Typed hooks joining a family's rule, syllabus, assessment and render context., ContentContractError, ValueError (+83 more)
+### Community 148 - "GenerationRequest"
+Cohesion: 0.06
+Nodes (87): FrenchGenerationBudget, GenerationLimitError, Any, RuntimeError, Per-paper request admission limits for the sequential French authoring path., Stop without treating a resource limit as a rejected exercise., Count dispatches before calling a provider; never retry a failure here. Callers…, Check whether a complete batch fits without reserving or dispatching. (+79 more)
 
 ### Community 149 - "additionalProperties"
 Cohesion: 0.13
 Nodes (15): items, minItems, type, uniqueItems, items, minItems, type, uniqueItems (+7 more)
 
 ### Community 150 - "generation.py"
-Cohesion: 0.07
-Nodes (73): checkpoint_job_lease(), checkpoint_receipt(), CheckpointBusy, _file_lock(), Path, RuntimeError, Own one CLI authoring/publication job on a local macOS/Linux filesystem., Retire only the exact checkpoint observed after authoring, not later work. (+65 more)
+Cohesion: 0.06
+Nodes (63): CheckpointBusy, RuntimeError, atomic_publish(), GenerationCancelled, publication_lease(), publish_document_set(), publish_document_set_locked(), Exception (+55 more)
 
-### Community 151 - "build_database_depth_contract"
+### Community 151 - "_hash"
 Cohesion: 0.08
-Nodes (59): author_database_depth_selection(), database_depth_selection_prompt(), _identity(), replay_database_depth_selection(), build_database_depth_contract(), DatabaseDepthContract, _expected(), _validated_rows() (+51 more)
+Nodes (62): author_database_depth_selection(), database_depth_selection_prompt(), _hash(), _identity(), Path, replay_database_depth_selection(), _save(), _validate_failures() (+54 more)
 
 ### Community 152 - "test_ollama_headroom.py"
-Cohesion: 0.15
-Nodes (28): OllamaClient, parametrize, Approximate cache-aware headroom; no host sensors, server or inference., require(), resident(), test_ample_reclaimable_cache_is_not_treated_as_free_only(), test_cold_and_warm_boundaries_keep_generation_overhead(), test_cold_load_refuses_current_headroom_shortfall() (+20 more)
+Cohesion: 0.17
+Nodes (26): parametrize, Approximate cache-aware headroom; no host sensors, server or inference., require(), resident(), test_ample_reclaimable_cache_is_not_treated_as_free_only(), test_cold_and_warm_boundaries_keep_generation_overhead(), test_cold_load_refuses_current_headroom_shortfall(), test_conflicting_alias_names_or_invalid_resident_rows_refuse() (+18 more)
 
-### Community 153 - "test_accounting_marking_policy.py"
-Cohesion: 0.18
-Nodes (24): _assessment_contract(), _validate_response_bands(), grouped_item(), paper(), pdf_text(), parametrize, question(), test_accounting_reason_policy_cannot_be_applied_to_other_subjects() (+16 more)
+### Community 153 - "test_cs_floating_exactness.py"
+Cohesion: 0.31
+Nodes (14): encode(), parametrize, Exact bounded floating encodings must not depend on Decimal rounding., test_encoding_does_not_change_the_callers_decimal_context(), test_equivalent_padded_decimal_spellings_preserve_the_value(), test_exact_values_and_signed_exponent_widths_remain_supported(), test_exact_width_boundaries_have_the_original_signed_normalised_encoding(), test_existing_nonpositive_nonfinite_and_inexact_refusals_remain() (+6 more)
 
 ### Community 154 - "enum"
 Cohesion: 0.14
 Nodes (14): analyse, contextualise, describe, design, explain, judge, program, retrieve (+6 more)
 
-### Community 155 - "test_reference_evidence_validation.py"
-Cohesion: 0.16
-Nodes (22): audit_candidate_paths(), BaseModel, model_validator, ReferenceDemandDocument, verified_reference_profile(), validate_profile_evidence(), validate_profile_payload(), parametrize (+14 more)
+### Community 155 - "exam_cover.py"
+Cohesion: 0.23
+Nodes (9): aqa_question_cover(), _draw_aqa_mark_scheme_cover(), _draw_cover_barcode(), draw_mark_scheme_cover(), _draw_ocr_mark_scheme_cover(), mark_scheme_cover(), MarkSchemeCover, ocr_question_cover() (+1 more)
 
 ### Community 156 - "test_french_benchmark_runner.py"
-Cohesion: 0.08
-Nodes (65): model_identity(), _no_model_call(), _one_paper_args(), _passed_result(), parametrize, test_french_benchmark_accepts_only_exact_v18_network_identity(), test_french_benchmark_accepts_only_exact_v19_database_reasoning_identity(), test_french_benchmark_accepts_only_exact_v20_graph_resilience_identity() (+57 more)
+Cohesion: 0.05
+Nodes (99): construction_blueprint(), construction_expected(), database_catalogue_identity(), database_construction_catalogue_digest(), render_database_construction_candidate(), author_database_reconciliation_selection(), database_reconciliation_selection_prompt(), _identity() (+91 more)
 
 ### Community 157 - "test_mlx_download_info.py"
-Cohesion: 0.20
-Nodes (20): _complete_cache(), _data_file(), model_download_info(), _public_metadata(), Any, Path, metadata(), no_cache() (+12 more)
+Cohesion: 0.17
+Nodes (23): _complete_cache(), _data_file(), handle_mlx_download_info(), model_download_info(), _public_metadata(), Any, Namespace, Path (+15 more)
 
 ### Community 158 - "Review focus"
 Cohesion: 0.25
 Nodes (7): French NSI graph/tree depth implementation plan, Global constraints, Review focus, Task 1: Immutable depth contract and expected results, Task 2: Finite French ten-question selection and rendering, Task 3: V17 route, verifier, package identity and compatibility, Task 4: PDF inspection, full verification and protected integration
 
 ### Community 159 - "DocumentPickerView"
-Cohesion: 0.05
-Nodes (42): CGSize, String, WorkNotification, mlxFailed, mlxReady, mlxStarted, modelFailed, modelReady (+34 more)
+Cohesion: 0.11
+Nodes (20): CGSize, Coordinator, DocumentPickerView, Entry, Binding, Bool, Context, GeneratedFile (+12 more)
 
 ### Community 160 - "preview_presentation.py"
 Cohesion: 0.10
 Nodes (46): is_layout_preview(), _notice_is_occluded(), _notice_raster_order_unverifiable(), preview_copy(), Any, Path, Opt-in presentation for newly rendered UK offline previews, never model data., Replace an existing cover subtitle without adding a flowable or page. (+38 more)
 
 ### Community 161 - "backend-protocol.schema.json"
-Cohesion: 0.29
-Nodes (6): additionalProperties, allOf, $id, $schema, title, type
+Cohesion: 0.15
+Nodes (12): event_id, job_id, protocol, timestamp, type, additionalProperties, allOf, $id (+4 more)
 
 ### Community 162 - "Page"
-Cohesion: 0.37
-Nodes (15): _box(), _colour(), _content_box(), _drawing_kind(), _drawings(), extract_layout_master(), _furniture_signature(), _images() (+7 more)
+Cohesion: 0.29
+Nodes (18): _box(), _colour(), _content_box(), _drawing_kind(), _drawings(), extract_layout_master(), _furniture_signature(), _images() (+10 more)
 
 ### Community 163 - "ExamPageProfile"
 Cohesion: 0.15
@@ -1396,61 +1365,57 @@ Nodes (17): Architectural pressure points, Current support and readiness, Diffic
 Cohesion: 0.22
 Nodes (8): Accounting V11 public-case and credit review, Compact scheme acceptance policy, Four original multi-step choices, Fresh seeded baseline and every-page review, One marking authority, Public source parity, Scope, Tests and remaining gates
 
-### Community 166 - "validate_package_novelty"
-Cohesion: 0.20
-Nodes (23): validate_package_novelty(), test_novelty_check_ignores_the_package_being_atomically_replaced(), package(), parametrize, Path, Cross-generation overlap is evidence, not a repeat-practice publication gate., test_actual_exported_history_has_usable_similarity_items(), test_corrupt_current_package_is_not_skipped() (+15 more)
-
-### Community 167 - "rendering.py"
-Cohesion: 0.06
-Nodes (70): code_layout(), CodeLayout, CodeLayoutError, ValueError, Shared physical code-line limits, without modifying printable source., An unchanged source line cannot fit the selected readable print mode., require_code_width(), _arrow_hits_box() (+62 more)
+### Community 167 - "test_french_fence_boundaries.py"
+Cohesion: 0.05
+Nodes (72): CodeFenceError, fenced_parts(), FencedPart, printed_text(), ValueError, Recognise standalone code delimiters without changing their source contents., Alternate prose/fence parts; optionally retain fence delimiters verbatim., A real opening delimiter has no matching standalone closing line. (+64 more)
 
 ### Community 168 - "generator-capability.schema.json"
 Cohesion: 0.17
 Nodes (11): additionalProperties, $defs, safePath, $id, pattern, minLength, not, type (+3 more)
 
-### Community 169 - "test_french_provider_contract_retry.py"
-Cohesion: 0.26
-Nodes (20): client(), first_planned_author(), make_package(), parametrize, The owner may regenerate one complete author after a typed provider refusal., Prepare a valid fixture for the package's owned curriculum scope., resign(), test_actual_hosted_provider_regenerates_once_before_blind_review() (+12 more)
+### Community 169 - "run_backend"
+Cohesion: 0.23
+Nodes (11): parametrize, test_backend_launch_failure_is_recorded(), test_backend_progress_is_written_before_process_finishes(), test_backend_timeout_keeps_partial_output_and_reaps_process(), test_exited_backend_does_not_leave_children_running(), test_interruption_during_post_spawn_initialization_kills_and_reaps_child(), test_timeout_fixture_reaps_child_when_readiness_fails(), _wait_for_started() (+3 more)
 
-### Community 170 - "mark_scheme_enrichment.py"
-Cohesion: 0.20
-Nodes (26): _answer_form(), _application_label(), _clean_text(), _compact_technical_guidance(), _deduplicate(), enrich_paper(), _enrich_question(), _level_guidance() (+18 more)
+### Community 170 - "test_accounting_level_contracts.py"
+Cohesion: 0.13
+Nodes (36): contract_for_question(), Any, _answer_form(), _compact_technical_guidance(), _deduplicate(), _enrich_question(), _level_guidance(), Any (+28 more)
 
-### Community 171 - "FrenchReviewDecision"
-Cohesion: 0.12
-Nodes (14): CaseIterable, FrenchReviewDecision, approved, .id, .localizationKey, rejected, revise, FrenchReviewRubric (+6 more)
+### Community 171 - "load_calibration_policy"
+Cohesion: 0.47
+Nodes (12): load_calibration_policy(), policy_path(), parametrize, Synthetic reader invariants, not real learner or specialist approval evidence., read(), report(), test_approved_policy_cannot_keep_a_contradictory_false_check(), test_consistent_saved_policy_check_remains_readable() (+4 more)
 
 ### Community 172 - "Continued qualification — 31 August"
 Cohesion: 0.13
 Nodes (14): Continued qualification — 31 August, Difficulty Calibration v2 Implementation Plan, Global Constraints, Task 10: Supported-decision command calibration, Task 11: Visual review correction, Task 1: Reference profile schema v2, Task 2: Observable item demand contracts, Task 3: Solver-grounded difficulty judge (+6 more)
 
-### Community 173 - "_hash"
-Cohesion: 0.05
-Nodes (95): _solution(), _hash(), Path, _save(), _tasks_for_seed_v32(), author(), blueprint(), catalogue_digest() (+87 more)
+### Community 173 - "system_case_prose.py"
+Cohesion: 0.18
+Nodes (26): author_case(), _build(), catalogue_digest(), replay_case(), _walk_oracle(), case_task(), cycle_depuis(), _delivery() (+18 more)
 
-### Community 174 - "analyze_custom_source_page"
-Cohesion: 0.27
-Nodes (14): analyze_custom_source_page(), _has_remote_route(), Run one bounded observation; no upload, model pull, retry, or fallback., _read_local(), _unique_fields(), parametrize, responses(), source() (+6 more)
+### Community 174 - ".prepareForShutdown"
+Cohesion: 0.29
+Nodes (5): Bool, Task, BackendLifecycleClientTests, String, NSApplication
 
 ### Community 175 - "required"
-Cohesion: 0.10
-Nodes (19): difficulty_independently_verified, evidence_fingerprint, family, form_id, paper, policy, provenance, sample (+11 more)
+Cohesion: 0.17
+Nodes (12): difficulty_independently_verified, evidence_fingerprint, family, form_id, paper, policy, provenance, sample (+4 more)
 
-### Community 176 - "test_accounting_variance_contract.py"
-Cohesion: 0.29
-Nodes (14): facts(), public_item(), parametrize, Public variance facts, not a model's answer, own this bounded choice., test_classification_uses_explicit_target_role_and_comparison(), test_contract_and_choice_mutations_fail_closed(), test_incomplete_public_facts_refuse(), test_missing_or_ambiguous_fact_domains_refuse() (+6 more)
+### Community 176 - "BackendTerminationDelegate"
+Cohesion: 0.17
+Nodes (8): BackendTerminationDelegate, NotificationPresenter, NSApplicationDelegate, NSObject, UNNotification, UNNotificationPresentationOptions, UNUserNotificationCenterDelegate, UserNotifications
 
 ### Community 177 - "generator_registry.py"
-Cohesion: 0.08
-Nodes (39): exercise_scope_text(), assessment_framework(), _capability(), _checkpoint_namespace(), CheckpointNamespace, _gate_flags(), generator_capabilities(), generator_subjects() (+31 more)
+Cohesion: 0.07
+Nodes (40): exercise_scope_text(), assessment_framework(), _capability(), _checkpoint_namespace(), CheckpointNamespace, _gate_flags(), generator_capabilities(), generator_subjects() (+32 more)
 
 ### Community 178 - "properties"
-Cohesion: 0.15
-Nodes (15): approved, draft, retired, type, type, null, string, minLength (+7 more)
+Cohesion: 0.09
+Nodes (23): approval_evidence, approved, approved_by_identity_class, draft, retired, type, type, null (+15 more)
 
 ### Community 179 - "build_paper"
-Cohesion: 0.09
-Nodes (46): generate_package(), Path, build_paper(), Syllabus, page_count(), parametrize, Path, test_asset_scheme_reconciles_with_an_independent_exact_solution() (+38 more)
+Cohesion: 0.04
+Nodes (97): app_owns_choice_credit(), AccountingSystemCase, CostingCase, _nearest_hundred(), _artifacts(), generate_package(), Path, build_paper() (+89 more)
 
 ### Community 180 - "enum"
 Cohesion: 0.14
@@ -1468,21 +1433,21 @@ Nodes (10): detail, qualification, title, properties, required, checks, id, item
 Cohesion: 0.14
 Nodes (14): 31 August continued qualification findings, Accounting objective and credit calibration verified, Closed-response integrity correction, Computer Science implementation — corrective review still open, Computer Science reviewed fix — separate live and layout limits, Difficulty Calibration v2 Qualification Report, Further calibration corrections in progress, Implemented evidence (+6 more)
 
-### Community 184 - "configuredgen/render_pdf.py"
-Cohesion: 0.21
-Nodes (25): DocumentMetadata, DocumentSpec, PageSpec, Paginator, _cover_branding(), _duration(), _metadata(), Path (+17 more)
+### Community 184 - "test_document_dsl.py"
+Cohesion: 0.13
+Nodes (35): AnswerSpace, QuestionBlock, DocumentMetadata, DocumentSpec, PageSpec, Paginator, parametrize, Path (+27 more)
 
-### Community 185 - "run_family_adapter"
-Cohesion: 0.10
-Nodes (40): Assessment, _check_staged_files(), Context, Path, Syllabus, run_family_adapter(), ArtifactSpec, ProgressCallback (+32 more)
+### Community 185 - "test_family_publication.py"
+Cohesion: 0.26
+Nodes (23): ArtifactSpec, old_files(), owned_adapter(), parametrize, Direct family entry points publish complete sets, not early individual roles., run_owned(), test_actual_direct_edexcel_late_render_failure_preserves_old_set(), test_artifact_path_traversal_refuses_before_any_renderer() (+15 more)
 
 ### Community 186 - "Controlled French NSI network exercise — 7 October 2026"
 Cohesion: 0.40
 Nodes (4): Candidate-visible contract, Controlled French NSI network exercise — 7 October 2026, Failure to address, Integrity boundaries
 
-### Community 187 - "test_french_trace_bindings.py"
-Cohesion: 0.14
-Nodes (21): contract(), parametrize, Bounded traces must respect assignments to Python builtin names., test_public_french_admission_refuses_shadowed_builtin_call(), test_public_french_admission_refuses_uncompilable_printed_trace(), test_shadowed_builtin_call_cannot_receive_passed_evidence(), test_trace_refuses_invalid_module_syntax_even_in_unreached_branch(), test_valid_builtin_use_and_uncalled_shadowed_values_remain_supported() (+13 more)
+### Community 187 - "FinancialPosition"
+Cohesion: 0.17
+Nodes (3): FinancialPosition, test_financial_position_rejects_an_unbalanced_direct_value(), test_financial_position_rejects_infinite_balanced_direct_amounts()
 
 ### Community 188 - "required"
 Cohesion: 0.18
@@ -1536,17 +1501,17 @@ Nodes (11): Clean-runner and live follow-up, Content and rendering follow-throug
 Cohesion: 0.25
 Nodes (7): Global Constraints, Review Focus, Task 1: Seeded graph/tree contract, Task 2: Locked materials and semantic binding, Task 3: Model-facing part authoring and resumable evidence, Task 4: Replay, PDF and end-to-end qualification gate, Verifiable French NSI Exercises Implementation Plan
 
-### Community 201 - "subject_plugins.py"
-Cohesion: 0.11
-Nodes (25): board_profile_ids(), Any, Protocol, SubjectPlugin, _biology(), discover_subject_plugin(), _further_mathematics(), _load_subject_plugin() (+17 more)
+### Community 201 - "discover_subject_plugin"
+Cohesion: 0.18
+Nodes (17): board_profile(), board_profile_ids(), BoardProfile, _normalise_identifier(), discover_subject_plugin(), subject_plugin_ids(), parametrize, test_authorised_extract_with_option_route_and_level_policy_passes() (+9 more)
 
 ### Community 203 - "Python trace name bindings"
 Cohesion: 0.33
 Nodes (5): Python trace name bindings, Repair and controls, Reproduction, Review scope, Whole-program syntax check
 
-### Community 204 - ".makeApplication"
-Cohesion: 0.16
-Nodes (10): App, AppLaunchPolicy, KeldinApp, .body, ApplicationCoordinator, Bool, String, TestHostSecrets (+2 more)
+### Community 204 - "EssaySubjectPlugin"
+Cohesion: 0.31
+Nodes (5): _essay(), EssaySubjectPlugin, Any, _validate_provenance(), test_essay_valid_extended_marks_still_require_the_level_policy()
 
 ### Community 205 - "Reference-Demand Calibration Design"
 Cohesion: 0.15
@@ -1561,7 +1526,7 @@ Cohesion: 0.67
 Nodes (3): HOME, xcbuild.sh script, usage()
 
 ### Community 208 - "DocumentRecoveryControls"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (18): .current, DocumentRecoveryControls, DocumentRecoveryFixture, .body, DocumentRecoveryInteractiveTests, OwnedRecoveryPDFView, Any, Context (+10 more)
 
 ### Community 212 - "simulate"
@@ -1580,49 +1545,45 @@ Nodes (13): Page 1 — Projet et besoin, Page 2 — Expérimentation en Occitani
 Cohesion: 0.17
 Nodes (11): Assessment Reliability Core Implementation Plan, File Structure, Global Constraints, Subsequent Phase Plans, Task 1: Typed Item Contracts, Task 2: Role-Aware Numeric and Evidence Validation, Task 3: Item-Scoped Draft, Review, and Repair, Task 4: Atomic Checkpoints and Resume (+3 more)
 
-### Community 216 - "pdf"
-Cohesion: 0.25
-Nodes (22): build_custom_evidence(), LocalSource, Validate three or more private examples and keep exact page ordinals. Empty…, paper(), pdf(), CaptureFixture, MonkeyPatch, parametrize (+14 more)
+### Community 216 - "PanelEmptyState"
+Cohesion: 0.18
+Nodes (9): GeneratedFilesTable, .body, ApplicationCoordinator, GeneratedFile, PanelEmptyState, .body, LocalizedStringResource, String (+1 more)
 
 ### Community 217 - "Review Focus"
 Cohesion: 0.25
 Nodes (7): French NSI graph resilience V20 implementation plan, Global Constraints, Review Focus, Task 1: Immutable V4 graph-resilience facts and finite prose, Task 2: V20 selection, identity and old-package isolation, Task 3: Runtime and staged PDF publication gates, Task 4: Visual review and protected qualification checkpoint
 
 ### Community 218 - "WorkspaceLayoutMode"
-Cohesion: 0.11
-Nodes (15): CGFloat, Binding, Bool, NavigationSplitViewVisibility, String, WorkspaceLayoutMode, compact, expanded (+7 more)
+Cohesion: 0.13
+Nodes (13): CGFloat, Binding, Bool, NavigationSplitViewVisibility, String, WorkspaceLayoutMode, compact, expanded (+5 more)
 
 ### Community 219 - "build_graph_tree_depth_contract"
 Cohesion: 0.04
-Nodes (108): _validate_failures(), author_graph_resilience_selection(), graph_resilience_selection_prompt(), _identity(), Path, replay_graph_resilience_selection(), build_graph_resilience_contract(), _canonical() (+100 more)
+Nodes (107): author_graph_resilience_selection(), graph_resilience_selection_prompt(), _identity(), Path, replay_graph_resilience_selection(), build_graph_resilience_contract(), _canonical(), _facts() (+99 more)
 
 ### Community 220 - "Architecture"
 Cohesion: 0.18
 Nodes (11): Architecture, Canonical registry, Extension contract, Failure containment, Fidelity qualification boundary, Package transaction, PDF portability and accessibility, Product boundary (+3 more)
 
 ### Community 227 - "read_json"
-Cohesion: 0.08
-Nodes (50): _amount(), _calculation_table(), _compact(), Path, Versioned printed-content checks for Accounting marking schemes., Bind printed roles and signs to the independent candidate-input solver. These…, Return None only for an unmarked legacy package, retaining its old count., Opt in explicitly; unmarked retained papers keep the legacy exact count. (+42 more)
+Cohesion: 0.06
+Nodes (58): _amount(), _calculation_table(), _compact(), Path, Versioned printed-content checks for Accounting marking schemes., Bind printed roles and signs to the independent candidate-input solver. These…, Return None only for an unmarked legacy package, retaining its old count., Opt in explicitly; unmarked retained papers keep the legacy exact count. (+50 more)
 
 ### Community 228 - "job"
 Cohesion: 0.14
 Nodes (36): _encode(), _ordered_rounds(), Any, Path, Keep complete recovery snapshots inside an existing private job directory., Store evidence, not approval; the caller must validate its source and policy.…, Retire only this recorder's previous file after a complete cumulative save., RecoveryEvidenceRecorder (+28 more)
 
-### Community 229 - "LocalPaperMemoryMonitor"
-Cohesion: 0.50
-Nodes (3): DispatchSourceMemoryPressure, LocalPaperMemoryMonitor, MainActor
-
-### Community 231 - "test_hosted_generation_cancellation.py"
-Cohesion: 0.17
-Nodes (19): map_hosted_jobs(), _map_jobs(), map_reviews(), R, T, Bounded generation/review jobs, with caller-owned result acceptance., _cancel_after_workers_are_ready(), parametrize (+11 more)
+### Community 229 - ".cancel"
+Cohesion: 0.15
+Nodes (11): DispatchSourceMemoryPressure, BackendProcessControl, LocalPaperMemoryMonitor, State, Int, MainActor, Never, ObjectIdentifier (+3 more)
 
 ### Community 232 - "DocumentActionController"
 Cohesion: 0.16
 Nodes (10): DocumentActionController, .canAccessDocument, .canCopyProvenance, .language, Never, PDFBookmarkTestSecrets, PDFDocumentAccessTests, String (+2 more)
 
 ### Community 242 - "build_item_demand_target"
-Cohesion: 0.12
-Nodes (36): _accounting_choice_demand_item(), assessment_objectives_for_item(), audit_form_demand(), build_item_demand_target(), _checked_in_profile_fingerprint(), _cognitive_operations(), _collapse_command_distribution(), _command_family() (+28 more)
+Cohesion: 0.06
+Nodes (80): _accounting_choice_demand_item(), assessment_objectives_for_item(), audit_form_demand(), build_item_demand_target(), _checked_in_profile_fingerprint(), _cognitive_operations(), _collapse_command_distribution(), _command_family() (+72 more)
 
 ### Community 244 - "Occitanie: original French NSI practice papers"
 Cohesion: 0.15
@@ -1653,8 +1614,8 @@ Cohesion: 0.17
 Nodes (9): Distribution boundary, French NSI Corpus and Rights Audit — 11 October 2026, Local content and holdouts, Fixes found during acceptance testing, Keldin engineering and French paper audit — 26 October 2026, Official-paper comparison, Release boundaries, Retained artifacts (+1 more)
 
 ### Community 251 - "occitanie_case_study.py"
-Cohesion: 0.09
-Nodes (35): _ActivityCanvas, build_case_study_parser(), generate_case_study(), handle_generate_case_study(), load_case_data(), Any, ArgumentParser, Canvas (+27 more)
+Cohesion: 0.11
+Nodes (32): build_case_study_parser(), generate_case_study(), handle_generate_case_study(), load_case_data(), Any, ArgumentParser, Namespace, Path (+24 more)
 
 ### Community 252 - "Assessment-objective calibration reference"
 Cohesion: 0.22
@@ -1676,9 +1637,9 @@ Nodes (8): Execution notes, Global constraints, Integration and publication, Ref
 Cohesion: 0.15
 Nodes (12): `assessment_frameworks` - two files - neutral boundary, added, Compatibility result, Complete symbol inventory, Disposition rules, `document_language` - four files - neutral boundary, added, `ExamBoardOption` - six files - UK-specific, retained, French framework migration ledger, French-owned policy surface (+4 more)
 
-### Community 257 - "assessment_quality.py"
-Cohesion: 0.17
-Nodes (20): _check_similarity(), _checked_item_shingles(), content_similarity(), _ignored_candidate_quantities(), _is_subsequence(), _items(), _load_package(), normalise_item_text() (+12 more)
+### Community 257 - "empirical-calibration.schema.json"
+Cohesion: 0.25
+Nodes (7): additionalProperties, $id, not, anyOf, $schema, title, type
 
 ### Community 258 - "Global Constraints"
 Cohesion: 0.25
@@ -1701,8 +1662,8 @@ Cohesion: 0.25
 Nodes (7): French NSI network exercise depth Implementation Plan, Global Constraints, Review Focus, Task 1: Versioned app-owned network case, Task 2: Deep finite prose, exact credits and selection replay, Task 3: PDF, runtime and benchmark dispatch, Task 4: Review and live fidelity gate
 
 ### Community 263 - "test_live_generation_matrix.py"
-Cohesion: 0.12
-Nodes (50): apple_system_fixture(), file_event_stream(), jobs(), published_files(), parametrize, Path, request_identity(), test_all_excluded_matrix_returns_failure_without_claiming_pass() (+42 more)
+Cohesion: 0.14
+Nodes (37): apple_system_fixture(), file_event_stream(), jobs(), published_files(), parametrize, Path, request_identity(), test_all_excluded_matrix_returns_failure_without_claiming_pass() (+29 more)
 
 ### Community 264 - "Open Sans cover fonts"
 Cohesion: 0.33
@@ -1766,7 +1727,7 @@ Nodes (5): IncomeStatementCase, _InterestPeriod, Decimal, NamedTuple, _round_pou
 
 ### Community 279 - "KeldinTests"
 Cohesion: 0.02
-Nodes (111): Equatable, Identifiable, BackendEvent, benchmarkDone, benchmarkMetric, benchmarkSample, cancelledAfterSave, customAssessmentSources (+103 more)
+Nodes (105): Equatable, BackendEvent, benchmarkDone, benchmarkMetric, benchmarkSample, cancelledAfterSave, customAssessmentSources, customPageLayout (+97 more)
 
 ### Community 280 - "tool_versions"
 Cohesion: 0.50
@@ -1777,8 +1738,8 @@ Cohesion: 0.33
 Nodes (5): Attributed bounded EOF review backfill, 7 November 2026, Exact-current complete-file rows, Held evidence: no promotion, Receipt provenance, Separately reviewed optional-notes repair
 
 ### Community 282 - "test_open_credit_reconciliation.py"
-Cohesion: 0.09
-Nodes (63): alternative_permission(), cpu_credit_allocations(), cpu_credit_contract(), _cpu_quote_supports_criterion(), credit_identity(), credit_item_projection(), CreditJudgement, CriterionDecision (+55 more)
+Cohesion: 0.10
+Nodes (58): cpu_credit_allocations(), cpu_credit_contract(), _cpu_quote_supports_criterion(), credit_identity(), credit_item_projection(), CreditJudgement, CriterionDecision, _has_unambiguous_instruction_antecedent() (+50 more)
 
 ### Community 286 - "test_humanities_overlay.py"
 Cohesion: 0.55
@@ -1789,12 +1750,12 @@ Cohesion: 0.33
 Nodes (5): Evidence gates, French NSI database reasoning V19 design, Purpose and boundary, Ten linked tasks and exact evidence, Version, rendering and rejection rules
 
 ### Community 288 - "formatted_generation_date"
-Cohesion: 0.14
-Nodes (28): formatted_generation_date(), formatted_generation_series(), generation_date(), date, _apply_edexcel_page_boxes(), Path, render_source_booklet(), _source_sections() (+20 more)
+Cohesion: 0.15
+Nodes (27): formatted_generation_date(), formatted_generation_series(), generation_date(), date, _artifacts(), render_source_booklet(), _source_sections(), _compact() (+19 more)
 
 ### Community 289 - "ResponseSimulator"
-Cohesion: 0.17
-Nodes (16): Any, Remove known private answer keys from nested dictionaries, lists and tuples.…, without_private_answer_keys(), _validate_grouped_reason_bands(), _band_ratios(), _mapping(), Any, ResponseSimulator (+8 more)
+Cohesion: 0.18
+Nodes (15): Any, Remove known private answer keys from nested dictionaries, lists and tuples.…, without_private_answer_keys(), _band_ratios(), _mapping(), Any, ResponseSimulator, _strings() (+7 more)
 
 ### Community 290 - "Review Focus"
 Cohesion: 0.20
@@ -1804,9 +1765,9 @@ Nodes (9): French NSI Closed-Prose Implementation Plan, Global Constraints, Plan
 Cohesion: 0.52
 Nodes (6): _module(), parametrize, test_contract_rejects_tampered_or_mixed_facts(), test_eight_rows_make_the_join_and_algorithm_defects_observable(), test_seeded_facts_round_trip_with_the_same_digest(), test_wrong_seed_type_and_exercise_fail_closed()
 
-### Community 292 - "View"
+### Community 292 - "BenchmarkChart"
 Cohesion: 0.09
-Nodes (31): Charts, KeyPath, View, BenchmarkAccessibility, BenchmarkChart, .accessibilitySummary, BenchmarkLiveCharts, .body (+23 more)
+Nodes (30): Charts, KeyPath, BenchmarkAccessibility, BenchmarkChart, .accessibilitySummary, BenchmarkLiveCharts, .body, .cpuChart (+22 more)
 
 ### Community 293 - "test_french_round_robin_case.py"
 Cohesion: 0.24
@@ -1841,8 +1802,8 @@ Cohesion: 0.25
 Nodes (8): 6 October French v12 source-fidelity checkpoint, 7 October French live diagnostic — failed, source repair in progress, French NSI diagnostic — 8 October 2026, Live matrix integrity, Qualification boundary, Reference support, live qualification and PDF repairs, Renderer repairs, Verification record
 
 ### Community 301 - "test_audit_coverage.py"
-Cohesion: 0.13
-Nodes (41): parametrize, Path, reviewed_fixture(), test_build_rejects_duplicate_input_paths(), test_changed_source_invalidates_review_and_regeneration_returns_pending(), test_cli_checks_actual_tracked_files_and_detects_new_additions(), test_cli_write_preserves_valid_review_then_invalidates_changed_source(), test_cli_write_refuses_invalid_existing_review_without_overwrite() (+33 more)
+Cohesion: 0.20
+Nodes (31): parametrize, Path, reviewed_fixture(), test_build_rejects_duplicate_input_paths(), test_changed_source_invalidates_review_and_regeneration_returns_pending(), test_cli_checks_actual_tracked_files_and_detects_new_additions(), test_cli_write_preserves_valid_review_then_invalidates_changed_source(), test_cli_write_refuses_invalid_existing_review_without_overwrite() (+23 more)
 
 ### Community 302 - "Public arithmetic for Accounting Paper 2 choices"
 Cohesion: 0.40
@@ -1868,17 +1829,17 @@ Nodes (5): Candidate-facing case, Decision and boundary, Dispatch, replay and ga
 Cohesion: 0.33
 Nodes (5): Controlled database and debugging exercise for French NSI, Decision, Exercise and factual contract, Selection and publication boundary, Verification and release gate
 
-### Community 309 - "SettingsWindowConfiguration"
-Cohesion: 0.48
-Nodes (4): SettingsWindowConfiguration, Context, NSView, NSWindow
+### Community 309 - "ocr_computer_science_calibration.py"
+Cohesion: 0.50
+Nodes (7): build_generated_profile(), build_reference_profile(), build_report(), main(), Any, Path, range
 
-### Community 310 - "llm_runtime.py"
+### Community 310 - "test_ollama_resource_admission.py"
 Cohesion: 0.06
-Nodes (67): _file_hash(), handle_generate_llm_assessment(), _model_snapshot(), Path, Publish model-authored French drafts without a catalogue fallback., declared_local_context(), _digest(), _installed_model_state() (+59 more)
+Nodes (64): _checked_physical_memory(), declared_local_context(), _digest(), _installed_model_state(), _is_cloud_model(), _is_local_endpoint(), _linux_memory_value(), local_ollama_cached_sizes() (+56 more)
 
-### Community 311 - "NavigationRecorder"
-Cohesion: 0.08
-Nodes (17): AnyObject, ApplicationCoordinator, MainWindowNavigating, MainWindowRoute, benchmark, creation, documents, help (+9 more)
+### Community 311 - "HelpTopic"
+Cohesion: 0.05
+Nodes (31): AnyObject, ApplicationCoordinator, MainWindowNavigating, MainWindowRoute, benchmark, creation, documents, help (+23 more)
 
 ### Community 312 - "French NSI network reasoning depth implementation plan"
 Cohesion: 0.33
@@ -1908,9 +1869,9 @@ Nodes (5): App-owned case and staged candidate materials, French NSI route-trace
 Cohesion: 0.33
 Nodes (5): French NSI V23 network incident — implementation plan, Task 1 — Immutable incident facts and finite prose, Task 2 — Selection and package identity, Task 3 — Runtime PDF and benchmark gates, Task 4 — Visual and integration review
 
-### Community 319 - "BlockingLaunchProcess"
-Cohesion: 0.22
-Nodes (3): BlockingLaunchProcess, .isRunning, Bool
+### Community 319 - "LifecycleProcess"
+Cohesion: 0.13
+Nodes (11): BlockingLaunchProcess, .isRunning, LifecycleProcess, .forcedTerminations, .isRunning, .starts, .terminations, State (+3 more)
 
 ### Community 320 - "French NSI V23 — sustained network incident case"
 Cohesion: 0.33
@@ -1948,13 +1909,9 @@ Nodes (7): French NSI V25 two-outage E1 — implementation plan, Global Constrai
 Cohesion: 0.28
 Nodes (15): _executable(), _fingerprint(), fingerprint_environment(), CompletedProcess, parametrize, Path, test_backend_fingerprint_cannot_succeed_without_distribution_metadata(), test_backend_fingerprint_changes_when_installed_dependency_changes() (+7 more)
 
-### Community 330 - "document_dsl/__init__.py"
-Cohesion: 0.19
-Nodes (20): DocumentRole, FontToken, FontTokens, Frame, LayoutBox, LayoutPage, LayoutPlan, PageRole (+12 more)
-
-### Community 331 - "test_french_positive_credit_schema.py"
-Cohesion: 0.21
-Nodes (16): Credit, point_field(), parametrize, Positive generation credits are versioned without rewriting retained schemas., test_current_generation_keeps_all_positive_machine_forms(), test_current_public_request_refuses_zero_points(), test_existing_authoring_schema_defaults_are_byte_equivalent(), test_explicit_invalid_package_policy_cannot_replay() (+8 more)
+### Community 330 - "model.py"
+Cohesion: 0.14
+Nodes (20): DocumentRole, FontToken, FontTokens, Frame, LayoutBox, LayoutPage, PageRole, StrEnum (+12 more)
 
 ### Community 332 - "French NSI V28 construction and response flow"
 Cohesion: 0.40
@@ -1972,13 +1929,13 @@ Nodes (7): Every-page visual review, French NSI V28 live comparison — 24 Octob
 Cohesion: 0.33
 Nodes (5): Complete-file review scope, French formatting and saved-data review, Printed code, Saved data, Verification
 
-### Community 337 - "test_selected_response_dispatch.py"
-Cohesion: 0.22
-Nodes (19): expected(), parametrize, Characterise public selected-response behavior before a dispatch-only refactor., task(), test_all_economic_shift_directions(), test_all_operations_preserve_the_complete_public_solution(), test_all_performance_statement_combinations(), test_domain_guards_keep_their_existing_errors() (+11 more)
+### Community 337 - "required"
+Cohesion: 0.29
+Nodes (7): differential_item_functioning, discrimination, facility, item_id, median_time_seconds, responses, required
 
 ### Community 338 - "BackendProcessLifecycle"
-Cohesion: 0.12
-Nodes (24): BackendProcessControl, BackendProcessLifecycle, .activeCount, BackendTerminationDelegate, State, Bool, Int, Never (+16 more)
+Cohesion: 0.38
+Nodes (3): BackendProcessLifecycle, .activeCount, BackendProcessLifecycleTests
 
 ### Community 339 - "French NSI V30 live comparison - 24 October 2026"
 Cohesion: 0.29
@@ -2008,13 +1965,13 @@ Nodes (6): _color_variants(), _contrast(), test_benchmark_data_stroke_uses_the_f
 Cohesion: 0.33
 Nodes (5): Helper cache and build logs, History start, Native history and build evidence integrity, Release checks, Valid records and quarantine
 
-### Community 348 - "test_family_adapter_typing.py"
-Cohesion: 0.36
-Nodes (6): check(), parametrize, test_build_result_serialization_and_nullable_context_are_unchanged(), test_generic_adapter_and_wrapped_context_pass_static_checks(), test_legacy_direct_assessment_build_passes_static_checks(), test_mismatched_family_hook_is_rejected_statically()
+### Community 348 - "JSONGenerationClient"
+Cohesion: 0.05
+Nodes (50): Assessment, _check_staged_files(), _hosted_client(), _OutputNames, Context, Path, Syllabus, Reserve the whole document set's names, including on case-folded volumes. (+42 more)
 
 ### Community 349 - "validate_whole_case_pdf"
-Cohesion: 0.15
-Nodes (30): Path, validate_whole_case_pdf(), generate(), NoModel, parametrize, test_checkpoint_cannot_substitute_another_valid_package(), test_false_approval_and_extra_package_data_rejected(), test_history_still_refuses_repeated_paper() (+22 more)
+Cohesion: 0.14
+Nodes (31): Path, validate_whole_case_pdf(), generate(), NoModel, parametrize, test_checkpoint_cannot_substitute_another_valid_package(), test_false_approval_and_extra_package_data_rejected(), test_history_still_refuses_repeated_paper() (+23 more)
 
 ### Community 350 - "Bounded French model capability smoke, 29 October 2026"
 Cohesion: 0.17
@@ -2040,29 +1997,29 @@ Nodes (8): paper1_reference_code(), parametrize, test_add_example_constructs_the
 Cohesion: 0.40
 Nodes (4): Diagnosis, Release verdict: FAIL, do not merge as a completed variety fix, Required next engineering work, V31 sequential originality failure - 24 October 2026
 
-### Community 357 - "QuickLookPresentationState"
-Cohesion: 0.09
-Nodes (18): PDFDocumentActions, QuickLookPresentationResult, .failureMessage, inactive, presented, unavailable, QuickLookPresentationState, .activeClaimant (+10 more)
+### Community 357 - ".startLoad"
+Cohesion: 0.11
+Nodes (15): Action, export, print, quickLook, reveal, PDFDocumentActions, QuickLookPresentationResult, .failureMessage (+7 more)
 
 ### Community 359 - "test_build_cleanup_safety.py"
 Cohesion: 0.50
 Nodes (12): _calls(), _fake_executable(), _harness(), _owned_directories(), parametrize, Path, _run(), test_cleanup_refuses_agent_traversal_before_any_trash_call() (+4 more)
 
-### Community 360 - "EvidenceRecord"
-Cohesion: 0.20
-Nodes (24): EvidenceRecord, build_solver_prompt(), Any, EvidenceRecord, Build blind solver prompt text and its public output-shape contract., solver_output_contract(), item(), parametrize (+16 more)
+### Community 360 - "independent_solver.py"
+Cohesion: 0.06
+Nodes (79): EvidenceRecord, alternative_permission(), collect_credit_rules(), credit_rule(), CreditRule, declared_rule_metadata_present(), Any, BaseModel (+71 more)
 
 ### Community 362 - "Accounting component scope review"
 Cohesion: 0.33
 Nodes (5): Acceptance limits, Accounting component scope review, Findings and repair, Official scope, Printed source review
 
 ### Community 363 - "JSONValue"
-Cohesion: 0.19
-Nodes (15): Encoder, admitContext(), HelperRequest, JSONValue, array, bool, .integer, null (+7 more)
+Cohesion: 0.13
+Nodes (18): Encoder, admitContext(), HelperRequest, JSONValue, array, bool, .integer, null (+10 more)
 
-### Community 364 - "configuredgen/cli.py"
-Cohesion: 0.25
-Nodes (17): _adapter(), generate_package(), generate_request(), Path, load_syllabus(), Path, _family_syllabus(), parametrize (+9 more)
+### Community 364 - "configuredgen/render_pdf.py"
+Cohesion: 0.16
+Nodes (25): _adapter(), generate_package(), generate_request(), Path, ConfiguredSyllabus, load_syllabus(), Path, _cover_branding() (+17 more)
 
 ### Community 365 - "French NSI V34 curriculum and variety review"
 Cohesion: 0.18
@@ -2070,19 +2027,19 @@ Nodes (10): Automated checks, Choosing an unused whole-paper family, Current dec
 
 ### Community 366 - "paths.py"
 Cohesion: 0.08
-Nodes (45): board_profile(), BoardProfile, _normalise_identifier(), bind_generator_entry_point(), FamilyGenerationRequest, _legacy_arguments(), load_generator_entry_point(), parse_entry_point_contract() (+37 more)
+Nodes (41): bind_generator_entry_point(), FamilyGenerationRequest, _legacy_arguments(), load_generator_entry_point(), parse_entry_point_contract(), Any, Path, Load trusted, registry-declared family entry points. (+33 more)
 
 ### Community 367 - "pdf_page_count"
-Cohesion: 0.10
-Nodes (55): test_accounting_uses_owned_public_cases_and_typed_mcq_demand(), build_generated_profile(), build_reference_profile(), build_report(), Any, Path, range, build_generated_profile() (+47 more)
+Cohesion: 0.17
+Nodes (28): build_generated_profile(), build_reference_profile(), build_report(), main(), Any, Path, range, ordered_document_fingerprint() (+20 more)
 
 ### Community 368 - "computer_science_authoring.py"
 Cohesion: 0.13
-Nodes (36): aqa_cs_solver_item(), authoring_route(), _functional_list_contract(), Any, question_content_sha256(), reviewed_question_metadata(), validate_aqa_cs_reviews(), validate_question_review() (+28 more)
+Nodes (35): aqa_cs_difficulty_candidate(), aqa_cs_solver_item(), authoring_route(), _functional_list_contract(), Any, question_content_sha256(), reviewed_question_metadata(), validate_aqa_cs_reviews() (+27 more)
 
 ### Community 369 - "RecentDocumentStore"
-Cohesion: 0.02
-Nodes (89): Codable, message, GenerationCoordinator, Double, GeneratedFile, GenerationJobRecord, String, UUID (+81 more)
+Cohesion: 0.03
+Nodes (85): Codable, .arguments, URL, AppClock, GenerationCoordinator, Double, GeneratedFile, GenerationJobRecord (+77 more)
 
 ### Community 371 - "Keldin user acceptance — 27 October 2026"
 Cohesion: 0.11
@@ -2120,17 +2077,13 @@ Nodes (6): N5: history deletion and retention, N6: Keychain results and credenti
 Cohesion: 0.33
 Nodes (5): Accounting V10 live Paper 1 review, Next acceptance boundary, Result: HOLD, Review coverage, Source-bound findings
 
-### Community 382 - "aqaaccountgen/generator.py"
-Cohesion: 0.06
-Nodes (51): contract_for_question(), Any, _review_prompt(), _budget_prompt(), _gbp(), _gbp_decimal(), _management_calculation(), _number() (+43 more)
+### Community 382 - "test_family_registration.py"
+Cohesion: 0.38
+Nodes (6): experimental_family(), _offline_client(), Exercise a new practice family through the real registry and CLI., Stage synthetic config only; use the real shared generator and validators., test_data_only_family_runs_through_publication(), matrix_jobs()
 
 ### Community 383 - "Core/cli.py"
-Cohesion: 0.08
-Nodes (53): build_parser(), handle_bundle_check(), handle_custom_assessment_sources(), handle_custom_page_layout(), handle_framework_generate(), handle_french_references(), handle_french_review(), main() (+45 more)
-
-### Community 384 - "originality.py"
-Cohesion: 0.17
-Nodes (17): _jaccard(), _longest_common_substring(), _normalise_code(), _normalise_prose(), Reject long copied prose, without comparing users' previous papers., Return the exact contiguous match length, indexing the shorter text., reject_contiguous_reference_copy(), _scores() (+9 more)
+Cohesion: 0.06
+Nodes (61): build_parser(), handle_custom_assessment_sources(), handle_custom_page_layout(), handle_framework_generate(), handle_french_references(), handle_french_review(), ArgumentParser, Namespace (+53 more)
 
 ### Community 385 - "Accounting independent solver completeness"
 Cohesion: 0.40
@@ -2173,16 +2126,8 @@ Cohesion: 0.50
 Nodes (3): Advertised generator configuration parity, Repair and checks, Reproduced gap
 
 ### Community 399 - ".localizedResource"
-Cohesion: 0.12
-Nodes (30): Locale, LocalizedStringResource, HelpCallout, .body, HelpSection, .body, HelpSheet, .body (+22 more)
-
-### Community 400 - "FakeChild"
-Cohesion: 0.22
-Nodes (12): Stream a CLI child and release it before the native shutdown deadline., run_subprocess_json(), FakeChild, parametrize, Model setup owns its CLI child, never the shared Ollama service., test_existing_custom_handler_is_restored(), test_normal_exit_closes_pipe_preserves_status_and_restores_signal(), test_real_sigterm_reaps_owned_term_ignoring_child_within_two_seconds() (+4 more)
-
-### Community 401 - "derive_task_semantics"
-Cohesion: 0.21
-Nodes (16): audit_topic_bank(), matching_records(), Any, reviewed_topic_records(), task_content_focus(), task_context_complete(), task_features(), derive_task_semantics() (+8 more)
+Cohesion: 0.08
+Nodes (36): InterfaceText, Locale, LocalizedStringResource, .body, .modelAccessibilityValue, .generateHelp, HelpCallout, .body (+28 more)
 
 ### Community 402 - "required"
 Cohesion: 0.17
@@ -2204,9 +2149,9 @@ Nodes (4): Characterization and parity evidence, Scope, Selected-response dispat
 Cohesion: 0.12
 Nodes (13): Apple Intelligence: nonempty solver answers, Business chart evidence in paper review, Complete-file review snapshot, Empty option title, Evidence, Findings and narrow fixes, Programming selection versus retrieval queries, Response-band validity (+5 more)
 
-### Community 407 - "test_economics_checkpoint_namespace.py"
-Cohesion: 0.11
-Nodes (33): copy_missing_tree(), output_directory(), Path, cache_notes(), _content_hash(), discover_note_pdfs(), _extract_text(), _migrate_cache() (+25 more)
+### Community 407 - "notes.py"
+Cohesion: 0.28
+Nodes (14): cache_notes(), _content_hash(), discover_note_pdfs(), _extract_text(), _migrate_cache(), note_context_for_topic(), NotesManifest, Path (+6 more)
 
 ### Community 408 - "PDF safety implementation review"
 Cohesion: 0.29
@@ -2225,8 +2170,8 @@ Cohesion: 0.33
 Nodes (5): Fixed application and model identities, Installed Apple MLX Accounting acceptance, Native checks and limits, Outcomes, Published bytes and validation
 
 ### Community 412 - "french_model_capability.py"
-Cohesion: 0.09
-Nodes (29): parametrize, test_existing_evidence_directory_is_preserved(), test_known_answers_are_computed_and_schema_does_not_force_them(), test_plan_counterbalances_modes_and_is_bounded(), test_plan_only_cli_never_resolves_a_model_or_creates_output(), test_probe_transport_changes_only_thinking_and_explicit_output_budget(), test_truncated_completion_is_preserved_and_not_repaired(), parametrize (+21 more)
+Cohesion: 0.15
+Nodes (18): parametrize, test_existing_evidence_directory_is_preserved(), test_known_answers_are_computed_and_schema_does_not_force_them(), test_plan_counterbalances_modes_and_is_bounded(), test_plan_only_cli_never_resolves_a_model_or_creates_output(), test_probe_transport_changes_only_thinking_and_explicit_output_budget(), test_truncated_completion_is_preserved_and_not_repaired(), _authoring_api() (+10 more)
 
 ### Community 413 - "Calibration tooling boundaries and versioned reports"
 Cohesion: 0.29
@@ -2247,10 +2192,6 @@ Nodes (5): _isolated_python(), Path, test_detached_cspapergen_command_reports_sh
 ### Community 417 - "Bounded release configuration review"
 Cohesion: 0.50
 Nodes (3): Bounded release configuration review, Contracts inspected, Reviewed byte identities
-
-### Community 418 - "_written"
-Cohesion: 0.18
-Nodes (14): _nearest_hundred(), _consume_previous_paper_one_choice_draws(), _decision_levels(), _extract(), _levels(), Random, Topic, _values() (+6 more)
 
 ### Community 419 - "Python formatter boundaries"
 Cohesion: 0.33
@@ -2320,14 +2261,6 @@ Nodes (6): Final local results, Final signed-app observations, Observed interfac
 Cohesion: 0.11
 Nodes (12): App observations, Differences found and action taken, Editorial revision, 30 October 2026, Historical visual review, 3 October 2026, Occitanie dossier visual audit against Apple reports, References and scope, Remaining differences and evidence limits, Before sending (+4 more)
 
-### Community 438 - "generation_diagnostics.py"
-Cohesion: 0.16
-Nodes (12): _bounded(), ProviderServiceUnavailable, Any, BaseException, Path, RuntimeError, ValueError, A provider interruption that content repair cannot recover. (+4 more)
-
-### Community 439 - "stimulus_diagrams.py"
-Cohesion: 0.24
-Nodes (21): _axes(), competitive_labour_diagram(), diagram_description(), exchange_rate_diagram(), _finite_geometry(), _market(), _market_curves(), money_market_diagram() (+13 more)
-
 ### Community 440 - "test_french_llm_runtime.py"
 Cohesion: 0.11
 Nodes (13): parametrize, test_blank_hosted_credentials_stop_before_preflight(), test_changed_generation_inputs_prevent_publication(), test_different_actual_model_is_not_published_under_requested_identity(), test_french_cli_reports_cloud_route_before_model_identity(), test_invalid_authored_table_stays_in_private_diagnostics(), test_live_runtime_requires_selected_layout_even_for_legacy_readable_package(), test_mlx_memory_refusal_precedes_model_hashing() (+5 more)
@@ -2348,9 +2281,9 @@ Nodes (6): Actual caller scope, Evidence, Exact reviewed bytes, Findings and imp
 Cohesion: 0.29
 Nodes (6): Comma-formatted ratio alternatives, Exact reviewed snapshot, Leading quantities versus declared labels, Numeric labels and printed ratio validation, Regression evidence, Scope and remaining gates
 
-### Community 446 - "FrenchAssessmentRequest"
-Cohesion: 0.18
-Nodes (13): FrenchAssessmentRequest, .arguments, Identity, PracticePolicy, repeatPractice, strict, Publication, Bool (+5 more)
+### Community 446 - ".isolatedDefaults"
+Cohesion: 0.03
+Nodes (30): FrenchAssessmentRequest, Identity, PracticePolicy, repeatPractice, strict, Publication, Bool, GenerationJobRecord (+22 more)
 
 ### Community 447 - "Private records and document-only publication"
 Cohesion: 0.50
@@ -2405,12 +2338,8 @@ Cohesion: 0.50
 Nodes (3): Acceptance limits, French Python range verification, Repair and checks
 
 ### Community 466 - "required"
-Cohesion: 0.08
-Nodes (35): assessment_objectives, cognitive_operation, command_word, comparable_metrics, demand_band, demand_basis, extraction_policy, feature_basis (+27 more)
-
-### Community 467 - "test_candidate_paths.py"
-Cohesion: 0.26
-Nodes (16): items(), paths_module(), parametrize, test_complete_pairs_produce_six_eighty_mark_paths_not_cross_pairs(), test_correlated_source_vectors_cannot_pass_by_coordinatewise_bounds(), test_edexcel_leaf_only_marks_and_choice_groups(), test_explicit_selected_operation_is_not_relabelled_retrieval_in_audit(), test_good_printed_average_cannot_rescue_a_failed_correlated_path() (+8 more)
+Cohesion: 0.11
+Nodes (25): assessment_objectives, cognitive_operation, command_word, demand_band, demand_basis, historical_engineering_demand_proxy, item_ids, learner_demand (+17 more)
 
 ### Community 468 - "test_french_review.py"
 Cohesion: 0.26
@@ -2427,10 +2356,6 @@ Nodes (10): Authoring-schema alignment, DeepSeek French draft validation, Displa
 ### Community 472 - "Typed MLX output budgets, 29 October 2026"
 Cohesion: 0.50
 Nodes (3): Hosted requests, Ollama context remains a separate limit, Typed MLX output budgets, 29 October 2026
-
-### Community 473 - "test_french_generic_table_policy.py"
-Cohesion: 0.23
-Nodes (14): collision_exercises(), material(), parametrize, Versioned host table layout, not model-content or paper qualification., table_for(), test_content_widths_keep_equal_columns_if_tokens_cannot_fit(), test_content_widths_keep_feasible_tokens_at_original_font_size(), test_current_pdf_accepts_all_colliding_generic_table_ids() (+6 more)
 
 ### Community 474 - "Control flows examined"
 Cohesion: 0.22
@@ -2456,13 +2381,9 @@ Nodes (4): Backend runner capacity review, 2 November 2026, Measured time allowa
 Cohesion: 0.33
 Nodes (5): Admission and cancellation, Apple Intelligence helper, Build and placement, One-request protocol, Verified scope
 
-### Community 481 - "layout_master.py"
-Cohesion: 0.08
-Nodes (36): runtime_page_count_policy(), _clamp_fitz_rect(), conform_pdf_page_boxes(), conform_pdf_to_box_template(), _fitz_rect_close(), load_layout_master(), _page_from_payload(), _page_matches_box_set() (+28 more)
-
-### Community 482 - "HelpTopic"
-Cohesion: 0.13
-Nodes (14): HelpTopic, checkingQuality, choosingAModel, creatingAPaper, frenchBaccalaureat, gettingStarted, .id, privacy (+6 more)
+### Community 481 - "Rect"
+Cohesion: 0.07
+Nodes (49): _clamp_fitz_rect(), conform_pdf_page_boxes(), conform_pdf_to_box_template(), draw_text_slot(), _fitz_rect_close(), load_layout_master(), _page_from_payload(), _page_matches_box_set() (+41 more)
 
 ### Community 485 - "Renderer audit and release follow-ups"
 Cohesion: 0.12
@@ -2481,8 +2402,8 @@ Cohesion: 0.29
 Nodes (6): Finding and scope, French SQL source-binding review, Implemented boundary, Limits, Regression evidence, Retained PDF evidence
 
 ### Community 491 - ".benchmarkText"
-Cohesion: 0.13
-Nodes (16): .displayValue, Locale, GeneratedFile, .titleResource, GenerationJobState, .titleResource, GenerationQualityState, .titleResource (+8 more)
+Cohesion: 0.14
+Nodes (14): GeneratedFile, .titleResource, GenerationJobState, .titleResource, GenerationQualityState, .titleResource, NativeInterfaceCopy, SavedGenerationMode (+6 more)
 
 ### Community 492 - "Native startup and report audit"
 Cohesion: 0.33
@@ -2517,8 +2438,8 @@ Cohesion: 0.40
 Nodes (4): Internal implementation review, Regression and acceptance evidence, Scope, Startup import review, 2 November 2026
 
 ### Community 503 - "test_macro_graph_geometry.py"
-Cohesion: 0.25
-Nodes (15): area(), at(), capture(), parametrize, Displayed equilibria and fiscal areas must belong to their plotted curves., test_conflicting_output_aliases_refuse_before_creating_axes(), test_curve_legends_do_not_cover_the_plotted_region(), test_fiscal_rectangle_and_deadweight_triangle_match_the_same_market() (+7 more)
+Cohesion: 0.08
+Nodes (38): parametrize, Label deliberately padded booklet leaves without relaxing PDF checks., test_assessed_vector_content_with_blank_label_is_not_padding(), test_labelled_interior_blank_is_not_a_padding_exception(), test_padding_does_not_add_or_label_full_or_overflowing_booklets(), test_source_mentioning_blank_page_is_not_classified_as_padding(), capture(), parametrize (+30 more)
 
 ### Community 504 - "English Occitanie report review"
 Cohesion: 0.40
@@ -2532,20 +2453,16 @@ Nodes (7): datetime, formatted_paper1_exam_date(), formatted_paper2_exam_date(),
 Cohesion: 0.50
 Nodes (3): Evidence and scope, French structured-output repetition policy, Research and decision
 
-### Community 507 - "selected_response_contract"
-Cohesion: 0.27
-Nodes (12): selected_response_contract(), SelectedOperation, item(), parametrize, Owned public strategic-change rate admission, without model inference., test_business_case_charts_and_booklet_tables_are_owned_by_the_case(), test_business_shared_case_tables_follow_printed_question_ownership(), test_business_whole_paper_review_only_receives_its_printed_financial_inputs() (+4 more)
-
 ### Community 514 - "makeGenerationSchema"
-Cohesion: 0.14
-Nodes (18): DynamicGenerationSchema, FoundationModels, object, dynamicSchema(), makeGenerationSchema(), orderedPropertyNames(), projectPostvalidatedSchema(), Bool (+10 more)
+Cohesion: 0.15
+Nodes (17): DynamicGenerationSchema, object, dynamicSchema(), makeGenerationSchema(), orderedPropertyNames(), projectPostvalidatedSchema(), Bool, GenerationSchema (+9 more)
 
 ### Community 515 - "test_source_candidate_paths.py"
 Cohesion: 0.29
 Nodes (11): _fixture_pdf(), module(), source_corpus(), test_aqa_selected_source_operations_do_not_manufacture_objective_tags(), test_business_edition_does_not_assume_same_question_numbers(), test_clean_ocr_mcq_rows_keep_published_ao_and_non_retrieval_operations(), test_edexcel_2024_selected_subparts_use_actual_operations_without_command_leakage(), test_edexcel_source_extraction_does_not_duplicate_overview_and_answer_pages() (+3 more)
 
 ### Community 516 - "BackendStreamTests"
-Cohesion: 0.20
+Cohesion: 0.21
 Nodes (6): BackendStreamTests, CustomInspectionFixture, Int, MainActor, Sendable, String
 
 ### Community 518 - "Historical French V36 Pro26 internal content review"
@@ -2553,8 +2470,8 @@ Cohesion: 0.33
 Nodes (5): Artifact identity and scope, Confirmed content and marking issues, Historical French V36 Pro26 internal content review, Independently checked positive cases, Programme, variety and acceptance limits
 
 ### Community 519 - "CoverProfile"
-Cohesion: 0.09
-Nodes (33): aqa_question_cover(), CoverProfile, _draw_aqa_mark_scheme_cover(), _draw_cover_barcode(), draw_mark_scheme_cover(), _draw_ocr_mark_scheme_cover(), MarkSchemeCover, ocr_question_cover() (+25 more)
+Cohesion: 0.20
+Nodes (21): CoverProfile, SimpleDocTemplate, _bbox(), Document, parametrize, Path, _render(), test_aqa_cover_owned_series_is_optional_and_default_keeps_existing_date() (+13 more)
 
 ### Community 520 - "Output integrity and Accounting Paper 2 flow"
 Cohesion: 0.15
@@ -2603,10 +2520,6 @@ Nodes (4): Findings and repair, Limits, Remaining native and backend boundary re
 ### Community 531 - "CLI publication recovery and AQA CS print review"
 Cohesion: 0.50
 Nodes (3): AQA Computer Science printed output, CLI document-set recovery, CLI publication recovery and AQA CS print review
-
-### Community 533 - "test_surplus_graph_geometry.py"
-Cohesion: 0.33
-Nodes (10): capture(), parametrize, Public surplus source parameters must describe the displayed welfare areas., test_conflicting_aliases_refuse_before_axes(), test_default_surplus_marker_lies_on_both_curves(), test_direct_keyword_and_partial_public_parameters_remain_supported(), test_invalid_or_nonrepresentable_scales_refuse_before_axes(), test_legacy_parameter_aliases_match_public_names() (+2 more)
 
 ### Community 534 - "Visually empty PDF page review"
 Cohesion: 0.50
@@ -2668,9 +2581,9 @@ Nodes (7): Recover AQA Computer Science reference checks, Exact reviewed files, 
 Cohesion: 0.33
 Nodes (5): Bounded repair, Confirmed defects, Curriculum boundary, Economics stimulus figure repair, Evidence and review
 
-### Community 553 - "build_paper"
+### Community 553 - "ocregen/render_pdf.py"
 Cohesion: 0.03
-Nodes (133): objective_policy_for(), AssessmentPromptTask, demand_item(), _editorial_review_inputs(), _editorial_solution_evidence(), generation_prompt(), _printed_figure_text(), Any (+125 more)
+Nodes (164): OCRAnswerLines, _artifacts(), generate_package(), Path, build_paper(), _evaluation_scheme(), _extract(), _extract_explanation_credit() (+156 more)
 
 ### Community 554 - "Bounded CS floating-point encoding"
 Cohesion: 0.40
@@ -2697,7 +2610,7 @@ Cohesion: 0.40
 Nodes (4): AQA Computer Science checkpoint admission review, 2 November 2026, Defect and boundary, Repair, Tests and evidence
 
 ### Community 561 - "write_json_atomically"
-Cohesion: 0.26
+Cohesion: 0.23
 Nodes (15): parametrize, Path, test_atomic_json_closes_descriptor_when_stream_construction_fails(), test_atomic_json_does_not_unlink_after_committed_replace(), test_atomic_json_flush_failure_keeps_previous_document(), test_atomic_json_preserves_previous_document_on_replace_failure(), test_atomic_json_preserves_primary_failure_when_cleanup_fails(), test_atomic_json_serialization_failure_leaves_evidence_untouched() (+7 more)
 
 ### Community 566 - "Ollama structured-output thinking policy review"
@@ -2712,9 +2625,9 @@ Nodes (4): Behavior, Qualification state projection review, Review scope, Verifi
 Cohesion: 0.33
 Nodes (5): Business rounding and benchmark completion, Financial answer rounding, Implementation review, Missing benchmark results, Remaining release gates
 
-### Community 572 - "test_calibration_helpers.py"
-Cohesion: 0.23
-Nodes (15): _paper(), parametrize, test_assessed_content_identity_ignores_seed_and_private_credit_but_binds_public_inputs(), test_calibration_cli_help_supports_both_entry_modes_without_environment_paths(), test_each_tool_rejects_seed_only_changes_as_content_variety(), test_existing_band_and_sequence_inventory_semantics_are_preserved(), test_existing_named_fingerprints_and_json_bytes_are_preserved(), test_missing_v2_check_refuses_before_loading_or_regenerating_old_evidence() (+7 more)
+### Community 572 - "paper_content_fingerprint"
+Cohesion: 0.20
+Nodes (18): _paper(), parametrize, test_assessed_content_identity_ignores_seed_and_private_credit_but_binds_public_inputs(), test_calibration_cli_help_supports_both_entry_modes_without_environment_paths(), test_each_tool_rejects_seed_only_changes_as_content_variety(), test_existing_band_and_sequence_inventory_semantics_are_preserved(), test_existing_named_fingerprints_and_json_bytes_are_preserved(), test_missing_v2_check_refuses_before_loading_or_regenerating_old_evidence() (+10 more)
 
 ### Community 573 - "Native read-only PDF acceptance"
 Cohesion: 0.50
@@ -2756,17 +2669,13 @@ Nodes (11): PDF action cancellation review, Quick Look while Keldin is inactive,
 Cohesion: 0.40
 Nodes (4): Checks, Preview notice raster order review, Reproduction and repair, Reviewed source
 
-### Community 587 - "test_document_dsl.py"
-Cohesion: 0.17
-Nodes (24): Diagram, Graph, SchemeGrid, Table, AccountingTable, EconomicCurve, LogicCircuit, MathematicalPlot (+16 more)
+### Community 587 - "document_dsl/__init__.py"
+Cohesion: 0.24
+Nodes (25): BaseComponent, BlankPage, ContinuationPage, Cover, Diagram, Graph, LevelTable, MarkBox (+17 more)
 
 ### Community 588 - "CustomAssessmentPreview"
-Cohesion: 0.22
-Nodes (12): CustomAssessmentPreview, .body, .canInspect, .controlsLocked, .selectedResult, InspectionRow, Source, ApplicationCoordinator (+4 more)
-
-### Community 590 - "test_authoring_response_shapes.py"
-Cohesion: 0.29
-Nodes (12): parametrize, question_payload(), request_for(), test_authoring_metadata_is_not_allowed_on_another_operation(), test_available_llguidance_compiles_all_owned_response_shapes(), test_forged_union_batch_identifier_metadata_refuses(), test_legacy_contract_without_shapes_retains_its_broad_schema(), test_malformed_or_unbound_authoring_metadata_refuses() (+4 more)
+Cohesion: 0.18
+Nodes (14): CustomAssessmentPreview, .body, .canInspect, .controlsLocked, .selectedResult, InspectionRow, PageLayoutResultView, .body (+6 more)
 
 ### Community 591 - "Ollama metadata cancellation review"
 Cohesion: 0.40
@@ -2776,9 +2685,9 @@ Nodes (4): Checks and review, Defect and repair, Ollama metadata cancellation re
 Cohesion: 0.27
 Nodes (10): _markers(), Read the existing two-digit question boxes and optional part box., normalized(), On-screen questions follow owned content, not a renderer-invented page plan., test_all_questions_prompts_marks_sections_and_timing_are_preserved(), test_canonical_code_is_printed_once_without_source_loss(), test_canonical_fsm_is_printed_once_without_source_loss(), test_on_screen_paper_has_no_invented_blank_or_post_end_pages() (+2 more)
 
-### Community 593 - "test_source_credit_integrity.py"
-Cohesion: 0.06
-Nodes (62): calculation(), calculation_label(), calculation_prompt(), calculation_working(), EconomicsSource, BaseModel, Decimal, model_validator (+54 more)
+### Community 593 - "EconomicsSource"
+Cohesion: 0.07
+Nodes (50): calculation(), calculation_label(), calculation_prompt(), calculation_working(), EconomicsSource, Decimal, solve_economics_contract(), _three_largest_shares() (+42 more)
 
 ### Community 594 - "CLI publication lease review"
 Cohesion: 0.40
@@ -2796,25 +2705,17 @@ Nodes (5): French generation error presentation, Limits, Runtime checks, Scope, 
 Cohesion: 0.40
 Nodes (4): Coordinates and deliberate backgrounds, Evidence and compatibility, PDF image geometry review, Reproduced admission gap
 
-### Community 599 - "test_ocr_preview_uniqueness.py"
-Cohesion: 0.27
-Nodes (11): _digest(), _items(), parametrize, Path, Keep deterministic OCR previews distinct without bypassing publication checks., test_early_collision_does_not_steal_a_later_original_knowledge_point(), test_finite_preview_seeds_pass_the_unmodified_duplicate_guard(), test_known_seed_completes_actual_public_preview_publication() (+3 more)
-
-### Community 601 - "test_pdf_widget_clearance.py"
-Cohesion: 0.44
-Nodes (9): form_pdf(), parametrize, Answer fields must leave the printed question and marks visible., test_answer_field_covering_printed_text_is_rejected_unchanged(), test_answer_fields_use_cropbox_coordinates(), test_clear_answer_fields_remain_valid_without_modification(), test_cropped_rotated_fields_still_refuse_covered_question_text(), test_field_border_touching_font_bounds_has_a_small_numeric_allowance() (+1 more)
-
 ### Community 604 - "SubjectValidation"
-Cohesion: 0.14
-Nodes (11): SubjectValidation, ContractSubjectPlugin, _essay(), Any, BiologyPlugin, Any, EssaySubjectPlugin, Any (+3 more)
+Cohesion: 0.13
+Nodes (15): Any, Protocol, SubjectPlugin, SubjectValidation, _biology(), _computer_science(), ContractSubjectPlugin, _further_mathematics() (+7 more)
 
 ### Community 605 - "ProtocolTests.swift"
-Cohesion: 0.17
-Nodes (14): KeldinAppleIntelligence, Data, Decoder, contextAdmissionIncludesOutputAndReserve(), generationBoundsAndBooleanCoercionAreRejected(), integerTransportNeverRoundsAnUnrepresentableValue(), oversizedAndInvalidRequestsFailBeforeInference(), postvalidatedModeKeepsCompleteOriginalSchemaInPrompt() (+6 more)
+Cohesion: 0.21
+Nodes (13): KeldinAppleIntelligence, Data, cancelledTaskStopsBeforeModelInference(), errorsDoNotContainInputPayloads(), generationBoundsAndBooleanCoercionAreRejected(), integerTransportNeverRoundsAnUnrepresentableValue(), oversizedAndInvalidRequestsFailBeforeInference(), postvalidatedModeKeepsCompleteOriginalSchemaInPrompt() (+5 more)
 
 ### Community 606 - "BackendClient"
-Cohesion: 0.11
-Nodes (15): BackendClient, BackendClientError, backendMissing, .errorDescription, pythonMissing, pythonVenvUnreadable, shuttingDown, BackendEventLineBuffer (+7 more)
+Cohesion: 0.15
+Nodes (13): BackendClient, BackendClientError, backendMissing, .errorDescription, pythonMissing, pythonVenvUnreadable, shuttingDown, BackendFile (+5 more)
 
 ### Community 608 - "Saved generation failure details"
 Cohesion: 0.40
@@ -2845,36 +2746,32 @@ Cohesion: 0.14
 Nodes (32): _body(), business_scheme_generation_series(), _compact(), _fingerprints(), _printed_credit(), Path, Opt-in, source-bound pagination checks for generated Business marking credit., Independently read table owners/credit, not the canonical PDF's text. (+24 more)
 
 ### Community 615 - "AppCommands"
-Cohesion: 0.14
-Nodes (11): Commands, AppCommands, .body, .canAccessDocument, .canCopyProvenance, .canCreate, .canNavigate, ApplicationCoordinator (+3 more)
+Cohesion: 0.15
+Nodes (10): Commands, AppCommands, .body, .canAccessDocument, .canCopyProvenance, .canCreate, ApplicationCoordinator, Bool (+2 more)
 
 ### Community 616 - "Business calculation and figure integrity"
 Cohesion: 0.33
 Nodes (5): Business calculation and figure integrity, Current-source findings, Public conformance integration follow-up, Repair, Verification and review
 
-### Community 617 - "enum"
-Cohesion: 0.18
-Nodes (11): benchmark_done, benchmark_metric, benchmark_sample, done, error, file, hello, models (+3 more)
-
 ### Community 621 - "macOS interaction and HIG review"
 Cohesion: 0.22
 Nodes (9): 28 October 2026 review, Accessibility verification, Commands and state, File workflow, Geometry and visual language, Information architecture, macOS interaction and HIG review, Onboarding and help (+1 more)
 
-### Community 624 - "source_figures.py"
-Cohesion: 0.33
-Nodes (8): _business_case_figure_context(), chart_values(), grouped_chart_title(), market_chart_values(), printed_index_chart(), printed_points(), Candidate-visible chart labels and source booklet rows., source_table_rows()
+### Community 624 - "assessment_prompts.py"
+Cohesion: 0.09
+Nodes (51): objective_policy_for(), _business_case_figure_context(), AssessmentPromptTask, demand_item(), _editorial_review_inputs(), _editorial_solution_evidence(), generation_prompt(), _printed_figure_text() (+43 more)
 
 ### Community 628 - "Local model memory checks"
 Cohesion: 0.40
 Nodes (4): Local model memory checks, Policy, Purpose, Verification and review scope
 
-### Community 629 - "pastpapergen/cli.py"
-Cohesion: 0.07
-Nodes (44): default_ollama_model(), handle_local_model_guidance(), _memory_boundary(), model_recommendations(), OllamaModelRecommendations, OllamaModelTier, parse_model_recommendations(), Any (+36 more)
+### Community 629 - "test_model_recommendations.py"
+Cohesion: 0.14
+Nodes (27): handle_local_model_guidance(), _memory_boundary(), OllamaModelTier, parse_model_recommendations(), Any, Report current cold-load estimates without downloading or starting a model., _required_text(), payload() (+19 more)
 
-### Community 630 - "generation_requests.py"
-Cohesion: 0.11
-Nodes (22): _batch_schema_identifiers(), _batch_schema_object(), _integer(), Any, Keep trusted provider settings separate from candidate and prompt prose., _strings(), Client, parametrize (+14 more)
+### Community 630 - "test_french_generation_budget.py"
+Cohesion: 0.32
+Nodes (11): Client, parametrize, Bound new request admission, without promising remote cancellation or prices., request(), test_all_six_rounds_fit_two_authors_blind_and_review_at_deepseek_limits(), test_elapsed_limit_prevents_next_request(), test_failed_request_is_reserved_and_not_retried(), test_late_author_is_retained_but_never_reviewed() (+3 more)
 
 ### Community 631 - "Source-bound overlay market geometry"
 Cohesion: 0.40
@@ -2896,45 +2793,33 @@ Nodes (29): Actual frozen resource-path refusal and follow-up, AQA Computer Scie
 Cohesion: 0.33
 Nodes (5): Accounting costing display follow-up, Accounting public variance classification, Compatibility and limits, Contract and source ownership, Retained failure and bounded reproduction
 
-### Community 638 - "pastpapergen/__init__.py"
-Cohesion: 0.31
-Nodes (7): capture(), parametrize, Externality labels, equilibria and welfare areas share the plotted market., test_all_named_curves_and_markers_use_the_same_market(), test_deadweight_triangle_uses_both_benefit_cost_values_at_private_output(), test_externality_legend_cannot_cross_cost_or_benefit_curves(), test_generic_public_kind_preserves_negative_default()
-
 ### Community 639 - "subject_plugin"
 Cohesion: 0.67
 Nodes (3): subject_plugin, pattern, type
-
-### Community 643 - "labour_market_diagram"
-Cohesion: 0.43
-Nodes (7): labour_market_diagram(), parametrize, The requested labour equilibrium must lie on both displayed curves., test_invalid_labour_equilibrium_refuses_before_render(), test_labour_curves_intersect_at_the_requested_equilibrium(), test_labour_symbolic_labels_do_not_cross_curves_or_numeric_ticks(), test_nonrepresentable_labour_slope_refuses_before_axes()
 
 ### Community 644 - "PhysicsPlugin"
 Cohesion: 0.36
 Nodes (4): _physics(), PhysicsPlugin, Any, test_physics_requires_uncertainty_for_uncertainty_items()
 
-### Community 646 - "required"
-Cohesion: 0.10
-Nodes (22): differential_item_functioning, discrimination, facility, item_id, median_time_seconds, responses, minimum, type (+14 more)
+### Community 646 - "items"
+Cohesion: 0.15
+Nodes (15): minimum, type, items, type, items, minimum, minItems, type (+7 more)
 
 ### Community 647 - "ReportLabBackend"
-Cohesion: 0.24
-Nodes (9): RenderEvidence, Canvas, Path, ReportLabBackend, _single_component_plan(), test_direct_backend_uses_unique_sibling_temporary_files(), test_direct_backend_validates_staged_pdf_before_replacement(), test_direct_backend_worker_threads_publish_complete_independent_staging() (+1 more)
+Cohesion: 0.31
+Nodes (7): LayoutPlan, RenderEvidence, Canvas, Path, ReportLabBackend, wrap_text(), test_shared_text_wrap_preserves_explicit_paragraphs_and_complete_tokens()
 
 ### Community 648 - "Shared contract"
 Cohesion: 0.22
 Nodes (8): Adding assessments without new prompts for every paper, Catalogue startup, Implementation and review order, Paper history comparison, Release boundary, Remaining cleanup, Shared contract, User-created assessments
 
-### Community 649 - "Action"
-Cohesion: 0.20
-Nodes (8): Action, export, print, quickLook, reveal, MainActor, Task, Void
-
 ### Community 650 - "test_answer_frame_clearance.py"
-Cohesion: 0.33
-Nodes (9): _crosses_top_frame(), parametrize, test_all_first_content_lines_clear_answer_frame(), test_content_inset_clears_actual_font_ascent_and_frame_stroke(), test_continuation_caption_does_not_move_writing_grid(), test_instruction_wrapper_refuses_one_word_wider_than_the_frame(), test_top_frame_body_check_keeps_blank_rule_origin_separate(), test_top_frame_check_includes_deliberately_wide_prompt() (+1 more)
+Cohesion: 0.29
+Nodes (10): _crosses_top_frame(), parametrize, test_all_first_content_lines_clear_answer_frame(), test_content_inset_clears_actual_font_ascent_and_frame_stroke(), test_continuation_caption_does_not_move_writing_grid(), test_instruction_wrapper_refuses_one_word_wider_than_the_frame(), test_paper_three_choice_instruction_stays_inside_content_margins(), test_top_frame_body_check_keeps_blank_rule_origin_separate() (+2 more)
 
 ### Community 652 - "sql_contracts.py"
 Cohesion: 0.09
-Nodes (51): _contract_column(), _Count, _equality(), _Field, _finding(), _Frozen, _has_sql_statement_shape(), _Insert (+43 more)
+Nodes (49): _contract_column(), _Count, _equality(), _Field, _finding(), _Frozen, _has_sql_statement_shape(), _Insert (+41 more)
 
 ### Community 654 - "blueprint_version"
 Cohesion: 0.67
@@ -2951,10 +2836,6 @@ Nodes (7): Hosted consent and local Ollama routing, Hosted credential preflight 
 ### Community 658 - "AQA Computer Science Paper 1: exact recursive-call credit"
 Cohesion: 0.50
 Nodes (3): AQA Computer Science Paper 1: exact recursive-call credit, Assembled paper review, Independent check on the printed function
-
-### Community 659 - "required"
-Cohesion: 0.25
-Nodes (8): approval_evidence, approved_by_identity_class, policy_id, status, additionalProperties, required, type, policy
 
 ### Community 661 - "French V36 generic table print policy"
 Cohesion: 0.40
@@ -2976,17 +2857,9 @@ Nodes (10): GenerationJobState, .systemImage, JobHistoryView, .body, .selectedRe
 Cohesion: 0.29
 Nodes (6): Paper 1 definition and timing tasks, Paper 1 editorial review and hashing, Paper 1 state-transition diagram, Review the printed marking rows, Stop when a fixed item cannot be repaired, Use source references in AQA topic-bank paper review
 
-### Community 668 - "draw_barcode"
-Cohesion: 0.42
-Nodes (11): CanvasBarcodeStyle, draw_barcode(), draw_glyph_answer_rules(), draw_solid_answer_rules(), GlyphRuleStyle, Canvas, SolidRuleStyle, Path (+3 more)
-
 ### Community 670 - "enum"
 Cohesion: 0.29
 Nodes (7): high, low, standard, enum, title, type, historical_engineering_demand_proxy
-
-### Community 671 - "properties"
-Cohesion: 0.29
-Nodes (7): type, type, empirically_calibrated, engineering_validated, visually_calibrated, properties, type
 
 ### Community 672 - "macOS UI audit"
 Cohesion: 0.22
@@ -2996,13 +2869,9 @@ Nodes (9): 26 August native-workflow delta, 30 August responsive and accessibili
 Cohesion: 0.22
 Nodes (9): Actual local probes, Apple on-device provider: bounded acceptance, 30 October 2026, Deliberate product boundaries, Engineering checks, Final private-reasoning contract check, Full UK matrix follow-up, 14 November 2026, Integrated application checks, Protected publication and installed follow-up (+1 more)
 
-### Community 674 - "required"
-Cohesion: 0.33
-Nodes (6): event_id, job_id, protocol, timestamp, type, required
-
-### Community 676 - ".errorResponse"
-Cohesion: 0.39
-Nodes (4): HelperMain, String, cancelledTaskStopsBeforeModelInference(), errorsDoNotContainInputPayloads()
+### Community 676 - ".executeSupported"
+Cohesion: 0.31
+Nodes (5): HelperMain, Error, String, distinguishesFoundationModelsRateLimit(), distinguishesLegacyFoundationModelsRateLimit()
 
 ### Community 680 - "capabilities"
 Cohesion: 0.50
@@ -3012,17 +2881,9 @@ Nodes (4): items, type, type, capabilities
 Cohesion: 0.25
 Nodes (7): Automated and visual evidence, Implementation and fidelity report, Implemented architecture, Live-model evidence boundary, Model guidance, Publication boundary, Release outcome
 
-### Community 684 - "non_comparable_features"
-Cohesion: 0.33
-Nodes (6): const, additionalProperties, propertyNames, title, type, non_comparable_features
-
-### Community 685 - "test_cs_floating_evidence_version.py"
-Cohesion: 0.47
-Nodes (5): item(), Prior numeric acceptance must not masquerade as exact-floating evidence., test_new_package_manifest_records_the_shared_numeric_integrity_version(), test_prior_v2_canonical_solution_cannot_replay_exact_floating_acceptance(), test_prior_v2_saved_review_is_refused_for_the_same_candidate()
-
 ### Community 686 - "HelperFailure"
-Cohesion: 0.14
-Nodes (13): Error, HelperFailure, cancelled, contextCapacity, generationFailed, invalidRequest, .message, rateLimited (+5 more)
+Cohesion: 0.20
+Nodes (10): HelperFailure, cancelled, contextCapacity, generationFailed, invalidRequest, .message, rateLimited, unavailable (+2 more)
 
 ### Community 687 - "Prix Occitanie 2026 submission pack"
 Cohesion: 0.29
@@ -3032,54 +2893,30 @@ Nodes (7): Evidence boundaries, Facts James must complete, Formal requirement, O
 Cohesion: 0.29
 Nodes (7): 30 September reconciliation and fidelity addendum, 6 October closed-prose engineering checkpoint, Engineering checks, French NSI prototype verification — 2026-09-28, Isolation, Manual PDF inspection, References
 
-### Community 689 - "Role"
-Cohesion: 0.40
-Nodes (5): Role, expectedContent, markScheme, questionPaper, syllabus
-
 ### Community 690 - "sample"
 Cohesion: 0.25
 Nodes (8): candidates, groups, response_rows, items, sample, additionalProperties, required, type
 
-### Community 691 - "type"
-Cohesion: 0.50
-Nodes (4): null, string, stage, type
-
 ### Community 692 - "KeldinCreationContext"
-Cohesion: 0.11
-Nodes (14): FocusedValueKey, FocusedValues, .keldinCreationContext, .keldinMainWindowIdentity, KeldinCreationContextKey, KeldinMainWindowIdentityKey, KeldinCreationContext, board (+6 more)
+Cohesion: 0.12
+Nodes (15): FocusedValueKey, .canNavigate, FocusedValues, .keldinCreationContext, .keldinMainWindowIdentity, KeldinCreationContextKey, KeldinMainWindowIdentityKey, KeldinCreationContext (+7 more)
 
 ### Community 693 - "Offline Occitanie NSI activity"
 Cohesion: 0.40
 Nodes (5): Activity and answer checks, CLI and publication, Offline Occitanie NSI activity, Render review, Source and permitted reuse
 
-### Community 694 - "test_component_scope.py"
-Cohesion: 0.36
-Nodes (8): parametrize, test_bookkeeping_decision_uses_information_systems_topic(), test_component_mcqs_bind_actual_task_topics(), test_declared_scope_matches_aqa_component(), test_distinct_calculations_have_correct_keys_and_unique_distractors(), test_gross_profit_margin_answer_includes_percentage_scale(), test_mcqs_do_not_repeat_gross_profit_subtraction(), test_unavailable_task_topic_cannot_be_relabelled()
+### Community 696 - "Main.swift"
+Cohesion: 0.25
+Nodes (6): Dispatch, FoundationModels, requiredFoundationModelsAPIs(), requiredFoundationModelsErrorAPIs(), Error, GenerationSchema
 
-### Community 696 - "CapabilityProbe.swift"
-Cohesion: 0.40
-Nodes (4): requiredFoundationModelsAPIs(), requiredFoundationModelsErrorAPIs(), Error, GenerationSchema
-
-### Community 697 - "test_publication_concurrency.py"
-Cohesion: 0.31
-Nodes (7): document_set(), parametrize, Separate CLI jobs must not interleave one output folder's commit or rollback., test_busy_output_wait_has_a_deadline_and_preserves_sources(), test_distinct_output_roots_publish_independently(), test_separate_jobs_cannot_mix_success_or_rollback_over_a_success(), test_separate_process_cannot_publish_through_an_occupied_output_lease()
-
-### Community 698 - "PDFScopeGrant"
-Cohesion: 0.43
-Nodes (3): PDFScopeGrant, MainActor, Sendable
-
-### Community 699 - "progress"
-Cohesion: 0.50
-Nodes (4): maximum, minimum, type, progress
-
-### Community 702 - "event_id"
-Cohesion: 0.67
-Nodes (3): minimum, type, event_id
+### Community 698 - "PDFReadLease"
+Cohesion: 0.25
+Nodes (4): PDFReadLease, PDFScopeGrant, MainActor, Sendable
 
 ## Knowledge Gaps
 - **2376 isolated node(s):** `CurriculumVersion`, `QuestionIntent`, `_Pending`, `BoardLayout`, `examforge-aqa-accounting` (+2371 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **106 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **108 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
@@ -3088,7 +2925,7 @@ _Questions this graph is uniquely positioned to answer:_
   _High betweenness centrality (0.047) - this node is a cross-community bridge._
 - **Why does `profiles` connect `items` to `reference-demand-profile.schema.json`?**
   _High betweenness centrality (0.047) - this node is a cross-community bridge._
-- **Why does `NSIExercise` connect `NSIExercise` to `generate_assessment`, `test_french_graph_field_schema.py`, `allocation_exercise.py`, `build_database_contract`, `build_database_reconciliation_contract`, `generate`, `JSONGenerationClient`, `test_french_preauthoring_marks.py`, `nsi.py`, `build_database_depth_contract`, `build_network_depth_contract`, `verify_contract`, `test_french_round_robin_case.py`, `validate_llm_pdf`, `rendering.py`, `build_network_contract`, `_hash`, `database_case_prose.py`, `llm_pipeline.py`, `generator_registry.py`, `test_french_directory_case.py`, `build_case`, `build_network_incident_contract`, `test_french_loan_case.py`, `validate_authored_exercise`, `build_network_reasoning_contract`, `test_french_sql_source_binding.py`, `pipeline.py`, `build_graph_tree_depth_contract`, `validate_whole_case_pdf`, `build_database_audit_contract`, `aqaaccountgen/generator.py`, `Core/cli.py`?**
+- **Why does `NSIExercise` connect `NSIExercise` to `GeneratedQuestion`, `test_french_positive_credit_schema.py`, `allocation_exercise.py`, `runtime.py`, `llm_pipeline.py`, `GenerationRequest`, `test_french_preauthoring_marks.py`, `nsi.py`, `_hash`, `build_network_depth_contract`, `test_french_benchmark_runner.py`, `build_graph_two_outage_contract`, `test_french_round_robin_case.py`, `validate_llm_pdf`, `test_french_fence_boundaries.py`, `build_network_contract`, `system_case_prose.py`, `database_case_prose.py`, `generator_registry.py`, `test_french_directory_case.py`, `build_case`, `build_network_incident_contract`, `test_french_loan_case.py`, `validate_authored_exercise`, `build_network_reasoning_contract`, `verify_contract`, `pipeline.py`, `test_app_backend.py`, `build_graph_tree_depth_contract`, `validate_whole_case_pdf`, `Core/cli.py`?**
   _High betweenness centrality (0.042) - this node is a cross-community bridge._
 - **Are the 33 inferred relationships involving `NSIExercise` (e.g. with `ContentContractError` and `CriterionContent`) actually correct?**
   _`NSIExercise` has 33 INFERRED edges - model-reasoned connections that need verification._

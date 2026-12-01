@@ -1235,8 +1235,8 @@
     "semantic_hash": "9089fa356046b0e497da7729dfba8605"
   },
   "Resources/repository-inventory.json": {
-    "mtime": 1796086882.076555,
-    "ast_hash": "30248056bdf6eaa59e36900b8862c8d6",
+    "mtime": 1796089962.643312,
+    "ast_hash": "0108d61f9c0cbe130a6d25d1e6c3cda6",
     "semantic_hash": ""
   },
   "bridge.py": {
@@ -3870,8 +3870,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796086882.0761502,
-    "ast_hash": "330047e8cd3b39f7775470f022274a23",
+    "mtime": 1796089962.775628,
+    "ast_hash": "69433b4a92da8129407e3d4e91d67d61",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -5990,8 +5990,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/tests/test_source_authority.py": {
-    "mtime": 1796089867.6655364,
-    "ast_hash": "dfd1fa56f0cbf4199115a5ea2c9059bb",
+    "mtime": 1796090188.795638,
+    "ast_hash": "fd158febec60fd2e98672a6bc96d0331",
     "semantic_hash": ""
   },
   "docs/quality/aqa-economics-source-authority-review.md": {
@@ -6595,13 +6595,13 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/investment_scenario.py": {
-    "mtime": 1796089818.5462344,
-    "ast_hash": "05942a6b38455d81756aac777a4bbaf8",
+    "mtime": 1796090160.0193446,
+    "ast_hash": "132cca387f6b74c9fad166fa0355e6cd",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/tests/test_investment_scenario.py": {
-    "mtime": 1796089818.6680894,
-    "ast_hash": "f298cb2588c50bdcc10e62e1277f6f20",
+    "mtime": 1796090160.1347387,
+    "ast_hash": "6bbbd28b127ade5eaee5747d42577339",
     "semantic_hash": ""
   }
 }

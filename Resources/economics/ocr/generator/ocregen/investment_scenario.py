@@ -37,7 +37,7 @@ def investment_choice(seed: int) -> InvestmentChoice:
         (
             f"Aggregate demand and real output both {opposite}",
             "Aggregate demand and real output do not change",
-            f"Real output {'rises' if direction == 'rise' else 'falls'} but aggregate demand does not change",
+            f"Aggregate demand {'rises' if direction == 'rise' else 'falls'} but real output does not change",
         ),
     )
 
@@ -50,6 +50,13 @@ def validate_investment_scenario(paper: GeneratedPaper) -> None:
         for index, option in enumerate(section.options, start=1)
         for question in option.questions
         if INVESTMENT_SCENARIO in question.authoring_context
+        or (
+            paper.paper_id == "paper_3"
+            and section.id == "A"
+            and index == INVESTMENT_SLOT
+            and question.authoring_context.get("preserve_prompt") is True
+            and question.authoring_context.get("preserve_mark_scheme") is True
+        )
     ]
     if not marked:
         return
@@ -69,7 +76,7 @@ def validate_investment_scenario(paper: GeneratedPaper) -> None:
         or question.assessment_objectives != {"AO3": 1}
         or question.task_operation != "analyse"
         or question.source_dependency != "stem"
-        or context[INVESTMENT_SCENARIO] != SCENARIO_VERSION
+        or context.get(INVESTMENT_SCENARIO) != SCENARIO_VERSION
         or context.get("app_owned_choice_position") is not True
         or context.get("preserve_prompt") is not True
         or context.get("preserve_mark_scheme") is not True
