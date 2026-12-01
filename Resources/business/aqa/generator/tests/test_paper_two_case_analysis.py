@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pymupdf
 import pytest
@@ -9,6 +10,7 @@ from aqabizgen.generator import build_paper
 from aqabizgen.render_pdf import render_mark_scheme
 from aqabizgen.syllabus import load_syllabus
 
+from Backend.Core.ai_assessment import GenerationPolicy, _candidate_question, _tasks
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import AssessmentPromptTask, task_source
 from Backend.Core.business_scheme_content import (
@@ -19,6 +21,84 @@ from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 from Backend.Core.preview_presentation import preview_presentation
 
 SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
+
+
+def test_live_business_short_analysis_prints_authored_credit(tmp_path: Path) -> None:
+    paper = build_paper(load_rule("2"), SYLLABUS, 129)
+    topics = {topic.id: topic for topic in SYLLABUS.topics}
+    task = next(
+        task for task in _tasks(paper, topics) if task.question.number == "01.2"
+    )
+    prompt = (
+        "Explain how a mission focused on reliable deliveries could help Beacon Foods "
+        "respond to lower-priced competitors. Use the case evidence."
+    )
+    client = SimpleNamespace(provider="fixture", model="test")
+    policy = GenerationPolicy()
+    with pytest.raises(ValueError, match="requires structured marking points"):
+        _candidate_question(
+            task,
+            {"prompt": prompt, "mark_scheme": []},
+            client=client,
+            policy=policy,
+        )
+    points = [
+        ("AO1", "A mission states the business's overall purpose."),
+        (
+            "AO1",
+            "A clear purpose guides the choice of strategy when rivals compete on price.",
+        ),
+        (
+            "AO2",
+            "Beacon Foods could prioritise reliable deliveries because late orders were the most common reason surveyed customers gave for switching.",
+        ),
+        (
+            "AO2",
+            "Consistently meeting agreed dates could help Beacon Foods retain those customers without matching its new rivals' lower prices.",
+        ),
+    ]
+    context = task.question.authoring_context
+    guidance = [
+        {"text": text, "marks": 0, "credit_type": "guidance"}
+        for field in (
+            "valid_alternatives",
+            "partial_credit_boundaries",
+            "follow_through_rules",
+        )
+        for text in context.get(field, [])
+    ]
+    candidate = _candidate_question(
+        task,
+        {
+            "prompt": prompt,
+            "mark_scheme": [
+                *(
+                    {
+                        "text": text,
+                        "marks": 1,
+                        "assessment_objective": ao,
+                        "credit_type": "point",
+                    }
+                    for ao, text in points
+                ),
+                *guidance,
+            ],
+        },
+        client=client,
+        policy=policy,
+    )
+    assert candidate.assessment_objectives == {"AO1": 2, "AO2": 2}
+    assert [
+        point.text for point in candidate.structured_mark_scheme if point.marks
+    ] == [text for _, text in points]
+    section, option, question = task.key
+    paper.sections[section].options[option].questions[question] = candidate
+    output = tmp_path / "mark-scheme.pdf"
+    render_mark_scheme(paper, output)
+    with pymupdf.open(output) as document:
+        text = " ".join(" ".join(page.get_text().split()) for page in document)
+    assert all(point in text for _, point in points)
+    assert "Accurate knowledge of Strategic position." not in text
 
 
 @pytest.mark.parametrize("seed", [123, 129])
