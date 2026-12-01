@@ -2,6 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 
+import pymupdf
 import pytest
 from aqabizgen.configs import RULES, load_rule
 from aqabizgen.generator import build_paper
@@ -10,11 +11,99 @@ from aqabizgen.syllabus import load_syllabus
 
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import AssessmentPromptTask, task_source
-from Backend.Core.business_scheme_content import verify_business_paper_two_scheme
+from Backend.Core.business_scheme_content import (
+    BUSINESS_PAPER_TWO_CASE_ANALYSIS,
+    verify_business_paper_two_scheme,
+)
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 from Backend.Core.preview_presentation import preview_presentation
 
 SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
+
+
+@pytest.mark.parametrize("seed", [123, 129])
+@pytest.mark.parametrize(
+    (
+        "section",
+        "number",
+        "extract",
+        "decision",
+        "fact",
+        "benefit",
+        "risk",
+        "condition",
+    ),
+    [
+        (
+            0,
+            "01.4",
+            2,
+            "30-day trade credit",
+            "14 days",
+            "larger orders",
+            "cash shortfall",
+            "cash buffer",
+        ),
+        (
+            1,
+            "02.4",
+            1,
+            "introductory discount",
+            "six weeks",
+            "reduce the risk of a first purchase",
+            "lower contribution",
+            "repeat purchases",
+        ),
+        (
+            2,
+            "03.3",
+            3,
+            "second supplier",
+            "two recent interruptions",
+            "keep orders or bookings running",
+            "volume discount",
+            "spare capacity",
+        ),
+    ],
+)
+def test_paper_two_evaluation_tests_a_printed_decision_with_balanced_credit(
+    seed: int,
+    section: int,
+    number: str,
+    extract: int,
+    decision: str,
+    fact: str,
+    benefit: str,
+    risk: str,
+    condition: str,
+) -> None:
+    paper = build_paper(load_rule("2"), SYLLABUS, seed)
+    option = paper.sections[section].options[0]
+    question = next(row for row in option.questions if row.number == number)
+    reference = f"Extract {extract}"
+    printed = option.stimulus[extract - 1]
+
+    assert question.marks == 16
+    assert question.assessment_objectives == {"AO1": 2, "AO2": 3, "AO3": 4, "AO4": 7}
+    assert decision in question.prompt and "action on" not in question.prompt
+    assert option.title in question.prompt and reference in question.prompt
+    assert question.source_references == [reference]
+    assert decision in printed and fact in printed
+    assert any(
+        row.startswith("AO3:") and benefit in row for row in question.mark_scheme
+    )
+    assert any(row.startswith("AO4:") and risk in row for row in question.mark_scheme)
+    assert any(
+        row.startswith("AO4, judgement:") and condition in row
+        for row in question.mark_scheme
+    )
+    assert question.authoring_context["preserve_prompt"] is True
+    items = _extract_items(
+        paper.model_dump(mode="json"), subject="business_aqa", paper_number="2"
+    )
+    export = next(item for item in items if item["id"].startswith(f"{number}@"))
+    assert export["evidence_ids"] == [reference]
+    validate_mark_scheme_item(export)
 
 
 @pytest.mark.parametrize("seed", [123, 140])
@@ -173,4 +262,74 @@ def test_fresh_unhydrated_case_rule_replays_its_own_assessment(tmp_path: Path) -
     assert (
         question.authoring_context["completion_time_minutes"]
         == question.expected_minutes
+    )
+
+
+def test_prior_case_revision_replays_original_excerpts_and_guidance(
+    tmp_path: Path,
+) -> None:
+    paper = build_paper(
+        load_rule("2"), SYLLABUS, 129, case_revision=BUSINESS_PAPER_TWO_CASE_ANALYSIS
+    )
+    raw = paper.model_dump(mode="json")
+    projection = [
+        (
+            option["stimulus"],
+            [
+                (q["number"], q["topic_id"], q["prompt"], q["mark_scheme"])
+                for q in option["questions"]
+            ],
+        )
+        for section in raw["sections"]
+        for option in section["options"]
+    ]
+    # From the retained v2 seed 129 package, independent of today's builder.
+    digest = hashlib.sha256(
+        json.dumps(projection, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
+    assert digest == "eaeb586abfd0f166e66e9ae03def005cf047ec8a59547270ce3dfcb90d4b65d3"
+    package = tmp_path / "v2-assessment.json"
+    package.write_text(
+        json.dumps(
+            {
+                "subject": "business_aqa",
+                "paper": "2",
+                "preview": True,
+                "blueprint": raw,
+                "items": _extract_items(raw, subject="business_aqa", paper_number="2"),
+            }
+        )
+    )
+    scheme = tmp_path / "v2-mark-scheme.pdf"
+    with preview_presentation(True):
+        render_mark_scheme(paper, scheme)
+    result = verify_business_paper_two_scheme(scheme, package, 20)
+    assert result is not None
+    assert result["complete_printed_credit"] and result["actual_page_count"] == 17
+
+
+def test_case_evaluation_prints_and_exports_the_business_sixteen_mark_bands(
+    tmp_path: Path,
+) -> None:
+    paper = build_paper(load_rule("2"), SYLLABUS, 129)
+    scheme = tmp_path / "scheme.pdf"
+    render_mark_scheme(paper, scheme)
+    with pymupdf.open(scheme) as document:
+        text = " ".join(page.get_text() for page in document)
+    for band in (
+        "Level 4 (13–16)",
+        "Level 3 (9–12)",
+        "Level 2 (5–8)",
+        "Level 1 (1–4)",
+    ):
+        assert text.count(band) == 3
+    items = _extract_items(
+        paper.model_dump(mode="json"), subject="business_aqa", paper_number="2"
+    )
+    evaluated = [item for item in items if item["marks"] == 16]
+    assert len(evaluated) == 3
+    assert all(
+        item["assessment_contract"]["level_policy_id"]
+        == "aqa-business-16-mark-evaluation"
+        for item in evaluated
     )

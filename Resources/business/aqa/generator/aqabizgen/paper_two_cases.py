@@ -129,6 +129,132 @@ CASE_ANALYSES = {
     ),
 }
 
+
+@dataclass(frozen=True)
+class CaseEvaluation:
+    extract: int
+    topic_id: str
+    decision: str
+    objective: str
+    facts: str
+    knowledge: str
+    benefit: str
+    drawback: str
+    judgement: str
+
+    def apply(self, question: GeneratedQuestion, business: str) -> GeneratedQuestion:
+        reference = f"Extract {self.extract}"
+        return question.model_copy(
+            update={
+                "topic_id": self.topic_id,
+                "source_references": [reference],
+                "prompt": (
+                    f"Using {reference}, evaluate whether the {self.decision} "
+                    f"would {self.objective} at {business}."
+                ),
+                "mark_scheme": [
+                    f"AO1: {self.knowledge}",
+                    f"AO2 ({reference}, {self.decision}): {self.facts}",
+                    f"AO3: {self.benefit}",
+                    f"AO4: {self.drawback}",
+                    f"AO4, judgement: {self.judgement}",
+                ],
+                "authoring_context": {
+                    **question.authoring_context,
+                    "item_specific_mark_scheme": True,
+                    "preserve_prompt": True,
+                    "required_prompt_terms": [reference, self.decision, self.objective],
+                },
+            }
+        )
+
+
+CASE_EVALUATIONS = {
+    "01.4": CaseEvaluation(
+        extract=2,
+        topic_id="business-5",
+        decision="30-day trade credit",
+        objective="improve financial performance",
+        facts=(
+            "The finance team proposes 30-day trade credit for approved business "
+            "customers. Its main suppliers expect payment within 14 days. The "
+            "team had to chase some invoices during a previous limited trial."
+        ),
+        knowledge="Trade credit delays cash receipt; it does not delay recognition of a sale.",
+        benefit=(
+            "Giving customers time to collect their own receipts may let them place "
+            "larger orders. Extra contribution can increase profit if those customers "
+            "pay and the business has capacity to fulfil their orders."
+        ),
+        drawback=(
+            "The 14-day supplier terms mean cash can go out before customers pay, "
+            "creating a cash shortfall even if recorded profit rises. Chasing "
+            "overdue invoices also costs time and bad debts can erase the profit."
+        ),
+        judgement=(
+            "Offer credit selectively if checks, limits and a cash buffer can cover "
+            "the gap. If customers already order the same amounts upfront or pay late, "
+            "requiring payment on confirmation is more likely to protect the business."
+        ),
+    ),
+    "02.4": CaseEvaluation(
+        extract=1,
+        topic_id="business-3",
+        decision="introductory discount",
+        objective="improve long-term performance",
+        facts=(
+            "Managers propose an introductory discount on first orders for six weeks. "
+            "Existing customers would continue to pay the standard price. "
+            "Managers do not yet know how many new buyers would return at that price."
+        ),
+        knowledge=(
+            "If variable costs per sale are unchanged, a discount can increase total "
+            "contribution only if additional sales outweigh the lower contribution per sale."
+        ),
+        benefit=(
+            "A discount could reduce the risk of a first purchase and attract buyers "
+            "who would otherwise choose the cheaper entrants. A good experience "
+            "could then persuade some of them to return at the standard price."
+        ),
+        drawback=(
+            "Existing customers may resent missing out, and first-time buyers who would "
+            "have paid full price now yield lower contribution. Sales during the trial "
+            "do not show that customers will keep buying at the ordinary price."
+        ),
+        judgement=(
+            "A limited trial is worth continuing if repeat purchases bring enough "
+            "additional contribution to cover the discount and protect existing "
+            "relationships. If purchases concentrate in the discount window, end it."
+        ),
+    ),
+    "03.3": CaseEvaluation(
+        extract=3,
+        topic_id="business-4",
+        decision="addition of a second supplier",
+        objective="improve operational resilience enough to justify the extra cost",
+        facts=(
+            "Managers are considering the addition of a second supplier for a critical "
+            "input. The current supplier gives a volume discount, but two recent interruptions "
+            "affected customers. The second supplier charges more and can cover only part of demand."
+        ),
+        knowledge="An alternative source can reduce exposure to interruption at one supplier.",
+        benefit=(
+            "The second supplier can keep orders or bookings running during an interruption. "
+            "Fulfilling some orders may avoid cancellations and preserve customer trust."
+        ),
+        drawback=(
+            "Splitting purchases could lose the volume discount as well as raising the "
+            "unit price. If both suppliers rely on the same transport or inputs, a shared "
+            "disruption can still stop supply, while the extra cost is paid throughout the year."
+        ),
+        judgement=(
+            "Use the second source if its spare capacity is reliable when needed and the "
+            "expected cost of disruptions exceeds the premium. Otherwise, a contingency "
+            "agreement with the existing supplier may protect continuity at a lower cost."
+        ),
+    ),
+}
+
 # Keep the seeded company and numerical draws; put each company in a market
 # compatible with its case rather than assigning a random sector to its name.
 CASE_MARKETS = {

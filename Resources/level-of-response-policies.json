@@ -83,6 +83,20 @@
       "misconception_cap_level": 1
     },
     {
+      "id": "aqa-business-16-mark-evaluation",
+      "board": "aqa",
+      "maximum_mark": 16,
+      "best_fit": true,
+      "levels": [
+        {"level": 0, "minimum_mark": 0, "maximum_mark": 0, "minimum_coverage": 0.0, "descriptor": "No creditworthy material."},
+        {"level": 1, "minimum_mark": 1, "maximum_mark": 4, "minimum_coverage": 0.01, "descriptor": "Some relevant knowledge, with mainly descriptive reasoning or an unsupported judgement."},
+        {"level": 2, "minimum_mark": 5, "maximum_mark": 8, "minimum_coverage": 0.25, "descriptor": "Uses some case evidence to link the decision to an outcome. The judgement addresses part of the task or gives little weight to competing factors."},
+        {"level": 3, "minimum_mark": 9, "maximum_mark": 12, "minimum_coverage": 0.55, "descriptor": "Develops relevant arguments using the case. Weighs a plausible counterargument and supports a judgement about the decision."},
+        {"level": 4, "minimum_mark": 13, "maximum_mark": 16, "minimum_coverage": 0.80, "descriptor": "Selects precise case evidence and develops competing lines of reasoning. Weighs which conditions matter most and reaches a judgement that follows from the analysis."}
+      ],
+      "misconception_cap_level": 1
+    },
+    {
       "id": "aqa-business-24-mark-evaluation",
       "board": "aqa",
       "maximum_mark": 24,

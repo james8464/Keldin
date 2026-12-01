@@ -22,6 +22,11 @@ from Backend.Core.preview_presentation import preview_presentation
 BUSINESS_SCHEME_PAGINATION = "generated-aqa-business-paper2-mark-scheme-content-v1"
 BUSINESS_CASE_SOURCE_REVISION = "business_case_source_revision"
 BUSINESS_PAPER_TWO_CASE_ANALYSIS = "business-paper2-case-analysis-v2"
+BUSINESS_PAPER_TWO_CASE_EVALUATION = "business-paper2-case-evaluation-v3"
+BUSINESS_PAPER_TWO_CASE_REVISIONS = (
+    BUSINESS_PAPER_TWO_CASE_ANALYSIS,
+    BUSINESS_PAPER_TWO_CASE_EVALUATION,
+)
 BUSINESS_PAPER_THREE_SCHEME_PAGINATION = (
     "generated-aqa-business-paper3-mark-scheme-content-v1"
 )
@@ -255,7 +260,7 @@ def _verify_business_scheme(
         raise LayoutConformanceError("Business scheme exceeds its input budget")
     from aqabizgen.configs import load_rule
     from aqabizgen.generator import build_paper, validate_paper
-    from aqabizgen.paper_two_cases import CASE_ANALYSES
+    from aqabizgen.paper_two_cases import CASE_ANALYSES, CASE_EVALUATIONS
     from aqabizgen.render_pdf import render_mark_scheme
     from aqabizgen.syllabus import load_syllabus
 
@@ -279,11 +284,11 @@ def _verify_business_scheme(
             for q in questions_raw
         ]
         legacy_case = all(revision is None for revision in revisions)
+        case_revision = None if legacy_case else revisions[0]
         if not legacy_case and (
             paper_number != "2"
-            or any(
-                revision != BUSINESS_PAPER_TWO_CASE_ANALYSIS for revision in revisions
-            )
+            or case_revision not in BUSINESS_PAPER_TWO_CASE_REVISIONS
+            or any(revision != case_revision for revision in revisions)
         ):
             raise ValueError("partial or unknown Business case source revision")
         if (
@@ -312,7 +317,16 @@ def _verify_business_scheme(
         )
         rule = load_rule(paper_number)
         validate_paper(paper, rule, syllabus)
-        owned = build_paper(rule, syllabus, paper.seed, legacy_paper_two=legacy_case)
+        owned = build_paper(
+            rule,
+            syllabus,
+            paper.seed,
+            legacy_paper_two=legacy_case,
+            case_revision=case_revision,
+        )
+        owned_slots = set() if legacy_case else set(CASE_ANALYSES)
+        if case_revision == BUSINESS_PAPER_TWO_CASE_EVALUATION:
+            owned_slots.update(CASE_EVALUATIONS)
         questions = []
         for section, baseline_section in zip(
             paper.sections, owned.sections, strict=True
@@ -336,14 +350,13 @@ def _verify_business_scheme(
                         raise ValueError(
                             "Business scheme has forged question identifiers or source owners"
                         )
-                    if (
-                        not legacy_case
-                        and original.number in CASE_ANALYSES
-                        and _owned_case_content(question)
-                        != _owned_case_content(original)
-                    ):
+                    if original.number in owned_slots and _owned_case_content(
+                        question
+                    ) != _owned_case_content(original):
                         raise ValueError(
                             "Business case analysis differs from the owned case"
+                            if original.number in CASE_ANALYSES
+                            else "Business case evaluation differs from the owned case"
                         )
                     if question.kind == "calculation":
                         keys = {

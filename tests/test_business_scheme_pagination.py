@@ -17,6 +17,7 @@ from Backend.Core.assessment_package import _extract_items
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
     BUSINESS_PAPER_THREE_SCHEME_PAGINATION,
+    BUSINESS_PAPER_TWO_CASE_ANALYSIS,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_PAGINATION,
@@ -376,6 +377,8 @@ def test_business_content_policy_preserves_mode_and_content_driven_size(
     from reportlab.lib.styles import ParagraphStyle
 
     package = _rewrite_package(paths, lambda package: package.update(preview=preview))
+    with fitz.open(paths["mark_scheme"]) as reference:
+        normal_page_count = len(reference)
     if enlarged_table:
         # A bounded renderer-layout fixture, not a new public large-print mode.
         style = ParagraphStyle(
@@ -394,7 +397,7 @@ def test_business_content_policy_preserves_mode_and_content_driven_size(
     )
     assert result["complete_printed_credit"]
     if enlarged_table:
-        assert result["actual_page_count"] > 19
+        assert result["actual_page_count"] > normal_page_count
 
 
 def test_business_policy_canonical_render_failure_propagates(paths, monkeypatch):
@@ -437,11 +440,14 @@ def test_business_policy_preserves_published_non_numeric_credit_not_seed_answers
     [
         ("partial", "partial or unknown Business case source revision"),
         ("unknown", "partial or unknown Business case source revision"),
+        ("mixed", "partial or unknown Business case source revision"),
         ("removed", "Business source/chart facts differ"),
+        ("downgraded", "Business source/chart facts differ"),
         ("missing-layout", "requires a scheme marker"),
         ("credit", "case analysis differs from the owned case"),
         ("structured-credit", "case analysis differs from the owned case"),
         ("observable-credit", "case analysis differs from the owned case"),
+        ("evaluation-credit", "case evaluation differs from the owned case"),
         ("prompt", "case analysis differs from the owned case"),
     ],
 )
@@ -458,6 +464,13 @@ def test_business_case_revision_rejects_resealed_drift(paths, mutation, message)
             del context[BUSINESS_CASE_SOURCE_REVISION]
         elif mutation == "unknown":
             context[BUSINESS_CASE_SOURCE_REVISION] = "unknown"
+        elif mutation == "mixed":
+            context[BUSINESS_CASE_SOURCE_REVISION] = BUSINESS_PAPER_TWO_CASE_ANALYSIS
+        elif mutation == "downgraded":
+            for question in questions:
+                question["authoring_context"][BUSINESS_CASE_SOURCE_REVISION] = (
+                    BUSINESS_PAPER_TWO_CASE_ANALYSIS
+                )
         elif mutation == "removed":
             for question in questions:
                 del question["authoring_context"][BUSINESS_CASE_SOURCE_REVISION]
@@ -472,6 +485,10 @@ def test_business_case_revision_rejects_resealed_drift(paths, mutation, message)
             )
         elif mutation == "observable-credit":
             questions[2]["authoring_context"]["observable_mark_points"][1] = (
+                "Credit an unrelated change to wages as the only applied fact."
+            )
+        elif mutation == "evaluation-credit":
+            questions[3]["structured_mark_scheme"][1]["text"] = (
                 "Credit an unrelated change to wages as the only applied fact."
             )
         else:
