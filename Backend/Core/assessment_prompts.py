@@ -493,6 +493,13 @@ def review_prompt(
         for task, candidate in zip(tasks, candidates, strict=True)
         for source, question in [_editorial_review_inputs(task, candidate)]
     ]
+    alias_guidance = (
+        " For `source.question_context_aliases`, resolve each named field from "
+        "the designated value in the same `source.question_context`. "
+        "The `[].text` path means each row's text in its existing order."
+        if any("question_context_aliases" in row["source"] for row in data)
+        else ""
+    )
     return (
         "Act as a second-pass UK A-level assessment editor. Do not rewrite the "
         f"{subject} items. Check each candidate for factual correctness, a unique "
@@ -529,7 +536,8 @@ def review_prompt(
         "issue exists. If question.authoring_context is absent, its identical data "
         "are in source.question_context. Where provided, source.stimulus_evidence_ids "
         "lists the printed extracts in order; read their full text from "
-        "source.evidence by ID.\nREVIEW_DATA=" + json.dumps(data, ensure_ascii=False)
+        f"source.evidence by ID.{alias_guidance}\nREVIEW_DATA="
+        + json.dumps(data, ensure_ascii=False)
     )
 
 
@@ -545,6 +553,8 @@ def _editorial_review_inputs(
     ) == json.dumps(question["authoring_context"]):
         question.pop("authoring_context")
 
+    _alias_accounting_review_evidence(source)
+
     stimulus, evidence = source.get("stimulus"), source.get("evidence")
     if isinstance(stimulus, list) and stimulus and isinstance(evidence, list):
         ids = [
@@ -558,6 +568,41 @@ def _editorial_review_inputs(
             source["stimulus_evidence_ids"] = ids
             source.pop("stimulus")
     return source, question
+
+
+def _alias_accounting_review_evidence(source: dict[str, Any]) -> None:
+    context = source.get("question_context")
+    if not isinstance(context, dict):
+        return
+    cards = context.get("accounting_source_content")
+    if (
+        not isinstance(cards, list)
+        or not cards
+        or not all(
+            isinstance(card, dict) and isinstance(card.get("text"), str)
+            for card in cards
+        )
+    ):
+        return
+    aliases: dict[str, str] = {}
+    candidate_source = context.get("candidate_source")
+    source_data = context.get("source_data")
+    # Compare JSON types too: Python considers True equal to 1.
+    if (
+        isinstance(candidate_source, dict)
+        and candidate_source
+        and isinstance(source_data, dict)
+        and json.dumps(source_data, sort_keys=True)
+        == json.dumps(candidate_source, sort_keys=True)
+    ):
+        aliases["source_data"] = "candidate_source"
+    if context.get("observable_mark_points") == [row["text"] for row in cards]:
+        aliases["observable_mark_points"] = "accounting_source_content[].text"
+    if aliases:
+        source["question_context"] = {
+            key: value for key, value in context.items() if key not in aliases
+        }
+        source["question_context_aliases"] = aliases
 
 
 # Project a single mark scheme and an unambiguous key for the editorial review.

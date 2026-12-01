@@ -20,8 +20,63 @@ from Backend.Core.ai_assessment import (
     _tasks,
 )
 from Backend.Core.assessment_contracts import AssessmentContract, EvidenceRecord
+from Backend.Core.assessment_prompts import task_source
 from Backend.Core.candidate_identity import candidate_review_content
 from Backend.Core.exam_blueprints import GeneratedOption, GeneratedQuestion
+
+
+@pytest.mark.parametrize("seed", [123, 270100, 270101])
+def test_accounting_essay_editorial_reuses_exact_evidence_without_losing_roles(seed):
+    syllabus = load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = build_paper(RULES["paper_2"], syllabus, seed, live_choice_credit=True)
+    tasks = _tasks(paper, {topic.id: topic for topic in syllabus.topics})
+    task = next(item for item in tasks if item.question.number == "16")
+    original = task_source(task, include_option_title_without_source=False)
+    prompt = _review_prompt([task], [task.question], subject="AQA A-level Accounting")
+    instructions, raw = prompt.split("REVIEW_DATA=", 1)
+    source = json.loads(raw)[0]["source"]
+    assert "question_context_aliases" in instructions
+    aliases = source.pop("question_context_aliases")
+    assert aliases == {
+        "source_data": "candidate_source",
+        "observable_mark_points": "accounting_source_content[].text",
+    }
+    context = source["question_context"]
+    assert "source_data" not in context and "observable_mark_points" not in context
+    wire_context = json.dumps(source, ensure_ascii=False).encode()
+    context["source_data"] = context["candidate_source"]
+    context["observable_mark_points"] = [
+        row["text"] for row in context["accounting_source_content"]
+    ]
+    assert source == original
+    assert (
+        len(json.dumps(source, ensure_ascii=False).encode()) - len(wire_context) > 3_000
+    )
+
+
+def test_accounting_editorial_preserves_type_differences_and_mark_point_order():
+    task = task_with_source(
+        context={
+            "candidate_source": {"units": 1},
+            "source_data": {"units": True},
+            "accounting_source_content": [
+                {"role": "first", "text": "first row"},
+                {"role": "second", "text": "second row"},
+            ],
+            "observable_mark_points": ["second row", "first row"],
+        }
+    )
+    prompt = _review_prompt([task], [task.question], subject="AQA A-level Accounting")
+    instructions, raw = prompt.split("REVIEW_DATA=", 1)
+    source = json.loads(raw)[0]["source"]
+    assert "question_context_aliases" not in source
+    assert "question_context_aliases" not in instructions
+    context = source["question_context"]
+    assert type(context["candidate_source"]["units"]) is int
+    assert context["source_data"]["units"] is True
+    assert context["observable_mark_points"] == ["second row", "first row"]
 
 
 class CapturedSolverPrompt(Exception):
