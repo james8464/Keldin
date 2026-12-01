@@ -20,6 +20,7 @@ AccountingOperation = Literal[
     "contribution_per_unit",
     "material_variance_classification",
     "standard_production_cost",
+    "planned_standard_production_cost",
     "prime_entry_book",
     "liquidity_ratio_definition",
 ]
@@ -462,6 +463,64 @@ def _standard_production_cost(
     )
 
 
+def planned_standard_production_cost_prompt(raw: dict[str, Any]) -> str:
+    _, text = _planned_standard_cost_case(
+        AccountingSelectedResponseContract.model_validate(raw)
+    )
+    return text
+
+
+def _planned_standard_cost_case(
+    contract: AccountingSelectedResponseContract,
+) -> tuple[dict[str, str], str]:
+    if (
+        contract.operation != "planned_standard_production_cost"
+        or contract.unit != "GBP"
+    ):
+        raise ValueError("Expected a planned standard production cost case")
+    values = _values(
+        contract,
+        {"previous_unit_cost", "planned_unit_cost", "planned_total_cost", "unit_price"},
+    )
+    labels = {key: pounds(value) for key, value in values.items()}
+    if any(value <= 0 for value in values.values()) or len(set(labels.values())) != 4:
+        raise ValueError("Standard cost case requires four distinct positive amounts")
+    if values["planned_total_cost"] <= values["planned_unit_cost"]:
+        raise ValueError("Planned total cost must exceed the cost of one unit")
+    return labels, (
+        "Meadow Works is preparing its production plan for next quarter. "
+        f"Last quarter it spent {labels['previous_unit_cost']} per unit. "
+        f"At normal output next quarter it expects to spend {labels['planned_unit_cost']} per unit "
+        f"and {labels['planned_total_cost']} in total. "
+        f"It plans to sell each unit for {labels['unit_price']}. "
+        "Which amount should the accountant use as the standard production cost per unit for next quarter?"
+    )
+
+
+def _planned_standard_production_cost(
+    contract: AccountingSelectedResponseContract,
+) -> AccountingChoiceWorking:
+    labels, _ = _planned_standard_cost_case(contract)
+    answer = labels["planned_unit_cost"]
+    return AccountingChoiceWorking(
+        answer,
+        (
+            f"{answer} is the planned production cost of one unit at normal output next quarter.",
+            "The other amounts describe a past actual cost, a total cost or a selling price.",
+        ),
+        {},
+        classification_choices=tuple(
+            labels[key]
+            for key in (
+                "previous_unit_cost",
+                "planned_unit_cost",
+                "planned_total_cost",
+                "unit_price",
+            )
+        ),
+    )
+
+
 _OPERATIONS: dict[
     str,
     tuple[
@@ -477,6 +536,7 @@ _OPERATIONS: dict[
     "contribution_per_unit": ("GBP", _unit_contribution),
     "material_variance_classification": ("classification", _material_variance),
     "standard_production_cost": ("classification", _standard_production_cost),
+    "planned_standard_production_cost": ("GBP", _planned_standard_production_cost),
     "prime_entry_book": ("classification", _prime_entry),
     "liquidity_ratio_definition": ("classification", _liquidity_ratio),
 }
@@ -548,6 +608,10 @@ def _checked_accounting_working(item: dict[str, Any]) -> AccountingChoiceWorking
         raw["operation"] == "standard_production_cost"
         and item.get("prompt") != STANDARD_PRODUCTION_COST_PROMPT
     ):
+        raise ValueError("Standard cost visible wording differs from its public facts")
+    if raw["operation"] == "planned_standard_production_cost" and item.get(
+        "prompt"
+    ) != planned_standard_production_cost_prompt(raw):
         raise ValueError("Standard cost visible wording differs from its public facts")
     choices = item.get("choices")
     if (

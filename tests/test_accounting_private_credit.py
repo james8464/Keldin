@@ -7,7 +7,15 @@ from aqaaccountgen.configs import RULES
 from aqaaccountgen.generator import build_paper
 from aqaaccountgen.syllabus import load_syllabus
 
-from Backend.Core.ai_assessment import _independently_validate_candidate, _tasks
+from Backend.Core.ai_assessment import (
+    _independently_validate_candidate,
+    _tasks,
+    _validate_checkpoint_item,
+)
+from Backend.Core.assessment_checkpoints import (
+    AssessmentCheckpointStore,
+    identity_for_blueprint,
+)
 from Backend.Core.exam_blueprints import app_owns_choice_credit
 from Backend.Core.independent_solver import IndependentSolver
 from tests.support.solver_responses import complete_solver_response
@@ -28,9 +36,8 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
     choice = questions["mcq_6"]
     assert (choice.number, choice.topic_id, choice.marks) == ("06", "accounting-11", 1)
     assert choice.assessment_objectives == {"AO1": 1}
-    assert choice.prompt == (
-        "Which description identifies a standard production cost per unit?"
-    )
+    assert "next quarter" in choice.prompt
+    assert all(fact in choice.prompt for fact in ("£18", "£21", "£63,000", "£34"))
     assert not any(
         term in " ".join(choice.choices).casefold()
         for term in ("variance", "favourable", "adverse")
@@ -39,12 +46,18 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
         mode="json", exclude={"correct_choice", "mark_scheme", "structured_mark_scheme"}
     )
     answer = IndependentSolver().solve(public, []).answer
-    assert answer == (
-        "The expected production cost of one unit under specified conditions"
-    )
+    assert answer == "£21"
     assert choice.choices[choice.correct_choice] == answer
+    public["prompt"] = choice.prompt.replace("£21", "£22")
+    with pytest.raises(ValueError, match="visible wording differs"):
+        IndependentSolver().solve(public, [])
+    public["prompt"] = choice.prompt
+    public["choices"] = ["£18", "£21", "£63,000", "£35"]
+    with pytest.raises(ValueError, match="public classification domain"):
+        IndependentSolver().solve(public, [])
+    public["choices"] = choice.choices
     public["prompt"] = (
-        "Which description identifies an actual production cost per unit?"
+        "Which description identifies a standard production cost per unit?"
     )
     with pytest.raises(ValueError, match="visible wording differs"):
         IndependentSolver().solve(public, [])
@@ -54,11 +67,51 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
                 assert questions[question.rule_id] == question
 
 
-def test_public_and_credit_contract_changes_have_a_new_accounting_identity():
+def test_preview_keeps_its_accounting_identity():
     assert ADAPTER.prompt_version == "ai-assessment-v17-accounting-prime-entry"
-    assert (
-        _LIVE_ADAPTER.prompt_version == "ai-assessment-v19-accounting-ratio-terminology"
+
+
+@pytest.mark.parametrize("paper", [1, 2])
+def test_contextual_standard_cost_preserves_compatible_checkpoints(tmp_path, paper):
+    syllabus = load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
     )
+    blueprint = _LIVE_ADAPTER.build(RULES[f"paper_{paper}"], syllabus, 123)
+    tasks = _tasks(blueprint, {topic.id: topic for topic in syllabus.topics})
+    unchanged, changed = tasks[3], tasks[5]
+    old_question = changed.question.model_copy(
+        update={
+            "prompt": "Which description identifies a standard production cost per unit?"
+        }
+    )
+    identity_fields = {"provider": "ollama", "model": "qwen3:4b"}
+    identity = identity_for_blueprint(
+        blueprint, **identity_fields, prompt_version=_LIVE_ADAPTER.prompt_version
+    )
+    previous_identity = identity_for_blueprint(
+        blueprint,
+        **identity_fields,
+        prompt_version="ai-assessment-v19-accounting-ratio-terminology",
+    )
+    if paper == 2:
+        # A previous Paper 2 blueprint has a different hash, but the same policy.
+        previous_identity = previous_identity.model_copy(
+            update={"blueprint_sha256": "a" * 64}
+        )
+    path = tmp_path / "checkpoint.json"
+    saved = AssessmentCheckpointStore(path, previous_identity)
+    saved.save_item(unchanged.id, unchanged.question)
+    if paper == 2:
+        saved.save_item(changed.id, old_question)
+    resumed = AssessmentCheckpointStore(path, identity)
+    retained = resumed.load_item(unchanged.id)
+    assert retained == unchanged.question
+    _validate_checkpoint_item(unchanged, retained)
+    if paper == 2:
+        stale = resumed.load_item(changed.id)
+        assert stale == old_question
+        with pytest.raises(ValueError, match="immutable preserved prompt"):
+            _validate_checkpoint_item(changed, stale)
 
 
 @pytest.mark.parametrize(
@@ -154,7 +207,7 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
             live_questions[5]["authoring_context"]["selected_response_contract"][
                 "operation"
             ]
-            == "standard_production_cost"
+            == "planned_standard_production_cost"
         )
         assert (
             preview_questions[5]["authoring_context"]["selected_response_contract"][
