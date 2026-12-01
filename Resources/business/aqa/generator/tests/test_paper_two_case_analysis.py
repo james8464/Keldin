@@ -88,6 +88,18 @@ def test_live_business_paper_three_prints_registered_bands(
     )
     with pytest.raises(ValueError, match="incorrect marking bands"):
         _validate_checkpoint_item(task, missing_band)
+    tampered_credit = candidate.model_copy(
+        update={
+            "structured_mark_scheme": [
+                row.model_copy(update={"text": "Level 0: Credit unrelated knowledge."})
+                if row.text == expected_bands[-1]
+                else row
+                for row in candidate.structured_mark_scheme
+            ]
+        }
+    )
+    with pytest.raises(ValueError, match="incorrect marking bands"):
+        _validate_checkpoint_item(task, tampered_credit)
     section, option, question = task.key
     paper.sections[section].options[option].questions[question] = candidate
     output = tmp_path / "paper-three-scheme.pdf"

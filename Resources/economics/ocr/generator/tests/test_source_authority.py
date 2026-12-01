@@ -16,6 +16,7 @@ from ocregen.themes_cases import FIGURE_READINGS_LAYOUT
 from reportlab.pdfbase import pdfmetrics
 
 from Backend.Core.ai_assessment import _tasks
+from Backend.Core.assessment_package import whole_paper_review_items
 from Backend.Core.assessment_prompts import demand_item, task_source
 from Backend.Core.exam_blueprints import is_level_budget, validate_rule
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
@@ -36,6 +37,32 @@ BASELINE = {
 
 def _questions(paper):
     return [q for s in paper.sections for o in s.options for q in o.questions]
+
+
+def test_macro_whole_paper_review_uses_the_named_public_data():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 139)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    review = whole_paper_review_items(paper, subject="economics_ocr", paper_number="2")
+    historical = whole_paper_review_items(
+        paper, subject="economics_ocr", paper_number="2", policy="whole-paper-review-v2"
+    )
+    for task, item, old_item in zip(
+        tasks[1:4], review[1:4], historical[1:4], strict=True
+    ):
+        (identifier,) = task.question.source_references
+        # The percentage-change item shares the chart owned by part (c),
+        # while its item-level numerical contract supplies the two operands.
+        evidence_task = tasks[2] if identifier == "Figure 1" else task
+        evidence = {
+            entry["id"]: entry["text"]
+            for entry in task_source(evidence_task)["evidence"]
+        }
+        source = f"{identifier}: {evidence[identifier]}"
+        assert item.context == (source,)
+        assert source not in old_item.context
+        assert item.mark_scheme == old_item.mark_scheme
+    assert review[0] == historical[0]
+    assert review[4:] == historical[4:]
 
 
 @pytest.mark.parametrize("seed", [0, 3, 123, 139, 26080120])

@@ -62,6 +62,14 @@ def validate_business_level_projection(
         candidate.mark_scheme.count("Levels-based marking") != 1
         or [row for row in candidate.mark_scheme if row.casefold().startswith("level ")]
         != rows
+        or [
+            row.text
+            for row in candidate.structured_mark_scheme
+            if row.credit_type == "level"
+            and row.marks == 0
+            and row.text != "Levels-based marking"
+        ]
+        != rows
     ):
         raise ValueError(
             f"Business question {original.number} has incorrect marking bands"

@@ -81,6 +81,7 @@ _EDEXCEL_PAPER_THREE_REVIEW = "edexcel-economics-paper-three-printed-source-revi
 _BUSINESS_PAPER_ONE_REVIEW = "business-paper-one-printed-source-review-v1"
 _BUSINESS_CASE_REVIEW = "business-papers-two-three-printed-source-review-v1"
 _OCR_THEMES_REVIEW = "ocr-economics-themes-evidence-role-review-v1"
+_OCR_MACRO_REVIEW = "ocr-economics-macro-printed-data-review-v1"
 
 
 # The package cannot be upgraded safely by this application version.
@@ -564,6 +565,8 @@ def _whole_paper_review_policy(subject: str, paper_number: str) -> str:
         return _BUSINESS_PAPER_ONE_REVIEW
     if subject == "business_aqa" and paper_number in ("2", "3"):
         return _BUSINESS_CASE_REVIEW
+    if (subject, paper_number) == ("economics_ocr", "2"):
+        return _OCR_MACRO_REVIEW
     if (subject, paper_number) == ("economics_ocr", "3"):
         return _OCR_THEMES_REVIEW
     return _CANONICAL_WHOLE_PAPER_REVIEW
@@ -865,6 +868,50 @@ def _accounting_paper_two_review_context(
     return context
 
 
+def _ocr_macro_review_context(
+    blueprint: dict[str, Any], item_path: str, raw: dict[str, Any]
+) -> tuple[str, ...] | None:
+    match item_path, raw.get("rule_id"):
+        case "sections.0.options.0.questions.1", "calculation":
+            reference = "Figure 1"
+            source_index = 2
+        case "sections.0.options.0.questions.2", "relationship_3":
+            reference = "Figure 1"
+            source_index = 2
+        case "sections.0.options.0.questions.3", "relationship_4":
+            reference = "Table 1"
+            source_index = 3
+        case _:
+            return None
+    option = blueprint["sections"][0]["options"][0]
+    source = option["questions"][source_index]
+    context = source.get("authoring_context") or {}
+    figure = context.get("figure") or {}
+    current_source = (
+        len(figure.get("series", [])) == 2
+        if reference == "Figure 1"
+        else isinstance(context.get("table"), dict)
+    )
+    if not current_source:
+        # Older blueprints predate the two-series figure and productivity table.
+        return None
+    if source.get("source_references") != [reference]:
+        raise ValueError(f"OCR Macroeconomics is missing source reference {reference}")
+    if (
+        reference == "Figure 1"
+        and (raw.get("authoring_context") or {}).get("figure") != figure
+    ):
+        raise ValueError("OCR Macroeconomics questions disagree on Figure 1")
+    task = _shared_review_task(
+        f"sections.0.options.0.questions.{source_index}", source, option, "H460/02"
+    )
+    evidence = task_source(task).get("evidence", [])
+    for record in evidence:
+        if record["id"] == reference:
+            return (f"{reference}: {record['text']}",)
+    raise ValueError(f"OCR Macroeconomics is missing printed evidence for {reference}")
+
+
 def whole_paper_review_items(
     paper: Any, *, subject: str, paper_number: str, policy: str | None = None
 ) -> tuple[ReviewItem, ...]:
@@ -939,6 +986,10 @@ def whole_paper_review_items(
             )
         elif policy == _BUSINESS_CASE_REVIEW:
             context += _business_case_figure_context(blueprint, item_path, paper_number)
+        elif policy == _OCR_MACRO_REVIEW:
+            printed = _ocr_macro_review_context(blueprint, item_path, raw)
+            if printed is not None:
+                context = printed
         result.append(
             ReviewItem(
                 id=item["id"],
