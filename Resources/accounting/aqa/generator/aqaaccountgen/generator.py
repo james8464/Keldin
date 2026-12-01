@@ -1310,8 +1310,8 @@ def _management_calculation(
         }
         prompt = (
             f"Calculate the direct-labour rate and efficiency variances and the fixed-overhead "
-            f"expenditure variance for {business}. Standard labour is {standard_hours:,} "
-            f"hours at {_gbp(standard_rate)} per hour; actual labour is "
+            f"expenditure variance for {business}. The standard labour allowance for the actual "
+            f"output was {standard_hours:,} hours at {_gbp(standard_rate)} per hour; actual labour was "
             f"{actual_hours:,} hours at {_gbp(actual_rate)} per hour. Budgeted fixed "
             f"overhead is {_gbp(budgeted_overhead)} and actual fixed overhead is "
             f"{_gbp(actual_overhead)}. Show all workings and state whether each "
@@ -1420,9 +1420,10 @@ def _management_calculation(
         }
         prompt = (
             f"Calculate the contribution per scarce labour hour for both products made by "
-            f"{business}. Product A earns {_gbp(contribution_a)} contribution and uses {hours_a} "
-            f"scarce hours per unit; Product B earns {_gbp(contribution_b)} contribution and uses "
-            f"{hours_b} scarce hours per unit. Show all workings and rank the products. "
+            f"{business}. Product A earns {_gbp(contribution_a)} contribution per unit and uses "
+            f"{hours_a} scarce labour hours per unit. Product B earns {_gbp(contribution_b)} "
+            f"contribution per unit and uses {hours_b} scarce labour hours per unit. "
+            "Show all workings and rank the products. "
             "Give the monetary answers to two decimal places; use unrounded values to rank the products."
         )
         scheme = [

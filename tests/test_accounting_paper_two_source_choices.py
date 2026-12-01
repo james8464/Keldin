@@ -185,6 +185,39 @@ def restore_prior_shareholder_marking(question, source):
             context[field] = restore_lines(context[field])
 
 
+def restore_prior_calculation_units(question):
+    """Keep historical digests sensitive to everything except the two wording fixes."""
+    prompt = question["prompt"]
+    if question["rule_id"] == "variance_2":
+        prior = prompt.replace(
+            "The standard labour allowance for the actual output was ",
+            "Standard labour is ",
+            1,
+        ).replace("per hour; actual labour was ", "per hour; actual labour is ", 1)
+    elif question["rule_id"] == "costing_3":
+        prior = (
+            prompt.replace(
+                " contribution per unit and uses ", " contribution and uses ", 2
+            )
+            .replace(
+                " scarce labour hours per unit. Product B ",
+                " scarce hours per unit; Product B ",
+                1,
+            )
+            .replace(
+                " scarce labour hours per unit. Show ",
+                " scarce hours per unit. Show ",
+                1,
+            )
+        )
+    else:
+        return
+    assert len(prompt.split()) - len(prior.split()) == 6
+    question["prompt"] = prior
+    if "authoring_context" in question:
+        question["authoring_context"]["max_prompt_words"] -= 6
+
+
 def _pre_binding_content_digest():
     def original_projection(question, business, trader_name):
         projection = {
@@ -197,6 +230,7 @@ def _pre_binding_content_digest():
         elif question.rule_id == "costing_3":
             restore_prior_scarce_hour_working(projection, question.authoring_context)
         restore_prior_costing_demands(projection, business)
+        restore_prior_calculation_units(projection)
         # The later equal-priority fix intentionally changes one scheme sentence.
         # Reverse only that exact delta when checking the earlier binding's RNG
         # and content baseline; dedicated tie tests require the corrected text.
