@@ -6,6 +6,7 @@ import random
 import secrets
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import groupby
 
 from Backend.Core.exam_blueprints import (
     GeneratedOption,
@@ -328,6 +329,22 @@ _OCR_ANALYTICAL_TOPICS = {
 }
 
 
+def _section_answer_positions(count: int, seed: int) -> list[int]:
+    # Separate from the content RNG so placement cannot change the extracts.
+    rng = random.Random(f"ocr-economics-answer-positions-v1:{seed}")
+    each, remainder = divmod(count, 4)
+    labels = rng.sample(range(4), 4)
+    positions = [*range(4)] * each + labels[:remainder]
+    for _ in range(64):
+        rng.shuffle(positions)
+        if all(sum(1 for _ in run) <= 3 for _, run in groupby(positions)):
+            return positions
+    # A bounded fallback keeps counts without requiring another lucky shuffle.
+    return [
+        position for _ in range(each) for position in rng.sample(range(4), 4)
+    ] + labels[:remainder]
+
+
 def build_paper(
     rule: PaperRule, syllabus: Syllabus, seed: int | None = None
 ) -> GeneratedPaper:
@@ -343,18 +360,26 @@ def build_paper(
     topic_cursor = 0
     for section_rule in rule.sections:
         options: list[GeneratedOption] = []
+        is_choice_section = rule.id == "paper_3" and section_rule.id == "A"
+        positions = (
+            _section_answer_positions(section_rule.option_count, run_seed)
+            if is_choice_section
+            else []
+        )
         for option_index in range(section_rule.option_count):
             question_rules = resolve_question_rules(section_rule, option_index + 1)
             topic = topics[topic_cursor % len(topics)]
             topic_cursor += 1
-            if rule.id == "paper_3" and section_rule.id == "A":
+            if is_choice_section:
                 number = option_index + 1
                 topic_id = _OCR_RETRIEVAL_TOPICS.get(
                     number
                 ) or _OCR_ANALYTICAL_TOPICS.get(number)
                 if topic_id:
                     topic = next(item for item in topics if item.id == topic_id)
-                option = _mcq(option_index + 1, topic, rng, question_rules[0])
+                option = _mcq(
+                    number, topic, rng, question_rules[0], positions[option_index]
+                )
             else:
                 option = _written_option(
                     rule, section_rule.id, option_index, topic, question_rules, rng
@@ -1160,6 +1185,7 @@ def _mcq(
     topic: Topic,
     rng: random.Random,
     rule: QuestionRule,
+    answer_position: int,
 ) -> GeneratedOption:
     authoring_context: dict[str, object] = {}
     if number % 5 == 0:
@@ -1206,6 +1232,7 @@ def _mcq(
             },
         }
     else:
+        authoring_context = {"app_owned_choice_position": True}
         if rule.task_operation == "analyse":
             stem, correct, distractors = ANALYTICAL_FACTS[topic.id]
         else:
@@ -1214,7 +1241,7 @@ def _mcq(
         choices = [correct, *distractors]
         prompt = stem
     rng.shuffle(choices)
-    answer = choices.index(correct)
+    choices.insert(answer_position, choices.pop(choices.index(correct)))
     question = GeneratedQuestion(
         rule_id="mcq",
         number=str(number),
@@ -1224,8 +1251,12 @@ def _mcq(
         topic_id=topic.id,
         prompt=prompt,
         choices=choices,
-        correct_choice=answer,
-        mark_scheme=[f"Option {'ABCD'[answer]}: {correct}."],
+        correct_choice=answer_position,
+        mark_scheme=[
+            correct
+            if authoring_context.get("app_owned_choice_position") is True
+            else f"Option {'ABCD'[answer_position]}: {correct}."
+        ],
         authoring_context=authoring_context,
         assessment_objectives=dict(rule.assessment_objectives),
         intended_demand=rule.intended_demand or "low",

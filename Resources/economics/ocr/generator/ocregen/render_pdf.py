@@ -42,6 +42,7 @@ from Backend.Core.exam_blueprints import (
     GeneratedQuestion,
     is_level_budget,
     level_budget_summary,
+    validate_choice_credit_projection,
 )
 from Backend.Core.exam_cover import (
     CoverProfile,
@@ -1823,6 +1824,18 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
     seen_labelled_guidance: set[tuple[str, str]] = set()
     answers: list[str] = []
     guidance: list[str] = []
+    if question.authoring_context.get("app_owned_choice_position") is True:
+        validate_choice_credit_projection(question)
+        position = question.correct_choice
+        if (
+            type(position) is not int
+            or len(question.choices) != 4
+            or position not in range(4)
+        ):
+            raise ValueError(f"OCR question {question.number} has no verified key")
+        answer = question.choices[position]
+        answers.append(f"Option {'ABCD'[position]}: {answer}")
+        seen.add(answer)
     allocation = level_budget_summary(question.structured_mark_scheme)
     if allocation:
         guidance.append(allocation)

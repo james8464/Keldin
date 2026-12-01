@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
+from itertools import groupby
 from pathlib import Path
 
 import pymupdf as fitz
@@ -18,6 +20,7 @@ from ocregen.render_pdf import (
 from ocregen.syllabus import load_syllabus
 from pypdf import PdfReader
 
+from Backend.Core.ai_assessment import _validate_checkpoint_item
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import (
     AssessmentPromptTask,
@@ -25,6 +28,7 @@ from Backend.Core.assessment_prompts import (
     task_source,
 )
 from Backend.Core.exam_blueprints import (
+    MarkSchemePoint,
     resolve_question_rules,
     validate_generated_paper,
     validate_rule,
@@ -176,6 +180,60 @@ def test_mcq_choices_are_distinct_and_contextual() -> None:
             == "index_percentage_increase"
             for question in numeric
         )
+
+
+def test_paper_three_assigns_varied_answer_positions_without_long_runs() -> None:
+    sequences = set()
+    for seed in (*range(128), 123456):
+        paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+        choices = [
+            option.questions[0].correct_choice for option in paper.sections[0].options
+        ]
+        assert sorted(Counter(choices).values()) == [7, 7, 8, 8]
+        assert all(sum(1 for _ in run) <= 3 for _, run in groupby(choices))
+        sequences.add(tuple(choices))
+    assert len(sequences) == 129
+
+
+def test_paper_three_prints_the_verified_letter_for_semantic_choice_credit(
+    tmp_path: Path,
+) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    question = paper.sections[0].options[0].questions[0]
+    position = question.correct_choice
+    assert position is not None
+    answer = question.choices[position]
+    # Live marking points use answer text instead of hard-coding a letter.
+    question.mark_scheme = [answer]
+    question.structured_mark_scheme = [MarkSchemePoint(text=answer, marks=1)]
+    destination = tmp_path / "scheme.pdf"
+
+    render_mark_scheme(paper, destination)
+
+    with fitz.open(destination) as document:
+        rendered = " ".join(
+            word for page in document for word in page.get_text().split()
+        )
+    assert f"Option {'ABCD'[position]}: {answer}" in rendered
+
+
+def test_paper_three_can_resume_a_verified_seeded_semantic_choice() -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    option = paper.sections[0].options[0]
+    question = option.questions[0]
+    resumed = question.model_copy(update={"provenance": "verified-seeded-fallback"})
+    task = AssessmentPromptTask((0, 0, 0), question, option, None, paper.paper_code)
+
+    _validate_checkpoint_item(task, resumed)
+
+
+def test_paper_three_declines_to_print_contradictory_choice_credit() -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    question = paper.sections[0].options[0].questions[0]
+    question.mark_scheme.append("Option A: This has not been verified.")
+
+    with pytest.raises(ValueError, match="does not match structured choice credit"):
+        _scheme_block(question)
 
 
 def _candidate_objectives(paper_id: str) -> dict[str, int]:

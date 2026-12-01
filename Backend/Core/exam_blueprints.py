@@ -145,6 +145,15 @@ def app_owns_choice_credit(question: GeneratedQuestion) -> bool:
     )
 
 
+def validate_choice_credit_projection(question: GeneratedQuestion) -> None:
+    if question.mark_scheme != [
+        point.text for point in question.structured_mark_scheme
+    ]:
+        raise ValueError(
+            f"Question {question.number} does not match structured choice credit"
+        )
+
+
 def authoring_mark_scheme_locked(question: GeneratedQuestion) -> bool:
     return question.authoring_context.get(
         "preserve_mark_scheme"
