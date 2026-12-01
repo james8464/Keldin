@@ -24,7 +24,7 @@ class CaseAnalysis:
                 "source_references": [reference],
                 "prompt": (
                     f"Using {reference}, analyse how the {self.decision} could affect "
-                    f"{business}’s {self.outcome}."
+                    f"{self.outcome} at {business}."
                 ),
                 "mark_scheme": [
                     f"AO1: {self.knowledge}",
@@ -71,14 +71,13 @@ CASE_ANALYSES = {
         outcome="operating costs",
         facts=(
             "The proposed automatic quality checks would compare each order "
-            "with the customer's specification before release. Correcting a "
-            "released order currently requires extra staff time and sometimes "
-            "a second delivery."
+            "with the customer's specification before confirmation. If staff find "
+            "an error in a confirmed order, they must correct the record and contact the customer again."
         ),
         knowledge="Quality control detects errors before they create additional costs.",
         analysis=(
-            "Catching mismatches before release reduces rework and repeat deliveries. "
-            "That can reduce operating costs by cutting overtime and transport spending."
+            "Catching mismatches before confirmation reduces rework and repeat calls. "
+            "That can reduce operating costs by cutting overtime and administration."
         ),
         limitation=(
             "Software subscriptions and staff time investigating false alerts add "
@@ -89,7 +88,7 @@ CASE_ANALYSES = {
         extract=3,
         topic_id="business-9",
         decision="distribution partnership",
-        outcome="rate of growth",
+        outcome="rate of revenue growth",
         facts=(
             "Under the proposed distribution partnership, the larger rival would "
             "make room for the company's products in established sales channels. "
@@ -99,7 +98,7 @@ CASE_ANALYSES = {
         analysis=(
             "Access to existing channels can reach new customers before an organic "
             "expansion could build its own network. If those channels generate "
-            "additional sales, revenue could rise sooner, increasing the rate of growth."
+            "additional sales, revenue could rise sooner, increasing the rate of revenue growth."
         ),
         limitation=(
             "If the partner promotes its own products first, access may yield few "
@@ -113,18 +112,19 @@ CASE_ANALYSES = {
         outcome="ability to meet delivery deadlines",
         facts=(
             "The training programme would qualify more staff to carry out the final "
-            "order checks. At the busiest site, only a small group is qualified, "
-            "and unchecked orders sometimes wait until the next shift."
+            "order checks. Completed orders or bookings must be approved before "
+            "staff can confirm them. At the busiest site, only a small group can "
+            "approve them, so some wait until the next shift."
         ),
         knowledge="Training can improve workforce flexibility by increasing the tasks staff can perform.",
         analysis=(
             "More qualified staff can clear the queue for final checks when shifts "
-            "are busy. Orders then wait less before dispatch, improving the business’s "
+            "are busy. Earlier confirmation gives staff more time to fulfil orders, improving the "
             "ability to meet delivery deadlines."
         ),
         limitation=(
             "Training takes staff away from their regular work at first. Even with "
-            "more qualified staff, deadlines will not improve if transport is the bottleneck."
+            "more qualified staff, deadlines will not improve if suppliers cannot provide what was promised."
         ),
     ),
 }

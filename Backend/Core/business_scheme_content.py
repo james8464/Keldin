@@ -20,6 +20,8 @@ from Backend.Core.paths import REPO_ROOT
 from Backend.Core.preview_presentation import preview_presentation
 
 BUSINESS_SCHEME_PAGINATION = "generated-aqa-business-paper2-mark-scheme-content-v1"
+BUSINESS_CASE_SOURCE_REVISION = "business_case_source_revision"
+BUSINESS_PAPER_TWO_CASE_ANALYSIS = "business-paper2-case-analysis-v2"
 BUSINESS_PAPER_THREE_SCHEME_PAGINATION = (
     "generated-aqa-business-paper3-mark-scheme-content-v1"
 )
@@ -243,6 +245,7 @@ def _verify_business_scheme(
         raise LayoutConformanceError("Business scheme exceeds its input budget")
     from aqabizgen.configs import load_rule
     from aqabizgen.generator import build_paper, validate_paper
+    from aqabizgen.paper_two_cases import CASE_ANALYSES
     from aqabizgen.render_pdf import render_mark_scheme
     from aqabizgen.syllabus import load_syllabus
 
@@ -261,6 +264,18 @@ def _verify_business_scheme(
             q.get("authoring_context", {}).get(BUSINESS_SCHEME_MARKER)
             for q in questions_raw
         ]
+        revisions = [
+            q.get("authoring_context", {}).get(BUSINESS_CASE_SOURCE_REVISION)
+            for q in questions_raw
+        ]
+        legacy_case = all(revision is None for revision in revisions)
+        if not legacy_case and (
+            paper_number != "2"
+            or any(
+                revision != BUSINESS_PAPER_TWO_CASE_ANALYSIS for revision in revisions
+            )
+        ):
+            raise ValueError("partial or unknown Business case source revision")
         if (
             package.get("subject") != "business_aqa"
             or str(package.get("paper")) != paper_number
@@ -268,6 +283,10 @@ def _verify_business_scheme(
         ):
             raise ValueError("Business scheme package identity or mode differs")
         if markers and all(marker is None for marker in markers):
+            if not legacy_case:
+                raise ValueError(
+                    "Business case source revision requires a scheme marker"
+                )
             return None
         if not markers or any(marker != policy for marker in markers):
             raise ValueError("missing, partial or unknown Business scheme marker")
@@ -283,7 +302,7 @@ def _verify_business_scheme(
         )
         rule = load_rule(paper_number)
         validate_paper(paper, rule, syllabus)
-        owned = build_paper(rule, syllabus, paper.seed)
+        owned = build_paper(rule, syllabus, paper.seed, legacy_paper_two=legacy_case)
         questions = []
         for section, baseline_section in zip(
             paper.sections, owned.sections, strict=True
@@ -306,6 +325,20 @@ def _verify_business_scheme(
                     ):
                         raise ValueError(
                             "Business scheme has forged question identifiers or source owners"
+                        )
+                    if (
+                        not legacy_case
+                        and original.number in CASE_ANALYSES
+                        and (
+                            question.prompt != original.prompt
+                            or question.source_references != original.source_references
+                            or question.mark_scheme != original.mark_scheme
+                            or question.authoring_context.get("level_policy_id")
+                            != original.authoring_context.get("level_policy_id")
+                        )
+                    ):
+                        raise ValueError(
+                            "Business case analysis differs from the owned case"
                         )
                     if question.kind == "calculation":
                         keys = {

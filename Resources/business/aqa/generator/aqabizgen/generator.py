@@ -10,6 +10,8 @@ from aqabizgen.financials import FinancialPosition, format_number
 from aqabizgen.paper_two_cases import CASE_ANALYSES, CASE_MARKETS
 from aqabizgen.syllabus import Syllabus, Topic
 from Backend.Core.business_scheme_content import (
+    BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_TWO_CASE_ANALYSIS,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_POLICIES,
@@ -143,9 +145,14 @@ ALTERNATE_FACTS = {
 
 
 def build_paper(
-    rule: PaperRule, syllabus: Syllabus, seed: int | None = None
+    rule: PaperRule,
+    syllabus: Syllabus,
+    seed: int | None = None,
+    *,
+    legacy_paper_two: bool = False,
 ) -> GeneratedPaper:
     run_seed = seed if seed is not None else secrets.randbits(64)
+    with_case_analysis = rule.id == "paper_2" and not legacy_paper_two
     scheme_policy = BUSINESS_SCHEME_POLICIES.get(rule.id)
     scheme_date = generation_date().isoformat() if scheme_policy else None
     rng = random.Random(run_seed)
@@ -176,7 +183,7 @@ def build_paper(
                     business = replacement
                 case_names.add(business)
             market = rng.choice(MARKETS)
-            if rule.id == "paper_2":
+            if with_case_analysis:
                 market = CASE_MARKETS[business]
             case_id = rng.randint(1000, 9999)
             values = _values(rng)
@@ -204,7 +211,7 @@ def build_paper(
                     )
                     decision = (
                         CASE_ANALYSES.get(question.number)
-                        if rule.id == "paper_2"
+                        if with_case_analysis
                         else None
                     )
                     if decision is not None:
@@ -215,6 +222,10 @@ def build_paper(
                 if scheme_policy:
                     question.authoring_context[BUSINESS_SCHEME_MARKER] = scheme_policy
                     question.authoring_context[BUSINESS_SCHEME_DATE] = scheme_date
+                if with_case_analysis:
+                    question.authoring_context[BUSINESS_CASE_SOURCE_REVISION] = (
+                        BUSINESS_PAPER_TWO_CASE_ANALYSIS
+                    )
                 questions.append(question)
             stimulus_count = _stimulus_count(rule.id, section_rule.id)
             has_shared_chart = not (rule.id == "paper_1" and section_rule.id == "A")
@@ -238,7 +249,7 @@ def build_paper(
                     case_id,
                     rng,
                     index + 1,
-                    paper_two=rule.id == "paper_2",
+                    paper_two=with_case_analysis,
                 )
                 for index in range(stimulus_count)
             ]
@@ -282,7 +293,11 @@ def build_paper(
         paper,
         syllabus.topics,
         subject="business",
-        printed_level_policies=_PRINTED_LEVEL_POLICIES.get(rule.id),
+        printed_level_policies=(
+            None
+            if rule.id == "paper_2" and legacy_paper_two
+            else _PRINTED_LEVEL_POLICIES.get(rule.id)
+        ),
     )
     validate_paper(paper, rule, syllabus)
     return paper
@@ -1004,12 +1019,17 @@ def _extract(
         )
     if role == 2:
         review = "" if paper_two else f"{point}, "
+        expansion = (
+            "Organic expansion would be funded from retained profit."
+            if paper_two
+            else "Organic growth would be slower and funded from retained profit."
+        )
         return (
             f"Extract {index}. The board of {business} must choose between organic expansion "
             f"and a partnership with a larger rival. The partnership could provide access to "
             f"{rng.randint(4, 14)} new regional markets within {time_horizon} years, but it "
-            "would reduce management control and require shared investment decisions. Organic "
-            "growth would be slower and funded from retained profit. Directors are assessing "
+            "would reduce management control and require shared investment decisions. "
+            f"{expansion} Directors are assessing "
             f"{review}the effect on the brand and whether expected economies of scale would "
             "actually be achieved. Forecast cash flows are sensitive to demand growth and the "
             "partner's future pricing policy."
