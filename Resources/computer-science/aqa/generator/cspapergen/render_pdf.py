@@ -76,6 +76,7 @@ AQA_CS_FOOTER_BARCODE = CanvasBarcodeStyle(
 )
 AQA_A4 = (595.32, 841.92)
 EXTRA_ANSWER_PAGES = 3
+PAPER2_ASSEMBLY_QUESTION = 14
 PAPER2_QUESTION_PAGE_ALLOCATION = (3, 2, 2, 1, 2, 5, 3, 2, 4, 2, 2, 3, 1, 3)
 PAPER2_PART_PAGE_OFFSETS = {
     1: (0, 1, 2),
@@ -177,11 +178,13 @@ def _render_paper2_question_pages(
             raise ValueError(
                 f"Question {question.number} overflowed its {allocation}-page fixed slot"
             )
+        if question.number == PAPER2_ASSEMBLY_QUESTION and state.page == last_page:
+            raise ValueError("No space left for the assembly instruction reference")
         while state.page < last_page:
             state = _new_question_page(pdf, state)
             if question.number == 5:
                 _draw_intentionally_blank_page(pdf, state)
-            elif question.number == 14:
+            elif question.number == PAPER2_ASSEMBLY_QUESTION:
                 _draw_assembly_support_page(
                     pdf,
                     state,
@@ -222,6 +225,9 @@ def _render_paper2_question(
     pdf.setFont(FONT, 11)
     for line in _wrap(question.stem, 78):
         pdf.drawString(118, state.y, line)
+        state.y -= 14
+    if question.number == PAPER2_ASSEMBLY_QUESTION:
+        pdf.drawString(118, state.y, f"Instruction reference: see page {last_page}.")
         state.y -= 14
     state.y -= 8
     if question.stimulus:
@@ -298,7 +304,8 @@ def _draw_assembly_support_page(
     pdf.drawString(
         92,
         state.y - 10,
-        "Use this independently written instruction summary when answering Question 14.",
+        "Use this independently written instruction summary when answering "
+        f"Question {PAPER2_ASSEMBLY_QUESTION}.",
     )
 
 
