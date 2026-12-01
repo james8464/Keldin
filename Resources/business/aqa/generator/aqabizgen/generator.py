@@ -7,11 +7,18 @@ import secrets
 from decimal import Decimal
 
 from aqabizgen.financials import FinancialPosition, format_number
-from aqabizgen.paper_two_cases import CASE_ANALYSES, CASE_MARKETS
+from aqabizgen.paper_two_cases import (
+    CASE_ANALYSES,
+    CASE_EVALUATIONS,
+    CASE_MARKETS,
+    CaseAnalysis,
+    CaseEvaluation,
+)
 from aqabizgen.syllabus import Syllabus, Topic
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
-    BUSINESS_PAPER_TWO_CASE_ANALYSIS,
+    BUSINESS_PAPER_TWO_CASE_EVALUATION,
+    BUSINESS_PAPER_TWO_CASE_REVISIONS,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_POLICIES,
@@ -151,6 +158,7 @@ def build_paper(
     seed: int | None = None,
     *,
     legacy_paper_two: bool = False,
+    case_revision: str | None = None,
 ) -> GeneratedPaper:
     run_seed = seed if seed is not None else secrets.randbits(64)
     with_case_analysis = rule.id == "paper_2" and not legacy_paper_two
@@ -158,6 +166,14 @@ def build_paper(
         # Materialise timing before enrichment so fresh builds and replay agree.
         rule = rule.model_copy(deep=True)
         validate_rule(rule, syllabus.topic_ids)
+        if case_revision is None:
+            case_revision = BUSINESS_PAPER_TWO_CASE_EVALUATION
+        if case_revision not in BUSINESS_PAPER_TWO_CASE_REVISIONS:
+            raise ValueError("Unsupported Business Paper 2 case source revision.")
+    elif case_revision is not None:
+        raise ValueError(
+            "A case source revision requires a versioned Business Paper 2."
+        )
     scheme_policy = BUSINESS_SCHEME_POLICIES.get(rule.id)
     scheme_date = generation_date().isoformat() if scheme_policy else None
     rng = random.Random(run_seed)
@@ -214,11 +230,13 @@ def build_paper(
                         values,
                         rng,
                     )
-                    decision = (
+                    decision: CaseAnalysis | CaseEvaluation | None = (
                         CASE_ANALYSES.get(question.number)
                         if with_case_analysis
                         else None
                     )
+                    if case_revision == BUSINESS_PAPER_TWO_CASE_EVALUATION:
+                        decision = decision or CASE_EVALUATIONS.get(question.number)
                     if decision is not None:
                         question = decision.apply(question, business)
                         case_details.setdefault(decision.extract, []).append(
@@ -229,7 +247,7 @@ def build_paper(
                     question.authoring_context[BUSINESS_SCHEME_DATE] = scheme_date
                 if with_case_analysis:
                     question.authoring_context[BUSINESS_CASE_SOURCE_REVISION] = (
-                        BUSINESS_PAPER_TWO_CASE_ANALYSIS
+                        case_revision
                     )
                 questions.append(question)
             stimulus_count = _stimulus_count(rule.id, section_rule.id)
@@ -294,15 +312,19 @@ def build_paper(
         seed=run_seed,
         sections=sections,
     )
+    printed_policies = _PRINTED_LEVEL_POLICIES.get(rule.id)
+    if rule.id == "paper_2" and legacy_paper_two:
+        printed_policies = None
+    elif case_revision == BUSINESS_PAPER_TWO_CASE_EVALUATION:
+        printed_policies = {
+            **_PRINTED_LEVEL_POLICIES["paper_2"],
+            "evaluate": "aqa-business-16-mark-evaluation",
+        }
     paper = enrich_paper(
         paper,
         syllabus.topics,
         subject="business",
-        printed_level_policies=(
-            None
-            if rule.id == "paper_2" and legacy_paper_two
-            else _PRINTED_LEVEL_POLICIES.get(rule.id)
-        ),
+        printed_level_policies=printed_policies,
     )
     validate_paper(paper, rule, syllabus)
     return paper
