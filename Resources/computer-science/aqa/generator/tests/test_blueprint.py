@@ -494,8 +494,10 @@ def test_aqa_paper_one_enables_bounded_staged_evidence() -> None:
 
     mode = ADAPTER.staged_paper_review
     assert mode is not None
-    assert all(mode(paper) for paper in ("bank-4.2", "bank-4.10", "bank-4.12"))
+    assert all(mode(paper) is True for paper in ("bank-4.2", "bank-4.10", "bank-4.12"))
     assert mode("1").payload_bytes == 8_000
+    assert mode("1").compact_owner_ids
+    assert not mode("1").numbered_references
     assert not mode("2")
 
 

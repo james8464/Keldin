@@ -694,6 +694,47 @@ def test_accounting_paper_two_enables_printed_question_aliases():
     assert "Q15.2" in set(aliases.values())
 
 
+@pytest.mark.parametrize("paper", ["1", "bank-4.2", "bank-4.10", "bank-4.12"])
+def test_aqa_cs_review_labels_follow_printed_parent_and_part(paper):
+    from dataclasses import replace
+    from pathlib import Path
+
+    from cspapergen.cli import ADAPTER
+
+    from Backend.Core.assessment_package import whole_paper_review_items
+
+    controller = _controller()
+    syllabus = ADAPTER.load_syllabus(
+        Path("Resources/computer-science/aqa/generator/data/syllabus_seed.json")
+    )
+    blueprint = ADAPTER.build(paper, syllabus, 123).assessment
+    items = whole_paper_review_items(
+        blueprint, subject=ADAPTER.backend_subject, paper_number=paper
+    )
+    expected = []
+    for question in blueprint.questions:
+        for part in question.parts:
+            label = f"{question.number:02d}"
+            expected.append(
+                f"{label}.{part.label}" if len(question.parts) > 1 else label
+            )
+    assert [item.printed_label for item in items] == expected
+    assert len(set(expected)) == len(items)
+    assert set(controller._review_owner_aliases(items).values()) == {
+        f"Q{label}" for label in expected
+    }
+    without_transport_labels = tuple(
+        replace(item, printed_label=None) for item in items
+    )
+    assert (
+        controller.ReviewedPaper(items, ()).receipt()
+        == controller.ReviewedPaper(without_transport_labels, ()).receipt()
+    )
+    assert controller._review_payload(items) == controller._review_payload(
+        without_transport_labels
+    )
+
+
 def test_staged_review_refuses_a_cross_question_finding_during_own_item_review():
     controller = _controller()
     reviewer = ScriptedReviewer(

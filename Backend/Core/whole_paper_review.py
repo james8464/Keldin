@@ -48,6 +48,14 @@ class ReviewItem:
     context: tuple[str, ...] = ()
     options: tuple[str, ...] = ()
     marks: int | str | None = None
+    printed_label: str | None = None
+
+
+def _review_item_content(item: ReviewItem) -> dict:
+    # Transport-only labels must not change receipts or legacy review inputs.
+    row = asdict(item)
+    row.pop("printed_label")
+    return row
 
 
 class PaperVerdict(BaseModel):
@@ -474,7 +482,7 @@ class ReviewedPaper:
         ):
             raise ValueError("Invalid whole-paper review evidence")
         canonical = json.dumps(
-            [asdict(item) for item in self.items],
+            [_review_item_content(item) for item in self.items],
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -585,7 +593,7 @@ def _review_payload(items: tuple[ReviewItem, ...]) -> str:
     sources: dict[str, tuple[str, int]] = {}
     rows = []
     for item in items:
-        row = asdict(item)
+        row = _review_item_content(item)
         context: list[str | dict[str, str | int]] = []
         for index, text in enumerate(item.context):
             if text in sources:
@@ -637,6 +645,8 @@ def _review_owner_aliases(items: tuple[ReviewItem, ...]) -> dict[str, str]:
     seen = set()
     for item in items:
         label, separator, _ = item.id.partition("@")
+        if item.printed_label is not None:
+            label = item.printed_label
         if (
             not separator
             or re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", label) is None
