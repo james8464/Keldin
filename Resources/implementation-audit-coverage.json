@@ -8503,11 +8503,8 @@
     {
       "path": "tests/test_live_process.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Author reread all 220 lines through EOF. Bounded child-readiness handling preserves the production timeout and assertions; delayed startup and failed-readiness cleanup pass focused tests. No production or full-app certification.",
-      "source_sha256": "614b9a02b22f60baefebc2acff57e4bb215107f02734f9a2fc3bc42bf35214bd",
-      "review_evidence": "docs/quality/mlx-cache-preflight-review-2026-11-03.md",
-      "review_evidence_sha256": "8f4fa032862aac34bb72fc7878df447972c405784b689c50cbcc1cec21acb5db"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_macro_graph_geometry.py",
@@ -9253,11 +9250,8 @@
     {
       "path": "tools/live_process.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Read fully; no additional actionable finding. Reviewed finite deadlines, streaming logs, interruption, process reaping and descendant termination. Existing tests establish the stated process-lifecycle scope.",
-      "source_sha256": "19b01621e76bf0185126198b6d87d04a0d5756966fca4a23dd75d45523d2a5db",
-      "review_evidence": "docs/quality/qualification-boundary-audit-2026-10-29.md",
-      "review_evidence_sha256": "69281beaf26320c6eac473664131dd1a96918104246f228c414c7cb7cb64ec1a"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tools/ocr_computer_science_calibration.py",

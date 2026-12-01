@@ -46,7 +46,12 @@ def _handle_termination():
 # The memory figure is backend peak resident memory, not Ollama's separate
 # server/GPU allocation. A separate process group permits timeout cleanup.
 def run_backend(
-    command: list[str], *, cwd: Path, run_dir: Path, timeout_seconds: float
+    command: list[str],
+    *,
+    cwd: Path,
+    run_dir: Path,
+    timeout_seconds: float,
+    environment: dict[str, str] | None = None,
 ) -> BackendRun:
     if (
         type(timeout_seconds) not in {int, float}
@@ -70,7 +75,7 @@ def run_backend(
                 stdout=output,
                 stderr=errors,
                 start_new_session=True,
-                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                env={**os.environ, **(environment or {}), "PYTHONUNBUFFERED": "1"},
             )
         except OSError as error:
             errors.write(str(error))

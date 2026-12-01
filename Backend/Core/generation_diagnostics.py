@@ -16,17 +16,6 @@ from typing import Any
 from Backend.Core.legacy_migration import output_directory
 
 
-def safe_hosted_model_id(value: object, *, secret: str = "") -> str | None:
-    """Keep only a bounded public model ID, never arbitrary provider text."""
-    if (
-        isinstance(value, str)
-        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", value)
-        and (not secret or secret not in value)
-    ):
-        return value
-    return None
-
-
 class GenerationEvidenceError(ValueError):
     def __init__(self, message: str, *, details: dict[str, Any]) -> None:
         super().__init__(message)

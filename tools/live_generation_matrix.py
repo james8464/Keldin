@@ -30,7 +30,6 @@ from Backend.Core.apple_intelligence import (
 )
 from Backend.Core.apple_intelligence import MODEL as APPLE_SYSTEM_MODEL
 from Backend.Core.events import BACKEND_VERSION
-from Backend.Core.generation_diagnostics import safe_hosted_model_id
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.qualification.manifest import (
     ArtifactEvidence,
@@ -178,9 +177,8 @@ def run_matrix(
                 qualification_path = _resume_qualification_manifest(
                     job, previous, run_dir, output_root
                 )
-                if previous.get("qualification_manifest") != str(qualification_path):
-                    previous["qualification_manifest"] = str(qualification_path)
-                    write_json_atomically(result_path, previous)
+                previous["qualification_manifest"] = str(qualification_path)
+                write_json_atomically(result_path, previous)
                 print(f"[{index + 1}/{len(jobs)}] {job.id}: already passed", flush=True)
                 results.append(previous)
                 _save_matrix_report(
@@ -251,6 +249,9 @@ def run_matrix(
                 cwd=ROOT,
                 run_dir=run_dir,
                 timeout_seconds=timeout_seconds,
+                environment={"KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE": "1"}
+                if not dry_run and provider in {"openai", "anthropic"}
+                else {"KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE": "0"},
             )
         except (KeyboardInterrupt, SystemExit):
             active_result.update(
@@ -551,20 +552,21 @@ def matrix_markdown(report: dict[str, Any]) -> str:
     if hosted:
         rows.extend(
             [
-                "## Provider-reported model IDs",
+                "## Hosted model identity checks",
                 "",
-                "These IDs describe parsed provider responses, not a quality verdict.",
+                "A match means the parsed response reported the requested model ID. "
+                "It is not a quality verdict or proof the ID names a fixed revision.",
                 "",
-                "| Route | Reported IDs | Observation | Origin |",
-                "|---|---|---|---|",
+                "| Route | Matched responses | Observation | Origin |",
+                "|---|---:|---|---|",
             ]
         )
         for route, evidence in hosted:
-            ids = (
-                ", ".join(f"`{model}`" for model in evidence["returned_models"]) or "—"
+            matched = (
+                f"{evidence['responses_matched']}/{evidence['responses_observed']}"
             )
             origin = evidence["origin"].replace("_", " ")
-            rows.append(f"| {route} | {ids} | {evidence['state']} | {origin} |")
+            rows.append(f"| {route} | {matched} | {evidence['state']} | {origin} |")
         rows.append("")
     return "\n".join(rows)
 
@@ -595,36 +597,38 @@ def _hosted_model_evidence(
     events: list[dict[str, Any]], *, provider: str, retained: bool
 ) -> dict[str, Any]:
     """Summarise parsed responses, not physical calls or model qualification."""
-    models: set[str] = set()
-    observed = missing = 0
+    matched = mismatched = missing = 0
     for event in events:
         if (
             event.get("type") != "progress"
             or event.get("stage") != "provider_model_identity"
         ):
             continue
-        observed += 1
         identity = event.get("model_identity")
-        model = None
+        status = None
         if isinstance(identity, dict) and identity.get("provider") == provider:
-            model = safe_hosted_model_id(identity.get("reported_model"))
-        if model is None:
-            missing += 1
+            status = identity.get("status")
+        if status == "matched":
+            matched += 1
+        elif status == "mismatched":
+            mismatched += 1
         else:
-            models.add(model)
-    if len(models) > 1:
-        state = "mixed"
+            missing += 1
+    observed = matched + mismatched + missing
+    if mismatched:
+        state = "mismatched"
     elif not observed:
         state = "missing"
     elif missing:
         state = "incomplete"
     else:
-        state = "consistent"
+        state = "matched"
     return {
         "state": state,
-        "returned_models": sorted(models),
         "responses_observed": observed,
-        "responses_without_model": missing,
+        "responses_matched": matched,
+        "responses_missing": missing,
+        "responses_mismatched": mismatched,
         "origin": "retained_run" if retained else "current_run",
     }
 
@@ -936,6 +940,7 @@ def _resumable_result(
     )
     if not isinstance(demand, dict) or demand.get("passed") is not True:
         return None
+    result.pop("hosted_model_evidence", None)
     if request_identity["provider"] in {"openai", "anthropic"}:
         result["hosted_model_evidence"] = _hosted_model_evidence(
             events, provider=request_identity["provider"], retained=True

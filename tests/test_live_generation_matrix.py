@@ -22,28 +22,29 @@ from tools.live_process import BackendRun
 
 
 @pytest.mark.parametrize(
-    "observations, reported_models, missing, state",
+    "observations, matched, missing, mismatched, state",
     [
-        ([], [], 0, "missing"),
-        (["model-a", None], ["model-a"], 1, "incomplete"),
-        (["model-a", "model-b"], ["model-a", "model-b"], 0, "mixed"),
-        (["model-a", "model-a"], ["model-a"], 0, "consistent"),
+        ([], 0, 0, 0, "missing"),
+        (["matched", "missing"], 1, 1, 0, "incomplete"),
+        (["matched", "mismatched"], 1, 0, 1, "mismatched"),
+        (["matched", "matched"], 2, 0, 0, "matched"),
     ],
 )
 def test_hosted_matrix_preserves_actual_model_observations_without_qualifying(
-    tmp_path, monkeypatch, observations, reported_models, missing, state
+    tmp_path, monkeypatch, observations, matched, missing, mismatched, state
 ):
     job = jobs()[0]
     evidence_events = [
         {
             "type": "progress",
             "stage": "provider_model_identity",
-            "model_identity": {"provider": "openai", "reported_model": model},
+            "model_identity": {"provider": "openai", "status": status},
         }
-        for model in observations
+        for status in observations
     ]
 
-    def complete(command, **_kwargs):
+    def complete(command, **kwargs):
+        assert kwargs["environment"] == {"KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE": "1"}
         run_dir = Path(command[command.index("--output") + 1])
         files = published_files(run_dir, job, model="moving-alias", provider="openai")
         events = evidence_events + [
@@ -68,21 +69,22 @@ def test_hosted_matrix_preserves_actual_model_observations_without_qualifying(
     assert result["passed"] is True
     expected = {
         "state": state,
-        "returned_models": reported_models,
         "responses_observed": len(observations),
-        "responses_without_model": missing,
+        "responses_matched": matched,
+        "responses_missing": missing,
+        "responses_mismatched": mismatched,
         "origin": "current_run",
     }
     assert result["hosted_model_evidence"] == expected
     markdown = (tmp_path / "matrix-report.md").read_text()
-    assert "Provider-reported model IDs" in markdown
+    assert "Hosted model identity checks" in markdown
     assert "not a quality verdict" in markdown
     assert f"| {state} | current run |" in markdown
 
     # Resume trusts the bound event stream rather than a mutable result summary.
     result_path = Path(result["qualification_manifest"]).with_name("matrix-result.json")
     saved = json.loads(result_path.read_text())
-    saved["hosted_model_evidence"]["returned_models"] = ["altered-model"]
+    saved["hosted_model_evidence"] = {"state": "not-an-observation"}
     result_path.write_text(json.dumps(saved))
     monkeypatch.setattr(
         "tools.live_generation_matrix.run_backend",
@@ -91,6 +93,57 @@ def test_hosted_matrix_preserves_actual_model_observations_without_qualifying(
     resumed = run_matrix([job], **inputs, resume=True)["results"][0]
     assert resumed["passed"] is True
     assert resumed["hosted_model_evidence"] == {**expected, "origin": "retained_run"}
+    assert (
+        json.loads(result_path.read_text())["hosted_model_evidence"]
+        == resumed["hosted_model_evidence"]
+    )
+
+
+@pytest.mark.parametrize("provider,dry_run", [("ollama", False), ("openai", True)])
+def test_non_hosted_evidence_is_removed_when_resuming(
+    tmp_path, monkeypatch, provider, dry_run
+):
+    job = jobs()[0]
+
+    def complete(command, **kwargs):
+        assert kwargs["environment"] == {"KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE": "0"}
+        run_dir = Path(command[command.index("--output") + 1])
+        files = published_files(run_dir, job, provider=provider, preview=dry_run)
+        events = [
+            {"type": "file", "role": role, "path": path} for role, path in files.items()
+        ]
+        return BackendRun(
+            0, False, "\n".join(map(json.dumps, [*events, {"type": "done"}])), "", 1000
+        )
+
+    monkeypatch.setattr("tools.live_generation_matrix.run_backend", complete)
+    arguments = dict(
+        output_root=tmp_path,
+        command_prefix=["backend"],
+        model="gemma4:12b",
+        provider=provider,
+        ollama_url="http://localhost:11434",
+        base_seed=42,
+        timeout_seconds=30,
+        dry_run=dry_run,
+    )
+    result = run_matrix([job], **arguments, resume=False)["results"][0]
+    assert result["passed"] is True
+    result_path = Path(result["qualification_manifest"]).with_name("matrix-result.json")
+    result["hosted_model_evidence"] = {"state": "not-an-observation"}
+    result_path.write_text(json.dumps(result))
+    monkeypatch.setattr(
+        "tools.live_generation_matrix.run_backend",
+        lambda *_args, **_kwargs: pytest.fail("A valid result should be reused"),
+    )
+    resumed = run_matrix([job], **arguments, resume=True)["results"][0]
+    assert resumed["passed"] is True
+    assert "hosted_model_evidence" not in resumed
+    assert "hosted_model_evidence" not in json.loads(result_path.read_text())
+    assert (
+        "Hosted model identity checks"
+        not in (tmp_path / "matrix-report.md").read_text()
+    )
 
 
 @pytest.mark.parametrize(
