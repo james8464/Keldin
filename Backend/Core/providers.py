@@ -19,6 +19,7 @@ from Backend.Core.events import emit, emit_progress
 from Backend.Core.generation_diagnostics import (
     GenerationEvidenceError,
     ProviderOutputContractError,
+    safe_hosted_model_id,
 )
 from Backend.Core.generation_requests import GenerationRequest, OutputContract
 from Backend.Core.mlx_batching import (
@@ -1007,7 +1008,9 @@ class HostedLLMClient:
                     "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
                 },
             )
-        return parse_json_object(str(text))
+        candidate = parse_json_object(str(text))
+        self._record_hosted_model_identity(raw_dict.get("model"))
+        return candidate
 
     def _anthropic(
         self,
@@ -1060,7 +1063,20 @@ class HostedLLMClient:
             for item in raw_dict.get("content", [])
             if isinstance(item, dict) and item.get("type") == "text"
         )
-        return parse_json_object(text)
+        candidate = parse_json_object(text)
+        self._record_hosted_model_identity(raw_dict.get("model"))
+        return candidate
+
+    def _record_hosted_model_identity(self, reported: object) -> None:
+        emit(
+            "progress",
+            stage="provider_model_identity",
+            message="Provider response checked.",
+            model_identity={
+                "provider": self.provider,
+                "reported_model": safe_hosted_model_id(reported, secret=self.api_key),
+            },
+        )
 
 
 _HOSTED_LEGACY_GENERATE_JSON = HostedLLMClient.generate_json

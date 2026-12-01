@@ -286,6 +286,20 @@ final class CoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testProviderModelEvidenceDoesNotChangeGenerationProgress() {
+        let app = isolatedApplication()
+        app.apply(.progress(stage: "authoring", message: "Writing questions", progress: 0.3))
+        let status = app.status
+        let entryCount = app.progressEntries.count
+
+        app.apply(.progress(stage: "provider_model_identity", message: "Provider response checked.", progress: 0.9))
+
+        XCTAssertEqual(app.status, status)
+        XCTAssertEqual(app.generationProgress, 0.3)
+        XCTAssertEqual(app.progressEntries.count, entryCount)
+    }
+
+    @MainActor
     func testMLXBatchProgressUsesPlainLocalizedCopyAndKeepsDiagnostics() {
         for (stage, message, english, french) in [
             ("provider_batch", "Apple MLX is decoding two tasks together.",

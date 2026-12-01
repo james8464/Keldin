@@ -230,8 +230,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/generation_diagnostics.py": {
-    "mtime": 1796084817.9281607,
-    "ast_hash": "b7bb1fc8d26c698de496b7b1a03e7a88",
+    "mtime": 1796106309.1468937,
+    "ast_hash": "02af8b15b42102a36abd12306245ae03",
     "semantic_hash": ""
   },
   "Backend/Core/generator_registry.py": {
@@ -355,8 +355,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/providers.py": {
-    "mtime": 1796084817.9357908,
-    "ast_hash": "8ed145f57f82b9bb33858ea448a7d01b",
+    "mtime": 1796106309.147427,
+    "ast_hash": "86691ec690fd8b7c853717e765da6c98",
     "semantic_hash": ""
   },
   "Backend/Core/psychometrics.py": {
@@ -1265,8 +1265,8 @@
     "semantic_hash": ""
   },
   "macOS/Tests/CoordinatorTests.swift": {
-    "mtime": 1796084818.11128,
-    "ast_hash": "e9f92f5441d60e231908969959a0c20f",
+    "mtime": 1796106267.7045343,
+    "ast_hash": "c0d0a16db4c15adceff998908552d644",
     "semantic_hash": ""
   },
   "macOS/scripts/bootstrap_backend.sh": {
@@ -1535,8 +1535,8 @@
     "semantic_hash": ""
   },
   "tests/test_live_generation_matrix.py": {
-    "mtime": 1796087600.9082863,
-    "ast_hash": "c67d54ef540afc44a2a970b55fc708aa",
+    "mtime": 1796106366.0555897,
+    "ast_hash": "22b681202cb4ce8f9e1a2cfddc1cd1dd",
     "semantic_hash": ""
   },
   "tests/test_live_process.py": {
@@ -1770,8 +1770,8 @@
     "semantic_hash": ""
   },
   "tools/live_generation_matrix.py": {
-    "mtime": 1796087600.9095478,
-    "ast_hash": "fac51219b4af7ed02bea50ae45c83347",
+    "mtime": 1796106380.1753929,
+    "ast_hash": "d3ab87aefa9b7eed6b2028f2bbbd3c81",
     "semantic_hash": ""
   },
   "tools/live_process.py": {
@@ -3430,8 +3430,8 @@
     "semantic_hash": ""
   },
   "macOS/Keldin/State/ApplicationCoordinator.swift": {
-    "mtime": 1796084818.1088645,
-    "ast_hash": "e51831c973f04da67645e2c738508246",
+    "mtime": 1796106405.6282601,
+    "ast_hash": "4d5f65a5a2c6311f64bf069e8a1deed8",
     "semantic_hash": ""
   },
   "macOS/Keldin/State/BenchmarkCoordinator.swift": {
@@ -4670,8 +4670,8 @@
     "semantic_hash": ""
   },
   "tests/test_hosted_output_budgets.py": {
-    "mtime": 1796084818.1510544,
-    "ast_hash": "89435594edf9fc859949096d6ffce2ef",
+    "mtime": 1796106114.6836047,
+    "ast_hash": "0c38f19c07cbcddfe266e2f457e43901",
     "semantic_hash": ""
   },
   "tests/test_mlx_output_budgets.py": {
@@ -4680,8 +4680,8 @@
     "semantic_hash": ""
   },
   "tests/test_native_model_quality_guidance.py": {
-    "mtime": 1796087600.9090414,
-    "ast_hash": "26f7fe57cf7247ff94a380306a8e23d0",
+    "mtime": 1796106992.9421642,
+    "ast_hash": "9a6478193bddd8a3938c27cc846c6da6",
     "semantic_hash": ""
   },
   "tools/french_model_capability.py": {

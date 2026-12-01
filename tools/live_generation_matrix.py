@@ -30,6 +30,7 @@ from Backend.Core.apple_intelligence import (
 )
 from Backend.Core.apple_intelligence import MODEL as APPLE_SYSTEM_MODEL
 from Backend.Core.events import BACKEND_VERSION
+from Backend.Core.generation_diagnostics import safe_hosted_model_id
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.qualification.manifest import (
     ArtifactEvidence,
@@ -379,6 +380,10 @@ def run_matrix(
             "artifact_sha256": hashes,
             "events_sha256": _sha256(run_dir / "events.jsonl"),
         }
+        if not dry_run and provider in {"openai", "anthropic"}:
+            result["hosted_model_evidence"] = _hosted_model_evidence(
+                events, provider=provider, retained=False
+            )
         write_json_atomically(result_path, result)
         qualification_path = _write_qualification_manifest(
             job=job,
@@ -538,6 +543,29 @@ def matrix_markdown(report: dict[str, Any]) -> str:
             "",
         ]
     )
+    hosted = [
+        (result["id"], result["hosted_model_evidence"])
+        for result in report["results"]
+        if "hosted_model_evidence" in result
+    ]
+    if hosted:
+        rows.extend(
+            [
+                "## Provider-reported model IDs",
+                "",
+                "These IDs describe parsed provider responses, not a quality verdict.",
+                "",
+                "| Route | Reported IDs | Observation | Origin |",
+                "|---|---|---|---|",
+            ]
+        )
+        for route, evidence in hosted:
+            ids = (
+                ", ".join(f"`{model}`" for model in evidence["returned_models"]) or "—"
+            )
+            origin = evidence["origin"].replace("_", " ")
+            rows.append(f"| {route} | {ids} | {evidence['state']} | {origin} |")
+        rows.append("")
     return "\n".join(rows)
 
 
@@ -561,6 +589,44 @@ def _completion_protocol_error(events: list[dict[str, Any]]) -> str | None:
     if events[-1].get("type") != "done":
         return "backend emitted events after completion"
     return None
+
+
+def _hosted_model_evidence(
+    events: list[dict[str, Any]], *, provider: str, retained: bool
+) -> dict[str, Any]:
+    """Summarise parsed responses, not physical calls or model qualification."""
+    models: set[str] = set()
+    observed = missing = 0
+    for event in events:
+        if (
+            event.get("type") != "progress"
+            or event.get("stage") != "provider_model_identity"
+        ):
+            continue
+        observed += 1
+        identity = event.get("model_identity")
+        model = None
+        if isinstance(identity, dict) and identity.get("provider") == provider:
+            model = safe_hosted_model_id(identity.get("reported_model"))
+        if model is None:
+            missing += 1
+        else:
+            models.add(model)
+    if len(models) > 1:
+        state = "mixed"
+    elif not observed:
+        state = "missing"
+    elif missing:
+        state = "incomplete"
+    else:
+        state = "consistent"
+    return {
+        "state": state,
+        "returned_models": sorted(models),
+        "responses_observed": observed,
+        "responses_without_model": missing,
+        "origin": "retained_run" if retained else "current_run",
+    }
 
 
 def _generation_files(
@@ -870,6 +936,10 @@ def _resumable_result(
     )
     if not isinstance(demand, dict) or demand.get("passed") is not True:
         return None
+    if request_identity["provider"] in {"openai", "anthropic"}:
+        result["hosted_model_evidence"] = _hosted_model_evidence(
+            events, provider=request_identity["provider"], retained=True
+        )
     result["generation_passed"] = True
     result["reference_demand_passed"] = True
     return result

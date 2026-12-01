@@ -59,7 +59,6 @@ def test_model_quality_guidance_is_separate_from_memory_suggestions():
     assert "gemma4:12b" in policy
     for evidence in [
         "answerChecksFailed",
-        "nsiProbeFailed",
         "accountingFalseAcceptance",
         "unverified",
     ]:
@@ -105,16 +104,26 @@ def test_suggested_download_waits_for_the_same_models_current_estimate():
     assert "Check this Mac" in help_view
 
 
-def test_qwen_warning_is_scoped_to_tested_nsi_probe_not_full_paper_qualification():
+def test_archived_french_probe_does_not_drive_uk_model_guidance():
     source = (APP / "Domain/PaperQualityGuidance.swift").read_text()
     catalog = json.loads((APP / "Localizable.xcstrings").read_text())["strings"]
-    message = (
+    archived_message = (
         "A tested revision returned wrong answers in a small NSI reasoning probe "
         "with reasoning off. Full-paper quality remains unverified."
     )
-    assert 'provider == .ollama, model == "qwen3.5:9b"' in source
+    assert "nsiProbeFailed" not in source
+    assert archived_message not in source
+    assert archived_message not in catalog
+    assert "Wrong answers in an NSI probe" not in catalog
+
+    message = (
+        "This model has not been verified for live papers. "
+        "Questions or answers may be inaccurate."
+    )
     assert message in source
-    assert catalog[message]["localizations"]["fr"]["stringUnit"]["value"]
+    assert (
+        catalog[message]["localizations"]["fr"]["stringUnit"]["state"] == "translated"
+    )
 
 
 def test_gemma_accounting_false_acceptance_warning_has_exact_provider_model_scope():

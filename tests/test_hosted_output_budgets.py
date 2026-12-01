@@ -49,6 +49,52 @@ def test_typed_hosted_requests_honor_budgets_without_new_schema_modes(
         )
 
 
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize(
+    "reported,expected",
+    [
+        ("example-snapshot-2026-01-01", "example-snapshot-2026-01-01"),
+        (None, None),
+        ({"id": "not-a-model-id"}, None),
+        ("token-fixture-key", None),
+        ("not a model", None),
+    ],
+)
+def test_hosted_answer_records_only_safe_provider_reported_model(
+    monkeypatch, capsys, provider, reported, expected
+):
+    reply = (
+        {"status": "completed", "output_text": '{"answer":"ready"}'}
+        if provider == "openai"
+        else {
+            "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": '{"answer":"ready"}'}],
+        }
+    )
+    if reported is not None:
+        reply["model"] = reported
+    monkeypatch.setattr(
+        "Backend.Core.providers.urllib_request",
+        lambda *args, **kwargs: io.BytesIO(json.dumps(reply).encode()),
+    )
+    client = HostedLLMClient(
+        provider=provider, model="example-alias", api_key="fixture-key"
+    )
+
+    assert client.generate_json("Private prompt.") == {"answer": "ready"}
+
+    output = capsys.readouterr().out
+    assert "fixture-key" not in output
+    assert "Private prompt." not in output
+    events = [json.loads(line) for line in output.splitlines()]
+    evidence = [
+        event["model_identity"]
+        for event in events
+        if event.get("stage") == "provider_model_identity"
+    ]
+    assert evidence == [{"provider": provider, "reported_model": expected}]
+
+
 @pytest.mark.parametrize(
     "provider,budget",
     [
