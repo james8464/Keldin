@@ -54,6 +54,7 @@ from Backend.Core.fonts import register_fonts
 from Backend.Core.reportlab_theme import OCRAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
 from Backend.Core.shared_source_scope import bound_extract_scope
+from ocregen.investment_scenario import validate_investment_scenario
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import validate_retrieval_choices
 
@@ -76,6 +77,7 @@ RENDERER_CONTRACT = renderer_contract(
 
 def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
     validate_retrieval_choices(paper)
+    validate_investment_scenario(paper)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = _document(path, paper, "Question paper")
     story: list[Flowable] = ocr_question_cover(_cover_profile(paper), FONT, FONT_BOLD)
@@ -92,6 +94,7 @@ def render_mark_scheme(
     path: Path,
 ) -> None:
     validate_retrieval_choices(paper)
+    validate_investment_scenario(paper)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = _document(path, paper, "Mark scheme")
     story: list[Flowable] = [
