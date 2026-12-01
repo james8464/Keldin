@@ -771,6 +771,9 @@ def _written_question(
         ]
         authoring_context["item_specific_mark_scheme"] = True
     elif rule.kind == "analysis":
+        # A topic-level draft is not an authoritative key. Case-specific tasks
+        # that replace it supply their own credit and lock policy.
+        authoring_context["preserve_mark_scheme"] = False
         prompt = (
             f"{rule.command_word} how {point} may affect {business}. Use the information "
             f"in {context} and develop linked business reasoning."

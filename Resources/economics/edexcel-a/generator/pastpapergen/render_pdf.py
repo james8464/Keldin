@@ -65,6 +65,7 @@ from pastpapergen.source_cases import GENERIC_SOURCE_ATTRIBUTION
 from pastpapergen.stimulus_data import line_chart_data, table_rows
 
 ANSWER_LINE_GAP_PT = L.answer_line_gap
+ANSWER_LINE_BOTTOM_PT = 70
 ANSWER_LINE_COLOR_HEX = L.answer_line_color
 ANSWER_LINE_DASH = L.answer_line_dash
 ANSWER_LINE_WIDTH_PT = 0.5
@@ -607,6 +608,7 @@ def _draw_paper_3_pages(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     page_number = 2
     margin = 48
     sections = ("A", "B")
+    question_total_y = 122
 
     for section_index, section in enumerate(sections):
         questions = [
@@ -639,18 +641,27 @@ def _draw_paper_3_pages(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
 
         for answer_page in range(6):
             y = _prepare_answer_page(pdf, blueprint, page_number)
+            last_section_page = answer_page == 5
             if answer_page == 0:
                 y = _draw_paper_3_choice_header(pdf, questions[3:], y)
                 _draw_answer_lines_until(pdf, margin, y, 520)
             else:
-                _draw_continuation_lines(pdf, margin, y, questions[3].number)
-
-            last_section_page = answer_page == 5
+                _draw_continuation_lines(
+                    pdf,
+                    margin,
+                    y,
+                    questions[3].number,
+                    bottom_y=question_total_y + ANSWER_LINE_GAP_PT
+                    if last_section_page
+                    else ANSWER_LINE_BOTTOM_PT,
+                )
             if last_section_page:
                 pdf.setFont(FONT_BOLD, BODY_FONT_SIZE_PT)
                 question_number = questions[0].number.split("(")[0]
                 pdf.drawRightString(
-                    520, 122, f"(Total for Question {question_number} = 50 marks)"
+                    520,
+                    question_total_y,
+                    f"(Total for Question {question_number} = 50 marks)",
                 )
                 pdf.drawRightString(520, 98, f"TOTAL FOR SECTION {section} = 50 MARKS")
                 if section_index == len(sections) - 1:
@@ -1380,7 +1391,12 @@ def _draw_section_c_answer_pages(
 
 
 def _draw_continuation_lines(
-    pdf: canvas.Canvas, x: float, y: float, question_number: str = ""
+    pdf: canvas.Canvas,
+    x: float,
+    y: float,
+    question_number: str = "",
+    *,
+    bottom_y: float = ANSWER_LINE_BOTTOM_PT,
 ) -> float:
     if question_number:
         pdf.setFont(FONT_ITALIC, 8)
@@ -1398,7 +1414,7 @@ def _draw_continuation_lines(
         pdf.setStrokeColor(colors.black)
         pdf.setLineWidth(1)
         y -= 12
-    return _draw_answer_lines_until(pdf, x, y, 520)
+    return _draw_answer_lines_until(pdf, x, y, 520, bottom_y=bottom_y)
 
 
 def _draw_answer_page_header(
@@ -2210,7 +2226,7 @@ def _draw_answer_lines_until(
     x: float,
     y: float,
     right_x: float,
-    bottom_y: float = 70,
+    bottom_y: float = ANSWER_LINE_BOTTOM_PT,
 ) -> float:
     line_count = max(0, int((y - bottom_y) // ANSWER_LINE_GAP_PT) + 1)
     return draw_glyph_answer_rules(

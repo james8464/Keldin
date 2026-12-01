@@ -36,6 +36,7 @@ class CaseAnalysis:
                     **question.authoring_context,
                     "item_specific_mark_scheme": True,
                     "preserve_prompt": True,
+                    "preserve_mark_scheme": True,
                     "required_prompt_terms": [reference, self.decision, self.outcome],
                 },
             }

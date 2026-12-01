@@ -297,8 +297,8 @@ def test_source_calculation_keeps_verified_figures_and_mark_scheme() -> None:
 def test_written_references_match_rendered_figure() -> None:
     paper = build_paper(RULES["paper_2"], SYLLABUS, 123)
     prompts = [question.prompt for question in paper.sections[0].options[0].questions]
-    assert all("Table 1" not in prompt for prompt in prompts)
-    assert any("Figure 1" in prompt for prompt in prompts)
+    assert "Figure 1" in prompts[1] and "Figure 1" in prompts[2]
+    assert [index for index, prompt in enumerate(prompts) if "Table 1" in prompt] == [3]
 
 
 def test_paper_one_comparison_uses_the_same_named_figure_as_its_scheme() -> None:
@@ -370,10 +370,10 @@ def test_relationship_questions_align_knowledge_and_application_marks() -> None:
         "AO1",
         "AO2",
     ]
-    assert "expected relationship" in awarded_three[0].text.casefold()
-    assert "130.0" in awarded_three[2].text
-    assert "173.1" in awarded_three[2].text
-    assert "whether" in awarded_three[2].text.casefold()
+    assert "opposite directions" in awarded_three[0].text.casefold()
+    assert "real incomes" in awarded_three[1].text.casefold()
+    assert "output moves from 130 to 173.1" in awarded_three[2].text
+    assert "consumption moves from" in awarded_three[2].text.casefold()
 
     four_mark = questions["1(d)"]
     awarded_four = [point for point in four_mark.structured_mark_scheme if point.marks]
@@ -407,7 +407,9 @@ def test_all_packages_render_reference_page_geometry(tmp_path: Path) -> None:
         assert "A Level Economics" in cover
         if paper in {"1", "2"}:
             question_pages = PdfReader(paths["question_paper"]).pages
-            assert "Figure 2" in (question_pages[2].extract_text() or "")
+            assert ("Figure 2" if paper == "1" else "Table 1") in (
+                question_pages[2].extract_text() or ""
+            )
             if paper == "1":
                 assert "Section B starts on the next page" in (
                     question_pages[8].extract_text() or ""

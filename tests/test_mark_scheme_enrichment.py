@@ -118,7 +118,8 @@ def test_business_paper_three_uses_distinct_analysis_and_evaluation_bands() -> N
             word not in " ".join(guidance).lower()
             for word in ("evaluation", "judgement")
         )
-        assert question.authoring_context["preserve_mark_scheme"] is True
+        # The grading bands are source-owned; the generic draft credit is not.
+        assert question.authoring_context["preserve_mark_scheme"] is False
 
     evaluation = questions[2]
     assert evaluation.assessment_objectives["AO4"] == 7

@@ -32,6 +32,7 @@ from ocregen.investment_scenario import (
     SCENARIO_VERSION,
     investment_choice,
 )
+from ocregen.macro_relationships import OUTPUT, MacroRelationships
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.market_structure_scenario import (
     MARKET_STRUCTURE_SCENARIO,
@@ -399,6 +400,11 @@ def _written_option(
         values.append(round(values[-1] * (1 + rng.randint(-8, 13) / 100), 1))
     figure_contexts: list[dict[str, object]] = []
     marginal_cost_change = None
+    macro = (
+        MacroRelationships(tuple(values), case_id)
+        if paper_rule.id == "paper_2" and section_id == "A"
+        else None
+    )
     if theme is not None:
         context = theme.title
         title = f"Synoptic theme: {context}"
@@ -492,6 +498,7 @@ def _written_option(
                 else None,
                 theme_decision=decision,
                 opening_trend=theme.opening_trend if theme is not None else None,
+                macro=macro,
             )
         )
     chart_values = (
@@ -508,6 +515,8 @@ def _written_option(
         chart_title=(
             str(figure_contexts[0]["title"])
             if figure_contexts
+            else str(macro.figure()["title"])
+            if macro is not None
             else f"Figure 1: Index for {context} (base = 100)"
         ),
         chart_labels=(
@@ -534,6 +543,7 @@ def _question(
     marginal_cost_change: MarginalCostChange | None = None,
     theme_decision: Decision | None = None,
     opening_trend: TrendEvidence | None = None,
+    macro: MacroRelationships | None = None,
 ) -> GeneratedQuestion:
     extract_number = _extract_number(rule.id)
     if extract_number is None:
@@ -590,9 +600,11 @@ def _question(
         if theme_decision is None:
             authoring_context["bound_concepts"] = bound_concepts
         source_references = [f"Extract {extract_number}"]
-    elif rule.id in {"calculation", "comparison", "relationship_3", "relationship_4"}:
+    elif rule.id in {"calculation", "comparison"}:
         authoring_context = {
-            "figure": {
+            "figure": macro.figure()
+            if macro is not None
+            else {
                 "number": "1",
                 "title": f"Index for {context} (base = 100)",
                 "labels": [str(2021 + index) for index in range(len(question_values))],
@@ -637,6 +649,11 @@ def _question(
                 f"Using {figure_reference} and the information in {evidence}, "
                 "calculate the percentage change in the primary index. Give your "
                 "answer to one decimal place."
+            )
+        elif macro is not None:
+            prompt = (
+                f"Using {figure_reference}, calculate the percentage change in the "
+                f"{OUTPUT.lower()} index from 2021 to 2025. Give your answer to one decimal place."
             )
         else:
             prompt = (
@@ -786,18 +803,28 @@ def _question(
                 "required_prompt_terms": ["Figure 1.1", "Extract 1"],
             }
         )
-    elif rule.kind == "data_response":
+    elif macro is not None and rule.id in {"relationship_3", "relationship_4"}:
+        topic_id = "macro-2"
         if rule.id == "relationship_3":
-            prompt = (
-                f"Explain whether the relationship shown in Figure 1 of {evidence} is the "
-                f"expected one, with reference to {point}."
-            )
-        elif rule.id == "relationship_4":
-            prompt = (
-                f"Using Figure 1 in {evidence}, explain the relationship between the index "
-                f"and the evidence in the extracts, and relate it to {point}."
-            )
-        elif rule.id.startswith("extract_"):
+            source = macro.figure()
+            prompt, structured_scheme = macro.figure_credit(source)
+            source_references = ["Figure 1"]
+            authoring_context["figure"] = source
+        else:
+            source = macro.table()
+            prompt, structured_scheme = macro.table_credit(source)
+            source_references = ["Table 1"]
+            authoring_context["table"] = source
+        scheme = [row.text for row in structured_scheme]
+        authoring_context.update(
+            {
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "item_specific_mark_scheme": True,
+            }
+        )
+    elif rule.kind == "data_response":
+        if rule.id.startswith("extract_"):
             extract_number = rule.id.split("_")[1]
             figure_number = f"{extract_number}.1"
             if rule.command_word == "Compare" and comparison_series is not None:
@@ -830,24 +857,7 @@ def _question(
         else:
             verb = "compare" if rule.command_word == "Compare" else "explain"
             prompt = f"Using the data in {evidence}, {verb} the observed changes and relate them to {point}."
-        if rule.id == "relationship_3":
-            scheme = [
-                f"Accurate knowledge of the expected relationship involving {point}.",
-                f"A coherent economic mechanism explaining the relationship involving {point}.",
-                "Application to the observed change from "
-                f"{question_values[0]} to {question_values[-1]}, with a clear statement "
-                "of whether the evidence matches the expected relationship.",
-            ]
-        elif rule.id == "relationship_4":
-            scheme = [
-                f"Accurate knowledge of the relevant relationship involving {point}.",
-                f"A coherent economic mechanism explaining the relationship involving {point}.",
-                "Application to the primary index change from "
-                f"{question_values[0]} to {question_values[-1]}.",
-                "A developed link between the numerical trend and relevant evidence from "
-                "the extracts.",
-            ]
-        elif rule.id.startswith("extract_") and comparison_series is not None:
+        if rule.id.startswith("extract_") and comparison_series is not None:
             primary_series = figure["series"][0]
             figure_prefix = f"In Figure {figure['number']}, the "
             primary_change = Decimal(str(question_values[-1])) - Decimal(
@@ -969,13 +979,6 @@ def _question(
         scheme = _evaluation_scheme(
             topic, point, rule.marks, registered=rule.id in _THEMES_LEVEL_POLICIES
         )
-    if rule.id in {"relationship_3", "relationship_4"}:
-        structured_scheme = [
-            MarkSchemePoint(
-                text=text, marks=1, assessment_objective="AO1" if index < 2 else "AO2"
-            )
-            for index, text in enumerate(scheme)
-        ]
     return GeneratedQuestion(
         rule_id=rule.id,
         number=number,
