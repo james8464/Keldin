@@ -1,6 +1,9 @@
 """Progress follows completed work and never runs backwards during a job."""
 
 import json
+import re
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -51,3 +54,63 @@ def test_invalid_review_counts_do_not_invent_progress(capsys, counts):
     prior = json.loads(capsys.readouterr().out)["progress"]
     progress(f"Calibrating difficulty {counts}: 1a")
     assert json.loads(capsys.readouterr().out)["progress"] == prior
+
+
+def test_family_emits_real_whole_paper_counts_without_claiming_publication(
+    capsys, tmp_path
+):
+    from cspapergen.cli import ADAPTER
+
+    from Backend.Core.family_adapter import run_family_adapter
+
+    class StopAfterOne(RuntimeError):
+        pass
+
+    class Reviewer:
+        model = "test"
+        provider = "test"
+        calls = 0
+
+        def generate_request(self, request):
+            assert request.operation == "review"
+            self.calls += 1
+            if self.calls == 2:
+                raise StopAfterOne
+            return {"findings": []}
+
+    adapter = replace(
+        ADAPTER,
+        improve=lambda paper, *_: paper,
+        calibrate_difficulty=lambda paper, *_: paper,
+    )
+    with pytest.raises(StopAfterOne):
+        run_family_adapter(
+            adapter,
+            paper="1",
+            syllabus_path=Path(
+                "Resources/computer-science/aqa/generator/data/syllabus_seed.json"
+            ),
+            output_dir=tmp_path / "output",
+            seed=123,
+            dry_run=False,
+            client=Reviewer(),
+            model="test",
+            progress=progress_emitter(),
+        )
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    lines = [
+        event
+        for event in events
+        if event.get("message", "").startswith("Reviewing the paper:")
+    ]
+    assert len(lines) == 2
+    initial = re.fullmatch(
+        r"Reviewing the paper: 0 of (\d+) checks complete", lines[0]["message"]
+    )
+    assert initial is not None
+    total = int(initial[1])
+    assert total > 1
+    assert lines[1]["message"] == f"Reviewing the paper: 1 of {total} checks complete"
+    assert lines[0]["progress"] == lines[1]["progress"] < 1
+    assert all(event["type"] == "progress" for event in events)
+    assert not list(tmp_path.rglob("*.pdf"))

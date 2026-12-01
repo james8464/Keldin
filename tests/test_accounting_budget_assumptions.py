@@ -22,6 +22,7 @@ from Backend.Core.assessment_prompts import (
 from Backend.Core.solver_prompts import build_solver_prompt
 from Backend.Core.subjects.accounting import solve_accounting_calculation
 from tests.test_accounting_paper_two_source_choices import (
+    restore_prior_calculation_units,
     restore_prior_costing_demands,
     restore_prior_shareholder_marking,
 )
@@ -190,6 +191,7 @@ def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None
                 for question in option["questions"]:
                     if component == "2":
                         restore_prior_costing_demands(question, option["title"])
+                        restore_prior_calculation_units(question)
                     if question["rule_id"] == "decision_2":
                         context = question["authoring_context"]
                         restore_prior_shareholder_marking(

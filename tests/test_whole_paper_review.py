@@ -540,6 +540,107 @@ def test_compact_uk_packet_retries_shape_but_not_invalid_evidence(
         assert len(reviewer.requests) == 2
 
 
+@pytest.mark.parametrize(
+    "replies",
+    [
+        ("same_owner", "valid"),
+        ("same_owner", "same_owner"),
+        ("malformed", "same_owner"),
+        ("wrong_number", "no_retry"),
+        ("wrong_role", "no_retry"),
+        ("mixed", "no_retry"),
+    ],
+)
+def test_numbered_cross_item_review_shares_one_recovery_attempt(tmp_path, replies):
+    from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+    from tests.test_assessment_checkpoints import identity
+
+    controller = _controller()
+    items = (
+        controller.ReviewItem(
+            "Q15.1", "Use inspection time to allocate inspection costs.", "£350."
+        ),
+        controller.ReviewItem(
+            "Q15.2",
+            "Inspectors are paid for their time. Give a suitable cost driver.",
+            "Total inspection time for each product line.",
+        ),
+    )
+    window = next(
+        window
+        for window in controller._cross_item_windows(items, payload_bytes=8_000)
+        if window.kinds == {"answer_leakage"}
+    )
+    store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
+
+    class Reviewer:
+        def __init__(self):
+            self.requests = []
+
+        def generate_request(self, request):
+            reply = replies[len(self.requests)]
+            self.requests.append(request)
+            assert reply != "no_retry", "An invalid evidence ID or role must abort"
+            if reply == "malformed":
+                return {"issues": []}
+            evidence = json.loads(request.prompt.rsplit("\n", 1)[1])
+            refs = {
+                (owner, field): int(ref)
+                for field, _, owners in evidence["references"]
+                for ref, owner in owners.items()
+            }
+            finding = {
+                "kind": "answer_leakage",
+                "target_ref": refs[
+                    ("Q15.1" if reply == "valid" else "Q15.2", "prompt")
+                ],
+                "peer_ref": refs["Q15.2", "mark_scheme"],
+                "reason": "The cited prompt exposes the marking answer.",
+            }
+            if reply == "wrong_number":
+                return {"findings": [{**finding, "target_ref": 0}]}
+            wrong_role = {**finding, "target_ref": refs["Q15.1", "mark_scheme"]}
+            if reply == "wrong_role":
+                return {"findings": [wrong_role]}
+            if reply == "mixed":
+                return {"findings": [finding, wrong_role]}
+            return {"findings": [finding]}
+
+    reviewer = Reviewer()
+
+    def review():
+        return controller._review_staged(
+            window,
+            reviewer,
+            french_transport=False,
+            presented={item.id: item for item in items},
+            window_checkpoint=store,
+            numbered_references=True,
+        )
+
+    if replies[-1] == "no_retry":
+        with pytest.raises(ValueError):
+            review()
+        assert len(reviewer.requests) == 1
+        assert not store.path.exists()
+        return
+    if replies[-1] == "valid":
+        findings = review()
+        assert [(entry.target_id, entry.peer_id) for entry in findings] == [
+            ("Q15.1", "Q15.2")
+        ]
+        assert review() == findings  # Only the validated replacement is retained.
+        assert "different question" in reviewer.requests[1].prompt
+    else:
+        with pytest.raises(ValueError, match="required source evidence"):
+            review()
+        assert not store.path.exists()
+    first, retry = reviewer.requests
+    assert [first.attempt, retry.attempt] == [1, 2]
+    assert first.prompt.rsplit("\n", 1)[1] == retry.prompt.rsplit("\n", 1)[1]
+    assert first.schema == retry.schema
+
+
 @pytest.mark.parametrize("compact_owners", [False, True])
 def test_prompt_only_compact_review_applies_nonempty_numbered_finding(compact_owners):
     from Backend.Core.paper_review_contract import BoundedStagedReview
@@ -733,6 +834,75 @@ def test_aqa_cs_review_labels_follow_printed_parent_and_part(paper):
     assert controller._review_payload(items) == controller._review_payload(
         without_transport_labels
     )
+
+
+def test_whole_paper_review_reports_each_validated_packet_in_order(tmp_path):
+    from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+    from Backend.Core.paper_review_contract import BoundedStagedReview
+    from tests.test_assessment_checkpoints import identity
+
+    controller = _controller()
+    items = _items(controller)
+    store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
+    progress = []
+    requests = []
+
+    class CompleteReviewer:
+        def generate_request(self, request):
+            requests.append(request)
+            assert progress[-1][1] == len(requests) - 1
+            return {"findings": []}
+
+    def run():
+        return controller.review_and_repair_paper(
+            items,
+            CompleteReviewer(),
+            repair=lambda *args: pytest.fail("No findings should trigger repair"),
+            staged_evidence=BoundedStagedReview(8_000),
+            window_checkpoint=store,
+            review_progress=lambda round_number, completed, total: progress.append(
+                (round_number, completed, total)
+            ),
+        )
+
+    assert run().items == items
+    total = len(requests)
+    assert total > 1
+    assert progress == [(1, n, total) for n in range(total + 1)]
+    progress.clear()
+    assert run().items == items
+    assert len(requests) == total
+    assert progress == [(1, n, total) for n in range(total + 1)]
+
+
+def test_whole_paper_review_distinguishes_the_repair_round():
+    from dataclasses import replace
+
+    controller = _controller()
+    items = _items(controller)
+    repaired = replace(items[1], prompt="What is two plus two?")
+    progress = []
+    report = controller.review_and_repair_paper(
+        items,
+        ScriptedReviewer(_leakage("merge sort"), {"findings": []}),
+        repair=lambda *_: repaired,
+        review_progress=lambda *update: progress.append(update),
+    )
+    assert report.items == (items[0], repaired)
+    assert progress == [(1, 0, 1), (1, 1, 1), (2, 0, 1), (2, 1, 1)]
+
+
+def test_whole_paper_review_does_not_count_an_invalid_packet():
+    controller = _controller()
+    progress = []
+    with pytest.raises(ValueError, match="source evidence"):
+        controller.review_and_repair_paper(
+            _items(controller),
+            ScriptedReviewer(_leakage("This phrase does not appear")),
+            repair=lambda *_: pytest.fail("Invalid findings cannot start repair"),
+            review_progress=lambda *update: progress.append(update),
+        )
+    assert progress == [(1, 0, 1)]
 
 
 def test_staged_review_refuses_a_cross_question_finding_during_own_item_review():

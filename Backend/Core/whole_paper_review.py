@@ -83,8 +83,8 @@ class _NumberedReferenceFinding(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     kind: FindingKind
-    target_ref: int = Field(ge=1)
-    peer_ref: int = Field(ge=1)
+    target_ref: int
+    peer_ref: int
     reason: str = Field(min_length=4, max_length=320)
 
 
@@ -344,6 +344,10 @@ def _batch_review_windows(
     return tuple(windows)
 
 
+class _ReviewOwnerMismatch(ValueError):
+    """The two citations have the wrong same-question relationship."""
+
+
 def _resolve_addressed_finding(
     draft: ReferenceFinding, references: dict[str, _SourceReference]
 ) -> PaperFinding:
@@ -353,13 +357,16 @@ def _resolve_addressed_finding(
     if (
         target is None
         or peer is None
-        or (target.item_id == peer.item_id) != (draft.kind in _SAME_ITEM_EVIDENCE)
         or target.field not in _target_fields(draft.kind)
         or peer.field != ("mark_scheme" if needs_key else "prompt")
         or len(target.text.strip()) < 4
         or len(peer.text.strip()) < 4
     ):
         raise ValueError(
+            "paper review reference did not match the required source evidence"
+        )
+    if (target.item_id == peer.item_id) != (draft.kind in _SAME_ITEM_EVIDENCE):
+        raise _ReviewOwnerMismatch(
             "paper review reference did not match the required source evidence"
         )
     return PaperFinding(
@@ -668,6 +675,7 @@ def _findings(
     window_checkpoint: AssessmentCheckpointStore | None,
     check_finding: Callable[[PaperFinding], None] | None,
     redundant_finding: Callable[[PaperFinding], bool] | None = None,
+    packet_progress: Callable[[int, int], None] | None = None,
 ) -> tuple[PaperFinding, ...]:
     unique: dict[tuple[str, ...], PaperFinding] = {}
     items_by_id = {item.id: item for item in items}
@@ -708,7 +716,9 @@ def _findings(
             *_cross_item_windows(review_items, payload_bytes=budget),
         )
         preflight(len(plan))
-        for window in plan:
+        if packet_progress is not None:
+            packet_progress(0, len(plan))
+        for index, window in enumerate(plan, start=1):
             presented = {
                 source.item_id: review_items_by_id[source.item_id]
                 for source in window.references.values()
@@ -738,6 +748,8 @@ def _findings(
                     for finding in findings
                 )
             yield presented, findings
+            if packet_progress is not None:
+                packet_progress(index, len(plan))
 
     def scan():
         if staged_evidence:
@@ -758,7 +770,9 @@ def _findings(
             # only if it fits the same remaining request and token limits.
             yield from scan_staged()
             return
-        for window, payload in windows:
+        if packet_progress is not None:
+            packet_progress(0, len(windows))
+        for index, (window, payload) in enumerate(windows, start=1):
             presented = {item.id: item for item in window}
             yield (
                 presented,
@@ -779,6 +793,8 @@ def _findings(
                     ).findings
                 ),
             )
+            if packet_progress is not None:
+                packet_progress(index, len(windows))
 
     def preflight(window_count: int) -> None:
         if french_transport and isinstance(client, FrenchGenerationBudget):
@@ -897,28 +913,56 @@ def _review_staged(
         window_checkpoint.load_payload(checkpoint_key) if window_checkpoint else None
     )
     response = request_json(client, request) if retained is None else retained
-    if reference_ids:
+    model = _NumberedReferenceVerdict if reference_ids else ReferenceVerdict
+    can_retry = (
+        numbered_references and window_checkpoint is not None and retained is None
+    )
+    correction = None
+    try:
+        verdict = model.model_validate(response)
+    except ValidationError:
+        if not can_retry:
+            raise
+        correction = "The last response did not match the required JSON schema. "
+    else:
         try:
-            verdict = _NumberedReferenceVerdict.model_validate(response)
-        except ValidationError:
-            if (
-                not numbered_references
-                or window_checkpoint is None
-                or retained is not None
-            ):
-                raise
-            # Retry a malformed fresh reply, not transport failures or bad citations.
-            retry = GenerationRequest(
-                "The last response did not match the required JSON schema. "
-                "Review the same evidence again.\n" + request.prompt,
-                request.operation,
-                request.schema,
-                attempt=request.attempt + 1,
-                temperature=request.temperature,
-                output_budget=request.output_budget,
+            resolved = _resolve_staged_verdict(
+                verdict, window, reference_ids, presented
             )
-            response = request_json(client, retry)
-            verdict = _NumberedReferenceVerdict.model_validate(response)
+        except _ReviewOwnerMismatch:
+            if not can_retry:
+                raise
+            correction = (
+                "The last response cited the wrong question relationship. "
+                "For answer_leakage, duplicate_demand or contradiction, cite evidence "
+                "from a different question on each side. For credit_mismatch or "
+                "self_answer_leakage, cite the same question on both sides. "
+            )
+    if correction is not None:
+        # A fresh reply has one shared retry, never one per kind of error.
+        retry = GenerationRequest(
+            correction + "Review the same evidence again.\n" + request.prompt,
+            request.operation,
+            request.schema,
+            attempt=request.attempt + 1,
+            temperature=request.temperature,
+            output_budget=request.output_budget,
+        )
+        response = request_json(client, retry)
+        verdict = model.model_validate(response)
+        resolved = _resolve_staged_verdict(verdict, window, reference_ids, presented)
+    if window_checkpoint is not None and retained is None:
+        window_checkpoint.save_payload(checkpoint_key, response)
+    return resolved
+
+
+def _resolve_staged_verdict(
+    verdict: ReferenceVerdict | _NumberedReferenceVerdict,
+    window: _ItemReviewWindow,
+    reference_ids: dict[int, str],
+    presented: dict[str, ReviewItem],
+) -> tuple[PaperFinding, ...]:
+    if isinstance(verdict, _NumberedReferenceVerdict):
         findings = []
         for draft in verdict.findings:
             target = reference_ids.get(draft.target_ref)
@@ -934,17 +978,23 @@ def _review_staged(
                 )
             )
     else:
-        findings = ReferenceVerdict.model_validate(response).findings
+        findings = verdict.findings
     if any(finding.kind not in window.kinds for finding in findings):
         raise ValueError("paper review finding belongs to the wrong stage")
-    resolved = tuple(
-        _resolve_addressed_finding(draft, window.references) for draft in findings
-    )
-    for finding in resolved:
+    resolved = []
+    owner_mismatch = None
+    for draft in findings:
+        try:
+            finding = _resolve_addressed_finding(draft, window.references)
+        except _ReviewOwnerMismatch as mismatch:
+            # A different invalid citation later in the reply must still block retry.
+            owner_mismatch = mismatch
+            continue
         validate_finding_evidence(finding, presented)
-    if window_checkpoint is not None and retained is None:
-        window_checkpoint.save_payload(checkpoint_key, response)
-    return resolved
+        resolved.append(finding)
+    if owner_mismatch is not None:
+        raise owner_mismatch
+    return tuple(resolved)
 
 
 def _citation_key(text: str) -> str:
@@ -1027,6 +1077,7 @@ def review_and_repair_paper(
     window_checkpoint: AssessmentCheckpointStore | None = None,
     check_finding: Callable[[PaperFinding], None] | None = None,
     redundant_finding: Callable[[PaperFinding], bool] | None = None,
+    review_progress: Callable[[int, int, int], None] | None = None,
 ) -> ReviewedPaper:
     """Review bounded item windows; allow at most one targeted repair round."""
     if reference_evidence and staged_evidence:
@@ -1047,6 +1098,11 @@ def review_and_repair_paper(
         raise ValueError("paper review requires distinct, complete items")
     owners = {key: owner(key) if owner is not None else key for key in by_id}
     by_target: dict[str, list[PaperFinding]] = defaultdict(list)
+
+    def report_progress(round_number: int, completed: int, total: int) -> None:
+        if review_progress is not None:
+            review_progress(round_number, completed, total)
+
     for finding in _findings(
         items,
         client,
@@ -1056,6 +1112,7 @@ def review_and_repair_paper(
         window_checkpoint=window_checkpoint,
         check_finding=check_finding,
         redundant_finding=redundant_finding,
+        packet_progress=lambda completed, total: report_progress(1, completed, total),
     ):
         by_target[owners[finding.target_id]].append(finding)
     if not by_target:
@@ -1091,6 +1148,7 @@ def review_and_repair_paper(
         window_checkpoint=window_checkpoint,
         check_finding=check_finding,
         redundant_finding=redundant_finding,
+        packet_progress=lambda completed, total: report_progress(2, completed, total),
     ):
         raise PaperRepairRejected("paper still has findings after targeted repair")
     return ReviewedPaper(repaired, tuple(key for key in by_id if key in repaired_ids))

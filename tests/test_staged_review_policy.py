@@ -44,19 +44,25 @@ def test_oversized_uk_paper_uses_bounded_staged_review_and_resumes(tmp_path):
             self.payloads.append(raw)
             return {"findings": []}
 
+    updates = []
+
     def run(client):
         return review.review_and_repair_paper(
             items,
             client,
             repair=lambda *_: pytest.fail("No defect was reported."),
             window_checkpoint=AssessmentCheckpointStore(path, identity()),
+            review_progress=lambda *update: updates.append(update),
         )
 
     first = Reviewer(limit=1)
     with pytest.raises(RuntimeError, match="simulated free quota cutoff"):
         run(first)
+    assert updates == [(1, 0, len(staged)), (1, 1, len(staged))]
+    updates.clear()
     resumed = Reviewer()
     assert run(resumed).items == items
+    assert updates == [(1, n, len(staged)) for n in range(len(staged) + 1)]
     assert first.payloads + resumed.payloads == [window.payload for window in staged]
 
 

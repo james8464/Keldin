@@ -72,6 +72,27 @@ def accounting_tasks(paper_id="paper_2", seed=26083122):
     return _tasks(paper, {topic.id: topic for topic in syllabus.topics})
 
 
+def test_labour_efficiency_source_identifies_standard_hours_for_actual_output():
+    question = next(
+        task.question
+        for task in accounting_tasks(seed=123)
+        if task.question.rule_id == "variance_2"
+    )
+    assert "standard labour allowance for the actual output was 9,000 hours" in (
+        question.prompt.casefold()
+    )
+
+
+def test_scarce_labour_source_gives_both_product_contributions_per_unit():
+    question = next(
+        task.question
+        for task in accounting_tasks(seed=123)
+        if task.question.rule_id == "costing_3"
+    )
+    assert "Product A earns £99 contribution per unit" in question.prompt
+    assert "Product B earns £96 contribution per unit" in question.prompt
+
+
 @pytest.mark.parametrize("seed", [123, 26080100, 26083122])
 def test_labour_and_overhead_variances_credit_only_printed_calculations_and_labels(
     seed,
