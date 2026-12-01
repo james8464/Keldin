@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import pymupdf as fitz
 import pytest
@@ -18,11 +19,14 @@ from ocrcsgen.render_pdf import (
 from ocrcsgen.syllabus import load_syllabus
 from pypdf import PdfReader
 
-from Backend.Core.exam_blueprints import (
-    MarkSchemePoint,
-    validate_generated_paper,
-    validate_rule,
+from Backend.Core.ai_assessment import (
+    GenerationPolicy,
+    _candidate_question,
+    _generate_item_transaction,
+    _tasks,
 )
+from Backend.Core.exam_blueprints import validate_generated_paper, validate_rule
+from Backend.Core.model_review import ReviewResult
 from Backend.Core.pdf_text import extract_pdf_text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -487,19 +491,37 @@ def test_generic_short_answers_are_drafts_for_live_authoring(paper_id: str) -> N
 
 def test_ocr_live_short_answer_prints_authored_credit(tmp_path: Path) -> None:
     paper = build_paper(RULES["paper_2"], SYLLABUS, 137)
-    question = paper.sections[0].options[0].questions[0]
-    assert question.number == "1(a)"
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    assert task.question.number == "1(a)"
     points = [
-        "Check whether the reading exceeds the threshold before adding it.",
-        "Repeat the check until each reading has been processed.",
+        "Selection: the addition runs only if the reading exceeds the threshold.",
+        "Iteration: the loop repeats the threshold check for indices zero to three.",
     ]
-    question.structured_mark_scheme = [
-        MarkSchemePoint(
-            text=text, marks=1, assessment_objective="AO1", credit_type="point"
-        )
-        for text in points
-    ]
-    question.mark_scheme = points
+    candidate = _candidate_question(
+        task,
+        {
+            "prompt": "State 2 programming constructs illustrated by the supplied pseudocode.",
+            "mark_scheme": [
+                *(
+                    {
+                        "text": text,
+                        "marks": 1,
+                        "assessment_objective": "AO1",
+                        "credit_type": "point",
+                    }
+                    for text in points
+                ),
+                {
+                    "text": "Marker check: reward a valid alternative route where it demonstrates the same assessed knowledge or skill.",
+                    "marks": 0,
+                    "credit_type": "guidance",
+                },
+            ],
+        },
+        client=SimpleNamespace(provider="fixture", model="test"),
+        policy=GenerationPolicy(),
+    )
+    paper.sections[0].options[0].questions[0] = candidate
     output = tmp_path / "ocr-live-credit.pdf"
 
     render_mark_scheme(paper, output)
@@ -512,6 +534,39 @@ def test_ocr_live_short_answer_prints_authored_credit(tmp_path: Path) -> None:
         )
     assert all(point in page for point in points)
     assert "One mark for each accurate, distinct point about sequence" not in page
+
+
+@pytest.mark.parametrize("provider", ["ollama", "apple"])
+def test_local_generation_cannot_fall_back_to_generic_ocr_credit(provider: str) -> None:
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 137)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    assert task.question.number == "1(a)"
+
+    class Client:
+        model = "test"
+        requests = 0
+
+        def generate_json(self, _prompt: str) -> dict:
+            self.requests += 1
+            if self.requests <= 3:
+                return {"questions": [{"id": task.id, "prompt": task.question.prompt}]}
+            return {
+                "reviews": [{"id": task.id, **ReviewResult(approved=True).model_dump()}]
+            }
+
+    client = Client()
+    client.provider = provider
+    with pytest.raises(RuntimeError, match="only a paraphrase of the draft"):
+        _generate_item_transaction(
+            task,
+            client=client,
+            subject="OCR A-level Computer Science",
+            seed=137,
+            policy=GenerationPolicy(),
+            progress=None,
+            accepted_prompts=[],
+        )
+    assert client.requests == 3
 
 
 def test_calculation_enrichment_always_contains_explicit_method_guidance() -> None:
