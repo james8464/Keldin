@@ -29,8 +29,8 @@ BASELINE = {
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
     # Q35 identifies a source-backed relationship rather than two disconnected features.
-    # Q19 states its supply assumptions; Q24/26/27/29 vary their retrieval decisions.
-    "paper_3": "9005baf2eec68b3fe92c0f3c509bf5b2f215901d42d5a8e055b145ad3a9b822f",
+    # Q33, Q36 and Q38 use OCR Themes rubric bands, not the generic grid.
+    "paper_3": "25c17f01559c8e91ec84017b21998928d4124bd52f0f69963dadde7754d9608b",
 }
 
 
@@ -200,7 +200,9 @@ def test_existing_source_levels_are_the_only_printed_bands(paper_and_pdfs):
     with fitz.open(path) as document:
         text = _compact("\n".join(page.get_text() for page in document))
     if paper.paper_id == "paper_3":
-        assert "Level4(13–15):" in text
+        assert text.count("Level3(11–15):") == 2
+        assert "Level2(5–8):" in text
+        assert "Level4(" not in text
         assert "Level3(9–12marks):" not in text
 
 

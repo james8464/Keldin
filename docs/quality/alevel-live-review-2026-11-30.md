@@ -18,6 +18,14 @@ resources, types of demand, revenue measures, and market structure and conduct.
 The question, four options and single AO1 mark are reviewed as a unit. The
 other choices, Section B and live review requirements are unchanged.
 
+A separate Section B finding was the use of generic four-band grids for the
+Themes paper. The 15-mark evaluations now use 1–5, 6–10 and 11–15; the
+8-mark evaluation uses 1–4 and 5–8. The same registered policies drive
+the printed scheme and the internal validation, with original descriptors.
+See the [OCR 2024 Themes mark scheme](https://www.ocr.org.uk/Images/726758-mark-scheme-themes-in-economics.pdf#page=19),
+printed pages 18, 24 and 28. This does not resolve the separate issue of
+generic case wording and task-specific indicative credit in long answers.
+
 The seed 123 run at revision `70a32f30` produced no completed paper with
 `opencode-go/deepseek-v4.1-flash`. The plan covered 21 A-level routes, including
 three Computer Science topic banks. Of the 18 routes with a final result,

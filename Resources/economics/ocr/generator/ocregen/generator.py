@@ -36,6 +36,12 @@ from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
 
+_THEMES_LEVEL_POLICIES = {
+    "extract_1_eval": "ocr-economics-themes-15-mark",
+    "extract_2_eval": "ocr-economics-themes-15-mark",
+    "extract_3_eval": "ocr-economics-themes-8-mark",
+}
+
 CONTEXTS = [
     "regional ferry services",
     "low-carbon construction",
@@ -337,7 +343,12 @@ def build_paper(
         seed=run_seed,
         sections=sections,
     )
-    paper = enrich_paper(paper, syllabus.topics, subject="economics")
+    paper = enrich_paper(
+        paper,
+        syllabus.topics,
+        subject="economics",
+        printed_level_policies=_THEMES_LEVEL_POLICIES if rule.id == "paper_3" else None,
+    )
     validate_generated_paper(paper, rule, syllabus.topic_ids)
     return paper
 
@@ -870,7 +881,9 @@ def _question(
                 f"Evaluate, using evidence from {evidence}, the extent to which {point} is the "
                 "main influence on outcomes."
             )
-        scheme = _evaluation_scheme(topic, point, rule.marks)
+        scheme = _evaluation_scheme(
+            topic, point, rule.marks, registered=rule.id in _THEMES_LEVEL_POLICIES
+        )
     if rule.id in {"relationship_3", "relationship_4"}:
         structured_scheme = [
             MarkSchemePoint(
@@ -1074,7 +1087,18 @@ def _theme_figure(
     }
 
 
-def _evaluation_scheme(topic: Topic, point: str, marks: int) -> list[str]:
+def _evaluation_scheme(
+    topic: Topic, point: str, marks: int, *, registered: bool = False
+) -> list[str]:
+    indicative = [
+        f"Accurate knowledge and application of {topic.title}.",
+        f"Developed analysis of {point} through incentives, behaviour and outcomes.",
+        "Evaluation of assumptions, magnitude, time period, distribution and alternatives.",
+        "A supported judgement that answers the precise question.",
+    ]
+    if registered:
+        # The shared enrichment path prints the exact board tariff used by validation.
+        return indicative
     level_bands = {
         25: [
             "Level 5 (21–25): precise knowledge, consistently developed contextual analysis, sustained evaluation and a fully supported judgement.",
@@ -1082,12 +1106,6 @@ def _evaluation_scheme(topic: Topic, point: str, marks: int) -> list[str]:
             "Level 3 (11–15): sound knowledge and some developed analysis; evaluation is present but partial or not consistently contextual.",
             "Level 2 (6–10): limited knowledge with short chains of reasoning; evaluation is asserted or weakly supported.",
             "Level 1 (1–5): isolated relevant points with little economic reasoning and no supported judgement.",
-        ],
-        15: [
-            "Level 4 (13–15): accurate contextual knowledge, developed analysis, balanced evaluation and a supported judgement.",
-            "Level 3 (10–12): good knowledge and linked analysis; evaluation is relevant but may be uneven.",
-            "Level 2 (7–9): some accurate knowledge and analysis; evaluation is limited or generic.",
-            "Level 1 (1–6): fragmentary knowledge, undeveloped reasoning or unsupported assertions.",
         ],
         12: [
             "Level 4 (10–12): accurate contextual knowledge, developed analysis, balanced evaluation and a supported judgement.",
@@ -1103,10 +1121,7 @@ def _evaluation_scheme(topic: Topic, point: str, marks: int) -> list[str]:
         ],
     }
     return [
-        f"Accurate knowledge and application of {topic.title}.",
-        f"Developed analysis of {point} through incentives, behaviour and outcomes.",
-        "Evaluation of assumptions, magnitude, time period, distribution and alternatives.",
-        "A supported judgement that answers the precise question.",
+        *indicative,
         *level_bands[marks],
         "Level 0 (0): no creditworthy material.",
     ]
