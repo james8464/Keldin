@@ -1,13 +1,18 @@
+from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aqaaccountgen import cli
 from aqaaccountgen.cli import _LIVE_ADAPTER, ADAPTER
 from aqaaccountgen.configs import RULES
 from aqaaccountgen.generator import build_paper
+from aqaaccountgen.marking_policy import printed_mcq_rows
 from aqaaccountgen.syllabus import load_syllabus
 
 from Backend.Core.ai_assessment import (
+    GenerationPolicy,
+    _candidate_question,
     _independently_validate_candidate,
     _tasks,
     _validate_checkpoint_item,
@@ -19,6 +24,69 @@ from Backend.Core.assessment_checkpoints import (
 from Backend.Core.exam_blueprints import app_owns_choice_credit
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from tests.support.solver_responses import complete_solver_response
+
+
+@pytest.mark.parametrize("seed", [123, 270100, 270101])
+def test_live_paper_two_owns_balanced_answer_positions_even_if_model_always_chooses_a(
+    seed,
+):
+    syllabus = load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(RULES["paper_2"], syllabus, seed)
+    tasks = _tasks(paper, {topic.id: topic for topic in syllabus.topics})
+    choices = [item for item in tasks if item.question.kind == "multiple_choice"]
+    assert len(choices) == 10
+    counts = Counter(item.question.correct_choice for item in choices)
+    assert set(counts) == {0, 1, 2, 3}
+    assert sorted(counts.values()) == [2, 2, 3, 3]
+    changed = False
+    stems = {
+        "01": "Which account receives the credit entry when goods are sold on credit?",
+        "02": "Select the formula that calculates the gross profit margin.",
+        "03": "Select the ratio that measures short-term liquidity.",
+        "07": "Select the description that identifies a blanket production overhead absorption rate.",
+        "08": "Select the capital investment appraisal method that discounts future cash flows.",
+        "09": "Select the form of business that can issue ordinary shares.",
+        "10": "Which ethical principle requires professional honesty when preparing financial information?",
+    }
+    for task in choices:
+        question = task.question
+        key = question.correct_choice
+        answer = question.choices[key]
+        if not app_owns_choice_credit(question):
+            assert IndependentSolver().solve(question, []).answer == answer
+            assert any(
+                line.startswith(f"Option {'ABCD'[key]}:")
+                for line in question.mark_scheme
+            )
+            continue
+        model_choices = [
+            answer,
+            *[option for option in question.choices if option != answer],
+        ]
+        candidate = _candidate_question(
+            task,
+            {
+                "prompt": stems[question.number],
+                "choices": model_choices,
+                "correct_choice": 0,
+                "mark_scheme": [],
+            },
+            client=SimpleNamespace(provider="test", model="test"),
+            policy=GenerationPolicy(),
+        )
+        assert candidate.correct_choice == key
+        assert candidate.choices[key] == answer
+        assert set(candidate.choices) == set(model_choices)
+        assert answer in candidate.mark_scheme[0]
+        assert (
+            printed_mcq_rows([candidate])[0][1]
+            == f"Option {'ABCD'[key]}: {answer.removesuffix('.')}"
+        )
+        _validate_checkpoint_item(task, candidate)
+        changed |= key != 0
+    assert changed
 
 
 @pytest.mark.parametrize("seed", [123, 270100, 270101])
@@ -336,6 +404,37 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
             == "material_variance_classification"
         )
         live_questions[5] = preview_questions[5]
+        for index, (current, baseline) in enumerate(
+            zip(live_questions[:10], preview_questions[:10], strict=True)
+        ):
+            if index == 5:
+                continue
+            current_key, baseline_key = (
+                current["correct_choice"],
+                baseline["correct_choice"],
+            )
+            assert current["choices"][current_key] == baseline["choices"][baseline_key]
+            assert set(current["choices"]) == set(baseline["choices"])
+            # Only the label and order may move; the credited value is unchanged.
+            old_label = f"Option {'ABCD'[current_key]}:"
+            new_label = f"Option {'ABCD'[baseline_key]}:"
+            for name in ("mark_scheme", "structured_mark_scheme"):
+                assert len(current[name]) == len(baseline[name])
+            assert [
+                text.replace(old_label, new_label, 1) for text in current["mark_scheme"]
+            ] == baseline["mark_scheme"]
+            assert [
+                {**row, "text": row["text"].replace(old_label, new_label, 1)}
+                for row in current["structured_mark_scheme"]
+            ] == baseline["structured_mark_scheme"]
+            current["authoring_context"].pop("app_owned_choice_position", None)
+            for name in (
+                "choices",
+                "correct_choice",
+                "mark_scheme",
+                "structured_mark_scheme",
+            ):
+                current[name] = baseline[name]
         live_written, preview_written = [
             paper["sections"][1]["options"][0]["questions"]
             for paper in (live_raw, preview_raw)

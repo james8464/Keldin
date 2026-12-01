@@ -325,6 +325,11 @@ def build_paper(
     validate_rule(rule, syllabus.topic_ids)
     run_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(run_seed)
+    choice_positions = (
+        _paper_two_answer_positions(run_seed)
+        if rule.id == "paper_2" and live_choice_credit
+        else ()
+    )
     topics = [topic for topic in syllabus.topics if topic.id in rule.allowed_topic_ids]
     topics_by_id = {topic.id: topic for topic in topics}
     rng.shuffle(topics)
@@ -356,6 +361,8 @@ def build_paper(
                     seed=run_seed,
                     live_choice_credit=live_choice_credit,
                 )
+                if choice_positions:
+                    _place_answer(question, choice_positions[index])
             else:
                 question = _written(
                     rule.id,
@@ -512,6 +519,28 @@ def _values(rng: random.Random) -> list[float]:
     for _ in range(4):
         values.append(round(values[-1] * (1 + rng.randint(-10, 15) / 100), 1))
     return values
+
+
+def _paper_two_answer_positions(seed: int) -> tuple[int, ...]:
+    # Keep the choice-position stream separate from all case/scenario draws.
+    rng = random.Random(f"aqa-7127-paper-2-answer-positions-v1:{seed}")
+    positions = [0, 1, 2, 3] * 2 + rng.sample(range(4), 2)
+    rng.shuffle(positions)
+    return tuple(positions)
+
+
+def _place_answer(question: GeneratedQuestion, position: int) -> None:
+    key = question.correct_choice
+    if type(key) is not int or len(question.choices) != 4 or key not in range(4):
+        raise ValueError(f"Question {question.number} has no valid answer to place")
+    answer = question.choices.pop(key)
+    question.choices.insert(position, answer)
+    question.correct_choice = position
+    question.mark_scheme = [f"Option {'ABCD'[position]}: {answer}."]
+    if question.authoring_context.get("app_owned_choice_credit") is True:
+        # The model names the right answer; the shared coordinator applies
+        # this position before independent review and checkpoint admission.
+        question.authoring_context["app_owned_choice_position"] = True
 
 
 def _mcq(
