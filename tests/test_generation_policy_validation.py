@@ -65,6 +65,7 @@ def test_policy_defaults_and_immutability_are_unchanged() -> None:
         "require_model_review": True,
         "require_independent_solution": False,
         "require_difficulty_review": False,
+        "review_fixed_items_first": False,
     }
     with pytest.raises(FrozenInstanceError):
         policy.attempts = 0

@@ -53,6 +53,7 @@ _LIVE_ADAPTER = replace(
     build=partial(build_paper, live_choice_credit=True),
     prompt_version="ai-assessment-v19-accounting-ratio-terminology",
     redundant_whole_paper_finding=redundant_budget_leakage,
+    review_fixed_items_first=lambda rule: rule.id == "paper_2",
     staged_paper_review=lambda rule: (
         BoundedStagedReview(payload_bytes=8_000, numbered_references=True)
         if rule.id == "paper_2"

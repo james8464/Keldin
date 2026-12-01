@@ -124,7 +124,12 @@ def generate(*args, **kwargs):
     barrier.wait(timeout=20)
     time.sleep(30)
     return {}
-subject._tasks = lambda *args: [SimpleNamespace(key=(0, 0, i), id=f'0/0/{i}') for i in range(2)]
+subject._tasks = lambda *args: [
+    SimpleNamespace(
+        key=(0, 0, i), id=f'0/0/{i}', question=SimpleNamespace(authoring_context={})
+    )
+    for i in range(2)
+]
 subject._batches_for_client = lambda *args, **kwargs: [[1], [2]]
 subject._generate_batch = generate
 def cancelled(*args): raise KeyboardInterrupt
@@ -239,7 +244,12 @@ def test_hosted_failure_never_commits_a_late_worker_checkpoint(tmp_path, monkeyp
         subject,
         "_tasks",
         lambda *args: [
-            SimpleNamespace(key=(0, 0, index), id=f"0/0/{index}") for index in range(2)
+            SimpleNamespace(
+                key=(0, 0, index),
+                id=f"0/0/{index}",
+                question=SimpleNamespace(authoring_context={}),
+            )
+            for index in range(2)
         ],
     )
     monkeypatch.setattr(

@@ -145,6 +145,24 @@ class IndependentSolver:
         *,
         correction_findings: Sequence[dict[str, Any]] | None = None,
     ) -> CanonicalSolution:
+        result = self._solve(item, sources, correction_findings=correction_findings)
+        assert result is not None
+        return result
+
+    def solve_if_deterministic(
+        self, item: Any, sources: Sequence[EvidenceRecord]
+    ) -> CanonicalSolution | None:
+        """Check supported local contracts without falling back to a model."""
+        return self._solve(item, sources, deterministic_only=True)
+
+    def _solve(
+        self,
+        item: Any,
+        sources: Sequence[EvidenceRecord],
+        *,
+        correction_findings: Sequence[dict[str, Any]] | None = None,
+        deterministic_only: bool = False,
+    ) -> CanonicalSolution | None:
         raw_item = _as_mapping(item)
         item_id = str(
             raw_item.get("id")
@@ -221,6 +239,8 @@ class IndependentSolver:
                 outputs,
                 steps,
             )
+        if deterministic is None and deterministic_only:
+            return None
         if deterministic and isinstance(deterministic.get("answer"), dict):
             response_slots = list(deterministic["answer"])
         elif not response_slots and _requires_numeric_contract(raw_item):

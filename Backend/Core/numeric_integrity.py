@@ -27,6 +27,7 @@ class NumericOutput(BaseModel):
         "%",
         "1",
         "bytes",
+        "kg",
         "percentage points",
         "index points",
         "consumer units",
@@ -121,7 +122,13 @@ def _published_unit_boundary(check: CheckedNumericOutput, suffix: str) -> bool:
         unit_pattern = r"m\b"
     elif check.unit == "%":
         unit_pattern = "%"
-    elif check.unit in {"bytes", "percentage points", "index points", "consumer units"}:
+    elif check.unit in {
+        "bytes",
+        "kg",
+        "percentage points",
+        "index points",
+        "consumer units",
+    }:
         unit_pattern = re.escape(check.unit) + r"\b"
     elif check.unit == "1":
         unit_pattern = r":1\b"
@@ -137,6 +144,7 @@ def _published_unit_boundary(check: CheckedNumericOutput, suffix: str) -> bool:
             "GBPm",
             "%",
             "bytes",
+            "kg",
             "percentage points",
             "index points",
             "consumer units",

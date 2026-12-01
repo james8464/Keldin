@@ -114,6 +114,7 @@ class GenerationPolicy:
     require_model_review: bool = True
     require_independent_solution: bool = False
     require_difficulty_review: bool = False
+    review_fixed_items_first: bool = False
 
     def __post_init__(self) -> None:
         for name in ("batch_size", "attempts", "max_workers"):
@@ -142,6 +143,37 @@ def _requires_model_review(
     return policy.require_model_review
 
 
+def _fixed_question(task: _Task) -> bool:
+    context = task.question.authoring_context
+    return (
+        context.get("preserve_prompt") is True
+        and context.get("preserve_mark_scheme") is True
+    )
+
+
+def _preflight_fixed_questions(tasks: list[_Task]) -> list[_Task]:
+    fixed = [task for task in tasks if _fixed_question(task)]
+    solver = IndependentSolver()
+    for task in fixed:
+        question = task.question
+        try:
+            _validate_release_mark_scheme(question)
+            _validate_prompt_length(question, question.prompt)
+            sources = [
+                EvidenceRecord.model_validate(source)
+                for source in _task_source(task).get("evidence", [])
+            ]
+            solution = solver.solve_if_deterministic(question, sources)
+            if solution is not None:
+                check = reconcile_solution(solution, question)
+                if not check.passed:
+                    summary = "; ".join(issue.message for issue in check.issues)
+                    raise ValueError(f"independent solution disagrees: {summary}")
+        except ValueError as error:
+            raise ValueError(f"Fixed question {question.number}: {error}") from error
+    return fixed
+
+
 # Replace draft items while keeping the authoritative assessment blueprint frozen.
 def generate_unique_paper(
     paper: GeneratedPaper,
@@ -161,11 +193,16 @@ def generate_unique_paper(
     emit = progress or (lambda _message: None)
     topics = {str(topic.id): topic for topic in syllabus_topics}
     tasks = _tasks(paper, topics)
-    batches = _batches_for_client(tasks, client=client, policy=policy)
-    emit(
-        f"Generating {len(tasks)} original items in {len(batches)} "
-        "blueprint-constrained batches"
-    )
+    fixed = _preflight_fixed_questions(tasks)
+    fixed_first = fixed if policy.review_fixed_items_first else []
+    fixed_keys = {task.key for task in fixed_first}
+    authoring_tasks = [task for task in tasks if task.key not in fixed_keys]
+    batches = _batches_for_client(authoring_tasks, client=client, policy=policy)
+    if not fixed_first:
+        emit(
+            f"Generating {len(tasks)} original items in {len(batches)} "
+            "blueprint-constrained batches"
+        )
 
     generated: dict[tuple[int, int, int], GeneratedQuestion] = {}
     local_workers = local_generation_workers(client)
@@ -233,6 +270,42 @@ def generate_unique_paper(
         if hosted_parallel and parallel_batches:
             emit(f"Validated AI item batch {completed_batches} of {len(batches)}")
 
+    def run_serial(batch, deferred):
+        def admit_serial_progress(update):
+            if not isinstance(update, GenerationUpdate) or update.stage != "checkpoint":
+                emit(update)
+
+        def accept_serial_item(task, candidate):
+            admit_items({task.key: candidate}, deferred, item_id=task.id)
+
+        return _generate_batch(
+            batch,
+            client=client,
+            subject=subject,
+            seed=paper.seed,
+            policy=policy,
+            progress=admit_serial_progress,
+            checkpoint_store=deferred,
+            demand_profile=demand_profile,
+            total_items=len(tasks),
+            completed_before=completed_items,
+            accept_item=accept_serial_item,
+        )
+
+    if fixed_first:
+        emit("Checking fixed questions before writing new questions")
+        deferred = (
+            DeferredCheckpoints(checkpoint_store)
+            if checkpoint_store is not None
+            else None
+        )
+        run_serial(fixed_first, deferred)
+        if batches:
+            emit(
+                f"Generating {len(authoring_tasks)} original items in {len(batches)} "
+                "blueprint-constrained batches"
+            )
+
     if parallel_batches:
 
         def run_local(job):
@@ -259,32 +332,7 @@ def generate_unique_paper(
     else:
         for index, (batch, deferred) in enumerate(jobs):
             emit(f"Drafting and reviewing AI item batch {index + 1} of {len(batches)}")
-
-            def admit_serial_progress(update):
-                if (
-                    isinstance(update, GenerationUpdate)
-                    and update.stage == "checkpoint"
-                ):
-                    return
-                emit(update)
-
-            def accept_serial_item(task, candidate, *, deferred=deferred):
-                admit_items({task.key: candidate}, deferred, item_id=task.id)
-
-            result = _generate_batch(
-                batch,
-                client=client,
-                subject=subject,
-                seed=paper.seed,
-                policy=policy,
-                progress=admit_serial_progress,
-                checkpoint_store=deferred,
-                demand_profile=demand_profile,
-                total_items=len(tasks),
-                completed_before=completed_items,
-                accept_item=accept_serial_item,
-            )
-            accept_batch(index, result)
+            accept_batch(index, run_serial(batch, deferred))
             emit(f"Validated AI item batch {index + 1} of {len(batches)}")
 
     sections: list[GeneratedSection] = []
@@ -450,12 +498,7 @@ def _generate_batch(
         # A worker can finish after the paper coordinator has refused its batch.
         # Never let a worker publish partial stages outside deferred admission.
         durable_stages = None
-    verified = [
-        task
-        for task in tasks
-        if task.question.authoring_context.get("preserve_prompt") is True
-        and task.question.authoring_context.get("preserve_mark_scheme") is True
-    ]
+    verified = [task for task in tasks if _fixed_question(task)]
     for task in verified:
         _validate_release_mark_scheme(task.question)
     verified_to_review = (
