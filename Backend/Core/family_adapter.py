@@ -105,6 +105,11 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
     generation_policy = GenerationPolicy(
         require_independent_solution=True,
         require_difficulty_review=True,
+        review_fixed_items_first=(
+            adapter.review_fixed_items_first(rule)
+            if adapter.review_fixed_items_first is not None
+            else False
+        ),
     )
     if dry_run:
         emit(adapter.preview_message)

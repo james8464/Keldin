@@ -50,6 +50,7 @@ from Backend.Core.shared_source_scope import (
 )
 from Backend.Core.subjects.accounting import (
     BUDGET_PUBLIC_ASSUMPTIONS,
+    invoice_variance_facts,
     management_input_contract,
 )
 from Backend.Core.subjects.accounting_selected_response import (
@@ -366,6 +367,7 @@ def build_paper(
                     values,
                     rng,
                     prior_questions=questions,
+                    contextual_variance=live_choice_credit,
                 )
             question.assessment_objectives = dict(question_rule.assessment_objectives)
             if question.kind != "multiple_choice":
@@ -686,6 +688,7 @@ def _written(
     rng: random.Random,
     *,
     prior_questions: list[GeneratedQuestion],
+    contextual_variance: bool = False,
 ) -> GeneratedQuestion:
     point = rng.choice(topic.points)
     authoring_context: dict[str, object] = {}
@@ -1010,6 +1013,7 @@ def _written(
             rule.id,
             business,
             values,
+            contextual_variance=contextual_variance,
         )
     elif rule.kind == "analysis":
         prompt = (
@@ -1033,7 +1037,11 @@ def _written(
     if rule.id in {"variance_3", "variance_4"}:
         # The candidate sees these same inputs in 14.1, not the adverse labour
         # variances in 14.2. Carry that dependency into independent review/solving.
-        _, _, price_context = _management_calculation("variance_1", business, values)
+        price_context = next(
+            question.authoring_context
+            for question in prior_questions
+            if question.rule_id == "variance_1"
+        )
         authoring_context.update(
             {
                 "source_question": "14.1",
@@ -1121,6 +1129,8 @@ def _management_calculation(
     rule_id: str,
     business: str,
     values: list[float],
+    *,
+    contextual_variance: bool = False,
 ) -> tuple[str, list[str], dict[str, object]]:
 
     seeds = [max(2, round(value)) for value in values]
@@ -1161,6 +1171,45 @@ def _management_calculation(
             "Method: closing cash = opening cash + net cash flow.",
             f"Closing cash: {_gbp(opening_cash)} + ({_gbp(net_cash_flow)}) = "
             f"{_gbp(closing_cash)}.",
+        ]
+    elif rule_id == "variance_1" and contextual_variance:
+        standard_price = seeds[0] + 4
+        quantity_a = seeds[4] * 25
+        quantity_b = seeds[4] * 75
+        total_a = quantity_a * (standard_price - 5)
+        total_b = quantity_b * (standard_price - 1)
+        actual = total_a + total_b
+        standard = (quantity_a + quantity_b) * standard_price
+        variance = standard - actual
+        direction = _variance_direction(variance)
+        source = {
+            "standard_price_per_kg": standard_price,
+            "invoice_a_quantity_kg": quantity_a,
+            "invoice_a_total": total_a,
+            "invoice_b_quantity_kg": quantity_b,
+            "invoice_b_total": total_b,
+        }
+        answers = {
+            "actual_purchase_cost": actual,
+            "standard_cost_for_actual_quantity": standard,
+            "direct_material_price_variance": variance,
+            "direction": direction,
+        }
+        prompt = (
+            f"Calculate the total direct-material price variance for {business}. "
+            "The two invoices cover all of the material purchased this period. "
+            f"{invoice_variance_facts(source)} "
+            "Show the total quantity and the total amount invoiced in your workings. "
+            "State whether the variance is favourable or adverse."
+        )
+        scheme = [
+            f"Total quantity purchased: {quantity_a:,} + {quantity_b:,} = {quantity_a + quantity_b:,} kg.",
+            f"Actual purchase cost: {_gbp(total_a)} + {_gbp(total_b)} = {_gbp(actual)}.",
+            f"Standard cost for actual quantity: {quantity_a + quantity_b:,} × "
+            f"{_gbp(standard_price)} = {_gbp(standard)}.",
+            f"Direct-material price variance: {_gbp(standard)} − "
+            f"{_gbp(actual)} = {_gbp(abs(variance))} {direction}.",
+            "Accept an equivalent calculation using the two invoice variances separately.",
         ]
     elif rule_id == "variance_1":
         standard_price = seeds[0] + 4

@@ -59,6 +59,12 @@ def solve_accounting_calculation(item: dict[str, Any]) -> dict[str, Any] | None:
         return None
     rule = str(item["rule_id"])
     if rule in MANAGEMENT_INPUT_UNITS:
+        if rule == "variance_1" and _uses_invoice_variance(context["source_data"]):
+            printed = invoice_variance_facts(context["source_data"])
+            if printed not in str(item.get("prompt", "")):
+                raise ValueError(
+                    "accounting printed invoice facts differ from their contract"
+                )
         expected = management_input_contract(rule, context["source_data"])
         if context["numeric_input_contract"] != expected:
             raise ValueError(
@@ -196,8 +202,42 @@ MANAGEMENT_INPUT_UNITS = {
 }
 
 
+_INVOICE_VARIANCE_INPUTS = {
+    "standard_price_per_kg": "GBP/kg",
+    "invoice_a_quantity_kg": "kg",
+    "invoice_a_total": "GBP",
+    "invoice_b_quantity_kg": "kg",
+    "invoice_b_total": "GBP",
+}
+
+
+def _uses_invoice_variance(source: dict[str, Any]) -> bool:
+    return bool(
+        (set(_INVOICE_VARIANCE_INPUTS) - {"standard_price_per_kg"}) & source.keys()
+    )
+
+
+def invoice_variance_facts(source: dict[str, Any]) -> str:
+    if set(source) != set(_INVOICE_VARIANCE_INPUTS):
+        raise ValueError("accounting printed invoice facts are incomplete")
+    values = {key: _exact(_number(source, key)) for key in _INVOICE_VARIANCE_INPUTS}
+    if min(values.values()) <= 0:
+        raise ValueError("accounting printed invoice facts must be positive")
+    return (
+        f"The standard price is £{values['standard_price_per_kg']:,} per kg. "
+        f"Invoice A: {values['invoice_a_quantity_kg']:,} kg for £{values['invoice_a_total']:,}. "
+        f"Invoice B: {values['invoice_b_quantity_kg']:,} kg for £{values['invoice_b_total']:,}."
+    )
+
+
+def _management_units(rule: str, source: dict[str, Any]) -> dict[str, str]:
+    if rule == "variance_1" and _uses_invoice_variance(source):
+        return _INVOICE_VARIANCE_INPUTS
+    return MANAGEMENT_INPUT_UNITS[rule]
+
+
 def management_input_contract(rule: str, source: dict[str, Any]) -> dict[str, Any]:
-    units = MANAGEMENT_INPUT_UNITS[rule]
+    units = _management_units(rule, source)
     if set(source) != set(units):
         raise ValueError("accounting numeric candidate-input contract is incomplete")
     return {
@@ -208,7 +248,7 @@ def management_input_contract(rule: str, source: dict[str, Any]) -> dict[str, An
         },
         "outputs": [
             output.model_dump(exclude={"scheme_pattern"})
-            for output in accounting_outputs(rule, {})
+            for output in accounting_outputs(rule, {"source_data": source})
         ],
         "rounding": "half-up at display only; retain full intermediate precision",
         "variance_sign": "positive favourable; negative adverse; zero nil",
@@ -243,11 +283,19 @@ def accounting_outputs(rule: str, context: dict[str, Any]) -> list[NumericOutput
             )
         }
     elif rule == "variance_1":
-        patterns = {
-            "price_difference": rf"^Price difference:[^\n=]*=\s*{MONEY} per kg",
-            "direct_material_price_variance": rf"^Direct-material price variance:[^\n=]*=\s*{MONEY}\s+(?P<direction>favourable|adverse|nil)",
-        }
-        units["price_difference"] = "GBP/kg"
+        if _uses_invoice_variance(context.get("source_data", {})):
+            patterns = {
+                "actual_purchase_cost": rf"^Actual purchase cost:[^\n=]*=\s*{MONEY}",
+                "standard_cost_for_actual_quantity": rf"^Standard cost for actual quantity:[^\n=]*=\s*{MONEY}",
+            }
+        else:
+            patterns = {
+                "price_difference": rf"^Price difference:[^\n=]*=\s*{MONEY} per kg"
+            }
+            units["price_difference"] = "GBP/kg"
+        patterns["direct_material_price_variance"] = (
+            rf"^Direct-material price variance:[^\n=]*=\s*{MONEY}\s+(?P<direction>favourable|adverse|nil)"
+        )
         variance_roles = {"direct_material_price_variance"}
     elif rule == "variance_2":
         patterns = {
@@ -424,7 +472,7 @@ def _accounting_endings(rule: str) -> dict[str, str]:
 def _management(context: dict[str, Any], rule: str) -> dict[str, Any]:
     data = {
         key: _number(context["source_data"], key)
-        for key in MANAGEMENT_INPUT_UNITS[rule]
+        for key in _management_units(rule, context["source_data"])
     }
     if any(value < 0 for value in data.values()):
         raise ValueError("accounting source inputs must be non-negative")
@@ -447,6 +495,15 @@ def _management(context: dict[str, Any], rule: str) -> dict[str, Any]:
             "budgeted_profit": profit,
             "net_cash_flow": flow,
             "closing_cash": data["opening_cash"] + flow,
+        }
+    elif rule == "variance_1" and _uses_invoice_variance(data):
+        actual = data["invoice_a_total"] + data["invoice_b_total"]
+        quantity = data["invoice_a_quantity_kg"] + data["invoice_b_quantity_kg"]
+        standard = data["standard_price_per_kg"] * quantity
+        values = {
+            "actual_purchase_cost": actual,
+            "standard_cost_for_actual_quantity": standard,
+            "direct_material_price_variance": standard - actual,
         }
     elif rule == "variance_1":
         difference = data["standard_price_per_kg"] - data["actual_price_per_kg"]

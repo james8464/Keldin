@@ -17,7 +17,7 @@ from Backend.Core.assessment_checkpoints import (
     identity_for_blueprint,
 )
 from Backend.Core.exam_blueprints import app_owns_choice_credit
-from Backend.Core.independent_solver import IndependentSolver
+from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from tests.support.solver_responses import complete_solver_response
 
 
@@ -63,8 +63,100 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
         IndependentSolver().solve(public, [])
     for section in preview.sections:
         for question in section.options[0].questions:
-            if question.rule_id.startswith("variance_"):
+            if question.rule_id == "variance_2":
                 assert questions[question.rule_id] == question
+
+
+@pytest.mark.parametrize("invalid_late_fixed_item", [False, True])
+@pytest.mark.parametrize("parallel", [False, True])
+def test_paper_two_checks_fixed_items_before_model_authoring(
+    tmp_path, invalid_late_fixed_item, parallel
+):
+    class FirstRequest(RuntimeError):
+        pass
+
+    calls = []
+
+    class Client:
+        model = "test"
+        provider = "test"
+        supports_parallel_generation = parallel
+
+        def generate_request(self, request):
+            calls.append(request.operation)
+            raise FirstRequest(request.operation)
+
+    original = _LIVE_ADAPTER.build
+
+    def build(rule, syllabus, seed):
+        paper = original(rule, syllabus, seed)
+        if invalid_late_fixed_item:
+            question = next(
+                item.question
+                for item in _tasks(
+                    paper, {topic.id: topic for topic in syllabus.topics}
+                )
+                if item.question.rule_id == "variance_1"
+            )
+            question.structured_mark_scheme = []
+            question.mark_scheme = []
+        return paper
+
+    from dataclasses import replace
+
+    adapter = replace(_LIVE_ADAPTER, build=build)
+    if invalid_late_fixed_item:
+        error = pytest.raises(ValueError, match="14\\.1")
+    else:
+        error = pytest.raises(FirstRequest, match="batch_review")
+    with error:
+        cli.run_family_adapter(
+            adapter,
+            paper="2",
+            syllabus_path=Path("Resources/accounting/aqa/generator/data/syllabus.json"),
+            output_dir=tmp_path,
+            seed=123,
+            model="test",
+            ollama_url="http://127.0.0.1:11434",
+            dry_run=False,
+            client=Client(),
+        )
+    assert calls == ([] if invalid_late_fixed_item else ["batch_review"])
+
+
+@pytest.mark.parametrize("seed", [123, 270100, 270101])
+def test_live_price_variance_uses_both_invoices_and_binds_the_printed_facts(seed):
+    syllabus = load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(RULES["paper_2"], syllabus, seed)
+    questions = {
+        q.rule_id: q for section in paper.sections for q in section.options[0].questions
+    }
+    question = questions["variance_1"]
+    assert question.marks == 4 and question.assessment_objectives == {"AO2": 4}
+    assert "Invoice A:" in question.prompt and "Invoice B:" in question.prompt
+    data = question.authoring_context["source_data"]
+    actual = data["invoice_a_total"] + data["invoice_b_total"]
+    standard = data["standard_price_per_kg"] * (
+        data["invoice_a_quantity_kg"] + data["invoice_b_quantity_kg"]
+    )
+    solution = IndependentSolver().solve(question, [])
+    assert solution.numeric_results == {
+        "actual_purchase_cost": actual,
+        "standard_cost_for_actual_quantity": standard,
+        "direct_material_price_variance": standard - actual,
+    }
+    assert reconcile_solution(solution, question).passed
+    old_total = f"£{data['invoice_b_total']:,}"
+    tampered = question.model_copy(
+        update={"prompt": question.prompt.replace(old_total, "£1")}
+    )
+    with pytest.raises(ValueError, match="printed invoice"):
+        IndependentSolver().solve(tampered, [])
+    for dependent in ("variance_3", "variance_4"):
+        assert questions[dependent].authoring_context["source_data"] == data
+        assert questions[dependent].authoring_context["source_question"] == "14.1"
 
 
 def test_preview_keeps_its_accounting_identity():
@@ -216,6 +308,15 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
             == "material_variance_classification"
         )
         live_questions[5] = preview_questions[5]
+        live_written, preview_written = [
+            paper["sections"][1]["options"][0]["questions"]
+            for paper in (live_raw, preview_raw)
+        ]
+        for index, question in enumerate(live_written):
+            if question["rule_id"] in {"variance_1", "variance_3", "variance_4"}:
+                assert question["number"] == preview_written[index]["number"]
+                assert question["marks"] == preview_written[index]["marks"]
+                live_written[index] = preview_written[index]
     assert live_raw == preview_raw
 
 
