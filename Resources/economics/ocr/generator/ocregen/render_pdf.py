@@ -1202,13 +1202,30 @@ def _assessment_allocation(question: GeneratedQuestion) -> tuple[int, int, int, 
 def _paper_one_two_pages(paper: GeneratedPaper) -> list[Flowable]:
     section_a, section_b, section_c = paper.sections
     data = section_a.options[0]
+    table = data.questions[3].authoring_context.get("table")
+    if paper.paper_id == "paper_2" and table is not None:
+        figure = data.questions[2].authoring_context["figure"]
+        if figure != data.questions[1].authoring_context.get("figure"):
+            raise ValueError("OCR Macroeconomics questions disagree on Figure 1")
+        first_visuals = [
+            _paper_three_figure(data, 1, figure=figure),
+            _figure_data_table(figure),
+        ]
+        second_visuals = [
+            Paragraph(table["title"], STYLES["body"]),
+            Spacer(1, 2 * mm),
+            _macro_relationship_table(table),
+        ]
+    else:
+        first_visuals = [_chart(data)]
+        second_visuals = [_market_share_chart(data)]
     pages: list[list[Flowable]] = [
         [
             *_intro(section_a),
             Paragraph(data.title, STYLES["option"]),
             Paragraph(data.stimulus[0], STYLES["extract"]),
             Spacer(1, 3 * mm),
-            _chart(data),
+            *first_visuals,
         ],
         [
             Paragraph(data.title, STYLES["option"]),
@@ -1216,7 +1233,7 @@ def _paper_one_two_pages(paper: GeneratedPaper) -> list[Flowable]:
             Spacer(1, 3 * mm),
             Paragraph(data.stimulus[2], STYLES["extract"]),
             Spacer(1, 4 * mm),
-            _market_share_chart(data),
+            *second_visuals,
         ],
         [
             _banner("Question 1"),
@@ -1580,6 +1597,26 @@ def _figure_data_table(figure: dict) -> Table:
     return table
 
 
+def _macro_relationship_table(source: dict) -> Table:
+    table = Table(
+        [source["headings"], *source["rows"]],
+        colWidths=[35 * mm, 65 * mm, 60 * mm],
+        hAlign="LEFT",
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+                ("BACKGROUND", (0, 0), (-1, 0), GREY),
+                ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
+            ]
+        )
+    )
+    return table
+
+
 def _paper_three_figure_source(option: GeneratedOption, extract_number: int) -> dict:
     question_index = {1: 0, 2: 3, 3: 6}[extract_number]
     question = option.questions[question_index]
@@ -1685,16 +1722,17 @@ def _paper_three_figure(
             line.strokeDashArray = [5, 3]
         drawing.add(line)
         legend_x = x0 + series_index * 190
-        drawing.add(
-            Line(
-                legend_x,
-                15,
-                legend_x + 20,
-                15,
-                strokeColor=strokes[series_index],
-                strokeWidth=1.2,
-            )
+        key_line = Line(
+            legend_x,
+            15,
+            legend_x + 20,
+            15,
+            strokeColor=strokes[series_index],
+            strokeWidth=1.2,
         )
+        if figure.get("number") == "1" and series_index == 1:
+            key_line.strokeDashArray = line.strokeDashArray
+        drawing.add(key_line)
         drawing.add(
             String(
                 legend_x + 25,

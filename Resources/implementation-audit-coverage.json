@@ -3062,6 +3062,12 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Resources/economics/ocr/generator/ocregen/macro_relationships.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Resources/economics/ocr/generator/ocregen/market_diagram.py",
       "classification": "maintained-source",
       "status": "pending",

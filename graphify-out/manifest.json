@@ -5,8 +5,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/ai_assessment.py": {
-    "mtime": 1796158284.0877318,
-    "ast_hash": "b598c9fa2670123cc3b583fce83548cf",
+    "mtime": 1796158873.6343777,
+    "ast_hash": "176393ad4ace4d1ca79c3add8b9dc605",
     "semantic_hash": ""
   },
   "Backend/Core/assessment_checkpoints.py": {
@@ -1130,13 +1130,13 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/generator.py": {
-    "mtime": 1796134310.5846126,
-    "ast_hash": "2f407abfbfd92ce08381c2ed3e5d91fe",
+    "mtime": 1796159091.4428456,
+    "ast_hash": "9d54ce7a2b29969ac24febd1adefd6fe",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/render_pdf.py": {
-    "mtime": 1796134310.585033,
-    "ast_hash": "86865766b27ee9c4411fa63d9b945bda",
+    "mtime": 1796159176.4435346,
+    "ast_hash": "1d07064d6199dda0e778d7a9473f7be8",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/syllabus.py": {
@@ -1150,8 +1150,8 @@
     "semantic_hash": "c23a6a246580a5087b320d8e301cca34"
   },
   "Resources/economics/ocr/generator/tests/test_ocr_economics.py": {
-    "mtime": 1796099498.4161453,
-    "ast_hash": "eb63f235c4d1ba8c031c30c887302c89",
+    "mtime": 1796159132.7270262,
+    "ast_hash": "99abf6bce321e4669a96219868c077ff",
     "semantic_hash": ""
   },
   "Resources/empirical-calibration-policy.json": {
@@ -1235,8 +1235,8 @@
     "semantic_hash": "9089fa356046b0e497da7729dfba8605"
   },
   "Resources/repository-inventory.json": {
-    "mtime": 1796135564.7037618,
-    "ast_hash": "5bee4f7168dc2287005e3bc276aed93b",
+    "mtime": 1796159210.237803,
+    "ast_hash": "1112174d93025d35dafab33b8428df82",
     "semantic_hash": ""
   },
   "bridge.py": {
@@ -3860,8 +3860,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796142510.9270072,
-    "ast_hash": "b0b59fd046050065285eb26a44a6bfb6",
+    "mtime": 1796159210.3893425,
+    "ast_hash": "2933b7aabd3e8babebea76dc51d9b8ed",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -3975,8 +3975,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/assessment_prompts.py": {
-    "mtime": 1796142262.027763,
-    "ast_hash": "c8ac28faf69e7e845427b17fa022a8fa",
+    "mtime": 1796159132.7258203,
+    "ast_hash": "1010f2c6f8a9e50aa807a9d5c9c0c956",
     "semantic_hash": ""
   },
   "Backend/Core/generation_requests.py": {
@@ -5930,8 +5930,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/business_scheme_content.py": {
-    "mtime": 1796100644.85909,
-    "ast_hash": "7134c988b289914f7c24fde47f26ca57",
+    "mtime": 1796158873.7260444,
+    "ast_hash": "43ed0556d059a12f81d228ee4469c163",
     "semantic_hash": ""
   },
   "tests/test_accounting_variance_contract.py": {
@@ -5980,8 +5980,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/tests/test_source_authority.py": {
-    "mtime": 1796134310.5852573,
-    "ast_hash": "2264f2f1d386cadf7c7112a6efa90f58",
+    "mtime": 1796159176.547126,
+    "ast_hash": "bbe78801493cf28d87bd6c4661536257",
     "semantic_hash": ""
   },
   "docs/quality/aqa-economics-source-authority-review.md": {
@@ -6630,8 +6630,8 @@
     "semantic_hash": ""
   },
   "Resources/business/aqa/generator/tests/test_paper_two_case_analysis.py": {
-    "mtime": 1796158479.8889897,
-    "ast_hash": "956ff2989ef20030c57f436e03936ead",
+    "mtime": 1796158881.549271,
+    "ast_hash": "4484b2013fc1053366a21b7b6a29c1d8",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/market_structure_scenario.py": {
@@ -6667,6 +6667,11 @@
   "docs/superpowers/specs/2026-12-01-blueprint-first-generation-design.md": {
     "mtime": 1796135564.7039213,
     "ast_hash": "8b65b671d803a1cb248b277e2b91ff11",
+    "semantic_hash": ""
+  },
+  "Resources/economics/ocr/generator/ocregen/macro_relationships.py": {
+    "mtime": 1796159091.44201,
+    "ast_hash": "186a49fee6bfe05925027a03c8c9faac",
     "semantic_hash": ""
   }
 }

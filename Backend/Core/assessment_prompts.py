@@ -774,6 +774,20 @@ def task_source(
                     )
             else:
                 evidence.append(EvidenceRecord(id=identifier, text=figure_text))
+        table = context.get("table")
+        if isinstance(table, dict) and type(table.get("number")) in (str, int):
+            identifier = f"Table {table['number']}"
+            if identifier in task.question.source_references:
+                table_text = json.dumps(
+                    [table["headings"], *table["rows"]], ensure_ascii=False
+                )
+                if identifier in known:
+                    if known[identifier].text != table_text:
+                        raise ValueError(
+                            f"Conflicting candidate-visible evidence: {identifier}"
+                        )
+                else:
+                    evidence.append(EvidenceRecord(id=identifier, text=table_text))
     elif not owns_source:
         source.update(
             {

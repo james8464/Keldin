@@ -16,7 +16,7 @@ from ocregen.themes_cases import FIGURE_READINGS_LAYOUT
 from reportlab.pdfbase import pdfmetrics
 
 from Backend.Core.ai_assessment import _tasks
-from Backend.Core.assessment_prompts import demand_item
+from Backend.Core.assessment_prompts import demand_item, task_source
 from Backend.Core.exam_blueprints import is_level_budget, validate_rule
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
@@ -28,7 +28,7 @@ SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
 BASELINE = {
     # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
-    "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
+    "paper_2": "dfc8f5d5850d87e4123671d5b2874f1cddfe8e89d6a8d8196c906848ef92c8ef",
     # Q9 tests rival responses without supplying the ferry case's reasoning.
     "paper_3": "233c57c741f7429bf168649d4e14e5ebb3b44fd05de2a2ea43405cbf721a2db6",
 }
@@ -36,6 +36,68 @@ BASELINE = {
 
 def _questions(paper):
     return [q for s in paper.sections for o in s.options for q in o.questions]
+
+
+@pytest.mark.parametrize("seed", [0, 3, 123, 139, 26080120])
+def test_macro_relationship_questions_have_public_evidence(seed, tmp_path):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    questions = _questions(paper)
+    figure_question, table_question = questions[2:4]
+    assert figure_question.source_references == ["Figure 1"]
+    assert table_question.source_references == ["Table 1"]
+    figure = figure_question.authoring_context["figure"]
+    table = table_question.authoring_context["table"]
+    assert len(figure["series"]) == 2
+    assert len(table["rows"]) == 5
+    assert questions[1].authoring_context["figure"] == figure
+    first, second = (row["values"] for row in figure["series"])
+    direction = (first[-1] - first[0]) * (second[-1] - second[0])
+    expected = (
+        "same direction"
+        if direction > 0
+        else ("opposite directions" if direction < 0 else "ends unchanged")
+    )
+    assert expected in figure_question.structured_mark_scheme[0].text
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    for task, reference in zip(tasks[2:4], ["Figure 1", "Table 1"], strict=True):
+        evidence = {
+            entry["id"]: entry["text"] for entry in task_source(task)["evidence"]
+        }
+        assert reference in evidence
+        if reference == "Table 1":
+            assert json.loads(evidence[reference]) == [
+                table["headings"],
+                *table["rows"],
+            ]
+    assert [row["label"] for row in figure["series"]] == [
+        "Real output per head",
+        "Real household consumption per head",
+    ]
+    for question in (figure_question, table_question):
+        assert question.authoring_context["item_specific_mark_scheme"] is True
+        assert len(question.structured_mark_scheme) == question.marks
+        assert all(
+            "coherent economic mechanism" not in row.text.lower()
+            for row in question.structured_mark_scheme
+        )
+    output = tmp_path / "macro-paper.pdf"
+    renderer.render_question_paper(paper, output)
+    with fitz.open(output) as document:
+        assert len(document) == 20
+        figure_page, table_page = (
+            " ".join(document[index].get_text().split()) for index in (1, 2)
+        )
+    assert "Fig. 1" in figure_page and table["title"] in table_page
+    for series in figure["series"]:
+        assert series["label"] in figure_page
+    for header in table["headings"]:
+        assert header in table_page
+    scheme_output = tmp_path / "macro-scheme.pdf"
+    renderer.render_mark_scheme(paper, scheme_output)
+    with fitz.open(scheme_output) as document:
+        scheme = " ".join(" ".join(page.get_text().split()) for page in document)
+    assert figure_question.structured_mark_scheme[0].text in scheme
+    assert table_question.structured_mark_scheme[2].text in scheme
 
 
 @pytest.mark.parametrize("seed", [0, 3, 4, 7, 13, 123, 270100])
