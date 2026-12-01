@@ -26,6 +26,31 @@ See the [OCR 2024 Themes mark scheme](https://www.ocr.org.uk/Images/726758-mark-
 printed pages 18, 24 and 28. This does not resolve the separate issue of
 generic case wording and task-specific indicative credit in long answers.
 
+### OCR Themes case design
+
+A 128-seed comparison found that all eight written questions on each old
+Themes paper shared one syllabus topic. All three evaluations asked for the
+“main influence on outcomes.” These prompts and schemes were already owned
+by the app, so changing models would not fix the design.
+
+The new case contracts give each extract a distinct microeconomic or
+macroeconomic topic, with a named decision, evidence, an economic mechanism,
+an objection and a conditional judgement. The first two cases cover home
+energy upgrades and island ferry links. The figures describe observations
+before the proposals; the schemes do not treat those trends as measured
+policy effects. Short questions continue to assess the printed figures and
+extracts. Comparison credit distinguishes a flat series from an increase.
+The question paper retains 38 questions and 80 marks. It does not import
+OCR questions or cases. See the [2024 Themes question paper](https://www.ocr.org.uk/Images/726593-question-paper-themes-in-economics.pdf#page=18)
+for the comparator.
+
+In 384 comparisons with the pre-case generator, Papers 1 and 2 and Paper 3
+Section A were unchanged. Both revised cases produced complete offline
+preview packages. The mark scheme puts case-specific reasoning in the
+answer column and no longer adds generic topic diagrams for those questions.
+This tests the app-owned content and publication path, not live model
+qualification or the range of variation needed for release.
+
 The seed 123 run at revision `70a32f30` produced no completed paper with
 `opencode-go/deepseek-v4.1-flash`. The plan covered 21 A-level routes, including
 three Computer Science topic banks. Of the 18 routes with a final result,

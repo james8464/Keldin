@@ -28,9 +28,9 @@ BASELINE = {
     # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
-    # Q35 identifies a source-backed relationship rather than two disconnected features.
-    # Q33, Q36 and Q38 use OCR Themes rubric bands, not the generic grid.
-    "paper_3": "25c17f01559c8e91ec84017b21998928d4124bd52f0f69963dadde7754d9608b",
+    # Section B uses the island ferry case with three different source-led decisions.
+    # Sections outside this change were compared with the pre-case generator.
+    "paper_3": "fd39c0bfc61dc891c3fe3acfb3c568ef56f3264c74ae99fc2067807a61afffaf",
 }
 
 
@@ -87,18 +87,11 @@ def test_macro_identification_credits_two_distinct_extract_details(seed):
 @pytest.mark.parametrize(
     ("seed", "topic", "knowledge", "trend"),
     [
-        (0, "micro-1", "opportunity cost", "fell"),
+        (0, "micro-6", "external cost", "fell"),
+        (1, "micro-2", "demand curve", "rose"),
+        (8, "micro-6", "external cost", "ended unchanged"),
+        (11, "micro-2", "demand curve", "fell"),
         (123, "micro-2", "demand curve", "rose"),
-        (13, "micro-3", "revenue and total cost", "fell"),
-        (25, "micro-4", "sunk costs", "fell"),
-        (17, "micro-5", "derived demand", "rose"),
-        (5, "micro-6", "external cost", "rose"),
-        (7, "macro-1", "aggregate demand", "fell"),
-        (6, "macro-2", "real income per head", "rose"),
-        (3, "macro-3", "productive capacity", "rose"),
-        (2, "macro-4", "exchange rate", "fell"),
-        (11, "macro-5", "cost of borrowing", "fell"),
-        (8, "macro-1", "aggregate demand", "ended unchanged"),
     ],
 )
 def test_extract_explanation_allocates_knowledge_and_application_to_different_work(

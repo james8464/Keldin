@@ -149,6 +149,9 @@ def render_mark_scheme(
     questions = [q for s in paper.sections for o in s.options for q in o.questions]
     diagram_focuses: set[str] = set()
     for question in questions:
+        if question.authoring_context.get("case_specific_evaluation") is True:
+            # A topic-level diagram need not explain this particular policy.
+            continue
         focus = _question_focus(question)
         if question.marks >= 8 and focus not in diagram_focuses:
             story.extend([PageBreak(), *_extended_diagram_page(question)])
@@ -1845,6 +1848,7 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
     allocation = level_budget_summary(question.structured_mark_scheme)
     if allocation:
         guidance.append(allocation)
+    case_evaluation = question.authoring_context.get("case_specific_evaluation") is True
     for point in question.mark_scheme:
         if point in seen:
             continue
@@ -1853,16 +1857,16 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
             guidance
             if point.casefold().startswith(
                 (
-                    "ao1",
-                    "ao2",
-                    "ao3",
-                    "ao4",
                     "level ",
                     "levels-based",
                     "marker check",
                     "do not award",
                     "maximum ",
                 )
+            )
+            or (
+                not case_evaluation
+                and point.casefold().startswith(("ao1", "ao2", "ao3", "ao4"))
             )
             else answers
         )

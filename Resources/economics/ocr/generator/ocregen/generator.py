@@ -35,6 +35,7 @@ from ocregen.investment_scenario import (
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
+from ocregen.themes_cases import Decision, Theme, theme_for_seed
 
 _THEMES_LEVEL_POLICIES = {
     "extract_1_eval": "ocr-economics-themes-15-mark",
@@ -288,6 +289,7 @@ def build_paper(
     run_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(run_seed)
     topics = [topic for topic in syllabus.topics if topic.id in rule.allowed_topic_ids]
+    topics_by_id = {topic.id: topic for topic in topics}
     rng.shuffle(topics)
     sections: list[GeneratedSection] = []
     topic_cursor = 0
@@ -320,7 +322,14 @@ def build_paper(
                 )
             else:
                 option = _written_option(
-                    rule, section_rule.id, option_index, topic, question_rules, rng
+                    rule,
+                    section_rule.id,
+                    option_index,
+                    topic,
+                    question_rules,
+                    rng,
+                    theme=theme_for_seed(run_seed) if rule.id == "paper_3" else None,
+                    topics_by_id=topics_by_id,
                 )
             options.append(option)
         instructions = _instructions(rule.id, section_rule.id)
@@ -367,6 +376,9 @@ def _written_option(
     topic: Topic,
     rules: list[QuestionRule],
     rng: random.Random,
+    *,
+    theme: Theme | None,
+    topics_by_id: dict[str, Topic],
 ) -> GeneratedOption:
     case_id = rng.randint(1000, 9999)
     context = rng.choice(CONTEXTS_BY_TOPIC.get(topic.id, CONTEXTS))
@@ -375,28 +387,38 @@ def _written_option(
         values.append(round(values[-1] * (1 + rng.randint(-8, 13) / 100), 1))
     figure_contexts: list[dict[str, object]] = []
     marginal_cost_change = None
-    if paper_rule.id == "paper_3":
-        title = f"Synoptic theme: {context.title()}"
-        figure_contexts = [
-            _theme_figure(topic, context, rng, index) for index in range(1, 4)
+    if theme is not None:
+        context = theme.title
+        title = f"Synoptic theme: {context}"
+        strand_topics = [
+            topics_by_id[decision.topic_id] for decision in theme.decisions
         ]
-        extracts = [
-            _extract(
-                topic,
+        figure_contexts = [
+            _theme_figure(
+                strand,
                 context,
-                case_id,
                 rng,
                 index,
-                figure=figure_contexts[index - 1],
+                comparison_label=theme.comparison_labels[index - 2]
+                if index > 1
+                else None,
             )
-            for index in range(1, 4)
+            for index, strand in enumerate(strand_topics, 1)
         ]
-        for figure_context, extract in zip(
-            figure_contexts,
-            extracts,
-            strict=True,
+        extracts = []
+        for index, (decision, figure) in enumerate(
+            zip(theme.decisions, figure_contexts, strict=True), 1
         ):
-            figure_context["extract_text"] = extract.text
+            observations = " ".join(
+                f"The {series['label'].lower()} changed from {series['values'][0]:g} "
+                f"to {series['values'][-1]:g} index points."
+                for series in figure["series"]
+            )
+            extract = decision.extract(index, observations)
+            figure["extract_text"] = extract
+            extracts.append(
+                _SourceExtract(extract, decision.policy, decision.constraint)
+            )
         numbers = [str(31 + index) for index in range(len(rules))]
     elif section_id == "A":
         title = f"Question 1: {context.title()}"
@@ -424,21 +446,34 @@ def _written_option(
         title = f"Question {number}"
         extracts = []
         numbers = [str(number)]
-    questions = [
-        _question(
-            rule,
-            number,
-            topic,
-            context,
-            case_id,
-            values,
-            rng,
-            figure_contexts=figure_contexts,
-            identification_extract=extracts[0] if rule.id == "identification" else None,
-            marginal_cost_change=marginal_cost_change if rule.id == "diagram" else None,
+    questions = []
+    for rule, number in zip(rules, numbers, strict=True):
+        question_topic, decision = topic, None
+        if theme is not None:
+            extract_number = _extract_number(rule.id)
+            if extract_number is None:
+                raise ValueError(f"OCR Themes question {number} has no extract")
+            decision = theme.decisions[extract_number - 1]
+            question_topic = topics_by_id[decision.topic_id]
+        questions.append(
+            _question(
+                rule,
+                number,
+                question_topic,
+                context,
+                case_id,
+                values,
+                rng,
+                figure_contexts=figure_contexts,
+                identification_extract=extracts[0]
+                if rule.id == "identification"
+                else None,
+                marginal_cost_change=marginal_cost_change
+                if rule.id == "diagram"
+                else None,
+                theme_decision=decision,
+            )
         )
-        for rule, number in zip(rules, numbers, strict=True)
-    ]
     chart_values = (
         list(figure_contexts[0]["series"][0]["values"])
         if figure_contexts
@@ -477,6 +512,7 @@ def _question(
     figure_contexts: list[dict[str, object]] | None = None,
     identification_extract: _SourceExtract | None = None,
     marginal_cost_change: MarginalCostChange | None = None,
+    theme_decision: Decision | None = None,
 ) -> GeneratedQuestion:
     extract_number = _extract_number(rule.id)
     if extract_number is None:
@@ -526,11 +562,12 @@ def _question(
                 key: value for key, value in figure.items() if key != "extract_text"
             },
             "extract_text": figure.get("extract_text", ""),
-            "bound_concepts": bound_concepts,
             "required_prompt_terms": [context, point],
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
         }
+        if theme_decision is None:
+            authoring_context["bound_concepts"] = bound_concepts
         source_references = [f"Extract {extract_number}"]
     elif rule.id in {"calculation", "comparison", "relationship_3", "relationship_4"}:
         authoring_context = {
@@ -789,38 +826,48 @@ def _question(
             ]
         elif rule.id.startswith("extract_") and comparison_series is not None:
             primary_series = figure["series"][0]
-            primary_change = question_values[-1] - question_values[0]
+            figure_prefix = f"In Figure {figure['number']}, the "
+            primary_change = Decimal(str(question_values[-1])) - Decimal(
+                str(question_values[0])
+            )
             comparison_values = [float(value) for value in comparison_series["values"]]
-            comparison_change = comparison_values[-1] - comparison_values[0]
+            comparison_change = Decimal(str(comparison_values[-1])) - Decimal(
+                str(comparison_values[0])
+            )
 
-            def change_text(value: float) -> str:
-                direction = "increases" if value >= 0 else "decreases"
+            def change_text(value: Decimal) -> str:
+                if value == 0:
+                    return "does not change"
+                direction = "increases" if value > 0 else "decreases"
                 return f"{direction} by {abs(value):.1f} index points"
 
+            if primary_change == comparison_change == 0:
+                relationship = "Neither index changes."
+            elif primary_change == 0 or comparison_change == 0:
+                relationship = "Only one index changes."
+            elif primary_change * comparison_change > 0:
+                relationship = "The indices move in the same direction."
+            else:
+                relationship = "The indices move in opposite directions."
+            comparison = (
+                f"{relationship} Their changes differ by "
+                f"{abs(primary_change - comparison_change):.1f} index points."
+            )
             if rule.marks == 3:
                 scheme = [
-                    f"The {primary_series['label']} {change_text(primary_change)}, "
+                    f"{figure_prefix}{primary_series['label'].lower()} {change_text(primary_change)}, "
                     f"from {question_values[0]} to {question_values[-1]}.",
                     f"The {comparison_series['label']} {change_text(comparison_change)}, "
                     f"from {comparison_values[0]} to {comparison_values[-1]}.",
-                    (
-                        "Both indices move in the same direction; "
-                        if primary_change * comparison_change >= 0
-                        else "The indices move in opposite directions; "
-                    )
-                    + f"their changes differ by {abs(primary_change - comparison_change):.1f} index points.",
+                    comparison,
                 ]
             else:
                 scheme = [
-                    f"The {primary_series['label']} {change_text(primary_change)} while "
+                    f"{figure_prefix}{primary_series['label'].lower()} {change_text(primary_change)} while "
                     f"the {comparison_series['label']} {change_text(comparison_change)}.",
-                    (
-                        "Both indices move in the same direction; "
-                        if primary_change * comparison_change >= 0
-                        else "The indices move in opposite directions; "
-                    )
-                    + f"their changes differ by {abs(primary_change - comparison_change):.1f} index points.",
+                    comparison,
                 ]
+            authoring_context["item_specific_mark_scheme"] = True
         elif rule.id == "comparison":
             labels = authoring_context["figure"]["labels"]
             direction = (
@@ -861,6 +908,21 @@ def _question(
                 f"{comparison_series['values'][0]} to "
                 f"{comparison_series['values'][-1]}.",
             )
+    elif theme_decision is not None and rule.id in _THEMES_LEVEL_POLICIES:
+        assert extract_number is not None
+        prompt = theme_decision.prompt(extract_number)
+        scheme = theme_decision.guidance(extract_number)
+        authoring_context.update(
+            {
+                "case_specific_evaluation": True,
+                "item_specific_mark_scheme": True,
+                "required_prompt_terms": [
+                    evidence,
+                    theme_decision.policy,
+                    theme_decision.outcome,
+                ],
+            }
+        )
     elif rule.kind == "essay":
         prompt = f"Evaluate, using an appropriate diagram where relevant, the impact of {point} on {topic.title.lower()}."
         scheme = _evaluation_scheme(topic, point, rule.marks)
@@ -1043,6 +1105,8 @@ def _theme_figure(
     context: str,
     rng: random.Random,
     index: int,
+    *,
+    comparison_label: str | None,
 ) -> dict[str, object]:
     labels = [str(year) for year in range(2019, 2024)]
 
@@ -1075,8 +1139,7 @@ def _theme_figure(
             "values": series_values(),
         }
     ]
-    if index in {2, 3}:
-        comparison_label = "Price pressure index" if index == 2 else "Well-being index"
+    if comparison_label is not None:
         series.append({"label": comparison_label, "values": series_values()})
     return {
         "number": f"{index}.1",
