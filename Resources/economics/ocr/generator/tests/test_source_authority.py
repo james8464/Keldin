@@ -355,8 +355,14 @@ def test_entire_blueprint_matches_reference_after_normalising_format_and_timing(
                         "(index points)", "(2019 = 100)"
                     )
                 for question in option["questions"]:
-                    figure = question["authoring_context"].get("figure")
+                    context = question["authoring_context"]
+                    figure = context.get("figure")
                     if figure:
+                        # The trusted review binding carries the unchanged printed source ID.
+                        assert (
+                            context.pop("bound_extract_id")
+                            == question["source_references"][0]
+                        )
                         assert figure["title"].endswith("(index points)")
                         figure["title"] = figure["title"].replace(
                             "(index points)", "(2019 = 100)"

@@ -79,12 +79,13 @@ def shared_difficulty_candidate_projection(
 ) -> DifficultyCandidateProjection:
 
     parent = _mapping(option)
+    part = _mapping(question)
+    bindings = corrected_source_bindings(part, parent)
     parent.pop("questions", None)
     content = {
-        "part": _mapping(question),
+        "part": part,
         "parent_source": parent,
     }
-    bindings = corrected_source_bindings(content["part"], parent)
     return difficulty_candidate_projection(
         route="shared",
         review_content=content,

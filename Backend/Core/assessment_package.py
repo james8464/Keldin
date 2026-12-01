@@ -14,6 +14,7 @@ from typing import Any
 from Backend.Core.assessment_objectives import objective_policy_for
 from Backend.Core.assessment_prompts import (
     AssessmentPromptTask,
+    task_source,
     with_task_review_source,
 )
 from Backend.Core.assessment_quality import (
@@ -51,7 +52,10 @@ from Backend.Core.reference_demand import (
     verified_reference_profile,
 )
 from Backend.Core.response_simulation import ResponseSimulator
-from Backend.Core.shared_source_scope import shared_source_requires_context
+from Backend.Core.shared_source_scope import (
+    bound_extract_scope,
+    shared_source_requires_context,
+)
 from Backend.Core.subjects.sql_contracts import (
     SQLSourceContract,
     render_sql_schema,
@@ -1227,6 +1231,16 @@ def _extract_items(
             and not shared_source_requires_context(raw, candidate_parent)
         ):
             item["context"] = []
+        scoped_task = None
+        if bound_extract_scope(raw, candidate_parent or {}) is not None:
+            scoped_task = _shared_review_task(
+                path, raw, candidate_parent or {}, include_questions=True
+            )
+            source_evidence = task_source(scoped_task).get("evidence")
+            if not isinstance(source_evidence, list):
+                raise ValueError("Bound extract requires printed review evidence")
+            item["context"] = [record["text"] for record in source_evidence]
+            item["evidence_ids"] = [record["id"] for record in source_evidence]
         if raw.get("_answer_intent"):
             item["answer_intent"] = raw["_answer_intent"]
             item["source_intent_sha256"] = raw["_source_intent_sha256"]
@@ -1238,12 +1252,33 @@ def _extract_items(
                 subject=subject,
                 paper_number=paper_number,
                 path=path,
+                scoped_task=scoped_task,
             ).model_dump(mode="json")
         )
         items.append(item)
     if not items:
         raise ValueError("assessment blueprint contains no marked question items")
     return items
+
+
+def _shared_review_task(
+    path: str,
+    raw: dict[str, Any],
+    parent: dict[str, Any],
+    paper_code: str = "",
+    *,
+    include_questions: bool = False,
+) -> AssessmentPromptTask:
+    _, section_index, _, option_index, _, question_index = path.split(".")
+    return AssessmentPromptTask(
+        key=(int(section_index), int(option_index), int(question_index)),
+        question=GeneratedQuestion.model_validate(raw),
+        option=GeneratedOption.model_validate(
+            parent if include_questions else {**parent, "questions": []}
+        ),
+        topic=None,
+        paper_code=paper_code,
+    )
 
 
 def _export_difficulty_candidate_projection(
@@ -1254,6 +1289,7 @@ def _export_difficulty_candidate_projection(
     subject: str,
     paper_number: str,
     path: str,
+    scoped_task: AssessmentPromptTask | None = None,
 ) -> object:
     if isinstance(parent, dict) and parent.get("style_id") and parent.get("parts"):
         return aqa_cs_difficulty_candidate(parent, raw)
@@ -1277,6 +1313,8 @@ def _export_difficulty_candidate_projection(
             question=raw,
             option=parent,
         )
+        if scoped_task is not None:
+            return with_task_review_source(projection, scoped_task)
         difficulty = item["difficulty_evidence"]
         operation_evidence = (
             difficulty.get("public_task_operation_evidence")
@@ -1288,15 +1326,9 @@ def _export_difficulty_candidate_projection(
             and isinstance(operation_evidence, dict)
             and operation_evidence.get("schema_version") == 2
         ):
-            _, section_index, _, option_index, _, question_index = path.split(".")
-            task = AssessmentPromptTask(
-                key=(int(section_index), int(option_index), int(question_index)),
-                question=GeneratedQuestion.model_validate(raw),
-                option=GeneratedOption.model_validate({**parent, "questions": []}),
-                topic=None,
-                paper_code="7132/2",
+            return with_task_review_source(
+                projection, _shared_review_task(path, raw, parent, "7132/2")
             )
-            return with_task_review_source(projection, task)
         return projection
     return difficulty_candidate_projection(
         route=f"export-{subject.casefold().replace(' ', '-')}",

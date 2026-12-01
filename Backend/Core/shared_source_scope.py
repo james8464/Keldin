@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from Backend.Core.assessment_quality import numeric_tokens
@@ -22,6 +23,7 @@ _OWNED_SOURCE_KEYS = frozenset(
         "adjustment_source_data",
     }
 )
+_OCR_PAPER_THREE_EXTRACT_SLOTS = (1, 1, 1, 2, 2, 2, 3, 3)
 
 _OPTION_SOURCE_CUE = re.compile(
     r"\b(?:appendix|appendices|cases?|charts?|extracts?|figures?|sources?|tables?)"
@@ -81,10 +83,98 @@ def declared_context_figure_id(
     return identifier if identifier in references else None
 
 
+@dataclass(frozen=True)
+class BoundExtractScope:
+    extract_id: str
+    extract_text: str
+    figure_id: str
+    figure: dict[str, Any]
+
+
+def _complete_bound_figure(figure: dict[str, Any], slot: int) -> bool:
+    labels = figure.get("labels")
+    series = figure.get("series")
+    return (
+        figure.get("number") == f"{slot + 1}.1"
+        and isinstance(labels, list)
+        and bool(labels)
+        and isinstance(series, list)
+        and len(series) == (1 if slot == 0 else 2)
+        and all(
+            isinstance(row, dict)
+            and isinstance(values := row.get("values"), list)
+            and len(values) == len(labels)
+            for row in series
+        )
+    )
+
+
+def bound_extract_scope(
+    question: dict[str, Any], option: dict[str, Any]
+) -> BoundExtractScope | None:
+    context = question.get("authoring_context") or {}
+    items = option.get("questions") or []
+    contexts = [item.get("authoring_context") or {} for item in items]
+    if "bound_extract_id" not in context and not any(
+        "bound_extract_id" in item for item in contexts
+    ):
+        return None
+    extract_id = context.get("bound_extract_id")
+    references = question.get("source_references") or []
+    figure = context.get("figure")
+    text = context.get("extract_text")
+    expected = {
+        str(number): f"Extract {extract}"
+        for number, extract in enumerate(_OCR_PAPER_THREE_EXTRACT_SLOTS, start=31)
+    }
+    if (
+        not isinstance(extract_id, str)
+        or expected.get(question.get("number")) != extract_id
+        or [item.get("number") for item in items] != list(expected)
+        or any(
+            ctx.get("bound_extract_id") != extract
+            for ctx, extract in zip(contexts, expected.values(), strict=True)
+        )
+        or extract_id not in references
+        or not isinstance(text, str)
+        or not text.strip()
+    ):
+        raise ValueError("Invalid question-owned extract and figure binding")
+    printed = option.get("stimulus") or []
+    slot = int(extract_id[-1]) - 1
+    if (
+        slot >= len(printed)
+        or printed[slot] != text
+        or not re.match(rf"^\s*{re.escape(extract_id)}\s*:", text)
+    ):
+        raise ValueError(
+            f"Question-owned {extract_id} does not match the printed source"
+        )
+    # The PDF renders one figure per slot. Agree with every other item tied to
+    # this extract so that a copied figure cannot drift from the printed one.
+    peers = [item for item in contexts if item.get("bound_extract_id") == extract_id]
+    if (
+        not isinstance(figure, dict)
+        or not _complete_bound_figure(figure, slot)
+        or not peers
+        or any(peer.get("figure") != figure for peer in peers)
+    ):
+        raise ValueError(
+            f"Question-owned {extract_id} does not match the printed figure"
+        )
+    return BoundExtractScope(extract_id, text, f"Figure {figure['number']}", figure)
+
+
 def corrected_source_bindings(
     question: dict[str, Any], option: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Only change the replay identity when the old projection differed."""
+    bound = bound_extract_scope(question, option)
+    if bound is not None:
+        return {
+            "printed_stimulus_ids": [bound.extract_id],
+            "declared_figure_id": bound.figure_id,
+        }
     if owns_shared_source(question, option=option) or not uses_shared_option_source(
         question, option
     ):

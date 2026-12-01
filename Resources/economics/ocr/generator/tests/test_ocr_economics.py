@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pymupdf as fitz
@@ -9,6 +10,7 @@ from ocregen.configs import RULES
 from ocregen.generator import build_paper
 from ocregen.render_pdf import (
     STYLES,
+    _paper_three_figure,
     _scheme_block,
     render_mark_scheme,
     render_question_paper,
@@ -16,6 +18,12 @@ from ocregen.render_pdf import (
 from ocregen.syllabus import load_syllabus
 from pypdf import PdfReader
 
+from Backend.Core.assessment_package import _extract_items
+from Backend.Core.assessment_prompts import (
+    AssessmentPromptTask,
+    demand_item,
+    task_source,
+)
 from Backend.Core.exam_blueprints import (
     resolve_question_rules,
     validate_generated_paper,
@@ -574,6 +582,162 @@ def test_paper_three_evaluation_credit_stays_with_its_extract() -> None:
     assert "elasticity and economic welfare" in guidance
     assert "specialisation and trade" not in guidance
     assert evaluation.assessment_objectives == {"AO1": 2, "AO2": 3, "AO3": 4, "AO4": 6}
+
+
+@pytest.mark.parametrize(
+    ("number", "extract_id", "figure_id"),
+    [
+        ("31", "Extract 1", "Figure 1.1"),
+        ("33", "Extract 1", "Figure 1.1"),
+        ("35", "Extract 2", "Figure 2.1"),
+        ("36", "Extract 2", "Figure 2.1"),
+        ("37", "Extract 3", "Figure 3.1"),
+        ("38", "Extract 3", "Figure 3.1"),
+    ],
+)
+def test_paper_three_review_uses_only_bound_extract_and_complete_figure(
+    number: str, extract_id: str, figure_id: str
+) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    option = paper.sections[1].options[0]
+    index = next(
+        i for i, question in enumerate(option.questions) if question.number == number
+    )
+    question = option.questions[index]
+    topic = next(topic for topic in SYLLABUS.topics if topic.id == question.topic_id)
+    review_source = task_source(
+        AssessmentPromptTask((1, 0, index), question, option, topic, paper.paper_code)
+    )
+
+    evidence = {row["id"]: row["text"] for row in review_source["evidence"]}
+    assert set(evidence) == {extract_id, figure_id}
+    assert evidence[extract_id] == question.authoring_context["extract_text"]
+    assert "chart_values" not in review_source
+    assert "chart_labels" not in review_source
+    if number == "38":
+        assert '"values": [108.0,' in evidence[figure_id]
+        assert '"label": "Well-being index"' in evidence[figure_id]
+        assert '"values": [94.0,' in evidence[figure_id]
+        assert '"values": [88.0,' not in evidence[figure_id]
+
+
+def test_paper_three_export_uses_the_same_bound_reviewer_evidence() -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    option = paper.sections[1].options[0]
+    question = option.questions[-1]
+    item = _extract_items(
+        paper.model_dump(mode="json"), subject="economics_ocr", paper_number="3"
+    )[-1]
+    extract, figure = item["context"]
+    assert extract == option.stimulus[2]
+    assert json.loads(figure)["series"][1]["label"] == "Well-being index"
+    expected_source = task_source(
+        AssessmentPromptTask((1, 0, 7), question, option, None, paper.paper_code)
+    )
+    expected_ids = ["Extract 3", "Figure 3.1"]
+    assert item["evidence_ids"] == expected_ids
+    assert (
+        demand_item(AssessmentPromptTask((1, 0, 7), question, option, None))[
+            "evidence_ids"
+        ]
+        == expected_ids
+    )
+    projection = item["difficulty_candidate_projection"]
+    assert projection["review_content"]["parent_source"] == expected_source
+    assert projection["identity_content"]["source_bindings"] == {
+        "printed_stimulus_ids": ["Extract 3"],
+        "declared_figure_id": "Figure 3.1",
+    }
+
+
+def test_paper_three_rejects_mismatched_printed_extract() -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    option = paper.sections[1].options[0]
+    question = option.questions[-1]
+    changed = option.model_copy(
+        update={"stimulus": [*option.stimulus[:2], "Extract 3: Incorrect source."]}
+    )
+    with pytest.raises(ValueError, match="does not match the printed source"):
+        task_source(AssessmentPromptTask((1, 0, 7), question, changed, None))
+
+
+@pytest.mark.parametrize("index", [6, 7])
+@pytest.mark.parametrize("change", ["drop-series", "change-value", "renumber"])
+def test_paper_three_rejects_item_figure_that_disagrees_with_printed_figure(
+    index: int,
+    change: str,
+) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    option = paper.sections[1].options[0]
+    changed = option.questions[index].model_copy(deep=True)
+    figure = changed.authoring_context["figure"]
+    if change == "drop-series":
+        figure["series"].pop()
+    elif change == "change-value":
+        figure["series"][0]["values"][0] = 999.0
+    else:
+        figure["number"] = "3.2"
+    option.questions[index] = changed
+
+    with pytest.raises(ValueError, match="does not match the printed figure"):
+        task_source(AssessmentPromptTask((1, 0, index), changed, option, None))
+    with pytest.raises(ValueError, match="does not match the printed figure"):
+        _extract_items(
+            paper.model_dump(mode="json"), subject="economics_ocr", paper_number="3"
+        )
+
+
+def test_paper_three_rejects_reordered_printed_extract_slots() -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    option = paper.sections[1].options[0]
+    option.stimulus.reverse()
+
+    with pytest.raises(ValueError, match="does not match the printed source"):
+        task_source(AssessmentPromptTask((1, 0, 7), option.questions[7], option, None))
+    with pytest.raises(ValueError, match="does not match the printed source"):
+        _extract_items(
+            paper.model_dump(mode="json"), subject="economics_ocr", paper_number="3"
+        )
+
+
+@pytest.mark.parametrize("change", ["missing-labels", "incomplete-series"])
+def test_paper_three_bound_figure_cannot_fall_back_to_another_extract(
+    change: str,
+) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    option = paper.sections[1].options[0]
+    for index in (6, 7):
+        question = option.questions[index].model_copy(deep=True)
+        figure = question.authoring_context["figure"]
+        if change == "missing-labels":
+            figure["labels"] = []
+        else:
+            figure["series"][1]["values"].pop()
+        option.questions[index] = question
+
+    with pytest.raises(ValueError, match="does not match the printed figure"):
+        _paper_three_figure(option, 3)
+
+
+@pytest.mark.parametrize("change", ["remove-binding", "rebind-to-another-extract"])
+def test_paper_three_requires_each_question_to_keep_its_layout_binding(
+    change: str,
+) -> None:
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
+    option = paper.sections[1].options[0]
+    question = option.questions[7]
+    if change == "remove-binding":
+        question.authoring_context.pop("bound_extract_id")
+    else:
+        question.authoring_context = option.questions[5].authoring_context.copy()
+        question.source_references = ["Extract 2"]
+
+    with pytest.raises(ValueError, match="Invalid question-owned extract"):
+        task_source(AssessmentPromptTask((1, 0, 7), question, option, None))
+    with pytest.raises(ValueError, match="Invalid question-owned extract"):
+        _extract_items(
+            paper.model_dump(mode="json"), subject="economics_ocr", paper_number="3"
+        )
 
 
 def test_mark_scheme_uses_dense_ocr_tables_and_guidance_pages(tmp_path: Path) -> None:

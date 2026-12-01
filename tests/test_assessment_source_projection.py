@@ -165,7 +165,16 @@ def test_editorial_extract_ids_follow_printed_headings_not_matching_text():
     assert printed_stimulus(source) == task.option.stimulus
 
 
-def test_ocr_paper_three_figure_is_not_bound_to_the_next_extract():
+@pytest.mark.parametrize(
+    ("number", "extract_id", "figure_id", "endpoints", "series_count"),
+    [
+        ("32", "Extract 1", "Figure 1.1", (88.0, 98.6), 1),
+        ("38", "Extract 3", "Figure 3.1", (108.0, 109.1), 2),
+    ],
+)
+def test_ocr_paper_three_models_receive_only_matching_printed_source(
+    number, extract_id, figure_id, endpoints, series_count
+):
     rules = import_module("ocregen.configs").RULES
     syllabus = import_module("ocregen.syllabus").load_syllabus(
         Path("Resources/economics/ocr/generator/data/syllabus.json")
@@ -176,17 +185,17 @@ def test_ocr_paper_three_figure_is_not_bound_to_the_next_extract():
     task = next(
         task
         for task in _tasks(paper, {topic.id: topic for topic in syllabus.topics})
-        if task.question.number == "32"
+        if task.question.number == number
     )
-    assert task.question.source_references == ["Extract 1", "Figure 1.1"]
     for source in [*model_sources(task), {"evidence": solver_payload(task)["sources"]}]:
         records = {record["id"]: record["text"] for record in source["evidence"]}
-        assert records["Extract 1"].startswith("Extract 1:")
-        assert records["Extract 2"].startswith("Extract 2:")
-        figure = json.loads(records["Figure 1.1"])
-        assert figure["number"] == "1.1"
-        assert figure["series"][0]["values"][0] == 88.0
-        assert figure["series"][0]["values"][-1] == 98.6
+        assert set(records) == {extract_id, figure_id}
+        assert records[extract_id].startswith(f"{extract_id}:")
+        figure = json.loads(records[figure_id])
+        assert figure["number"] == figure_id.removeprefix("Figure ")
+        assert len(figure["series"]) == series_count
+        values = figure["series"][0]["values"]
+        assert (values[0], values[-1]) == endpoints
 
 
 @pytest.mark.parametrize("label", ["Table 1", "Diagram A", "Chart 2", "Figure 1.1"])
