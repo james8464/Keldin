@@ -3870,7 +3870,7 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796089962.775628,
+    "mtime": 1796090236.4222753,
     "ast_hash": "69433b4a92da8129407e3d4e91d67d61",
     "semantic_hash": ""
   },
@@ -4505,8 +4505,8 @@
     "semantic_hash": ""
   },
   "macOS/Tests/BackendLifecycleClientTests.swift": {
-    "mtime": 1796064493.225775,
-    "ast_hash": "7dc9d74a9471beb16facf0b2493bc0d3",
+    "mtime": 1796090830.5857346,
+    "ast_hash": "1fc727d9c9af903872e5aa6b327aa961",
     "semantic_hash": ""
   },
   "macOS/Tests/BackendProcessLifecycleTests.swift": {
@@ -5990,8 +5990,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/tests/test_source_authority.py": {
-    "mtime": 1796090188.795638,
-    "ast_hash": "fd158febec60fd2e98672a6bc96d0331",
+    "mtime": 1796090773.442213,
+    "ast_hash": "52d15767b7ea7203c7236e609965ddb5",
     "semantic_hash": ""
   },
   "docs/quality/aqa-economics-source-authority-review.md": {
@@ -6550,8 +6550,8 @@
     "semantic_hash": ""
   },
   "docs/quality/alevel-live-review-2026-11-30.md": {
-    "mtime": 1796089867.6658235,
-    "ast_hash": "b90930ac92f66d8f6c2aeb92a36fb88d",
+    "mtime": 1796090773.4425921,
+    "ast_hash": "1b9cccb183607c423a71224c7010fe90",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/market_diagram.py": {
@@ -6585,8 +6585,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/retrieval_choices.py": {
-    "mtime": 1796086882.07473,
-    "ast_hash": "6da07bd379994d841ba0fe7d723392c8",
+    "mtime": 1796090710.576924,
+    "ast_hash": "b71bd630ed9dd761dd27b5772b8bd802",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/tests/test_retrieval_coverage.py": {
@@ -6602,6 +6602,11 @@
   "Resources/economics/ocr/generator/tests/test_investment_scenario.py": {
     "mtime": 1796090160.1347387,
     "ast_hash": "6bbbd28b127ade5eaee5747d42577339",
+    "semantic_hash": ""
+  },
+  "Resources/economics/ocr/generator/tests/test_distinct_retrieval_decisions.py": {
+    "mtime": 1796090773.599249,
+    "ast_hash": "2caf63c98363ae5882a6dee1f7f178d4",
     "semantic_hash": ""
   }
 }

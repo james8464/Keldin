@@ -29,8 +29,8 @@ BASELINE = {
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
     "paper_2": "e866a81d0393c436ed5d3f0de41bd772b59bab9e252c64ccac4b2e43ac542db4",
     # Q35 identifies a source-backed relationship rather than two disconnected features.
-    # Q19 now owns the printed short-run supply assumptions and keyed scenario.
-    "paper_3": "d401523f23196a11a5a302ea425d4c309e852548c6742d2b32df98a01f385336",
+    # Q19 states its supply assumptions; Q24/26/27/29 vary their retrieval decisions.
+    "paper_3": "9005baf2eec68b3fe92c0f3c509bf5b2f215901d42d5a8e055b145ad3a9b822f",
 }
 
 
