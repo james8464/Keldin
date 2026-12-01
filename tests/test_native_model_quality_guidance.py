@@ -190,3 +190,18 @@ def test_quality_guidance_copy_has_french_translations():
         value = catalog[key]["localizations"]["fr"]["stringUnit"]["value"]
         assert value and value != key
         assert "—" not in value and "–" not in value
+
+
+def test_help_does_not_present_memory_fit_as_paper_qualification():
+    help_view = (APP / "Features/Onboarding/WelcomeHelpViews.swift").read_text()
+    catalog = json.loads((APP / "Localizable.xcstrings").read_text())["strings"]
+    assert "retry once with the recommended model" not in help_view.casefold()
+    assert "exact recommended tag" not in help_view
+    for key in (
+        "If a model is missing, use the Model Guide in AI Settings to check what fits this Mac. Download it in Ollama, then check again.",
+        "The Model Guide estimates memory fit. If a model keeps failing content checks, try another and review its questions and answers before using them.",
+    ):
+        assert key in help_view
+        assert (
+            catalog[key]["localizations"]["fr"]["stringUnit"]["state"] == "translated"
+        )
