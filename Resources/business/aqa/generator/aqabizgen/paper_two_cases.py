@@ -156,7 +156,7 @@ class CaseEvaluation:
                     f"AO1: {self.knowledge}",
                     f"AO2 ({reference}, {self.decision}): {self.facts}",
                     f"AO3: {self.benefit}",
-                    f"AO4: {self.drawback}",
+                    f"AO3, counterargument: {self.drawback}",
                     f"AO4, judgement: {self.judgement}",
                 ],
                 "authoring_context": {
@@ -248,9 +248,10 @@ CASE_EVALUATIONS = {
             "disruption can still stop supply, while the extra cost is paid throughout the year."
         ),
         judgement=(
-            "Use the second source if its spare capacity is reliable when needed and the "
-            "expected cost of disruptions exceeds the premium. Otherwise, a contingency "
-            "agreement with the existing supplier may protect continuity at a lower cost."
+            "Use the second source if its spare capacity is reliable and the expected "
+            "losses the second supplier can avoid exceed the premium, including any lost "
+            "volume discount. Otherwise, a contingency agreement with the existing "
+            "supplier may protect continuity at a lower cost."
         ),
     ),
 }

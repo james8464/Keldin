@@ -92,7 +92,10 @@ def test_paper_two_evaluation_tests_a_printed_decision_with_balanced_credit(
     assert any(
         row.startswith("AO3:") and benefit in row for row in question.mark_scheme
     )
-    assert any(row.startswith("AO4:") and risk in row for row in question.mark_scheme)
+    assert any(
+        row.startswith("AO3, counterargument:") and risk in row
+        for row in question.mark_scheme
+    )
     assert any(
         row.startswith("AO4, judgement:") and condition in row
         for row in question.mark_scheme
@@ -104,6 +107,16 @@ def test_paper_two_evaluation_tests_a_printed_decision_with_balanced_credit(
     export = next(item for item in items if item["id"].startswith(f"{number}@"))
     assert export["evidence_ids"] == [reference]
     validate_mark_scheme_item(export)
+
+
+def test_second_supplier_judgement_values_only_the_disruption_avoided() -> None:
+    paper = build_paper(load_rule("2"), SYLLABUS, 129)
+    question = paper.sections[2].options[0].questions[2]
+    judgement = next(
+        row for row in question.mark_scheme if row.startswith("AO4, judgement:")
+    )
+    assert "losses the second supplier can avoid" in judgement
+    assert "lost volume discount" in judgement
 
 
 @pytest.mark.parametrize("seed", [123, 140])
