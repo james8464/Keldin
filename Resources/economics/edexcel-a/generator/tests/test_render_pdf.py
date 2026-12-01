@@ -542,6 +542,38 @@ def test_paper_3_embeds_sources_and_matches_reference_page_sequence(tmp_path):
     assert sum("Chosen question number" in page for page in pages) == 2
 
 
+def test_paper_3_keeps_section_totals_below_the_answer_lines(tmp_path):
+    import pymupdf
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_3"), syllabus, seed=139
+    )
+    output = tmp_path / "paper-3.pdf"
+    render_question_paper(blueprint, output)
+
+    with pymupdf.open(output) as document:
+        assert len(document) == 36
+        for index, total in (
+            (16, "TOTAL FOR SECTION A = 50 MARKS"),
+            (32, "TOTAL FOR SECTION B = 50 MARKS"),
+        ):
+            page = document[index]
+            matches = page.search_for("Total for Question")
+            assert len(matches) == 1
+            assert len(page.search_for(total)) == 1
+            dotted_lines = [
+                pymupdf.Rect(span["bbox"])
+                for block in page.get_text("dict")["blocks"]
+                for line in block.get("lines", [])
+                for span in line["spans"]
+                if re.fullmatch(r"\.{40,}", span["text"].strip())
+            ]
+            assert len(dotted_lines) >= 20
+            assert max(line.y1 for line in dotted_lines) + 6 <= matches[0].y0
+        assert len(document[32].search_for("TOTAL FOR PAPER = 100 MARKS")) == 1
+
+
 def test_paper_3_prints_each_mark_once_on_summary_and_once_on_answer_page(tmp_path):
     syllabus = load_syllabus(Path("data/syllabus_seed.json"))
     blueprint = build_paper_blueprint(
