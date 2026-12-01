@@ -14,6 +14,7 @@ from aqaaccountgen.syllabus import load_syllabus
 from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_adapter
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
+from Backend.Core.paper_review_contract import BoundedStagedReview
 
 
 def _artifacts(generated, _context, _syllabus, paper: str) -> tuple[ArtifactSpec, ...]:
@@ -52,6 +53,11 @@ _LIVE_ADAPTER = replace(
     build=partial(build_paper, live_choice_credit=True),
     prompt_version="ai-assessment-v19-accounting-ratio-terminology",
     redundant_whole_paper_finding=redundant_budget_leakage,
+    staged_paper_review=lambda rule: (
+        BoundedStagedReview(payload_bytes=8_000, numbered_references=True)
+        if rule.id == "paper_2"
+        else False
+    ),
 )
 
 

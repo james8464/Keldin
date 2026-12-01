@@ -476,6 +476,112 @@ def test_apple_staged_review_rejects_invalid_numbered_evidence(invalid_reference
         )
 
 
+@pytest.mark.parametrize("reply", ["malformed", "out_of_packet"])
+def test_compact_uk_packet_retries_shape_but_not_invalid_evidence(tmp_path, reply):
+    from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+    from Backend.Core.paper_review_contract import BoundedStagedReview
+    from tests.test_assessment_checkpoints import identity
+
+    controller = _controller()
+    item = controller.ReviewItem("1", "Name a sorting method.", "Merge sort.")
+
+    class Reviewer:
+        def __init__(self):
+            self.requests = []
+
+        def generate_request(self, request):
+            self.requests.append(request)
+            if len(self.requests) == 1:
+                if reply == "malformed":
+                    return {"issues": []}
+                return {
+                    "findings": [
+                        {
+                            "kind": "credit_mismatch",
+                            "target_ref": 99,
+                            "peer_ref": 1,
+                            "reason": "The cited evidence was not in the packet.",
+                        }
+                    ]
+                }
+            return {"findings": []}
+
+    reviewer = Reviewer()
+    store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
+
+    def review():
+        return controller.review_and_repair_paper(
+            (item,),
+            reviewer,
+            repair=lambda *_: pytest.fail("No valid finding was supplied"),
+            staged_evidence=BoundedStagedReview(8_000, numbered_references=True),
+            window_checkpoint=store,
+        )
+
+    if reply == "out_of_packet":
+        with pytest.raises(ValueError, match="outside its packet"):
+            review()
+        assert len(reviewer.requests) == 1
+        assert not store.path.exists()
+    else:
+        assert review().items == (item,)
+        first, retry = reviewer.requests
+        assert [first.attempt, retry.attempt] == [1, 2]
+        assert first.prompt.rsplit("\n", 1)[1] == retry.prompt.rsplit("\n", 1)[1]
+        assert first.schema == retry.schema
+        assert review().items == (item,)
+        assert len(reviewer.requests) == 2
+
+
+def test_prompt_only_compact_review_applies_nonempty_numbered_finding():
+    from Backend.Core.paper_review_contract import BoundedStagedReview
+
+    controller = _controller()
+    original = controller.ReviewItem(
+        "1", "Name the method.", "Merge sort.", context=("The method is merge sort.",)
+    )
+    repaired = controller.ReviewItem(
+        "1", original.prompt, original.mark_scheme, context=("The list is unsorted.",)
+    )
+    prompts = []
+
+    class PromptOnlyReviewer:
+        def generate_json(self, prompt):
+            prompts.append(prompt)
+            instructions, payload = prompt.rsplit("\n", 1)
+            assert "kind, target_ref, peer_ref and reason" in instructions
+            rows = json.loads(payload)["references"]
+            refs = {field: int(next(iter(owners))) for field, _, owners in rows}
+            return {
+                "findings": [
+                    {
+                        "kind": "self_answer_leakage",
+                        "target_ref": refs["context"],
+                        "peer_ref": refs["mark_scheme"],
+                        "reason": "The context gives the answer.",
+                    }
+                ]
+                if len(prompts) == 1
+                else []
+            }
+
+    def repair(item, findings):
+        assert item == original
+        assert findings[0].target_quote == original.context[0]
+        assert findings[0].peer_quote == original.mark_scheme
+        return repaired
+
+    report = controller.review_and_repair_paper(
+        (original,),
+        PromptOnlyReviewer(),
+        repair=repair,
+        staged_evidence=BoundedStagedReview(8_000, numbered_references=True),
+    )
+    assert report.items == (repaired,)
+    assert report.repaired_ids == ("1",)
+    assert len(prompts) == 2
+
+
 def test_staged_review_refuses_a_cross_question_finding_during_own_item_review():
     controller = _controller()
     reviewer = ScriptedReviewer(
