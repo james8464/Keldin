@@ -590,8 +590,8 @@
     "semantic_hash": ""
   },
   "Resources/business/aqa/generator/aqabizgen/generator.py": {
-    "mtime": 1796094016.0671725,
-    "ast_hash": "c890854a2b67aecdf876f17f1ca6a20f",
+    "mtime": 1796094724.933279,
+    "ast_hash": "96a4e647ef3528f8c0c374e7d13b9bd6",
     "semantic_hash": ""
   },
   "Resources/business/aqa/generator/aqabizgen/render_pdf.py": {
@@ -620,8 +620,8 @@
     "semantic_hash": "00676eda6813fab704c97b89dc20ad62"
   },
   "Resources/business/aqa/generator/tests/test_aqa_business.py": {
-    "mtime": 1796064493.0446284,
-    "ast_hash": "d96dde28418111482d7678485811b3fe",
+    "mtime": 1796094725.081936,
+    "ast_hash": "9362efd2196b3e16fb40c914663ff964",
     "semantic_hash": ""
   },
   "Resources/catalog.json": {
@@ -1235,8 +1235,8 @@
     "semantic_hash": "9089fa356046b0e497da7729dfba8605"
   },
   "Resources/repository-inventory.json": {
-    "mtime": 1796093970.582876,
-    "ast_hash": "7171ed2cdd6be73eadf142557c31d8f3",
+    "mtime": 1796094088.0820286,
+    "ast_hash": "50fea9574c202df0f3dfa120565d7560",
     "semantic_hash": ""
   },
   "bridge.py": {
@@ -3870,8 +3870,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796093970.5814712,
-    "ast_hash": "6175d3e908a366bed48dd6ec2fef5d31",
+    "mtime": 1796094087.9605901,
+    "ast_hash": "abc38ff43d67bb5296cd456891aece7e",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -6550,8 +6550,8 @@
     "semantic_hash": ""
   },
   "docs/quality/alevel-live-review-2026-11-30.md": {
-    "mtime": 1796094062.7753885,
-    "ast_hash": "d7fe7fcf4b0c93e5250b034f2aed200a",
+    "mtime": 1796094787.1859744,
+    "ast_hash": "5650c6cb7577ca6aeb8538be4ffe7882",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/market_diagram.py": {
@@ -6632,6 +6632,16 @@
   "Resources/business/aqa/generator/tests/test_paper_two_analysis_bands.py": {
     "mtime": 1796094016.06774,
     "ast_hash": "018b9ea6367b0cb468efa596b4b450b3",
+    "semantic_hash": ""
+  },
+  "Resources/business/aqa/generator/aqabizgen/paper_two_cases.py": {
+    "mtime": 1796094724.9336703,
+    "ast_hash": "c77adf000f823e8729cab92cd5385f8b",
+    "semantic_hash": ""
+  },
+  "Resources/business/aqa/generator/tests/test_paper_two_case_analysis.py": {
+    "mtime": 1796094702.2964482,
+    "ast_hash": "c4a77323e5c6db3ea3e8bc4fff304831",
     "semantic_hash": ""
   }
 }

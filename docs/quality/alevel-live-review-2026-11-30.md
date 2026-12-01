@@ -253,8 +253,18 @@ Business policy with those bands and original descriptors. The printed
 scheme and the internal policy use the same cutoffs.
 
 Across 384 seeded comparisons, Papers 1 and 3 and the other items on
-Paper 2 were unchanged. This corrects the band boundaries; it does not
-qualify the cases, their indicative guidance or live model output.
+Paper 2 were unchanged by the band repair.
+
+The four tasks also use named decisions instead of asking about unrelated
+syllabus headings: a service guarantee, automatic quality checks, a
+distribution partnership and a training programme. One case record creates
+the facts in the printed extract and identifies the same evidence in the
+question and indicative credit. The examples distinguish possible causal
+effects from guarantees. Each company is now placed in a consistent market;
+unrelated topic names no longer appear as claims about case actions.
+The numerical and chart data, the other question stems and marks, and
+Papers 1 and 3 are unchanged. Offline print and package checks do not
+qualify live model output, all Business questions or release-level variety.
 
 ## Accounting variance credit
 

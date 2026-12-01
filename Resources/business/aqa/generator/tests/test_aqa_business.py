@@ -1069,9 +1069,9 @@ def test_paper_two_mark_scheme_breaks_do_not_create_empty_body_pages(
 
 
 def test_packages_render_current_page_geometry(tmp_path: Path) -> None:
-    # Paper 2 no longer spends a physical page on a trailing section spacer.
+    # Specific credit replaces repeated generic guidance on Paper 2.
     # Fresh Paper 3 keeps its general guidance together on one page.
-    expected_scheme_pages = {"1": 23, "2": 19, "3": 12}
+    expected_scheme_pages = {"1": 23, "2": 17, "3": 12}
     for paper, expected_pages in (("1", 32), ("2", 24), ("3", 28)):
         paths = generate_package(
             paper=paper,
@@ -1152,7 +1152,16 @@ def test_mark_schemes_print_task_owned_credit_once(tmp_path: Path) -> None:
             for page in PdfReader(paper_two_paths["mark_scheme"]).pages
         ),
     )
-    assert paper_two_text.count("Accurate knowledge of Human resource management.") == 1
+    paper_two = build_paper(RULES["paper_2"], SYLLABUS, 123)
+    for section in paper_two.sections:
+        for option in section.options:
+            for question in (item for item in option.questions if item.marks == 9):
+                credited_evidence = next(
+                    point
+                    for point in question.mark_scheme
+                    if point.startswith("AO2 (Extract")
+                )
+                assert paper_two_text.count(credited_evidence) == 1
 
 
 def test_paper_three_reserves_blank_leaf_and_three_additional_pages(
