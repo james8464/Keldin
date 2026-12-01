@@ -1908,6 +1908,10 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func apply(_ event: BackendEvent, errorPresentation: SettingsActionPresentation? = nil) {
+        // Matrix evidence is not a generation step or an ETA measurement.
+        if case let .progress(stage, _, _) = event, stage == "provider_model_identity" {
+            return
+        }
         if let jobID = activeRun?.ownedJobID {
             guard generationCoordinator.activeJob?.id == jobID else { return }
             generationCoordinator.receive(event, expectedJobID: jobID)

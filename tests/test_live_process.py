@@ -11,6 +11,23 @@ from contextlib import suppress
 import pytest
 
 
+def test_backend_environment_override_only_affects_child(tmp_path, monkeypatch):
+    from tools.live_process import run_backend
+
+    flag = "KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE"
+    monkeypatch.setenv(flag, "parent-value")
+    result = run_backend(
+        [sys.executable, "-c", f"import os; print(os.environ[{flag!r}])"],
+        cwd=tmp_path,
+        run_dir=tmp_path,
+        timeout_seconds=5,
+        environment={flag: "1"},
+    )
+    assert result.return_code == 0
+    assert result.stdout == "1\n"
+    assert os.environ[flag] == "parent-value"
+
+
 def test_interruption_during_post_spawn_initialization_kills_and_reaps_child(
     tmp_path, monkeypatch
 ):

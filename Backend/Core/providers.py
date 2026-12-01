@@ -1007,7 +1007,9 @@ class HostedLLMClient:
                     "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
                 },
             )
-        return parse_json_object(str(text))
+        candidate = parse_json_object(str(text))
+        self._record_hosted_model_identity(raw_dict.get("model"))
+        return candidate
 
     def _anthropic(
         self,
@@ -1060,7 +1062,23 @@ class HostedLLMClient:
             for item in raw_dict.get("content", [])
             if isinstance(item, dict) and item.get("type") == "text"
         )
-        return parse_json_object(text)
+        candidate = parse_json_object(text)
+        self._record_hosted_model_identity(raw_dict.get("model"))
+        return candidate
+
+    def _record_hosted_model_identity(self, reported: object) -> None:
+        if os.environ.get("KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE") != "1":
+            return
+        # A match is against the requested ID, not evidence that the ID is pinned.
+        status = "missing"
+        if isinstance(reported, str) and reported.strip():
+            status = "matched" if reported == self.model else "mismatched"
+        emit(
+            "progress",
+            stage="provider_model_identity",
+            message="Provider response checked.",
+            model_identity={"provider": self.provider, "status": status},
+        )
 
 
 _HOSTED_LEGACY_GENERATE_JSON = HostedLLMClient.generate_json

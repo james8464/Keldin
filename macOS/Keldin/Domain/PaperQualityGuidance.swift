@@ -4,7 +4,6 @@ enum ModelQualityAdvice: Equatable {
     case answerChecksFailed
     case systemPaperChecksFailed
     case accountingFalseAcceptance
-    case nsiProbeFailed
     case retiredModel
     case unverified
 
@@ -17,7 +16,6 @@ enum ModelQualityAdvice: Equatable {
             return .answerChecksFailed
         }
         if provider == .ollama, model == "gemma4:12b" { return .accountingFalseAcceptance }
-        if provider == .ollama, model == "qwen3.5:9b" { return .nsiProbeFailed }
         if provider == .anthropic, model == "claude-sonnet-4-20250514" { return .retiredModel }
         return .unverified
     }
@@ -27,7 +25,6 @@ enum ModelQualityAdvice: Equatable {
         case .answerChecksFailed: "Known answer-check failure"
         case .systemPaperChecksFailed: "Full-paper checks did not pass"
         case .accountingFalseAcceptance: "Known issue in an Accounting test"
-        case .nsiProbeFailed: "Wrong answers in an NSI probe"
         case .retiredModel: "This model has been retired"
         case .unverified: "Paper quality unverified"
         }
@@ -41,8 +38,6 @@ enum ModelQualityAdvice: Equatable {
             "In one test run, none of the 21 UK paper and topic bank routes passed with Apple Intelligence. For a full paper, try another model or provider in Settings."
         case .accountingFalseAcceptance:
             "One tested revision produced an ambiguous Accounting question with an unsupported answer key. Automated checks accepted it."
-        case .nsiProbeFailed:
-            "A tested revision returned wrong answers in a small NSI reasoning probe with reasoning off. Full-paper quality remains unverified."
         case .retiredModel:
             "Anthropic retired claude-sonnet-4-20250514. Choose an active model in Settings. Your saved choice has not been changed."
         case .unverified:

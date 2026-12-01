@@ -49,6 +49,59 @@ def test_typed_hosted_requests_honor_budgets_without_new_schema_modes(
         )
 
 
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize(
+    "reported,status",
+    [
+        ("public-test-snapshot", "matched"),
+        (None, "missing"),
+        ({"id": "not-a-model-id"}, "missing"),
+        ("token-fixture-key", "mismatched"),
+        ("unrelated-private-label", "mismatched"),
+    ],
+)
+def test_hosted_answer_only_records_match_without_provider_text(
+    monkeypatch, capsys, provider, reported, status
+):
+    reply = (
+        {"status": "completed", "output_text": '{"answer":"ready"}'}
+        if provider == "openai"
+        else {
+            "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": '{"answer":"ready"}'}],
+        }
+    )
+    if reported is not None:
+        reply["model"] = reported
+    monkeypatch.setattr(
+        "Backend.Core.providers.urllib_request",
+        lambda *args, **kwargs: io.BytesIO(json.dumps(reply).encode()),
+    )
+    client = HostedLLMClient(
+        provider=provider, model="public-test-snapshot", api_key="fixture-key"
+    )
+
+    monkeypatch.delenv("KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE", raising=False)
+    assert client.generate_json("Private prompt.") == {"answer": "ready"}
+    assert capsys.readouterr().out == ""
+
+    monkeypatch.setenv("KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE", "1")
+    assert client.generate_json("Private prompt.") == {"answer": "ready"}
+
+    output = capsys.readouterr().out
+    assert "fixture-key" not in output
+    assert "Private prompt." not in output
+    if isinstance(reported, str):
+        assert reported not in output
+    events = [json.loads(line) for line in output.splitlines()]
+    evidence = [
+        event["model_identity"]
+        for event in events
+        if event.get("stage") == "provider_model_identity"
+    ]
+    assert evidence == [{"provider": provider, "status": status}]
+
+
 @pytest.mark.parametrize(
     "provider,budget",
     [

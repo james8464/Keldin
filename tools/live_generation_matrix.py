@@ -177,9 +177,8 @@ def run_matrix(
                 qualification_path = _resume_qualification_manifest(
                     job, previous, run_dir, output_root
                 )
-                if previous.get("qualification_manifest") != str(qualification_path):
-                    previous["qualification_manifest"] = str(qualification_path)
-                    write_json_atomically(result_path, previous)
+                previous["qualification_manifest"] = str(qualification_path)
+                write_json_atomically(result_path, previous)
                 print(f"[{index + 1}/{len(jobs)}] {job.id}: already passed", flush=True)
                 results.append(previous)
                 _save_matrix_report(
@@ -250,6 +249,9 @@ def run_matrix(
                 cwd=ROOT,
                 run_dir=run_dir,
                 timeout_seconds=timeout_seconds,
+                environment={"KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE": "1"}
+                if not dry_run and provider in {"openai", "anthropic"}
+                else {"KELDIN_MATRIX_HOSTED_MODEL_EVIDENCE": "0"},
             )
         except (KeyboardInterrupt, SystemExit):
             active_result.update(
@@ -379,6 +381,10 @@ def run_matrix(
             "artifact_sha256": hashes,
             "events_sha256": _sha256(run_dir / "events.jsonl"),
         }
+        if not dry_run and provider in {"openai", "anthropic"}:
+            result["hosted_model_evidence"] = _hosted_model_evidence(
+                events, provider=provider, retained=False
+            )
         write_json_atomically(result_path, result)
         qualification_path = _write_qualification_manifest(
             job=job,
@@ -538,6 +544,30 @@ def matrix_markdown(report: dict[str, Any]) -> str:
             "",
         ]
     )
+    hosted = [
+        (result["id"], result["hosted_model_evidence"])
+        for result in report["results"]
+        if "hosted_model_evidence" in result
+    ]
+    if hosted:
+        rows.extend(
+            [
+                "## Hosted model identity checks",
+                "",
+                "A match means the parsed response reported the requested model ID. "
+                "It is not a quality verdict or proof the ID names a fixed revision.",
+                "",
+                "| Route | Matched responses | Observation | Origin |",
+                "|---|---:|---|---|",
+            ]
+        )
+        for route, evidence in hosted:
+            matched = (
+                f"{evidence['responses_matched']}/{evidence['responses_observed']}"
+            )
+            origin = evidence["origin"].replace("_", " ")
+            rows.append(f"| {route} | {matched} | {evidence['state']} | {origin} |")
+        rows.append("")
     return "\n".join(rows)
 
 
@@ -561,6 +591,46 @@ def _completion_protocol_error(events: list[dict[str, Any]]) -> str | None:
     if events[-1].get("type") != "done":
         return "backend emitted events after completion"
     return None
+
+
+def _hosted_model_evidence(
+    events: list[dict[str, Any]], *, provider: str, retained: bool
+) -> dict[str, Any]:
+    """Summarise parsed responses, not physical calls or model qualification."""
+    matched = mismatched = missing = 0
+    for event in events:
+        if (
+            event.get("type") != "progress"
+            or event.get("stage") != "provider_model_identity"
+        ):
+            continue
+        identity = event.get("model_identity")
+        status = None
+        if isinstance(identity, dict) and identity.get("provider") == provider:
+            status = identity.get("status")
+        if status == "matched":
+            matched += 1
+        elif status == "mismatched":
+            mismatched += 1
+        else:
+            missing += 1
+    observed = matched + mismatched + missing
+    if mismatched:
+        state = "mismatched"
+    elif not observed:
+        state = "missing"
+    elif missing:
+        state = "incomplete"
+    else:
+        state = "matched"
+    return {
+        "state": state,
+        "responses_observed": observed,
+        "responses_matched": matched,
+        "responses_missing": missing,
+        "responses_mismatched": mismatched,
+        "origin": "retained_run" if retained else "current_run",
+    }
 
 
 def _generation_files(
@@ -870,6 +940,11 @@ def _resumable_result(
     )
     if not isinstance(demand, dict) or demand.get("passed") is not True:
         return None
+    result.pop("hosted_model_evidence", None)
+    if request_identity["provider"] in {"openai", "anthropic"}:
+        result["hosted_model_evidence"] = _hosted_model_evidence(
+            events, provider=request_identity["provider"], retained=True
+        )
     result["generation_passed"] = True
     result["reference_demand_passed"] = True
     return result
