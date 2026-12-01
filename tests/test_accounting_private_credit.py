@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,8 +22,11 @@ from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     identity_for_blueprint,
 )
+from Backend.Core.assessment_prompts import demand_item
 from Backend.Core.exam_blueprints import app_owns_choice_credit
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from Backend.Core.subjects.accounting_selected_response import derive_accounting_choice
 from tests.support.solver_responses import complete_solver_response
 
 
@@ -104,8 +108,20 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
     choice = questions["mcq_6"]
     assert (choice.number, choice.topic_id, choice.marks) == ("06", "accounting-11", 1)
     assert choice.assessment_objectives == {"AO1": 1}
+    task = next(
+        task
+        for task in _tasks(live, {topic.id: topic for topic in syllabus.topics})
+        if task.question.number == "06"
+    )
+    target = build_item_demand_target(
+        demand_item(task), profile_for(_LIVE_ADAPTER.id, "2")
+    )
+    assert target.response_mode == "selected-response"
+    assert target.requires_data_transformation
     assert "next quarter" in choice.prompt
-    assert all(fact in choice.prompt for fact in ("£18", "£21", "£63,000", "£34"))
+    assert all(fact in choice.prompt for fact in ("£18", "£2,100", "100 units", "£34"))
+    printed_amounts = set(re.findall(r"£[\d,]+", choice.prompt))
+    assert set(choice.choices) - printed_amounts == {"£13", "£16", "£21"}
     assert not any(
         term in " ".join(choice.choices).casefold()
         for term in ("variance", "favourable", "adverse")
@@ -116,11 +132,11 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
     answer = IndependentSolver().solve(public, []).answer
     assert answer == "£21"
     assert choice.choices[choice.correct_choice] == answer
-    public["prompt"] = choice.prompt.replace("£21", "£22")
+    public["prompt"] = choice.prompt.replace("100 units", "200 units")
     with pytest.raises(ValueError, match="visible wording differs"):
         IndependentSolver().solve(public, [])
     public["prompt"] = choice.prompt
-    public["choices"] = ["£18", "£21", "£63,000", "£35"]
+    public["choices"] = ["£18", "£21", "£13", "£35"]
     with pytest.raises(ValueError, match="public classification domain"):
         IndependentSolver().solve(public, [])
     public["choices"] = choice.choices
@@ -440,11 +456,70 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
             for paper in (live_raw, preview_raw)
         ]
         for index, question in enumerate(live_written):
-            if question["rule_id"] in {"variance_1", "variance_3", "variance_4"}:
+            if question["rule_id"] in {
+                "variance_1",
+                "variance_3",
+                "variance_4",
+                "costing_2",
+            }:
                 assert question["number"] == preview_written[index]["number"]
                 assert question["marks"] == preview_written[index]["marks"]
                 live_written[index] = preview_written[index]
     assert live_raw == preview_raw
+
+
+def test_paper_two_does_not_supply_the_standard_cost_or_the_inspection_driver():
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270100)
+    cost = paper.sections[0].options[0].questions[5]
+    assert cost.choices[cost.correct_choice] == "£21"
+    assert "£21 " not in cost.prompt
+    assert "£2,100" in cost.prompt and "100 units" in cost.prompt
+    contract = cost.authoring_context["selected_response_contract"]
+    assert "£2,100 ÷ 100 = £21 per unit." in derive_accounting_choice(contract).steps
+    driver = next(
+        question
+        for question in paper.sections[1].options[0].questions
+        if question.rule_id == "costing_2"
+    )
+    assert driver.marks == 1
+    assert "same number of items" in driver.prompt
+    assert "take longer to check" in driver.prompt
+    assert "inspection time" not in driver.prompt.casefold()
+    assert "inspection time" in " ".join(driver.mark_scheme).casefold()
+
+
+@pytest.mark.parametrize("quantity", ["0", "1", "2.5", "101"])
+def test_standard_unit_cost_rejects_invalid_or_inexact_output(quantity):
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270100)
+    choice = paper.sections[0].options[0].questions[5]
+    contract = choice.authoring_context["selected_response_contract"]
+    contract["inputs"]["planned_quantity"] = quantity
+    with pytest.raises(ValueError, match="Planned"):
+        derive_accounting_choice(contract)
+
+
+def test_historical_standard_unit_cost_retains_its_choice_domain():
+    contract = {
+        "version": "accounting-selected-response-v1",
+        "subject": "accounting",
+        "operation": "planned_standard_production_cost",
+        "unit": "GBP",
+        "inputs": {
+            "previous_unit_cost": "18",
+            "planned_unit_cost": "21",
+            "planned_total_cost": "63000",
+            "unit_price": "34",
+        },
+    }
+    working = derive_accounting_choice(contract)
+    assert working.answer == "£21"
+    assert working.classification_choices == ("£18", "£21", "£63,000", "£34")
 
 
 def test_live_q04_derives_both_liquidity_definitions_without_a_draft_key():

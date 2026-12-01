@@ -374,7 +374,7 @@ def build_paper(
                     values,
                     rng,
                     prior_questions=questions,
-                    contextual_variance=live_choice_credit,
+                    live_paper_two=live_choice_credit,
                 )
             question.assessment_objectives = dict(question_rule.assessment_objectives)
             if question.kind != "multiple_choice":
@@ -645,8 +645,8 @@ def _mcq(
                 "planned_standard_production_cost",
                 {
                     "previous_unit_cost": "18",
-                    "planned_unit_cost": "21",
-                    "planned_total_cost": "63000",
+                    "planned_quantity": "100",
+                    "planned_total_cost": "2100",
                     "unit_price": "34",
                 },
             )
@@ -717,7 +717,7 @@ def _written(
     rng: random.Random,
     *,
     prior_questions: list[GeneratedQuestion],
-    contextual_variance: bool = False,
+    live_paper_two: bool = False,
 ) -> GeneratedQuestion:
     point = rng.choice(topic.points)
     authoring_context: dict[str, object] = {}
@@ -958,11 +958,23 @@ def _written(
             "preserve_mark_scheme": True,
         }
     elif rule.id == "costing_2":
-        prompt = (
-            f"{business} inspects finished goods one batch at a time before dispatch. "
-            "State one suitable cost driver for the inspection cost pool."
-        )
-        scheme = ["Number of batches inspected. Accept number of batch inspections."]
+        if live_paper_two:
+            prompt = (
+                f"At {business}, inspectors check the same number of items from two product lines. "
+                "Items from one line take longer to check. Inspectors are paid for their time. "
+                "State one suitable cost driver for allocating inspection costs between the two lines."
+            )
+            scheme = [
+                "Total inspection time for each product line. Accept hours or minutes spent inspecting each line."
+            ]
+        else:
+            prompt = (
+                f"{business} inspects finished goods one batch at a time before dispatch. "
+                "State one suitable cost driver for the inspection cost pool."
+            )
+            scheme = [
+                "Number of batches inspected. Accept number of batch inspections."
+            ]
         authoring_context = {
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
@@ -1042,7 +1054,7 @@ def _written(
             rule.id,
             business,
             values,
-            contextual_variance=contextual_variance,
+            contextual_variance=live_paper_two,
         )
     elif rule.kind == "analysis":
         prompt = (

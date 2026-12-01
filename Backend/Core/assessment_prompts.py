@@ -31,6 +31,9 @@ from Backend.Core.shared_source_scope import (
     shared_source_requires_context,
     uses_shared_option_source,
 )
+from Backend.Core.subjects.accounting_selected_response import (
+    accounting_choice_requires_unit_cost_calculation,
+)
 from Backend.Core.subjects.selected_response import (
     public_selected_response_stem_constraints,
 )
@@ -826,6 +829,10 @@ def _printed_figure_text(figure: dict[str, Any], option: GeneratedOption) -> str
 
 def demand_item(task: AssessmentPromptTask) -> dict[str, object]:
     value = task.question.model_dump(mode="json")
+    if accounting_choice_requires_unit_cost_calculation(
+        task.question.authoring_context.get("selected_response_contract")
+    ):
+        value["task_operation"] = "transform"
     source = task_source(task)
     # Target the material actually supplied to review, not an unrelated option's
     # planning case. Explicit evidence remains contextual even in a short stem.

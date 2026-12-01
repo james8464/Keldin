@@ -215,11 +215,13 @@ def test_repeated_cash_choice_does_not_disclose_a_printed_budget_input():
     paper = _LIVE_ADAPTER.build(rule, syllabus, 123)
     findings_policy = getattr(_LIVE_ADAPTER, "redundant_whole_paper_finding", None)
     assert findings_policy is not None
+    choice = paper.sections[0].options[0].questions[3]
+    quote = f"{'ABCD'[choice.choices.index('£40,000')]}. £40,000"
     finding = PaperFinding(
         kind="answer_leakage",
         target_id="04@sections.0.options.0.questions.3",
         peer_id="13@sections.0.options.0.questions.13",
-        target_quote="D. £40,000",
+        target_quote=quote,
         peer_quote="£40,000 + (−£102,000) = −£62,000",
         reason="The option repeats the opening cash supplied in Question 13.",
     )
@@ -233,7 +235,7 @@ def test_repeated_cash_choice_does_not_disclose_a_printed_budget_input():
     assert not findings_policy(
         paper,
         rule,
-        finding.model_copy(update={"target_quote": "D. £40,000 closing cash"}),
+        finding.model_copy(update={"target_quote": f"{quote} closing cash"}),
     )
     assert not findings_policy(
         paper,
