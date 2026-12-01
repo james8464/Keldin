@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
-from aqabizgen.configs import RULES
+from aqabizgen.configs import RULES, load_rule
 from aqabizgen.generator import build_paper
 from aqabizgen.render_pdf import render_mark_scheme
 from aqabizgen.syllabus import load_syllabus
@@ -147,3 +147,30 @@ def test_marked_legacy_case_reproduces_its_original_source_and_still_verifies(
         render_mark_scheme(paper, scheme)
     result = verify_business_paper_two_scheme(scheme, package, 20)
     assert result is not None and result["complete_printed_credit"]
+
+
+def test_fresh_unhydrated_case_rule_replays_its_own_assessment(tmp_path: Path) -> None:
+    paper = build_paper(load_rule("2"), SYLLABUS, 129)
+    raw = paper.model_dump(mode="json")
+    package = tmp_path / "assessment.json"
+    package.write_text(
+        json.dumps(
+            {
+                "subject": "business_aqa",
+                "paper": "2",
+                "preview": True,
+                "blueprint": raw,
+                "items": _extract_items(raw, subject="business_aqa", paper_number="2"),
+            }
+        )
+    )
+    scheme = tmp_path / "mark-scheme.pdf"
+    with preview_presentation(True):
+        render_mark_scheme(paper, scheme)
+    result = verify_business_paper_two_scheme(scheme, package, 20)
+    assert result is not None and result["complete_printed_credit"]
+    question = paper.sections[0].options[0].questions[2]
+    assert (
+        question.authoring_context["completion_time_minutes"]
+        == question.expected_minutes
+    )

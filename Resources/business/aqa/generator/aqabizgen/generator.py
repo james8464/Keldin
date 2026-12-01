@@ -26,6 +26,7 @@ from Backend.Core.exam_blueprints import (
     QuestionRule,
     resolve_question_rules,
     validate_generated_paper,
+    validate_rule,
 )
 from Backend.Core.generation_date import generation_date
 from Backend.Core.mark_scheme_enrichment import enrich_paper
@@ -153,6 +154,10 @@ def build_paper(
 ) -> GeneratedPaper:
     run_seed = seed if seed is not None else secrets.randbits(64)
     with_case_analysis = rule.id == "paper_2" and not legacy_paper_two
+    if with_case_analysis:
+        # Materialise timing before enrichment so fresh builds and replay agree.
+        rule = rule.model_copy(deep=True)
+        validate_rule(rule, syllabus.topic_ids)
     scheme_policy = BUSINESS_SCHEME_POLICIES.get(rule.id)
     scheme_date = generation_date().isoformat() if scheme_policy else None
     rng = random.Random(run_seed)
