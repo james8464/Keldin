@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -32,21 +33,27 @@ def test_market_analysis_has_distinct_demand_in_both_themes() -> None:
         assert question.marks == 1
         assert question.correct_choice is not None
         assert len(set(question.choices)) == 4
+        cost, first, second = map(int, re.findall(r"£([0-9]+)", question.prompt))
         credited = question.choices[question.correct_choice]
-        if "prefer" in question.prompt:
-            assert "some customers" in credited and "higher price" in credited
-            variants.add((seed % 2, "differentiated"))
+        if "cinema" in question.prompt:
+            assert second < cost < first
+            assert "only if its rival does not match" in credited
+            variants.add((seed % 2, "rival-deters"))
         else:
-            assert "identical" in question.prompt
-            assert "all its sales" in credited and "higher price" in credited
-            variants.add((seed % 2, "identical"))
+            assert "booking standard" in question.prompt
+            assert first < cost < second
+            assert "only if its rival adopts it too" in credited
+            variants.add((seed % 2, "rival-enables"))
         assert question.structured_mark_scheme[0].text == credited
         evidence = " ".join((question.prompt, *question.choices)).casefold()
-        assert "threat of entry" not in evidence
+        assert all(
+            phrase not in evidence
+            for phrase in ("threat of entry", "differentiate", "higher price")
+        )
     assert variants == {
         (theme, scenario)
         for theme in (0, 1)
-        for scenario in ("differentiated", "identical")
+        for scenario in ("rival-deters", "rival-enables")
     }
 
 

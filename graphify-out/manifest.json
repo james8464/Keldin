@@ -5990,8 +5990,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/tests/test_source_authority.py": {
-    "mtime": 1796102865.962529,
-    "ast_hash": "dc3f718ef628a3dad514b06fd6f900b1",
+    "mtime": 1796103113.7633688,
+    "ast_hash": "2264f2f1d386cadf7c7112a6efa90f58",
     "semantic_hash": ""
   },
   "docs/quality/aqa-economics-source-authority-review.md": {
@@ -6645,13 +6645,13 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/market_structure_scenario.py": {
-    "mtime": 1796102790.9173083,
-    "ast_hash": "5937942011437c7e017bb66f8e9dc6b7",
+    "mtime": 1796103082.7201557,
+    "ast_hash": "40266ccb1ea76416a44ff510221aab8e",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/tests/test_market_structure_scenario.py": {
-    "mtime": 1796102806.6659794,
-    "ast_hash": "e36fe9eb5ef53830ae07f6a4bb3329cf",
+    "mtime": 1796103099.9256012,
+    "ast_hash": "9bc8be9b00578a00317762767e6cf1b4",
     "semantic_hash": ""
   }
 }

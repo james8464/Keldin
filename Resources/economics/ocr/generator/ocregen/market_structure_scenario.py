@@ -7,7 +7,7 @@ from ocregen.retrieval_choices import section_answer_positions
 
 MARKET_STRUCTURE_SLOT = 9
 MARKET_STRUCTURE_SCENARIO = "market_structure_scenario"
-MARKET_STRUCTURE_VERSION = "firm-demand-v1"
+MARKET_STRUCTURE_VERSION = "rival-response-v1"
 
 
 class MarketStructureChoice(NamedTuple):
@@ -23,27 +23,31 @@ class MarketStructureChoice(NamedTuple):
 
 def market_structure_choice(seed: int) -> MarketStructureChoice:
     # Use both forms within each of the two Themes cases.
+    cost = 400 + 50 * (seed // 4 % 5)
+    low, high = cost - 200, cost + 200
     if seed // 2 % 2:
         return MarketStructureChoice(
-            "Several bakeries sell bread. Some customers prefer one bakery's recipes "
-            "or location. The other bakeries leave their prices unchanged. What could "
-            "happen if one bakery raises its prices slightly?",
-            "It can retain some customers at the higher price because the products are not identical",
+            f"A cinema is considering a loyalty scheme that costs £{cost} per month. "
+            f"The scheme would add £{high} in monthly contribution before its cost "
+            f"if the rival cinema does not match it, but £{low} if it does. What can "
+            "the cinema conclude about the effect on profit?",
+            "The scheme raises profit only if its rival does not match it, because only then does the extra contribution cover the cost",
             (
-                "It must lose every customer because all the other bakeries charge less",
-                "It must keep every customer because a preference prevents them from switching",
-                "It must sell more because raising its prices makes the other bakeries more expensive",
+                "The scheme raises profit only when the rival matches it, because only then does the extra contribution cover the cost",
+                "The scheme raises profit in both cases because both outcomes add contribution",
+                "The scheme lowers profit in both cases because the cinema pays for it either way",
             ),
         )
     return MarketStructureChoice(
-        "Many stalls sell identical packs of rice. Buyers know all prices and can switch freely. "
-        "Other stalls keep their prices unchanged and can meet demand. What happens if "
-        "one stall sets a price above the others?",
-        "It loses all its sales at the higher price because buyers can get the same product elsewhere",
+        "Two equipment-hire firms are considering a common online booking standard. "
+        f"It would cost one firm £{cost} per month. Before that cost, the firm's "
+        f"monthly contribution would rise by £{low} if it adopts the standard alone, "
+        f"or £{high} if both firms adopt it. What can the firm conclude about profit?",
+        "Adopting the standard raises profit only if its rival adopts it too, because only then does the extra contribution cover the cost",
         (
-            "It loses some sales but not all because buyers cannot compare prices",
-            "It keeps all its sales because its quantity supplied has not changed",
-            "It gains sales because the higher price makes the identical packs more scarce",
+            "Adopting the standard raises profit only if the firm adopts it alone, because only then does the extra contribution cover the cost",
+            "Adopting the standard raises profit in both cases because both outcomes add contribution",
+            "Adopting the standard lowers profit in both cases because the firm pays for it either way",
         ),
     )
 

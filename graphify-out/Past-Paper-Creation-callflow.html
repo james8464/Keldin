@@ -60,7 +60,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
 <div class="container">
 
 <h1>Past Paper Creation — Complete Call Flow &amp; Architecture Documentation</h1>
-<p class="subtitle">Generated from graphify knowledge graph: 16150 nodes, 48072 edges, 689 communities. Commit: 18483be</p>
+<p class="subtitle">Generated from graphify knowledge graph: 16150 nodes, 48072 edges, 688 communities. Commit: e1c3550</p>
 
 <div class="nav">
     <a href="#overview">Architecture Overview</a>
@@ -73,11 +73,11 @@ hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
     <a href="#serve-api">Serving API</a>
     <a href="#security-global">Security &amp; Global Graph</a>
     <a href="#tests-fixtures">Tests &amp; Fixtures</a>
-    <a href="#aiprovider">AIProvider</a>
     <a href="#catalogstore">CatalogStore</a>
+    <a href="#backendevent">BackendEvent</a>
+    <a href="#settingsactionpresentation">SettingsActionPresentation</a>
     <a href="#incomestatementcase">IncomeStatementCase</a>
     <a href="#text">Text</a>
-    <a href="#codingkeys">CodingKeys</a>
     <a href="#other">Other</a>
 </div>
 
@@ -90,46 +90,46 @@ hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
 flowchart LR
     EXTRACT_PIPELINE_5F350230("Extraction Pipeline<br/><small>154 nodes</small>")
     class EXTRACT_PIPELINE_5F350230 module;
-    BUILD_GRAPH_321CBB04("Graph Build<br/><small>1698 nodes</small>")
+    BUILD_GRAPH_321CBB04("Graph Build<br/><small>1699 nodes</small>")
     class BUILD_GRAPH_321CBB04 module;
-    ANALYSIS_CLUSTERING_C79796DA("Analysis &amp; Clustering<br/><small>1110 nodes</small>")
+    ANALYSIS_CLUSTERING_C79796DA("Analysis &amp; Clustering<br/><small>1305 nodes</small>")
     class ANALYSIS_CLUSTERING_C79796DA module;
     OUTPUTS_DOCS_ED82387C("Outputs &amp; Docs<br/><small>146 nodes</small>")
     class OUTPUTS_DOCS_ED82387C module;
     CLI_SKILLS_9964CBB8("CLI &amp; Skill Installers<br/><small>75 nodes</small>")
     class CLI_SKILLS_9964CBB8 module;
-    INGEST_CACHE_UPDATE_FF457338("Ingestion &amp; Updates<br/><small>612 nodes</small>")
+    INGEST_CACHE_UPDATE_FF457338("Ingestion &amp; Updates<br/><small>351 nodes</small>")
     class INGEST_CACHE_UPDATE_FF457338 module;
     SERVE_API_35EC8E86("Serving API<br/><small>127 nodes</small>")
     class SERVE_API_35EC8E86 module;
     SECURITY_GLOBAL_5B9C6A04("Security &amp; Global Graph<br/><small>45 nodes</small>")
     class SECURITY_GLOBAL_5B9C6A04 module;
-    TESTS_FIXTURES_B84B1DCC("Tests &amp; Fixtures<br/><small>9885 nodes</small>")
+    TESTS_FIXTURES_B84B1DCC("Tests &amp; Fixtures<br/><small>9848 nodes</small>")
     class TESTS_FIXTURES_B84B1DCC module;
-    AIPROVIDER_6EA2DAF4("AIProvider<br/><small>134 nodes</small>")
-    class AIPROVIDER_6EA2DAF4 module;
-    CATALOGSTORE_AC56AF23("CatalogStore<br/><small>122 nodes</small>")
+    CATALOGSTORE_AC56AF23("CatalogStore<br/><small>116 nodes</small>")
     class CATALOGSTORE_AC56AF23 module;
+    BACKENDEVENT_6A6E8E25("BackendEvent<br/><small>108 nodes</small>")
+    class BACKENDEVENT_6A6E8E25 module;
+    SETTINGSACTIONPRESENTATION_A3601531("SettingsActionPresentation<br/><small>106 nodes</small>")
+    class SETTINGSACTIONPRESENTATION_A3601531 module;
     INCOMESTATEMENTCASE_F5C7A92F("IncomeStatementCase<br/><small>87 nodes</small>")
     class INCOMESTATEMENTCASE_F5C7A92F module;
     TEXT_372EA08C("Text<br/><small>47 nodes</small>")
     class TEXT_372EA08C module;
-    CODINGKEYS_2CCF71B7("CodingKeys<br/><small>45 nodes</small>")
-    class CODINGKEYS_2CCF71B7 module;
-    OTHER_D0941E68("Other<br/><small>1863 nodes</small>")
+    OTHER_D0941E68("Other<br/><small>1936 nodes</small>")
     class OTHER_D0941E68 module;
-    BUILD_GRAPH_321CBB04 -->|calls x700| TESTS_FIXTURES_B84B1DCC
-    TESTS_FIXTURES_B84B1DCC -->|calls x700| ANALYSIS_CLUSTERING_C79796DA
-    ANALYSIS_CLUSTERING_C79796DA -->|calls x667| TESTS_FIXTURES_B84B1DCC
-    TESTS_FIXTURES_B84B1DCC -->|imports x490| BUILD_GRAPH_321CBB04
-    INGEST_CACHE_UPDATE_FF457338 -->|references x151| TESTS_FIXTURES_B84B1DCC
-    TESTS_FIXTURES_B84B1DCC -->|calls x145| INGEST_CACHE_UPDATE_FF457338
-    OTHER_D0941E68 -->|calls x134| TESTS_FIXTURES_B84B1DCC
-    TESTS_FIXTURES_B84B1DCC -->|imports x101| OTHER_D0941E68
-    EXTRACT_PIPELINE_5F350230 -->|imports x83| TESTS_FIXTURES_B84B1DCC
-    TESTS_FIXTURES_B84B1DCC -->|calls x65| EXTRACT_PIPELINE_5F350230
-    INGEST_CACHE_UPDATE_FF457338 -->|references x45| AIPROVIDER_6EA2DAF4
-    SERVE_API_35EC8E86 -->|imports x41| TESTS_FIXTURES_B84B1DCC
+    TESTS_FIXTURES_B84B1DCC -->|calls x861| ANALYSIS_CLUSTERING_C79796DA
+    BUILD_GRAPH_321CBB04 -->|calls x693| TESTS_FIXTURES_B84B1DCC
+    ANALYSIS_CLUSTERING_C79796DA -->|calls x564| TESTS_FIXTURES_B84B1DCC
+    TESTS_FIXTURES_B84B1DCC -->|imports x492| BUILD_GRAPH_321CBB04
+    OTHER_D0941E68 -->|calls x137| TESTS_FIXTURES_B84B1DCC
+    TESTS_FIXTURES_B84B1DCC -->|imports x115| OTHER_D0941E68
+    TESTS_FIXTURES_B84B1DCC -->|calls x108| INGEST_CACHE_UPDATE_FF457338
+    INGEST_CACHE_UPDATE_FF457338 -->|calls x90| TESTS_FIXTURES_B84B1DCC
+    EXTRACT_PIPELINE_5F350230 -->|imports x86| TESTS_FIXTURES_B84B1DCC
+    TESTS_FIXTURES_B84B1DCC -->|calls x68| EXTRACT_PIPELINE_5F350230
+    TESTS_FIXTURES_B84B1DCC -->|references x40| CATALOGSTORE_AC56AF23
+    SERVE_API_35EC8E86 -->|imports x39| TESTS_FIXTURES_B84B1DCC
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -146,7 +146,7 @@ flowchart LR
     <h4>Architecture Layers</h4>
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>Layer</th><th>Nodes</th><th>Communities</th></tr>
-      <tr><td>Extraction Pipeline</td><td>154</td><td><code>107, 67, 299, 158, 408, 198, 203, 296, 419, 344, 464</code></td></tr><tr><td>Graph Build</td><td>1698</td><td><code>83, 219, 53, 148, 25, 367, 60, 65, 48, 40, 466, 73, 129, 93, 98, 109, 127, 116, 352, 646, 118, 503, 101, 175, 115, 122, 136, 139, 142, 274, 496, 104, 149, 178, 154, 180, 131, 558, 576, 168, 402, 188, 507, 182, 141, 181, 189, 217, 680, 690, 111, 161, 192, 194, 196, 601, 605, 266, 297, 347, 624, 630, 333, 388, 455, 546, 280, 433, 609, 649, 652, 700, 213, 489, 560, 610, 612, 654, 656, 659, 663, 704, 435, 513</code></td></tr><tr><td>Analysis &amp; Clustering</td><td>1110</td><td><code>4, 20, 10, 119, 6, 16, 26, 24, 68, 146, 377, 533, 245, 71, 571, 268, 269, 270, 271, 272, 273, 540, 578, 493</code></td></tr><tr><td>Outputs &amp; Docs</td><td>146</td><td><code>639, 437, 485, 183, 476, 491, 682, 492, 504, 448, 361, 642</code></td></tr><tr><td>CLI &amp; Skill Installers</td><td>75</td><td><code>120, 382, 438, 427, 226, 570</code></td></tr><tr><td>Ingestion &amp; Updates</td><td>612</td><td><code>54, 5, 77, 80, 52, 406, 351, 434, 453, 627</code></td></tr><tr><td>Serving API</td><td>127</td><td><code>45, 78, 265, 463, 332, 405, 425, 277, 589, 623</code></td></tr><tr><td>Security &amp; Global Graph</td><td>45</td><td><code>635, 258</code></td></tr><tr><td>Tests &amp; Fixtures</td><td>9885</td><td><code>0, 1, 12, 553, 7, 64, 17, 185, 446, 23, 11, 2, 3, 19, 128, 61, 59, 37, 39, 160, 124, 96, 151, 650, 35, 28, 66, 9, 50, 167, 242, 29, 105, 179, 43, 46, 47, 62, 156, 69, 263, 310, 82, 383, 473, 8, 106, 21, 22, 330, 125, 13, 112, 384, 88, 155, 38, 593, 617, 665, 79, 177, 30, 529, 56, 113, 232, 95, 14, 27, 57, 70, 44, 41, 301, 309, 58, 72, 92, 132, 15, 282, 644, 251, 31, 85, 110, 42, 228, 32, 63, 174, 412, 76, 159, 36, 81, 91, 138, 163, 319, 629, 89, 519, 87, 162, 94, 100, 292, 34, 467, 99, 102, 103, 171, 187, 208, 399, 517, 126, 135, 137, 170, 117, 143, 152, 260, 134, 212, 216, 337, 201, 229, 481, 51, 150, 288, 74, 279, 400, 18, 286, 340, 363, 498, 500, 606, 190, 289, 316, 346, 360, 397, 144, 572, 86, 366, 468, 130, 157, 173, 227, 257, 469, 543, 133, 166, 204, 331, 348, 364, 368, 401, 590, 184, 329, 375, 407, 409, 439, 458, 638, 647, 114, 153, 614, 293, 327, 359, 643, 471, 515, 592, 354, 516, 325, 349, 561, 587, 588, 357, 369, 668, 670, 694, 298, 674, 676, 75, 291, 410, 422, 356, 416, 456, 459, 147, 191, 426, 526, 525, 370, 487, 544, 564, 545, 568, 640, 651</code></td></tr><tr><td>AIProvider</td><td>134</td><td><code>33</code></td></tr><tr><td>CatalogStore</td><td>122</td><td><code>55</code></td></tr><tr><td>IncomeStatementCase</td><td>87</td><td><code>278</code></td></tr><tr><td>Text</td><td>47</td><td><code>311</code></td></tr><tr><td>CodingKeys</td><td>45</td><td><code>49</code></td></tr><tr><td>Other</td><td>1863</td><td><code>97, 604, 90, 84, 169, 218, 231, 108, 164, 247, 371, 123, 315, 338, 418, 172, 214, 440, 482, 495, 585, 193, 195, 197, 205, 244, 256, 520, 615, 176, 215, 250, 350, 477, 199, 220, 246, 365, 373, 470, 633, 634, 290, 514, 165, 252, 253, 254, 255, 392, 441, 443, 474, 551, 621, 648, 657, 672, 673, 140, 200, 249, 259, 262, 294, 295, 300, 313, 328, 334, 395, 403, 505, 599, 248, 261, 303, 304, 339, 342, 379, 413, 414, 430, 436, 444, 445, 462, 490, 535, 548, 667, 687, 688, 121, 145, 264, 275, 281, 287, 306, 307, 312, 317, 318, 320, 321, 326, 335, 353, 362, 380, 394, 404, 411, 415, 420, 421, 450, 451, 452, 480, 486, 494, 499, 518, 547, 549, 552, 555, 556, 575, 596, 611, 613, 616, 637, 186, 206, 267, 302, 305, 314, 322, 323, 341, 355, 376, 378, 385, 396, 423, 424, 431, 432, 478, 501, 502, 522, 523, 527, 528, 530, 536, 539, 554, 559, 566, 569, 574, 586, 591, 594, 595, 597, 608, 628, 631, 632, 661, 662, 693, 207, 276, 374, 386, 387, 398, 417, 428, 429, 447, 454, 457, 472, 475, 506, 521, 524, 531, 534, 537, 538, 541, 542, 557, 573, 577, 579, 581, 582, 658, 209, 210, 211, 343, 389, 393, 442, 465, 508, 550, 583, 202, 224, 225, 283, 284, 285, 324, 336, 345, 358, 372, 381, 390, 391, 449, 460, 461, 479, 483, 484, 488, 497, 509, 510, 511, 512, 532, 562, 563, 565, 567, 580, 584, 598, 600, 602, 603, 607, 618, 619, 620, 622, 625, 626, 636, 641, 645, 653, 655, 660, 666, 669, 675, 677, 678, 679, 681, 683, 221, 222, 223, 230, 233, 234, 235, 236, 237, 238, 239, 240, 241, 243, 308</code></td></tr>
+      <tr><td>Extraction Pipeline</td><td>154</td><td><code>107, 67, 299, 158, 408, 198, 203, 296, 419, 344, 464</code></td></tr><tr><td>Graph Build</td><td>1699</td><td><code>83, 219, 53, 148, 25, 367, 60, 65, 40, 48, 73, 98, 93, 466, 101, 109, 127, 116, 352, 646, 118, 129, 503, 175, 401, 115, 122, 136, 139, 142, 274, 496, 104, 149, 178, 154, 180, 131, 558, 576, 168, 402, 188, 507, 182, 141, 181, 189, 217, 680, 690, 111, 161, 192, 194, 196, 601, 605, 266, 297, 347, 624, 333, 388, 455, 546, 280, 433, 609, 649, 652, 700, 213, 489, 560, 610, 612, 654, 656, 659, 663, 704, 435, 513</code></td></tr><tr><td>Analysis &amp; Clustering</td><td>1305</td><td><code>553, 4, 20, 10, 119, 6, 16, 26, 68, 146, 377, 533, 245, 71, 571, 268, 269, 270, 271, 272, 273, 540, 578, 493</code></td></tr><tr><td>Outputs &amp; Docs</td><td>146</td><td><code>639, 437, 485, 183, 476, 491, 682, 492, 504, 448, 361, 642</code></td></tr><tr><td>CLI &amp; Skill Installers</td><td>75</td><td><code>120, 382, 438, 427, 226, 570</code></td></tr><tr><td>Ingestion &amp; Updates</td><td>351</td><td><code>54, 80, 52, 406, 351, 434, 453, 627</code></td></tr><tr><td>Serving API</td><td>127</td><td><code>45, 78, 265, 463, 332, 405, 425, 277, 589, 623</code></td></tr><tr><td>Security &amp; Global Graph</td><td>45</td><td><code>635, 258</code></td></tr><tr><td>Tests &amp; Fixtures</td><td>9848</td><td><code>0, 1, 12, 7, 3, 446, 64, 17, 19, 23, 185, 11, 2, 5, 128, 61, 37, 39, 337, 124, 151, 650, 28, 66, 167, 59, 9, 35, 50, 242, 8, 96, 62, 105, 179, 29, 43, 46, 47, 156, 69, 263, 310, 383, 473, 106, 21, 22, 330, 82, 125, 13, 112, 30, 384, 88, 155, 38, 593, 617, 665, 177, 110, 529, 56, 113, 232, 95, 14, 27, 57, 644, 70, 44, 41, 301, 309, 58, 72, 92, 132, 282, 31, 85, 42, 228, 412, 251, 32, 63, 79, 174, 76, 159, 36, 81, 91, 138, 163, 319, 629, 89, 160, 519, 87, 162, 94, 100, 292, 34, 467, 99, 102, 103, 171, 187, 208, 399, 517, 126, 135, 137, 170, 117, 133, 143, 152, 260, 134, 212, 216, 201, 229, 481, 51, 150, 288, 74, 279, 400, 18, 286, 340, 363, 498, 500, 606, 190, 289, 316, 346, 360, 397, 144, 15, 572, 86, 366, 468, 130, 157, 173, 227, 257, 469, 166, 204, 331, 348, 364, 368, 590, 184, 329, 375, 407, 409, 458, 638, 647, 114, 153, 614, 439, 543, 293, 327, 359, 587, 643, 471, 515, 592, 354, 516, 325, 349, 561, 588, 357, 369, 668, 670, 694, 298, 674, 676, 75, 291, 410, 422, 356, 416, 456, 459, 147, 191, 426, 526, 525, 370, 487, 544, 564, 545, 568, 640, 651</code></td></tr><tr><td>CatalogStore</td><td>116</td><td><code>55</code></td></tr><tr><td>BackendEvent</td><td>108</td><td><code>77</code></td></tr><tr><td>SettingsActionPresentation</td><td>106</td><td><code>33</code></td></tr><tr><td>IncomeStatementCase</td><td>87</td><td><code>278</code></td></tr><tr><td>Text</td><td>47</td><td><code>311</code></td></tr><tr><td>Other</td><td>1936</td><td><code>49, 97, 604, 90, 24, 84, 169, 218, 231, 108, 247, 371, 123, 164, 315, 338, 418, 172, 214, 440, 482, 193, 495, 585, 195, 197, 205, 244, 256, 520, 615, 176, 215, 250, 350, 477, 199, 220, 246, 365, 373, 470, 633, 634, 290, 514, 165, 252, 253, 254, 255, 392, 441, 443, 474, 551, 621, 648, 657, 672, 673, 140, 200, 249, 259, 262, 294, 295, 300, 313, 328, 334, 395, 403, 505, 599, 248, 261, 303, 304, 339, 342, 379, 413, 414, 430, 436, 444, 445, 462, 490, 535, 548, 667, 687, 688, 121, 145, 264, 275, 281, 287, 306, 307, 312, 317, 318, 320, 321, 326, 335, 353, 362, 380, 394, 404, 411, 415, 420, 421, 450, 451, 452, 480, 486, 494, 499, 518, 547, 549, 552, 555, 556, 575, 596, 611, 613, 616, 637, 186, 206, 267, 302, 305, 314, 322, 323, 341, 355, 376, 378, 385, 396, 423, 424, 431, 432, 478, 501, 502, 522, 523, 527, 528, 530, 536, 539, 554, 559, 566, 569, 574, 586, 591, 594, 595, 597, 608, 628, 631, 632, 661, 662, 693, 207, 276, 374, 386, 387, 398, 417, 428, 429, 447, 454, 457, 472, 475, 506, 521, 524, 531, 534, 537, 538, 541, 542, 557, 573, 577, 579, 581, 582, 658, 209, 210, 211, 343, 389, 393, 442, 465, 508, 550, 583, 202, 224, 225, 283, 284, 285, 324, 336, 345, 358, 372, 381, 390, 391, 449, 460, 461, 479, 483, 484, 488, 497, 509, 510, 511, 512, 532, 562, 563, 565, 567, 580, 584, 598, 600, 602, 603, 607, 618, 619, 620, 622, 625, 626, 636, 641, 645, 653, 655, 660, 666, 669, 675, 677, 678, 679, 681, 683, 221, 222, 223, 230, 233, 234, 235, 236, 237, 238, 239, 240, 241, 243, 308</code></td></tr>
     </table>
   </div>
   <div class="card">
@@ -158,7 +158,7 @@ flowchart LR
   <div class="card">
     <h4>Graph Report Highlights</h4>
     <ul>
-      <li>16150 nodes · 48072 edges · 689 communities (588 shown, 101 thin omitted)</li>
+      <li>16150 nodes · 48072 edges · 688 communities (587 shown, 101 thin omitted)</li>
       <li>Extraction: 94% EXTRACTED · 6% INFERRED · 0% AMBIGUOUS · INFERRED: 3070 edges (avg confidence: 0.68)</li>
       <li>Token cost: 0 input · 0 output</li>
       <li>1. `NSIExercise` - 311 edges</li>
@@ -524,12 +524,12 @@ flowchart LR
 
 <!-- ====== 3. Graph Build ====== -->
 <h2 id="build-graph">3. Graph Build</h2>
-<p>Graph Build groups implementation around resources, demand, reference, profileschemajson, mostly in Resources/reference-demand-profile.schema.json, Resources/empirical-calibration.schema.json, Resources/generator-capability.schema.json. This section covers 1698 nodes and 3242 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Graph Build groups implementation around resources, demand, reference, profileschemajson, mostly in Resources/reference-demand-profile.schema.json, Resources/empirical-calibration.schema.json, Resources/generator-capability.schema.json. This section covers 1699 nodes and 3246 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Graph Build (1698 nodes, 3242 edges)
+    %% Section: Graph Build (1699 nodes, 3246 edges)
     subgraph build_graph_Backend_Core_accounting_scheme_conte_9ff48e8b["Backend/Core/accounting_scheme_content.py"]
         backend_core_accounting_scheme_content_compact_a121d0c5("_compact()<br/><small>Backend/Core/accounting_scheme_content.py</small>")
         backend_core_accounting_scheme_content_verify_ac_987e3bc5("paper two scheme()<br/><small>Backend/Core/accounting_scheme_content.py</small>")
@@ -570,7 +570,7 @@ flowchart LR
     backend_core_computer_science_question_content_v_1bebd4e0 -->|calls| backend_core_layout_conformance_check_cs1_questi_be03349f
     backend_core_computer_science_question_content_v_1bebd4e0 -->|calls| tests_test_cs_paper1_question_policy_test_existi_772d2efe
     backend_core_france_graph_tree_authoring_1c52f444 -->|imports| backend_core_france_graph_tree_binding_canonical_3269e732
-    %% Omitted for readability: 1680 nodes, 0 edges
+    %% Omitted for readability: 1681 nodes, 0 edges
     class backend_core_accounting_scheme_content_compact_a121d0c5 function;
     class backend_core_accounting_scheme_content_verify_ac_987e3bc5 function;
     class backend_core_accounting_scheme_content_verify_ac_24f00372 function;
@@ -869,19 +869,19 @@ flowchart LR
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: contains x1220, calls x823, imports x301, extends x289. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: contains x1220, calls x827, imports x301, extends x289. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
 
 <!-- ====== 4. Analysis & Clustering ====== -->
 <h2 id="analysis-clustering">4. Analysis &amp; Clustering</h2>
-<p>Analysis &amp; Clustering groups implementation around generator, resources, aqa, render, mostly in generator/pastpapergen/render_pdf.py, generator/cspapergen/render_pdf.py, generator/aqaaccountgen/render_pdf.py. This section covers 1110 nodes and 3441 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Analysis &amp; Clustering groups implementation around generator, resources, test, aqa, mostly in generator/pastpapergen/render_pdf.py, generator/cspapergen/render_pdf.py, generator/aqaaccountgen/render_pdf.py. This section covers 1305 nodes and 4010 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Analysis &amp; Clustering (1110 nodes, 3441 edges)
+    %% Section: Analysis &amp; Clustering (1305 nodes, 4010 edges)
     subgraph analysis_clustering_Backend_Core_benchmark_py_ad20c69e["Backend/Core/benchmark.py"]
         backend_core_benchmark_handle_benchmark_303eb156("handle_benchmark()<br/><small>Backend/Core/benchmark.py</small>")
         backend_core_benchmark_cpu_load_percent_a21569b0("cpu_load_percent()<br/><small>Backend/Core/benchmark.py</small>")
@@ -894,16 +894,16 @@ flowchart LR
         backend_core_benchmark_ollama_latency_ms_a87e19e0("ollama_latency_ms()<br/><small>Backend/Core/benchmark.py</small>")
         backend_core_benchmark_pdf_probe_873c5756("pdf_probe()<br/><small>Backend/Core/benchmark.py</small>")
         backend_core_benchmark_thermal_speed_limit_perce_0dc698c9("speed limit percent()<br/><small>Backend/Core/benchmark.py</small>")
-        backend_core_benchmark_apple_cpu_core_split_fcd9b541("apple_cpu_core_split()<br/><small>Backend/Core/benchmark.py</small>")
     end
     subgraph analysis_clustering_generator_cspapergen_questio_313ef9d8["generator/cspapergen/question_bank.py"]
         resources_computer_science_aqa_generator_cspaper_e7e771a6("_parts()<br/><small>generator/cspapergen/question_bank.py</small>")
         resources_computer_science_aqa_generator_cspaper_e712bfa9("_fit_parts()<br/><small>generator/cspapergen/question_bank.py</small>")
     end
-    backend_core_business_scheme_content_verify_busi_864576d2("paper two scheme()<br/><small>Backend/Core/business_scheme_content.py</small>")
-    backend_core_exam_blueprints_validate_generated_223baf80("validate_generated_paper()<br/><small>Backend/Core/exam_blueprints.py</small>")
+    backend_core_paths_absolute_user_path_a4a9742d("absolute_user_path()<br/><small>Backend/Core/paths.py</small>")
     resources_business_aqa_generator_aqabizgen_gener_19e203ad("build_paper()<br/><small>generator/aqabizgen/generator.py</small>")
     resources_computer_science_aqa_generator_cspaper_93d2977e("Stimulus<br/><small>generator/cspapergen/models.py</small>")
+    resources_economics_ocr_generator_ocregen_genera_dc315622("build_paper()<br/><small>generator/ocregen/generator.py</small>")
+    resources_economics_ocr_generator_ocregen_render_4fb1722d("render_mark_scheme()<br/><small>generator/ocregen/render_pdf.py</small>")
     backend_core_benchmark_handle_benchmark_303eb156 -->|calls| backend_core_benchmark_cpu_load_percent_a21569b0
     backend_core_benchmark_handle_benchmark_303eb156 -->|calls| backend_core_benchmark_cpu_probe_6744e47e
     backend_core_benchmark_handle_benchmark_303eb156 -->|calls| backend_core_benchmark_disk_probe_fbc55c85
@@ -914,8 +914,8 @@ flowchart LR
     backend_core_benchmark_handle_benchmark_303eb156 -->|calls| backend_core_benchmark_ollama_latency_ms_a87e19e0
     backend_core_benchmark_handle_benchmark_303eb156 -->|calls| backend_core_benchmark_pdf_probe_873c5756
     backend_core_benchmark_handle_benchmark_303eb156 -->|calls| backend_core_benchmark_thermal_speed_limit_perce_0dc698c9
-    backend_core_benchmark_emit_static_metrics_c43bbe70 -->|calls| backend_core_benchmark_apple_cpu_core_split_fcd9b541
-    %% Omitted for readability: 1092 nodes, 0 edges
+    backend_core_benchmark_handle_benchmark_303eb156 -->|calls| backend_core_paths_absolute_user_path_a4a9742d
+    %% Omitted for readability: 1287 nodes, 0 edges
     class backend_core_benchmark_handle_benchmark_303eb156 function;
     class backend_core_benchmark_cpu_load_percent_a21569b0 function;
     class backend_core_benchmark_cpu_probe_6744e47e function;
@@ -927,13 +927,13 @@ flowchart LR
     class backend_core_benchmark_ollama_latency_ms_a87e19e0 function;
     class backend_core_benchmark_pdf_probe_873c5756 function;
     class backend_core_benchmark_thermal_speed_limit_perce_0dc698c9 function;
-    class backend_core_benchmark_apple_cpu_core_split_fcd9b541 function;
     class resources_computer_science_aqa_generator_cspaper_e7e771a6 function;
     class resources_computer_science_aqa_generator_cspaper_e712bfa9 function;
-    class backend_core_business_scheme_content_verify_busi_864576d2 function;
-    class backend_core_exam_blueprints_validate_generated_223baf80 function;
+    class backend_core_paths_absolute_user_path_a4a9742d function;
     class resources_business_aqa_generator_aqabizgen_gener_19e203ad function;
     class resources_computer_science_aqa_generator_cspaper_93d2977e klass;
+    class resources_economics_ocr_generator_ocregen_genera_dc315622 function;
+    class resources_economics_ocr_generator_ocregen_render_4fb1722d function;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -957,243 +957,243 @@ flowchart LR
 </tr>
 <tr>
   <td>1</td>
-  <td><code>_business_case_figure_context()</code><br><small style="color:var(--muted)">Backend/Core/assessment_package.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
+  <td><code>OCRAnswerLines</code><br><small style="color:var(--muted)">Backend/Core/reportlab_theme.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>chart_values()</code><br><small style="color:var(--muted)">generator/aqabizgen/source_figures.py</small><br><code>printed_index_chart()</code><br><small style="color:var(--muted)">generator/aqabizgen/source_figures.py</small><br><code>printed_points()</code><br><small style="color:var(--muted)">Core/subjects/economics_contracts.py</small><br>+1 more</td>
-  <td>_business_case_figure_context() node in Backend/Core/assessment_package.py.</td>
+  <td><code>__init__()</code><br><small style="color:var(--muted)">Backend/Core/reportlab_theme.py</small><br><code>_CreditTable</code><br><small style="color:var(--muted)">generator/ocregen/render_pdf.py</small><br><code>_end_of_paper_page()</code><br><small style="color:var(--muted)">generator/ocregen/render_pdf.py</small><br>+7 more</td>
+  <td>OCRAnswerLines node in Backend/Core/reportlab_theme.py.</td>
 </tr>
 <tr>
   <td>2</td>
-  <td><code>business_scheme_content.py</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
+  <td><code>ocr_economics_choices.py</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
   <td><span class="tag tag-class">Module</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>exam_blueprints.py</code><br><small style="color:var(--muted)">Backend/Core/exam_blueprints.py</small><br><code>GeneratedPaper</code><br><small style="color:var(--muted)">Backend/Core/exam_blueprints.py</small><br><code>generator.py</code><br><small style="color:var(--muted)">generator/aqabizgen/generator.py</small><br>+5 more</td>
-  <td>Module file in Backend/Core/business_scheme_content.py.</td>
+  <td><code>Decimal</code><br><code>generator.py</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>test_calculation_variety.py</code><br><small style="color:var(--muted)">generator/tests/test_calculation_variety.py</small></td>
+  <td>Module file in Core/subjects/ocr_economics_choices.py.</td>
 </tr>
 <tr>
   <td>3</td>
-  <td><code>uses_business_scheme_policy()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
+  <td><code>CalculationCase</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>render_mark_scheme()</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small><br><code>render_pdf.py</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small><br><code>scheme generation series()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td>uses_business_scheme_policy() node in Backend/Core/business_scheme_content.py.</td>
+  <td>No direct outbound edge</td>
+  <td>CalculationCase node in Core/subjects/ocr_economics_choices.py.</td>
 </tr>
 <tr>
   <td>4</td>
-  <td><code>business_scheme_generation_series()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
+  <td><code>_read()</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>business scheme policy()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><code>_cover_profile()</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small><br><code>_verify_business_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small><br><code>render_pdf.py</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small></td>
-  <td>business_scheme_generation_series() node in Backend/Core/business_scheme_content.py.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>ocr_calculation_case()</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
+  <td>_read() node in Core/subjects/ocr_economics_choices.py.</td>
 </tr>
 <tr>
   <td>5</td>
-  <td><code>_compact()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>_printed_credit()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td>_compact() node in Backend/Core/business_scheme_content.py.</td>
+  <td><code>Decimal</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>ocr_economics_choices.py</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>Decimal node in project.</td>
 </tr>
 <tr>
   <td>6</td>
-  <td><code>_body()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
+  <td><code>ocr_calculation_case()</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>_fingerprints()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small><br><code>_printed_credit()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td>_body() node in Backend/Core/business_scheme_content.py.</td>
+  <td><code>_read()</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
+  <td><code>_mcq()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>distinct after rounding()</code><br><small style="color:var(--muted)">generator/tests/test_calculation_variety.py</small><br><code>follows public operands()</code><br><small style="color:var(--muted)">generator/tests/test_calculation_variety.py</small><br>+4 more</td>
+  <td>ocr_calculation_case() node in Core/subjects/ocr_economics_choices.py.</td>
 </tr>
 <tr>
   <td>7</td>
-  <td><code>_fingerprints()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>_body()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><code>_verify_business_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td>_fingerprints() node in Backend/Core/business_scheme_content.py.</td>
+  <td><code>OCRCalculation</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>OCRCalculation node in project.</td>
 </tr>
 <tr>
   <td>8</td>
-  <td><code>Path</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Path node in project.</td>
+  <td><code>seeded_calculation_inputs()</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ocr_calculation_case()</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
+  <td><code>_mcq()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>distinct after rounding()</code><br><small style="color:var(--muted)">generator/tests/test_calculation_variety.py</small><br><code>generator.py</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br>+1 more</td>
+  <td>seeded_calculation_inputs() node in Core/subjects/ocr_economics_choices.py.</td>
 </tr>
 <tr>
   <td>9</td>
-  <td><code>_printed_credit()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>_body()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small><br><code>_compact()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><code>_verify_business_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td>_printed_credit() node in Backend/Core/business_scheme_content.py.</td>
+  <td><code>Candidate-visible inputs and exact arithmetic for OCR economics choices.</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Candidate-visible inputs and exact arithmetic for OCR economics choices..</td>
 </tr>
 <tr>
   <td>10</td>
-  <td><code>verify_business_paper_two_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ocregen/__init__.py</code><br><small style="color:var(--muted)">generator/ocregen/__init__.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>_verify_business_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small><br><code>and still verifies()</code><br><small style="color:var(--muted)">generator/tests/test_paper_two_case_analysis.py</small><br><code>consistent canonical iso()</code><br><small style="color:var(--muted)">tests/test_business_scheme_pagination.py</small><br>+16 more</td>
-  <td>verify_business_paper_two_scheme() node in Backend/Core/business_scheme_content.py.</td>
+  <td><code>test_source_authority.py</code><br><small style="color:var(--muted)">generator/tests/test_source_authority.py</small></td>
+  <td>Module file in generator/ocregen/__init__.py.</td>
 </tr>
 <tr>
   <td>11</td>
-  <td><code>verify_business_paper_three_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
+  <td><code>ocregen/cli.py</code><br><small style="color:var(--muted)">generator/ocregen/cli.py</small></td>
+  <td><span class="tag tag-cmd">Entry</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>_verify_business_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small><br><code>credit and policy()</code><br><small style="color:var(--muted)">tests/test_business_scheme_pagination.py</small><br><code>test_business_scheme_pagination.py</code><br><small style="color:var(--muted)">tests/test_business_scheme_pagination.py</small></td>
-  <td>verify_business_paper_three_scheme() node in Backend/Core/business_scheme_content.py.</td>
+  <td><code>build_paper()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>configs.py</code><br><small style="color:var(--muted)">generator/ocregen/configs.py</small><br><code>generator.py</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br>+7 more</td>
+  <td>Module file in generator/ocregen/cli.py.</td>
 </tr>
 <tr>
   <td>12</td>
-  <td><code>_owned_case_content()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
+  <td><code>_stem()</code><br><small style="color:var(--muted)">generator/ocregen/cli.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>_verify_business_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td>_owned_case_content() node in Backend/Core/business_scheme_content.py.</td>
+  <td>No direct outbound edge</td>
+  <td>_stem() node in generator/ocregen/cli.py.</td>
 </tr>
 <tr>
   <td>13</td>
-  <td><code>_verify_business_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
+  <td><code>_artifacts()</code><br><small style="color:var(--muted)">generator/ocregen/cli.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>_fingerprints()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small><br><code>_owned_case_content()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small><br><code>_printed_credit()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small><br>+3 more</td>
-  <td><code>preview_presentation()</code><br><small style="color:var(--muted)">Backend/Core/preview_presentation.py</small><br><code>validate_paper()</code><br><small style="color:var(--muted)">generator/aqabizgen/generator.py</small></td>
-  <td>_verify_business_scheme() node in Backend/Core/business_scheme_content.py.</td>
+  <td>External entry / no inbound edge</td>
+  <td><code>render_mark_scheme()</code><br><small style="color:var(--muted)">generator/ocregen/render_pdf.py</small><br><code>render_question_paper()</code><br><small style="color:var(--muted)">generator/ocregen/render_pdf.py</small></td>
+  <td>_artifacts() node in generator/ocregen/cli.py.</td>
 </tr>
 <tr>
   <td>14</td>
-  <td><code>Opt-in, source-bound pagination checks for generated Business marking credit.</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><span class="tag tag-func">Concept</span></td>
+  <td><code>generate_package()</code><br><small style="color:var(--muted)">generator/ocregen/cli.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Design note for Opt-in, source-bound pagination checks for generated Business marking credit..</td>
+  <td><code>and guidance pages()</code><br><small style="color:var(--muted)">generator/tests/test_ocr_economics.py</small><br><code>and revenue diagrams()</code><br><small style="color:var(--muted)">generator/tests/test_ocr_economics.py</small><br><code>clear tariff gutter()</code><br><small style="color:var(--muted)">generator/tests/test_ocr_economics.py</small><br>+7 more</td>
+  <td>generate_package() node in generator/ocregen/cli.py.</td>
 </tr>
 <tr>
   <td>15</td>
-  <td><code>Independently read table owners/credit, not the canonical PDF&#x27;s text.</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><span class="tag tag-func">Concept</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Design note for Independently read table owners/credit, not the canonical PDF&#x27;s text..</td>
-</tr>
-<tr>
-  <td>16</td>
-  <td><code>Historical unmarked packages retain the exact measured reference count.</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><span class="tag tag-func">Concept</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Design note for Historical unmarked packages retain the exact measured reference count..</td>
-</tr>
-<tr>
-  <td>17</td>
-  <td><code>GeneratedPaper</code><br><small style="color:var(--muted)">Backend/Core/exam_blueprints.py</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td><code>business_scheme_content.py</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><code>_AppliedSource</code><br><small style="color:var(--muted)">generator/aqaecongen/generator.py</small><br><code>_CreditTable</code><br><small style="color:var(--muted)">generator/ocregen/render_pdf.py</small><br><code>_MultipleChoiceInstructions</code><br><small style="color:var(--muted)">generator/aqaaccountgen/render_pdf.py</small><br>+19 more</td>
-  <td>GeneratedPaper node in Backend/Core/exam_blueprints.py.</td>
-</tr>
-<tr>
-  <td>18</td>
-  <td><code>draw_aqa_gutter_warning()</code><br><small style="color:var(--muted)">Backend/Core/exam_pages.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>_chrome()</code><br><small style="color:var(--muted)">generator/aqaaccountgen/render_pdf.py</small><br><code>_chrome()</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small><br><code>render_pdf.py</code><br><small style="color:var(--muted)">generator/aqaaccountgen/render_pdf.py</small><br>+1 more</td>
-  <td>draw_aqa_gutter_warning() node in Backend/Core/exam_pages.py.</td>
-</tr>
-<tr>
-  <td>19</td>
-  <td><code>Wrap the external answer-frame label inside the 5 mm print inset.</code><br><small style="color:var(--muted)">Backend/Core/exam_pages.py</small></td>
-  <td><span class="tag tag-func">Concept</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Design note for Wrap the external answer-frame label inside the 5 mm print inset..</td>
-</tr>
-<tr>
-  <td>20</td>
-  <td><code>preview_presentation.py</code><br><small style="color:var(--muted)">Backend/Core/preview_presentation.py</small></td>
-  <td><span class="tag tag-class">Module</span></td>
-  <td><code>business_scheme_content.py</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><code>render_pdf.py</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small><br><code>render_pdf.py</code><br><small style="color:var(--muted)">generator/pastpapergen/render_pdf.py</small><br><code>render_pdf.py</code><br><small style="color:var(--muted)">generator/cspapergen/render_pdf.py</small><br>+2 more</td>
-  <td>Module file in Backend/Core/preview_presentation.py.</td>
-</tr>
-<tr>
-  <td>21</td>
-  <td><code>preview_presentation()</code><br><small style="color:var(--muted)">Backend/Core/preview_presentation.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>_verify_business_scheme()</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small><br><code>business_scheme_content.py</code><br><small style="color:var(--muted)">Backend/Core/business_scheme_content.py</small></td>
-  <td><code>and still verifies()</code><br><small style="color:var(--muted)">generator/tests/test_paper_two_case_analysis.py</small><br><code>content driven size()</code><br><small style="color:var(--muted)">tests/test_business_scheme_pagination.py</small><br><code>exact twenty pages()</code><br><small style="color:var(--muted)">tests/test_business_scheme_pagination.py</small><br>+11 more</td>
-  <td>preview_presentation() node in Backend/Core/preview_presentation.py.</td>
-</tr>
-<tr>
-  <td>22</td>
-  <td><code>preview_paragraph()</code><br><small style="color:var(--muted)">Backend/Core/preview_presentation.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>render_pdf.py</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small><br><code>render_source_booklet()</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small></td>
-  <td>Builds dependency relationships and graph data.</td>
-</tr>
-<tr>
-  <td>23</td>
-  <td><code>Opt-in presentation for newly rendered UK offline previews, never model data.</code><br><small style="color:var(--muted)">Backend/Core/preview_presentation.py</small></td>
-  <td><span class="tag tag-func">Concept</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Design note for Opt-in presentation for newly rendered UK offline previews, never model data..</td>
-</tr>
-<tr>
-  <td>24</td>
-  <td><code>Retain the source-cover subject in its existing single-line kicker slot.</code><br><small style="color:var(--muted)">Backend/Core/preview_presentation.py</small></td>
-  <td><span class="tag tag-func">Concept</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Design note for Retain the source-cover subject in its existing single-line kicker slot..</td>
-</tr>
-<tr>
-  <td>25</td>
-  <td><code>.printed_points()</code><br><small style="color:var(--muted)">Core/subjects/economics_contracts.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>case figure context()</code><br><small style="color:var(--muted)">Backend/Core/assessment_package.py</small></td>
-  <td>No direct outbound edge</td>
-  <td>.printed_points() node in Core/subjects/economics_contracts.py.</td>
-</tr>
-<tr>
-  <td>26</td>
-  <td><code>aqabizgen/__init__.py</code><br><small style="color:var(--muted)">generator/aqabizgen/__init__.py</small></td>
-  <td><span class="tag tag-class">Module</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>test_cover_selection.py</code><br><small style="color:var(--muted)">generator/tests/test_cover_selection.py</small></td>
-  <td>Module file in generator/aqabizgen/__init__.py.</td>
-</tr>
-<tr>
-  <td>27</td>
-  <td><code>aqabizgen/cli.py</code><br><small style="color:var(--muted)">generator/aqabizgen/cli.py</small></td>
-  <td><span class="tag tag-cmd">Entry</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>build_paper()</code><br><small style="color:var(--muted)">generator/aqabizgen/generator.py</small><br><code>configs.py</code><br><small style="color:var(--muted)">generator/aqabizgen/configs.py</small><br><code>generator.py</code><br><small style="color:var(--muted)">generator/aqabizgen/generator.py</small><br>+10 more</td>
-  <td>Module file in generator/aqabizgen/cli.py.</td>
-</tr>
-<tr>
-  <td>28</td>
-  <td><code>_artifacts()</code><br><small style="color:var(--muted)">generator/aqabizgen/cli.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>render_mark_scheme()</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small><br><code>render_question_paper()</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small><br><code>render_source_booklet()</code><br><small style="color:var(--muted)">generator/aqabizgen/render_pdf.py</small></td>
-  <td>_artifacts() node in generator/aqabizgen/cli.py.</td>
-</tr>
-<tr>
-  <td>29</td>
-  <td><code>generate_package()</code><br><small style="color:var(--muted)">generator/aqabizgen/cli.py</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>answer page plan()</code><br><small style="color:var(--muted)">generator/tests/test_aqa_business.py</small><br><code>credit and policy()</code><br><small style="color:var(--muted)">tests/test_business_scheme_pagination.py</small><br><code>current page geometry()</code><br><small style="color:var(--muted)">generator/tests/test_aqa_business.py</small><br>+11 more</td>
-  <td>generate_package() node in generator/aqabizgen/cli.py.</td>
-</tr>
-<tr>
-  <td>30</td>
   <td><code>Path</code><br><small style="color:var(--muted)"></small></td>
   <td><span class="tag tag-class">Class</span></td>
   <td>External entry / no inbound edge</td>
   <td>No direct outbound edge</td>
   <td>Path node in project.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>ocregen/configs.py</code><br><small style="color:var(--muted)">generator/ocregen/configs.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>cli.py</code><br><small style="color:var(--muted)">generator/ocregen/cli.py</small><br><code>PaperRule</code><br><small style="color:var(--muted)">Backend/Core/exam_blueprints.py</small><br><code>QuestionRule</code><br><small style="color:var(--muted)">Backend/Core/exam_blueprints.py</small><br>+1 more</td>
+  <td><code>test_calculation_variety.py</code><br><small style="color:var(--muted)">generator/tests/test_calculation_variety.py</small><br><code>test_distinct_retrieval_decisions.py</code><br><small style="color:var(--muted)">generator/tests/test_distinct_retrieval_decisions.py</small><br><code>test_investment_scenario.py</code><br><small style="color:var(--muted)">generator/tests/test_investment_scenario.py</small><br>+9 more</td>
+  <td>Module file in generator/ocregen/configs.py.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>load_rule()</code><br><small style="color:var(--muted)">generator/ocregen/configs.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>cli.py</code><br><small style="color:var(--muted)">generator/ocregen/cli.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>load_rule() node in generator/ocregen/configs.py.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>ocregen/generator.py</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>cli.py</code><br><small style="color:var(--muted)">generator/ocregen/cli.py</small><br><code>display()</code><br><small style="color:var(--muted)">Backend/Core/numeric_integrity.py</small><br><code>GeneratedPaper</code><br><small style="color:var(--muted)">Backend/Core/exam_blueprints.py</small><br>+10 more</td>
+  <td><code>Decision</code><br><small style="color:var(--muted)">generator/ocregen/themes_cases.py</small><br><code>investment_choice()</code><br><small style="color:var(--muted)">generator/ocregen/investment_scenario.py</small><br><code>investment_scenario.py</code><br><small style="color:var(--muted)">generator/ocregen/investment_scenario.py</small><br>+27 more</td>
+  <td>Module file in generator/ocregen/generator.py.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>build_paper()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>cli.py</code><br><small style="color:var(--muted)">generator/ocregen/cli.py</small><br><code>GeneratedSection</code><br><small style="color:var(--muted)">Backend/Core/exam_blueprints.py</small><br><code>validate_generated_paper()</code><br><small style="color:var(--muted)">Backend/Core/exam_blueprints.py</small><br>+1 more</td>
+  <td><code>_instructions()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>_mcq()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>_written_option()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br>+83 more</td>
+  <td>build_paper() node in generator/ocregen/generator.py.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>Syllabus</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Syllabus node in project.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>_written_option()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_SourceExtract</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>build_paper()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><code>_extract()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>_extract_number()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>_question()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br>+1 more</td>
+  <td>_written_option() node in generator/ocregen/generator.py.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>Topic</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Topic node in project.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>Random</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>build_paper()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>generator.py</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>Random node in project.</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>_extract_relationship_credit()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_question()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>_extract_relationship_credit() node in generator/ocregen/generator.py.</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>_extract_number()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_question()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>_written_option()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>_extract_number() node in generator/ocregen/generator.py.</td>
+</tr>
+<tr>
+  <td>26</td>
+  <td><code>_theme_figure()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_written_option()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>_theme_figure() node in generator/ocregen/generator.py.</td>
+</tr>
+<tr>
+  <td>27</td>
+  <td><code>_evaluation_scheme()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_question()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>_evaluation_scheme() node in generator/ocregen/generator.py.</td>
+</tr>
+<tr>
+  <td>28</td>
+  <td><code>_mcq()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>build_paper()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small><br><code>ocr_calculation_case()</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small><br><code>seeded_calculation_inputs()</code><br><small style="color:var(--muted)">Core/subjects/ocr_economics_choices.py</small></td>
+  <td><code>investment_choice()</code><br><small style="color:var(--muted)">generator/ocregen/investment_scenario.py</small><br><code>market_structure_choice()</code><br><small style="color:var(--muted)">generator/ocregen/market_structure_scenario.py</small><br><code>seeded_retrieval_choice()</code><br><small style="color:var(--muted)">generator/ocregen/retrieval_choices.py</small></td>
+  <td>_mcq() node in generator/ocregen/generator.py.</td>
+</tr>
+<tr>
+  <td>29</td>
+  <td><code>_extract()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_written_option()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>_extract() node in generator/ocregen/generator.py.</td>
+</tr>
+<tr>
+  <td>30</td>
+  <td><code>_instructions()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>build_paper()</code><br><small style="color:var(--muted)">generator/ocregen/generator.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>_instructions() node in generator/ocregen/generator.py.</td>
 </tr>
 </table>
 
@@ -1203,18 +1203,18 @@ flowchart LR
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
       <tr><td><code>generator/pastpapergen/render_pdf.py</code></td><td>98 nodes</td></tr>
-<tr><td><code>generator/cspapergen/render_pdf.py</code></td><td>72 nodes</td></tr>
+<tr><td><code>generator/cspapergen/render_pdf.py</code></td><td>73 nodes</td></tr>
 <tr><td><code>generator/aqaaccountgen/render_pdf.py</code></td><td>59 nodes</td></tr>
 <tr><td><code>generator/cspapergen/question_bank.py</code></td><td>56 nodes</td></tr>
 <tr><td><code>generator/pastpapergen/generator.py</code></td><td>56 nodes</td></tr>
-<tr><td><code>generator/ocregen/render_pdf.py</code></td><td>46 nodes</td></tr>
+<tr><td><code>generator/ocregen/render_pdf.py</code></td><td>52 nodes</td></tr>
 <tr><td><code>generator/tests/test_aqa_business.py</code></td><td>44 nodes</td></tr>
-<tr><td><code>generator/aqabizgen/render_pdf.py</code></td><td>35 nodes</td></tr>
+<tr><td><code>generator/tests/test_ocr_economics.py</code></td><td>37 nodes</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: calls x1166, contains x816, references x764, imports x180. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x1367, contains x942, references x856, imports x256. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
@@ -1927,12 +1927,12 @@ flowchart LR
 
 <!-- ====== 7. Ingestion & Updates ====== -->
 <h2 id="ingest-cache-update">7. Ingestion &amp; Updates</h2>
-<p>Ingestion &amp; Updates groups implementation around macos, keldin, state, applicationcoordinatorswift, mostly in Keldin/State/ApplicationCoordinator.swift, macOS/Tests/AppTests.swift, Features/Documents/DocumentPreviewView.swift. This section covers 612 nodes and 1323 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Ingestion &amp; Updates groups implementation around macos, keldin, state, applicationcoordinatorswift, mostly in Keldin/State/ApplicationCoordinator.swift, Features/Documents/DocumentPreviewView.swift, Keldin/State/RunSessionModels.swift. This section covers 351 nodes and 854 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Ingestion &amp; Updates (612 nodes, 1323 edges)
+    %% Section: Ingestion &amp; Updates (351 nodes, 854 edges)
     subgraph ingest_cache_update_Core_qualification_manifest_3e3bea5d["Core/qualification/manifest.py"]
         backend_core_qualification_manifest_modelidentit_c90bb800("ModelIdentity<br/><small>Core/qualification/manifest.py</small>")
         backend_core_qualification_manifest_versionident_d142d785("VersionIdentity<br/><small>Core/qualification/manifest.py</small>")
@@ -1943,18 +1943,22 @@ flowchart LR
         backend_core_qualification_manifest_qualificatio_0433bfc6("require_nonempty_distinct_gates()<br/><small>Core/qualification/manifest.py</small>")
         backend_core_qualification_manifest_qualificatio_505f5fd7("required_gates()<br/><small>Core/qualification/manifest.py</small>")
     end
+    subgraph ingest_cache_update_Keldin_State_ApplicationCoor_a12cfec0["Keldin/State/ApplicationCoordinator.swift"]
+        macos_keldin_state_applicationcoordinator_applic_c4749f4a("ApplicationCoordinator<br/><small>Keldin/State/ApplicationCoordinator.swift</small>")
+        macos_keldin_state_applicationcoordinator_applic_667aeb91("generate()<br/><small>Keldin/State/ApplicationCoordinator.swift</small>")
+        macos_keldin_state_applicationcoordinator_applic_205d1278("startFrenchLLMGeneration()<br/><small>Keldin/State/ApplicationCoordinator.swift</small>")
+    end
     subgraph ingest_cache_update_tests_test_qualification_man_0537c74e["tests/test_qualification_manifest.py"]
         tests_test_qualification_manifest_manifest_f6b16c78("manifest()<br/><small>tests/test_qualification_manifest.py</small>")
         tests_test_qualification_manifest_test_artifact_f43cd95d("hashes file content()<br/><small>tests/test_qualification_manifest.py</small>")
         tests_test_qualification_manifest_test_record_ev_109569e8("a new manifest()<br/><small>tests/test_qualification_manifest.py</small>")
     end
+    subgraph ingest_cache_update_Features_Documents_DocumentP_1b4a62dd["Features/Documents/DocumentPreviewView.swift"]
+        macos_keldin_features_documents_documentpreviewv_ce419590("QuickLookCoordinator<br/><small>Features/Documents/DocumentPreviewView.swift</small>")
+        macos_keldin_features_documents_documentpreviewv_c423a1e0("QuickLookPresentationState<br/><small>Features/Documents/DocumentPreviewView.swift</small>")
+    end
     backend_core_qualification_manifest_py_path_46a4ae77("Path")
-    macos_keldin_features_documents_documentpreviewv_ce419590("QuickLookCoordinator<br/><small>Features/Documents/DocumentPreviewView.swift</small>")
-    macos_keldin_domain_catalogmodels_catalogloader_cf40d62f("load()<br/><small>Keldin/Domain/CatalogModels.swift</small>")
-    macos_keldin_domain_generationmodels_generationq_1b08123f("presentation()<br/><small>Keldin/Domain/GenerationModels.swift</small>")
     macos_keldin_domain_interfacetext_interfacetext_e60f9614("resolve()<br/><small>Keldin/Domain/InterfaceText.swift</small>")
-    macos_keldin_state_applicationcoordinator_applic_c4749f4a("ApplicationCoordinator<br/><small>Keldin/State/ApplicationCoordinator.swift</small>")
-    macos_tests_apptests_keldintests_bedeb5ac("KeldinTests<br/><small>macOS/Tests/AppTests.swift</small>")
     backend_core_qualification_manifest_modelidentit_c90bb800 -->|calls| tests_test_qualification_manifest_manifest_f6b16c78
     backend_core_qualification_manifest_versionident_d142d785 -->|calls| tests_test_qualification_manifest_manifest_f6b16c78
     backend_core_qualification_manifest_artifactevid_78c57197 -->|calls| tests_test_qualification_manifest_test_artifact_f43cd95d
@@ -1963,8 +1967,11 @@ flowchart LR
     backend_core_qualification_manifest_evidencereco_f37caf0e -->|calls| tests_test_qualification_manifest_test_record_ev_109569e8
     backend_core_qualification_manifest_qualificatio_1055ba38 -->|method| backend_core_qualification_manifest_qualificatio_0433bfc6
     backend_core_qualification_manifest_qualificatio_1055ba38 -->|method| backend_core_qualification_manifest_qualificatio_505f5fd7
+    macos_keldin_features_documents_documentpreviewv_c423a1e0 -->|calls| macos_keldin_features_documents_documentpreviewv_ce419590
+    macos_keldin_state_applicationcoordinator_applic_c4749f4a -->|method| macos_keldin_state_applicationcoordinator_applic_667aeb91
+    macos_keldin_state_applicationcoordinator_applic_c4749f4a -->|method| macos_keldin_state_applicationcoordinator_applic_205d1278
     tests_test_qualification_manifest_manifest_f6b16c78 -->|calls| tests_test_qualification_manifest_test_record_ev_109569e8
-    %% Omitted for readability: 594 nodes, 0 edges
+    %% Omitted for readability: 333 nodes, 0 edges
     class backend_core_qualification_manifest_modelidentit_c90bb800 klass;
     class backend_core_qualification_manifest_versionident_d142d785 klass;
     class backend_core_qualification_manifest_artifactevid_78c57197 function;
@@ -1973,16 +1980,16 @@ flowchart LR
     class backend_core_qualification_manifest_qualificatio_1055ba38 klass;
     class backend_core_qualification_manifest_qualificatio_0433bfc6 function;
     class backend_core_qualification_manifest_qualificatio_505f5fd7 function;
+    class macos_keldin_state_applicationcoordinator_applic_c4749f4a klass;
+    class macos_keldin_state_applicationcoordinator_applic_667aeb91 function;
+    class macos_keldin_state_applicationcoordinator_applic_205d1278 function;
     class tests_test_qualification_manifest_manifest_f6b16c78 test;
     class tests_test_qualification_manifest_test_artifact_f43cd95d test;
     class tests_test_qualification_manifest_test_record_ev_109569e8 test;
-    class backend_core_qualification_manifest_py_path_46a4ae77 klass;
     class macos_keldin_features_documents_documentpreviewv_ce419590 klass;
-    class macos_keldin_domain_catalogmodels_catalogloader_cf40d62f function;
-    class macos_keldin_domain_generationmodels_generationq_1b08123f function;
+    class macos_keldin_features_documents_documentpreviewv_c423a1e0 klass;
+    class backend_core_qualification_manifest_py_path_46a4ae77 klass;
     class macos_keldin_domain_interfacetext_interfacetext_e60f9614 function;
-    class macos_keldin_state_applicationcoordinator_applic_c4749f4a klass;
-    class macos_tests_apptests_keldintests_bedeb5ac test;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -2049,7 +2056,7 @@ flowchart LR
   <td><code>.jobHistoryFolder()</code><br><small style="color:var(--muted)">Keldin/Application/AppConfiguration.swift</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>AppDefaults</code><br><small style="color:var(--muted)">Keldin/Application/AppConfiguration.swift</small></td>
-  <td><code>BenchmarkCoordinator</code><br><small style="color:var(--muted)">Keldin/State/BenchmarkCoordinator.swift</small><br><code>init()</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small></td>
+  <td><code>init()</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small></td>
   <td>.jobHistoryFolder() node in Keldin/Application/AppConfiguration.swift.</td>
 </tr>
 <tr>
@@ -2129,7 +2136,7 @@ flowchart LR
   <td><code>.resolve()</code><br><small style="color:var(--muted)">Keldin/Domain/InterfaceText.swift</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>.generationBlocker</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br><code>.mlxSetupExplanation</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br><code>apply()</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br>+29 more</td>
+  <td><code>.generationBlocker</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br><code>.mlxSetupExplanation</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br><code>apply()</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br>+20 more</td>
   <td>.resolve() node in Keldin/Domain/InterfaceText.swift.</td>
 </tr>
 <tr>
@@ -2217,7 +2224,7 @@ flowchart LR
   <td><code>ApplicationCoordinator</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small></td>
   <td><span class="tag tag-class">Class</span></td>
   <td><code>defaultOutputFolder()</code><br><small style="color:var(--muted)">Keldin/Application/AppConfiguration.swift</small><br><code>MLXRecoveryState</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><code>.activeModelName</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br><code>.activeOperation</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br><code>.activeSecretAccount</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br>+138 more</td>
+  <td><code>.activeModelName</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br><code>.activeOperation</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br><code>.activeSecretAccount</code><br><small style="color:var(--muted)">Keldin/State/ApplicationCoordinator.swift</small><br>+141 more</td>
   <td>ApplicationCoordinator node in Keldin/State/ApplicationCoordinator.swift.</td>
 </tr>
 <tr>
@@ -2251,19 +2258,19 @@ flowchart LR
     <h4>Key Files</h4>
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
-      <tr><td><code>Keldin/State/ApplicationCoordinator.swift</code></td><td>141 nodes</td></tr>
-<tr><td><code>macOS/Tests/AppTests.swift</code></td><td>43 nodes</td></tr>
+      <tr><td><code>Keldin/State/ApplicationCoordinator.swift</code></td><td>144 nodes</td></tr>
 <tr><td><code>Features/Documents/DocumentPreviewView.swift</code></td><td>39 nodes</td></tr>
-<tr><td><code>Keldin/Domain/GenerationModels.swift</code></td><td>31 nodes</td></tr>
 <tr><td><code>Keldin/State/RunSessionModels.swift</code></td><td>21 nodes</td></tr>
 <tr><td><code>Core/qualification/manifest.py</code></td><td>19 nodes</td></tr>
-<tr><td><code>Keldin/Domain/BackendEventModels.swift</code></td><td>19 nodes</td></tr>
-<tr><td><code>macOS/Tests/BackendStreamTests.swift</code></td><td>16 nodes</td></tr>
+<tr><td><code>tests/test_qualification_manifest.py</code></td><td>14 nodes</td></tr>
+<tr><td><code>Keldin/Application/AppConfiguration.swift</code></td><td>11 nodes</td></tr>
+<tr><td><code>docs/quality/core-policy-boundaries-review-2026-10-29.md</code></td><td>8 nodes</td></tr>
+<tr><td><code>docs/quality/model-download-and-packaging-input-review-2026-11-02.md</code></td><td>5 nodes</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: references x408, calls x342, method x304, contains x79. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: references x264, calls x256, method x196, contains x51. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
@@ -2982,12 +2989,12 @@ flowchart LR
 
 <!-- ====== 10. Tests & Fixtures ====== -->
 <h2 id="tests-fixtures">10. Tests &amp; Fixtures</h2>
-<p>Tests &amp; Fixtures groups implementation around test, tests, backend, french, mostly in macOS/Tests/RunIsolationTests.swift, tests/test_nsi_pipeline.py, tests/test_ai_assessment.py. This section covers 9885 nodes and 31979 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<p>Tests &amp; Fixtures groups implementation around test, tests, backend, french, mostly in macOS/Tests/RunIsolationTests.swift, tests/test_nsi_pipeline.py, tests/test_ai_assessment.py. This section covers 9848 nodes and 31706 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: Tests &amp; Fixtures (9885 nodes, 31979 edges)
+    %% Section: Tests &amp; Fixtures (9848 nodes, 31706 edges)
     subgraph tests_fixtures_Backend_Core_accounting_levels_py_55eb7cc8["Backend/Core/accounting_levels.py"]
         backend_core_accounting_levels_policies_04dad68d("_policies()<br/><small>Backend/Core/accounting_levels.py</small>")
         backend_core_accounting_levels_accounting_level_7c9f6bff("accounting_level_policy()<br/><small>Backend/Core/accounting_levels.py</small>")
@@ -3023,7 +3030,7 @@ flowchart LR
     backend_core_ai_assessment_assessmentllmclient_af77fd0e -->|method| backend_core_ai_assessment_assessmentllmclient_s_2b7acbd9
     backend_core_assessment_package_extract_items_d33c7ce2 -->|calls| backend_core_assessment_package_validate_respons_d706a37c
     backend_core_assessment_package_validate_respons_d706a37c -->|calls| tests_test_accounting_marking_policy_test_groupe_938371d4
-    %% Omitted for readability: 9867 nodes, 0 edges
+    %% Omitted for readability: 9830 nodes, 0 edges
     class backend_core_accounting_levels_policies_04dad68d function;
     class backend_core_accounting_levels_accounting_level_7c9f6bff function;
     class backend_core_accounting_levels_validate_accounti_83eeabb9 function;
@@ -3115,7 +3122,7 @@ flowchart LR
   <td>7</td>
   <td><code>digest()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small></td>
   <td><span class="tag tag-func">Function</span></td>
-  <td><code>_build()</code><br><small style="color:var(--muted)">Core/france/expanded_pipeline.py</small><br><code>_build()</code><br><small style="color:var(--muted)">Core/france/extended_pipeline.py</small><br><code>_catalogue()</code><br><small style="color:var(--muted)">Core/france/extended_pipeline.py</small><br>+9 more</td>
+  <td><code>_build()</code><br><small style="color:var(--muted)">Core/france/extended_pipeline.py</small><br><code>_build()</code><br><small style="color:var(--muted)">Core/france/expanded_pipeline.py</small><br><code>_catalogue()</code><br><small style="color:var(--muted)">Core/france/extended_pipeline.py</small><br>+9 more</td>
   <td><code>_assemble_planned_exercise()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br><code>_build()</code><br><small style="color:var(--muted)">Core/france/synthesized_pipeline.py</small><br><code>_replay_targeted_repairs()</code><br><small style="color:var(--muted)">Core/france/pipeline.py</small><br>+30 more</td>
   <td>digest() node in Core/france/pipeline.py.</td>
 </tr>
@@ -3311,385 +3318,34 @@ flowchart LR
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
       <tr><td><code>macOS/Tests/RunIsolationTests.swift</code></td><td>136 nodes</td></tr>
-<tr><td><code>tests/test_nsi_pipeline.py</code></td><td>115 nodes</td></tr>
+<tr><td><code>tests/test_nsi_pipeline.py</code></td><td>114 nodes</td></tr>
+<tr><td><code>macOS/Tests/CoordinatorTests.swift</code></td><td>74 nodes</td></tr>
 <tr><td><code>tests/test_ai_assessment.py</code></td><td>74 nodes</td></tr>
-<tr><td><code>macOS/Tests/CoordinatorTests.swift</code></td><td>73 nodes</td></tr>
 <tr><td><code>generator/tests/test_question_styles.py</code></td><td>62 nodes</td></tr>
+<tr><td><code>macOS/Tests/AppTests.swift</code></td><td>62 nodes</td></tr>
 <tr><td><code>Core/france/llm_pipeline.py</code></td><td>60 nodes</td></tr>
 <tr><td><code>macOS/Tests/SecretStoreTests.swift</code></td><td>60 nodes</td></tr>
-<tr><td><code>tools/paper_fidelity_audit.py</code></td><td>60 nodes</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: calls x13237, contains x6286, references x4234, imports x3120. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x13067, contains x6189, references x4228, imports x3025. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
 
-<!-- ====== 11. AIProvider ====== -->
-<h2 id="aiprovider">11. AIProvider</h2>
-<p>AIProvider groups implementation around macos, keldin, state, settingspaneswift, mostly in Features/Settings/SettingsPane.swift, Keldin/State/SettingsActionPresentation.swift, Keldin/Domain/ProviderModels.swift. This section covers 134 nodes and 240 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<!-- ====== 11. CatalogStore ====== -->
+<h2 id="catalogstore">11. CatalogStore</h2>
+<p>CatalogStore groups implementation around macos, keldin, domain, catalogmodelsswift, mostly in Keldin/Domain/CatalogModels.swift, Keldin/Navigation/SidebarView.swift, Keldin/State/CatalogStore.swift. This section covers 116 nodes and 200 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: AIProvider (134 nodes, 240 edges)
-    subgraph aiprovider_Keldin_Domain_KeldinCreationContext_s_402666fc["Keldin/Domain/KeldinCreationContext.swift"]
-        macos_keldin_domain_keldincreationcontext_keldin_fdf7effe("KeldinCreationContext<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
-        macos_keldin_domain_keldincreationcontext_keldin_d4d329f8("allowsNavigation()<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
-        macos_keldin_domain_keldincreationcontext_keldin_37020466("canCreate()<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
-        macos_keldin_domain_keldincreationcontext_keldin_d54941bd(".frenchLargePrint<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
-        macos_keldin_domain_keldincreationcontext_keldin_c5c53fd4("presentingModal<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
-    end
-    subgraph aiprovider_Keldin_Domain_ProviderModels_swift_4e3f7df0["Keldin/Domain/ProviderModels.swift"]
-        macos_keldin_domain_providermodels_aiprovider_02a6d4eb("AIProvider<br/><small>Keldin/Domain/ProviderModels.swift</small>")
-        macos_keldin_domain_providermodels_aiprovider_ba_0f0a1f08(".backendID<br/><small>Keldin/Domain/ProviderModels.swift</small>")
-        macos_keldin_domain_providermodels_aiprovider_ho_d9c7066c(".hostedDisclosureResource<br/><small>Keldin/Domain/ProviderModels.swift</small>")
-        macos_keldin_domain_providermodels_aiprovider_id_c647400d(".id<br/><small>Keldin/Domain/ProviderModels.swift</small>")
-    end
-    subgraph aiprovider_macOS_Tests_FinalInterfaceGuardTests_e432337e["macOS/Tests/FinalInterfaceGuardTests.swift"]
-        macos_tests_finalinterfaceguardtests_finalinterf_7def8486("FinalInterfaceGuardTests<br/><small>macOS/Tests/FinalInterfaceGuardTests.swift</small>")
-        macos_tests_finalinterfaceguardtests_finalinterf_e55a38e4("testDownloadPresentationOwnsOnlyItsSceneAndConsumesTheExactRequestOnce()<br/><small>macOS/Tests/FinalInterfaceGuardTests.swift</small>")
-        macos_tests_finalinterfaceguardtests_finalinterf_8831a635("testLocalModalContextBlocksCreationAndNavigationThenRestoresItsPrintChoice()<br/><small>macOS/Tests/FinalInterfaceGuardTests.swift</small>")
-        macos_tests_finalinterfaceguardtests_finalinterf_2035872a("testMainOwnedPresentationAllowsRecoveryFromAnotherScene()<br/><small>macOS/Tests/FinalInterfaceGuardTests.swift</small>")
-    end
-    macos_keldin_features_settings_settingspane_aise_4a0a6aa4("AISettingsTab<br/><small>Features/Settings/SettingsPane.swift</small>")
-    macos_keldin_application_appcommands_appcommands_7769c252(".canNavigate<br/><small>Keldin/Application/AppCommands.swift</small>")
-    macos_keldin_state_modeldownloadpresentation_mod_607def09("ModelDownloadPresentation<br/><small>Keldin/State/ModelDownloadPresentation.swift</small>")
-    macos_keldin_state_settingsactionpresentation_se_1501981e("SettingsActionPresentation<br/><small>Keldin/State/SettingsActionPresentation.swift</small>")
-    macos_tests_apptests_keldintests_testcreationcon_845792e1("testCreationContextKeepsFrenchIndependentOfUKModelReadiness()<br/><small>macOS/Tests/AppTests.swift</small>")
-    macos_keldin_application_appcommands_appcommands_7769c252 -->|calls| macos_keldin_domain_keldincreationcontext_keldin_d4d329f8
-    macos_keldin_domain_keldincreationcontext_keldin_fdf7effe -->|method| macos_keldin_domain_keldincreationcontext_keldin_d4d329f8
-    macos_keldin_domain_keldincreationcontext_keldin_fdf7effe -->|method| macos_keldin_domain_keldincreationcontext_keldin_37020466
-    macos_keldin_domain_keldincreationcontext_keldin_fdf7effe -->|method| macos_keldin_domain_keldincreationcontext_keldin_d54941bd
-    macos_keldin_domain_keldincreationcontext_keldin_fdf7effe -->|method| macos_keldin_domain_keldincreationcontext_keldin_c5c53fd4
-    macos_keldin_domain_keldincreationcontext_keldin_d4d329f8 -->|calls| macos_tests_finalinterfaceguardtests_finalinterf_e55a38e4
-    macos_keldin_domain_keldincreationcontext_keldin_d4d329f8 -->|calls| macos_tests_finalinterfaceguardtests_finalinterf_8831a635
-    macos_keldin_domain_keldincreationcontext_keldin_d4d329f8 -->|calls| macos_tests_finalinterfaceguardtests_finalinterf_2035872a
-    macos_keldin_domain_keldincreationcontext_keldin_37020466 -->|calls| macos_tests_apptests_keldintests_testcreationcon_845792e1
-    macos_keldin_domain_providermodels_aiprovider_02a6d4eb -->|method| macos_keldin_domain_providermodels_aiprovider_ba_0f0a1f08
-    macos_keldin_domain_providermodels_aiprovider_02a6d4eb -->|method| macos_keldin_domain_providermodels_aiprovider_ho_d9c7066c
-    macos_keldin_domain_providermodels_aiprovider_02a6d4eb -->|method| macos_keldin_domain_providermodels_aiprovider_id_c647400d
-    macos_tests_finalinterfaceguardtests_finalinterf_7def8486 -->|method| macos_tests_finalinterfaceguardtests_finalinterf_e55a38e4
-    macos_tests_finalinterfaceguardtests_finalinterf_7def8486 -->|method| macos_tests_finalinterfaceguardtests_finalinterf_8831a635
-    macos_tests_finalinterfaceguardtests_finalinterf_7def8486 -->|method| macos_tests_finalinterfaceguardtests_finalinterf_2035872a
-    %% Omitted for readability: 116 nodes, 0 edges
-    class macos_keldin_domain_keldincreationcontext_keldin_fdf7effe klass;
-    class macos_keldin_domain_keldincreationcontext_keldin_d4d329f8 function;
-    class macos_keldin_domain_keldincreationcontext_keldin_37020466 function;
-    class macos_keldin_domain_keldincreationcontext_keldin_d54941bd function;
-    class macos_keldin_domain_keldincreationcontext_keldin_c5c53fd4 function;
-    class macos_keldin_domain_providermodels_aiprovider_02a6d4eb klass;
-    class macos_keldin_domain_providermodels_aiprovider_ba_0f0a1f08 function;
-    class macos_keldin_domain_providermodels_aiprovider_ho_d9c7066c function;
-    class macos_keldin_domain_providermodels_aiprovider_id_c647400d function;
-    class macos_tests_finalinterfaceguardtests_finalinterf_7def8486 test;
-    class macos_tests_finalinterfaceguardtests_finalinterf_e55a38e4 test;
-    class macos_tests_finalinterfaceguardtests_finalinterf_8831a635 test;
-    class macos_tests_finalinterfaceguardtests_finalinterf_2035872a test;
-    class macos_keldin_features_settings_settingspane_aise_4a0a6aa4 klass;
-    class macos_keldin_application_appcommands_appcommands_7769c252 function;
-    class macos_keldin_state_modeldownloadpresentation_mod_607def09 klass;
-    class macos_keldin_state_settingsactionpresentation_se_1501981e klass;
-    class macos_tests_apptests_keldintests_testcreationcon_845792e1 test;
-    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
-    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
-    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
-    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
-    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
-    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
-    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
-    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
-    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
-</div>
-
-<h3>Call Details</h3>
-<table class="call-table">
-<tr>
-  <th style="width:5%">#</th>
-  <th style="width:28%">Node</th>
-  <th style="width:10%">Type</th>
-  <th style="width:17%">Caller</th>
-  <th style="width:20%">Callees</th>
-  <th style="width:20%">Description</th>
-</tr>
-<tr>
-  <td>1</td>
-  <td><code>.canNavigate</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>allowsNavigation()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td>.canNavigate node in Keldin/Application/AppCommands.swift.</td>
-</tr>
-<tr>
-  <td>2</td>
-  <td><code>KeldinCreationContext.swift</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>KeldinCreationContext.swift node in Keldin/Domain/KeldinCreationContext.swift.</td>
-</tr>
-<tr>
-  <td>3</td>
-  <td><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>.frenchLargePrint</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small><br><code>allowsNavigation()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small><br><code>canCreate()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small><br>+1 more</td>
-  <td>KeldinCreationContext node in Keldin/Domain/KeldinCreationContext.swift.</td>
-</tr>
-<tr>
-  <td>4</td>
-  <td><code>board</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>board node in Keldin/Domain/KeldinCreationContext.swift.</td>
-</tr>
-<tr>
-  <td>5</td>
-  <td><code>french</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>french node in Keldin/Domain/KeldinCreationContext.swift.</td>
-</tr>
-<tr>
-  <td>6</td>
-  <td><code>Bool</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Bool node in project.</td>
-</tr>
-<tr>
-  <td>7</td>
-  <td><code>presentingModal</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>presentingModal node in Keldin/Domain/KeldinCreationContext.swift.</td>
-</tr>
-<tr>
-  <td>8</td>
-  <td><code>Self</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Self node in project.</td>
-</tr>
-<tr>
-  <td>9</td>
-  <td><code>.allowsNavigation()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>.canNavigate</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small><br><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><code>testDownloadPresentationOwnsOnlyItsSceneAndConsumesTheExactRequestOnce()</code><br><small style="color:var(--muted)">macOS/Tests/FinalInterfaceGuardTests.swift</small><br><code>testLocalModalContextBlocksCreationAndNavigationThenRestoresItsPrintChoice()</code><br><small style="color:var(--muted)">macOS/Tests/FinalInterfaceGuardTests.swift</small><br><code>testMainOwnedPresentationAllowsRecoveryFromAnotherScene()</code><br><small style="color:var(--muted)">macOS/Tests/FinalInterfaceGuardTests.swift</small></td>
-  <td>.allowsNavigation() node in Keldin/Domain/KeldinCreationContext.swift.</td>
-</tr>
-<tr>
-  <td>10</td>
-  <td><code>.frenchLargePrint</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.frenchLargePrint node in Keldin/Domain/KeldinCreationContext.swift.</td>
-</tr>
-<tr>
-  <td>11</td>
-  <td><code>.canCreate()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
-  <td><code>testCreationContextKeepsFrenchIndependentOfUKModelReadiness()</code><br><small style="color:var(--muted)">macOS/Tests/AppTests.swift</small></td>
-  <td>.canCreate() node in Keldin/Domain/KeldinCreationContext.swift.</td>
-</tr>
-<tr>
-  <td>12</td>
-  <td><code>ProviderModels.swift</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>ProviderModels.swift node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>13</td>
-  <td><code>AIProvider</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>.backendID</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small><br><code>.hostedDisclosureResource</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small><br><code>.id</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small><br>+7 more</td>
-  <td>AIProvider node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>14</td>
-  <td><code>ollama</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>ollama node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>15</td>
-  <td><code>openAI</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>openAI node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>16</td>
-  <td><code>anthropic</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>anthropic node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>17</td>
-  <td><code>deepSeek</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>deepSeek node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>18</td>
-  <td><code>apple</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>apple node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>19</td>
-  <td><code>appleIntelligence</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>appleIntelligence node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>20</td>
-  <td><code>.id</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>AIProvider</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.id node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>21</td>
-  <td><code>.title</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>AIProvider</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.title node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>22</td>
-  <td><code>.subtitle</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>AIProvider</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.subtitle node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>23</td>
-  <td><code>Bool</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>Bool node in project.</td>
-</tr>
-<tr>
-  <td>24</td>
-  <td><code>.sendsPromptsOffDevice</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>AIProvider</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>Builds structured prompts for model calls.</td>
-</tr>
-<tr>
-  <td>25</td>
-  <td><code>.hostedDisclosureResource</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>AIProvider</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.hostedDisclosureResource node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>26</td>
-  <td><code>.systemImage</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>AIProvider</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.systemImage node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>27</td>
-  <td><code>.backendID</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>AIProvider</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.backendID node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>28</td>
-  <td><code>.init()</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>AIProvider</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.init() node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>29</td>
-  <td><code>MLXModelAccessPolicy</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>MLXModelAccessPolicy node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-<tr>
-  <td>30</td>
-  <td><code>MLXSetupPolicy</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>requiresSetup()</code><br><small style="color:var(--muted)">Keldin/Domain/ProviderModels.swift</small></td>
-  <td>MLXSetupPolicy node in Keldin/Domain/ProviderModels.swift.</td>
-</tr>
-</table>
-
-<div class="grid">
-  <div class="card">
-    <h4>Key Files</h4>
-    <table style="width:100%;font-size:0.85rem;">
-      <tr><th>File</th><th>Coverage</th></tr>
-      <tr><td><code>Features/Settings/SettingsPane.swift</code></td><td>30 nodes</td></tr>
-<tr><td><code>Keldin/State/SettingsActionPresentation.swift</code></td><td>21 nodes</td></tr>
-<tr><td><code>Keldin/Domain/ProviderModels.swift</code></td><td>19 nodes</td></tr>
-<tr><td><code>Keldin/State/ModelDownloadPresentation.swift</code></td><td>11 nodes</td></tr>
-<tr><td><code>Keldin/State/ApplicationCoordinator.swift</code></td><td>10 nodes</td></tr>
-<tr><td><code>Keldin/Domain/KeldinCreationContext.swift</code></td><td>8 nodes</td></tr>
-<tr><td><code>macOS/Tests/FinalInterfaceGuardTests.swift</code></td><td>8 nodes</td></tr>
-<tr><td><code>macOS/Tests/AppleIntelligenceProviderTests.swift</code></td><td>4 nodes</td></tr>
-    </table>
-  </div>
-  <div class="card">
-    <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: references x65, method x56, calls x34, case of x20. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
-  </div>
-</div>
-<hr>
-
-<!-- ====== 12. CatalogStore ====== -->
-<h2 id="catalogstore">12. CatalogStore</h2>
-<p>CatalogStore groups implementation around macos, keldin, domain, catalogmodelsswift, mostly in Keldin/Domain/CatalogModels.swift, Keldin/Navigation/SidebarView.swift, Keldin/State/CatalogStore.swift. This section covers 122 nodes and 214 internal edges; the diagram shows only representative relationships to stay readable.</p>
-
-<div class="mermaid">
-%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
-flowchart LR
-    %% Section: CatalogStore (122 nodes, 214 edges)
+    %% Section: CatalogStore (116 nodes, 200 edges)
     subgraph catalogstore_Keldin_Domain_CatalogModels_swift_6755d2c4["Keldin/Domain/CatalogModels.swift"]
-        macos_keldin_domain_catalogmodels_examcatalog_bo_ab01f5e3("board()<br/><small>Keldin/Domain/CatalogModels.swift</small>")
         macos_keldin_domain_catalogmodels_examboardoptio_c3dd61c0("ExamBoardOption<br/><small>Keldin/Domain/CatalogModels.swift</small>")
         macos_keldin_domain_catalogmodels_generatorconte_082304fa("GeneratorContentMode<br/><small>Keldin/Domain/CatalogModels.swift</small>")
+        macos_keldin_domain_catalogmodels_generatorpaper_ed42ea47("GeneratorPaperDocument<br/><small>Keldin/Domain/CatalogModels.swift</small>")
         macos_keldin_domain_catalogmodels_boardstatus_5647a478("BoardStatus<br/><small>Keldin/Domain/CatalogModels.swift</small>")
         macos_keldin_domain_catalogmodels_boardstatus_ti_b881985a(".title<br/><small>Keldin/Domain/CatalogModels.swift</small>")
         macos_keldin_domain_catalogmodels_assessmentkind_ad9e8d6a("AssessmentKind<br/><small>Keldin/Domain/CatalogModels.swift</small>")
@@ -3718,11 +3374,12 @@ flowchart LR
     macos_keldin_domain_catalogmodels_qualificationr_50ad42af -->|method| macos_keldin_domain_catalogmodels_qualificationr_236485bd
     macos_keldin_domain_catalogmodels_generatorconte_082304fa -->|method| macos_keldin_domain_catalogmodels_generatorconte_2a2e5198
     macos_keldin_domain_catalogmodels_generatorconte_082304fa -->|method| macos_keldin_domain_catalogmodels_generatorconte_14a60309
+    macos_keldin_domain_catalogmodels_generatorpaper_ed42ea47 -->|method| macos_keldin_domain_catalogmodels_generatorpaper_03a7dc0c
     macos_keldin_state_catalogstore_catalogstore_0c3f2b3f -->|method| macos_keldin_state_catalogstore_catalogstore_sel_d421c735
-    %% Omitted for readability: 104 nodes, 0 edges
-    class macos_keldin_domain_catalogmodels_examcatalog_bo_ab01f5e3 function;
+    %% Omitted for readability: 98 nodes, 0 edges
     class macos_keldin_domain_catalogmodels_examboardoptio_c3dd61c0 klass;
     class macos_keldin_domain_catalogmodels_generatorconte_082304fa klass;
+    class macos_keldin_domain_catalogmodels_generatorpaper_ed42ea47 klass;
     class macos_keldin_domain_catalogmodels_boardstatus_5647a478 klass;
     class macos_keldin_domain_catalogmodels_boardstatus_ti_b881985a function;
     class macos_keldin_domain_catalogmodels_assessmentkind_ad9e8d6a async;
@@ -4006,25 +3663,727 @@ flowchart LR
     <h4>Key Files</h4>
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
-      <tr><td><code>Keldin/Domain/CatalogModels.swift</code></td><td>56 nodes</td></tr>
+      <tr><td><code>Keldin/Domain/CatalogModels.swift</code></td><td>55 nodes</td></tr>
 <tr><td><code>Keldin/Navigation/SidebarView.swift</code></td><td>16 nodes</td></tr>
-<tr><td><code>Keldin/State/CatalogStore.swift</code></td><td>13 nodes</td></tr>
+<tr><td><code>Keldin/State/CatalogStore.swift</code></td><td>12 nodes</td></tr>
 <tr><td><code>Keldin/Domain/CustomAssessmentModels.swift</code></td><td>5 nodes</td></tr>
-<tr><td><code>macOS/Tests/CoordinatorTests.swift</code></td><td>5 nodes</td></tr>
-<tr><td><code>macOS/Tests/AppTests.swift</code></td><td>4 nodes</td></tr>
+<tr><td><code>macOS/Tests/CoordinatorTests.swift</code></td><td>4 nodes</td></tr>
 <tr><td><code>Keldin/Application/MainWindowRouting.swift</code></td><td>2 nodes</td></tr>
 <tr><td><code>Keldin/State/ApplicationCoordinator.swift</code></td><td>2 nodes</td></tr>
+<tr><td><code>Keldin/Navigation/ContentView.swift</code></td><td>1 nodes</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: references x69, method x38, case of x26, calls x26. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: references x68, method x37, case of x26, contains x20. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
 
-<!-- ====== 13. IncomeStatementCase ====== -->
-<h2 id="incomestatementcase">13. IncomeStatementCase</h2>
+<!-- ====== 12. BackendEvent ====== -->
+<h2 id="backendevent">12. BackendEvent</h2>
+<p>BackendEvent groups implementation around macos, keldin, domain, tests, mostly in Keldin/Domain/BackendEventModels.swift, macOS/Tests/BackendStreamTests.swift, Keldin/Services/CustomAssessmentInspection.swift. This section covers 108 nodes and 190 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: BackendEvent (108 nodes, 190 edges)
+    subgraph backendevent_Keldin_Domain_BenchmarkModels_swift_5d21390f["Keldin/Domain/BenchmarkModels.swift"]
+        macos_keldin_domain_benchmarkmodels_benchmarkmet_adca8395("BenchmarkMetric<br/><small>Keldin/Domain/BenchmarkModels.swift</small>")
+        macos_keldin_domain_benchmarkmodels_benchmarksam_056c6549("BenchmarkSample<br/><small>Keldin/Domain/BenchmarkModels.swift</small>")
+        macos_keldin_domain_benchmarkmodels_benchmarkver_6a5face8("BenchmarkVerdict<br/><small>Keldin/Domain/BenchmarkModels.swift</small>")
+        macos_keldin_domain_benchmarkmodels_benchmarksam_7d984f7e(".networkLatencyDisplayMS<br/><small>Keldin/Domain/BenchmarkModels.swift</small>")
+        macos_keldin_domain_benchmarkmodels_benchmarksam_0a44e7b3(".thermalSpeedLimitDisplayPercent<br/><small>Keldin/Domain/BenchmarkModels.swift</small>")
+        macos_keldin_domain_benchmarkmodels_benchmarkver_bbc716fd(".validatedScore<br/><small>Keldin/Domain/BenchmarkModels.swift</small>")
+    end
+    subgraph backendevent_Keldin_Domain_CustomAssessmentModel_1bc1247a["Keldin/Domain/CustomAssessmentModels.swift"]
+        macos_keldin_domain_customassessmentmodels_custo_037d5366("CustomAssessmentSourceMetadata<br/><small>Keldin/Domain/CustomAssessmentModels.swift</small>")
+        macos_keldin_domain_customassessmentmodels_custo_f5ba2542(".isValid<br/><small>Keldin/Domain/CustomAssessmentModels.swift</small>")
+        macos_keldin_domain_customassessmentmodels_custo_5026a6b3("CustomPageLayoutObservation<br/><small>Keldin/Domain/CustomAssessmentModels.swift</small>")
+        macos_keldin_domain_customassessmentmodels_custo_c8e6b8c5(".isValid<br/><small>Keldin/Domain/CustomAssessmentModels.swift</small>")
+        macos_keldin_domain_customassessmentmodels_layou_b9122dec("Layout<br/><small>Keldin/Domain/CustomAssessmentModels.swift</small>")
+    end
+    subgraph backendevent_Keldin_Domain_BackendEventModels_sw_45904772["Keldin/Domain/BackendEventModels.swift"]
+        macos_keldin_domain_backendeventmodels_backendev_f0c754a0("init()<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
+        macos_keldin_domain_backendeventmodels_backendev_6147151e("BackendEvent<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
+    end
+    subgraph backendevent_Keldin_State_BenchmarkCoordinator_s_e8a3d662["Keldin/State/BenchmarkCoordinator.swift"]
+        macos_keldin_state_benchmarkcoordinator_benchmar_94b7de19("BenchmarkCoordinator<br/><small>Keldin/State/BenchmarkCoordinator.swift</small>")
+        macos_keldin_state_benchmarkcoordinator_benchmar_901f7d18("start()<br/><small>Keldin/State/BenchmarkCoordinator.swift</small>")
+    end
+    subgraph backendevent_macOS_Tests_BackendStreamTests_swif_65f55978["macOS/Tests/BackendStreamTests.swift"]
+        macos_tests_backendstreamtests_backendstreamtest_9ee3b338("BackendStreamTests<br/><small>macOS/Tests/BackendStreamTests.swift</small>")
+        macos_tests_backendstreamtests_backendstreamtest_5f2c84cd("testCustomInspectionDecodesOnlyBoundedSourceMetadata()<br/><small>macOS/Tests/BackendStreamTests.swift</small>")
+    end
+    macos_keldin_services_customassessmentinspection_5e88740d("CustomAssessmentInspection<br/><small>Keldin/Services/CustomAssessmentInspection.swift</small>")
+    macos_keldin_domain_backendeventmodels_backendev_6147151e -->|method| macos_keldin_domain_backendeventmodels_backendev_f0c754a0
+    macos_keldin_domain_backendeventmodels_backendev_6147151e -->|calls| macos_tests_backendstreamtests_backendstreamtest_5f2c84cd
+    macos_keldin_domain_backendeventmodels_backendev_f0c754a0 -->|calls| macos_keldin_domain_benchmarkmodels_benchmarkmet_adca8395
+    macos_keldin_domain_backendeventmodels_backendev_f0c754a0 -->|calls| macos_keldin_domain_benchmarkmodels_benchmarksam_056c6549
+    macos_keldin_domain_backendeventmodels_backendev_f0c754a0 -->|calls| macos_keldin_domain_benchmarkmodels_benchmarkver_6a5face8
+    macos_keldin_domain_benchmarkmodels_benchmarksam_056c6549 -->|method| macos_keldin_domain_benchmarkmodels_benchmarksam_7d984f7e
+    macos_keldin_domain_benchmarkmodels_benchmarksam_056c6549 -->|method| macos_keldin_domain_benchmarkmodels_benchmarksam_0a44e7b3
+    macos_keldin_domain_benchmarkmodels_benchmarkver_6a5face8 -->|method| macos_keldin_domain_benchmarkmodels_benchmarkver_bbc716fd
+    macos_keldin_domain_customassessmentmodels_custo_037d5366 -->|method| macos_keldin_domain_customassessmentmodels_custo_f5ba2542
+    macos_keldin_domain_customassessmentmodels_custo_5026a6b3 -->|method| macos_keldin_domain_customassessmentmodels_custo_c8e6b8c5
+    macos_keldin_state_benchmarkcoordinator_benchmar_94b7de19 -->|method| macos_keldin_state_benchmarkcoordinator_benchmar_901f7d18
+    macos_tests_backendstreamtests_backendstreamtest_9ee3b338 -->|method| macos_tests_backendstreamtests_backendstreamtest_5f2c84cd
+    %% Omitted for readability: 90 nodes, 0 edges
+    class macos_keldin_domain_benchmarkmodels_benchmarkmet_adca8395 klass;
+    class macos_keldin_domain_benchmarkmodels_benchmarksam_056c6549 klass;
+    class macos_keldin_domain_benchmarkmodels_benchmarkver_6a5face8 klass;
+    class macos_keldin_domain_benchmarkmodels_benchmarksam_7d984f7e function;
+    class macos_keldin_domain_benchmarkmodels_benchmarksam_0a44e7b3 function;
+    class macos_keldin_domain_benchmarkmodels_benchmarkver_bbc716fd function;
+    class macos_keldin_domain_customassessmentmodels_custo_037d5366 async;
+    class macos_keldin_domain_customassessmentmodels_custo_f5ba2542 function;
+    class macos_keldin_domain_customassessmentmodels_custo_5026a6b3 klass;
+    class macos_keldin_domain_customassessmentmodels_custo_c8e6b8c5 function;
+    class macos_keldin_domain_customassessmentmodels_layou_b9122dec klass;
+    class macos_keldin_domain_backendeventmodels_backendev_f0c754a0 function;
+    class macos_keldin_domain_backendeventmodels_backendev_6147151e klass;
+    class macos_keldin_state_benchmarkcoordinator_benchmar_94b7de19 klass;
+    class macos_keldin_state_benchmarkcoordinator_benchmar_901f7d18 function;
+    class macos_tests_backendstreamtests_backendstreamtest_9ee3b338 test;
+    class macos_tests_backendstreamtests_backendstreamtest_5f2c84cd test;
+    class macos_keldin_services_customassessmentinspection_5e88740d test;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>BackendEventModels.swift</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>BackendEventModels.swift node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>BackendEvent</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>init()</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small><br><code>testBackendFileEventDecodes()</code><br><small style="color:var(--muted)">macOS/Tests/AppTests.swift</small><br><code>testBackendHandshakeDecodesProtocolCapabilities()</code><br><small style="color:var(--muted)">macOS/Tests/AppTests.swift</small><br>+5 more</td>
+  <td>BackendEvent node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>hello</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>hello node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>Int</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Int node in project.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>String</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>String node in project.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>progress</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>progress node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>Double</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Double node in project.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>file</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>file node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>done</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>done node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>error</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>error node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>cancelledAfterSave</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>cancelledAfterSave node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>models</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>models node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>ollamaStatus</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>ollamaStatus node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>Bool</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Bool node in project.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>mlxDownloadInfo</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>mlxDownloadInfo node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>localModelGuidance</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>localModelGuidance node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>customAssessmentSources</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-async">Async</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>customAssessmentSources node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>customPageLayout</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Organizes documentation pages, navigation, or content lookup.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>benchmarkMetric</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>benchmarkMetric node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>benchmarkSample</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>benchmarkSample node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>benchmarkDone</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>benchmarkDone node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>.init()</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BackendEvent</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><code>BenchmarkMetric</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small><br><code>BenchmarkSample</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small><br><code>BenchmarkVerdict</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small></td>
+  <td>.init() node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>BackendEventPayload</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>BackendEventPayload node in Keldin/Domain/BackendEventModels.swift.</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>BenchmarkModels.swift</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>BenchmarkModels.swift node in Keldin/Domain/BenchmarkModels.swift.</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>BenchmarkSample</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>init()</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><code>.networkLatencyDisplayMS</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small><br><code>.thermalSpeedLimitDisplayPercent</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small></td>
+  <td>BenchmarkSample node in Keldin/Domain/BenchmarkModels.swift.</td>
+</tr>
+<tr>
+  <td>26</td>
+  <td><code>Identifiable</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Identifiable node in project.</td>
+</tr>
+<tr>
+  <td>27</td>
+  <td><code>Double</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Double node in project.</td>
+</tr>
+<tr>
+  <td>28</td>
+  <td><code>.networkLatencyDisplayMS</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BenchmarkSample</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small></td>
+  <td>No direct outbound edge</td>
+  <td>.networkLatencyDisplayMS node in Keldin/Domain/BenchmarkModels.swift.</td>
+</tr>
+<tr>
+  <td>29</td>
+  <td><code>.thermalSpeedLimitDisplayPercent</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BenchmarkSample</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small></td>
+  <td>No direct outbound edge</td>
+  <td>.thermalSpeedLimitDisplayPercent node in Keldin/Domain/BenchmarkModels.swift.</td>
+</tr>
+<tr>
+  <td>30</td>
+  <td><code>BenchmarkMetric</code><br><small style="color:var(--muted)">Keldin/Domain/BenchmarkModels.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>init()</code><br><small style="color:var(--muted)">Keldin/Domain/BackendEventModels.swift</small></td>
+  <td><code>testBenchmarkZeroExitWithoutResultReportsFailureAndCanRetry()</code><br><small style="color:var(--muted)">macOS/Tests/RunIsolationTests.swift</small></td>
+  <td>BenchmarkMetric node in Keldin/Domain/BenchmarkModels.swift.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>Keldin/Domain/BackendEventModels.swift</code></td><td>19 nodes</td></tr>
+<tr><td><code>macOS/Tests/BackendStreamTests.swift</code></td><td>16 nodes</td></tr>
+<tr><td><code>Keldin/Services/CustomAssessmentInspection.swift</code></td><td>11 nodes</td></tr>
+<tr><td><code>Keldin/State/BenchmarkCoordinator.swift</code></td><td>8 nodes</td></tr>
+<tr><td><code>Keldin/Domain/BenchmarkModels.swift</code></td><td>7 nodes</td></tr>
+<tr><td><code>Keldin/Domain/CustomAssessmentModels.swift</code></td><td>7 nodes</td></tr>
+<tr><td><code>macOS/Tests/AppTests.swift</code></td><td>6 nodes</td></tr>
+<tr><td><code>Keldin/State/ApplicationCoordinator.swift</code></td><td>4 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: references x74, method x31, calls x27, case of x19. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 13. SettingsActionPresentation ====== -->
+<h2 id="settingsactionpresentation">13. SettingsActionPresentation</h2>
+<p>SettingsActionPresentation groups implementation around macos, keldin, state, settingspaneswift, mostly in Features/Settings/SettingsPane.swift, Keldin/State/SettingsActionPresentation.swift, Keldin/State/ModelDownloadPresentation.swift. This section covers 106 nodes and 195 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: SettingsActionPresentation (106 nodes, 195 edges)
+    subgraph settingsactionpresentation_Keldin_Domain_KeldinC_a0e8f527["Keldin/Domain/KeldinCreationContext.swift"]
+        macos_keldin_domain_keldincreationcontext_keldin_fdf7effe("KeldinCreationContext<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
+        macos_keldin_domain_keldincreationcontext_keldin_d4d329f8("allowsNavigation()<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
+        macos_keldin_domain_keldincreationcontext_keldin_37020466("canCreate()<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
+        macos_keldin_domain_keldincreationcontext_keldin_d54941bd(".frenchLargePrint<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
+        macos_keldin_domain_keldincreationcontext_keldin_c5c53fd4("presentingModal<br/><small>Keldin/Domain/KeldinCreationContext.swift</small>")
+    end
+    subgraph settingsactionpresentation_Keldin_Application_Ap_e4b2d460["Keldin/Application/AppCommands.swift"]
+        macos_keldin_application_appcommands_focusedvalu_e1a7092b("FocusedValues<br/><small>Keldin/Application/AppCommands.swift</small>")
+        macos_keldin_application_appcommands_focusedvalu_eccb9c30(".keldinCreationContext<br/><small>Keldin/Application/AppCommands.swift</small>")
+        macos_keldin_application_appcommands_focusedvalu_197f683b(".keldinMainWindowIdentity<br/><small>Keldin/Application/AppCommands.swift</small>")
+        macos_keldin_application_appcommands_appcommands_7769c252(".canNavigate<br/><small>Keldin/Application/AppCommands.swift</small>")
+    end
+    subgraph settingsactionpresentation_macOS_Tests_FinalInte_5374b6c7["macOS/Tests/FinalInterfaceGuardTests.swift"]
+        macos_tests_finalinterfaceguardtests_finalinterf_7def8486("FinalInterfaceGuardTests<br/><small>macOS/Tests/FinalInterfaceGuardTests.swift</small>")
+        macos_tests_finalinterfaceguardtests_finalinterf_e55a38e4("testDownloadPresentationOwnsOnlyItsSceneAndConsumesTheExactRequestOnce()<br/><small>macOS/Tests/FinalInterfaceGuardTests.swift</small>")
+        macos_tests_finalinterfaceguardtests_finalinterf_8831a635("testLocalModalContextBlocksCreationAndNavigationThenRestoresItsPrintChoice()<br/><small>macOS/Tests/FinalInterfaceGuardTests.swift</small>")
+        macos_tests_finalinterfaceguardtests_finalinterf_2035872a("testMainOwnedPresentationAllowsRecoveryFromAnotherScene()<br/><small>macOS/Tests/FinalInterfaceGuardTests.swift</small>")
+    end
+    macos_keldin_features_settings_settingspane_swif_a3e5fe42("Binding")
+    macos_keldin_features_settings_settingspane_aise_4a0a6aa4("AISettingsTab<br/><small>Features/Settings/SettingsPane.swift</small>")
+    macos_keldin_state_modeldownloadpresentation_mod_607def09("ModelDownloadPresentation<br/><small>Keldin/State/ModelDownloadPresentation.swift</small>")
+    macos_keldin_state_settingsactionpresentation_se_1501981e("SettingsActionPresentation<br/><small>Keldin/State/SettingsActionPresentation.swift</small>")
+    macos_tests_apptests_keldintests_testcreationcon_845792e1("testCreationContextKeepsFrenchIndependentOfUKModelReadiness()<br/><small>macOS/Tests/AppTests.swift</small>")
+    macos_keldin_application_appcommands_focusedvalu_e1a7092b -->|method| macos_keldin_application_appcommands_focusedvalu_eccb9c30
+    macos_keldin_application_appcommands_focusedvalu_e1a7092b -->|method| macos_keldin_application_appcommands_focusedvalu_197f683b
+    macos_keldin_application_appcommands_appcommands_7769c252 -->|calls| macos_keldin_domain_keldincreationcontext_keldin_d4d329f8
+    macos_keldin_domain_keldincreationcontext_keldin_fdf7effe -->|method| macos_keldin_domain_keldincreationcontext_keldin_d4d329f8
+    macos_keldin_domain_keldincreationcontext_keldin_fdf7effe -->|method| macos_keldin_domain_keldincreationcontext_keldin_37020466
+    macos_keldin_domain_keldincreationcontext_keldin_fdf7effe -->|method| macos_keldin_domain_keldincreationcontext_keldin_d54941bd
+    macos_keldin_domain_keldincreationcontext_keldin_fdf7effe -->|method| macos_keldin_domain_keldincreationcontext_keldin_c5c53fd4
+    macos_keldin_domain_keldincreationcontext_keldin_d4d329f8 -->|calls| macos_tests_finalinterfaceguardtests_finalinterf_e55a38e4
+    macos_keldin_domain_keldincreationcontext_keldin_d4d329f8 -->|calls| macos_tests_finalinterfaceguardtests_finalinterf_8831a635
+    macos_keldin_domain_keldincreationcontext_keldin_d4d329f8 -->|calls| macos_tests_finalinterfaceguardtests_finalinterf_2035872a
+    macos_keldin_domain_keldincreationcontext_keldin_37020466 -->|calls| macos_tests_apptests_keldintests_testcreationcon_845792e1
+    macos_tests_finalinterfaceguardtests_finalinterf_7def8486 -->|method| macos_tests_finalinterfaceguardtests_finalinterf_e55a38e4
+    macos_tests_finalinterfaceguardtests_finalinterf_7def8486 -->|method| macos_tests_finalinterfaceguardtests_finalinterf_8831a635
+    macos_tests_finalinterfaceguardtests_finalinterf_7def8486 -->|method| macos_tests_finalinterfaceguardtests_finalinterf_2035872a
+    %% Omitted for readability: 88 nodes, 0 edges
+    class macos_keldin_domain_keldincreationcontext_keldin_fdf7effe klass;
+    class macos_keldin_domain_keldincreationcontext_keldin_d4d329f8 function;
+    class macos_keldin_domain_keldincreationcontext_keldin_37020466 function;
+    class macos_keldin_domain_keldincreationcontext_keldin_d54941bd function;
+    class macos_keldin_domain_keldincreationcontext_keldin_c5c53fd4 function;
+    class macos_keldin_application_appcommands_focusedvalu_e1a7092b klass;
+    class macos_keldin_application_appcommands_focusedvalu_eccb9c30 function;
+    class macos_keldin_application_appcommands_focusedvalu_197f683b function;
+    class macos_keldin_application_appcommands_appcommands_7769c252 function;
+    class macos_tests_finalinterfaceguardtests_finalinterf_7def8486 test;
+    class macos_tests_finalinterfaceguardtests_finalinterf_e55a38e4 test;
+    class macos_tests_finalinterfaceguardtests_finalinterf_8831a635 test;
+    class macos_tests_finalinterfaceguardtests_finalinterf_2035872a test;
+    class macos_keldin_features_settings_settingspane_swif_a3e5fe42 klass;
+    class macos_keldin_features_settings_settingspane_aise_4a0a6aa4 klass;
+    class macos_keldin_state_modeldownloadpresentation_mod_607def09 klass;
+    class macos_keldin_state_settingsactionpresentation_se_1501981e klass;
+    class macos_tests_apptests_keldintests_testcreationcon_845792e1 test;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>AppCommands.swift</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td><span class="tag tag-cmd">Entry</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>AppCommands.swift node in Keldin/Application/AppCommands.swift.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>KeldinCreationContextKey</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>KeldinCreationContextKey node in Keldin/Application/AppCommands.swift.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>FocusedValueKey</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>FocusedValueKey node in project.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>KeldinMainWindowIdentityKey</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>KeldinMainWindowIdentityKey node in Keldin/Application/AppCommands.swift.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>FocusedValues</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>.keldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small><br><code>.keldinMainWindowIdentity</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td>FocusedValues node in Keldin/Application/AppCommands.swift.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>.keldinMainWindowIdentity</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>FocusedValues</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td>No direct outbound edge</td>
+  <td>.keldinMainWindowIdentity node in Keldin/Application/AppCommands.swift.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>.keldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>FocusedValues</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td>No direct outbound edge</td>
+  <td>.keldinCreationContext node in Keldin/Application/AppCommands.swift.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>.canNavigate</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>allowsNavigation()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td>.canNavigate node in Keldin/Application/AppCommands.swift.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>KeldinCreationContext.swift</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>KeldinCreationContext.swift node in Keldin/Domain/KeldinCreationContext.swift.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>.frenchLargePrint</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small><br><code>allowsNavigation()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small><br><code>canCreate()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small><br>+1 more</td>
+  <td>KeldinCreationContext node in Keldin/Domain/KeldinCreationContext.swift.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>board</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>board node in Keldin/Domain/KeldinCreationContext.swift.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>french</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>french node in Keldin/Domain/KeldinCreationContext.swift.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>Bool</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Bool node in project.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>presentingModal</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td>No direct outbound edge</td>
+  <td>presentingModal node in Keldin/Domain/KeldinCreationContext.swift.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>Self</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Self node in project.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>.allowsNavigation()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>.canNavigate</code><br><small style="color:var(--muted)">Keldin/Application/AppCommands.swift</small><br><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><code>testDownloadPresentationOwnsOnlyItsSceneAndConsumesTheExactRequestOnce()</code><br><small style="color:var(--muted)">macOS/Tests/FinalInterfaceGuardTests.swift</small><br><code>testLocalModalContextBlocksCreationAndNavigationThenRestoresItsPrintChoice()</code><br><small style="color:var(--muted)">macOS/Tests/FinalInterfaceGuardTests.swift</small><br><code>testMainOwnedPresentationAllowsRecoveryFromAnotherScene()</code><br><small style="color:var(--muted)">macOS/Tests/FinalInterfaceGuardTests.swift</small></td>
+  <td>.allowsNavigation() node in Keldin/Domain/KeldinCreationContext.swift.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>.frenchLargePrint</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td>No direct outbound edge</td>
+  <td>.frenchLargePrint node in Keldin/Domain/KeldinCreationContext.swift.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>.canCreate()</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>KeldinCreationContext</code><br><small style="color:var(--muted)">Keldin/Domain/KeldinCreationContext.swift</small></td>
+  <td><code>testCreationContextKeepsFrenchIndependentOfUKModelReadiness()</code><br><small style="color:var(--muted)">macOS/Tests/AppTests.swift</small></td>
+  <td>.canCreate() node in Keldin/Domain/KeldinCreationContext.swift.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>SettingsPane.swift</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>SettingsPane.swift node in Features/Settings/SettingsPane.swift.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>SettingsPane</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small><br><code>.downloadConfirmationBinding</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small><br><code>ModelDownloadPresentation</code><br><small style="color:var(--muted)">Keldin/State/ModelDownloadPresentation.swift</small></td>
+  <td>SettingsPane node in Features/Settings/SettingsPane.swift.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>ApplicationCoordinator</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>ApplicationCoordinator node in project.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>SettingsPane</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><code>AISettingsTab</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small><br><code>consume()</code><br><small style="color:var(--muted)">Keldin/State/ModelDownloadPresentation.swift</small><br><code>dismiss()</code><br><small style="color:var(--muted)">Keldin/State/ModelDownloadPresentation.swift</small><br>+3 more</td>
+  <td>.body node in Features/Settings/SettingsPane.swift.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>Binding</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small><br><code>.downloadConfirmationBinding</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small><br>+1 more</td>
+  <td>Binding node in project.</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>Bool</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Bool node in project.</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>.downloadConfirmationBinding</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>Binding</code><br><code>SettingsPane</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><code>presentationDidDismiss()</code><br><small style="color:var(--muted)">Keldin/State/ModelDownloadPresentation.swift</small></td>
+  <td>.downloadConfirmationBinding node in Features/Settings/SettingsPane.swift.</td>
+</tr>
+<tr>
+  <td>26</td>
+  <td><code>SettingsActionHost</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><code>.presentedBinding</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small><br><code>.title</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small><br><code>body()</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small><br>+1 more</td>
+  <td>SettingsActionHost node in Features/Settings/SettingsPane.swift.</td>
+</tr>
+<tr>
+  <td>27</td>
+  <td><code>ViewModifier</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>ViewModifier node in project.</td>
+</tr>
+<tr>
+  <td>28</td>
+  <td><code>.body()</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>SettingsActionHost</code><br><small style="color:var(--muted)">Features/Settings/SettingsPane.swift</small></td>
+  <td><code>consume()</code><br><small style="color:var(--muted)">Keldin/State/SettingsActionPresentation.swift</small><br><code>deactivate()</code><br><small style="color:var(--muted)">Keldin/State/SettingsActionPresentation.swift</small><br><code>dismiss()</code><br><small style="color:var(--muted)">Keldin/State/SettingsActionPresentation.swift</small><br>+1 more</td>
+  <td>.body() node in Features/Settings/SettingsPane.swift.</td>
+</tr>
+<tr>
+  <td>29</td>
+  <td><code>Content</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Content node in project.</td>
+</tr>
+<tr>
+  <td>30</td>
+  <td><code>LocalizedStringKey</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>LocalizedStringKey node in project.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>Features/Settings/SettingsPane.swift</code></td><td>30 nodes</td></tr>
+<tr><td><code>Keldin/State/SettingsActionPresentation.swift</code></td><td>21 nodes</td></tr>
+<tr><td><code>Keldin/State/ModelDownloadPresentation.swift</code></td><td>11 nodes</td></tr>
+<tr><td><code>Keldin/Domain/KeldinCreationContext.swift</code></td><td>8 nodes</td></tr>
+<tr><td><code>macOS/Tests/FinalInterfaceGuardTests.swift</code></td><td>8 nodes</td></tr>
+<tr><td><code>Keldin/Application/AppCommands.swift</code></td><td>7 nodes</td></tr>
+<tr><td><code>Keldin/State/ApplicationCoordinator.swift</code></td><td>2 nodes</td></tr>
+<tr><td><code>macOS/Tests/SecretStoreTests.swift</code></td><td>2 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: method x46, references x46, calls x26, contains x16. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 14. IncomeStatementCase ====== -->
+<h2 id="incomestatementcase">14. IncomeStatementCase</h2>
 <p>IncomeStatementCase groups implementation around accounting, case, datapy, resources, mostly in generator/aqaaccountgen/case_data.py, tests/test_accounting_solver.py. This section covers 87 nodes and 124 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
@@ -4364,8 +4723,8 @@ flowchart LR
 </div>
 <hr>
 
-<!-- ====== 14. Text ====== -->
-<h2 id="text">14. Text</h2>
+<!-- ====== 15. Text ====== -->
+<h2 id="text">15. Text</h2>
 <p>Text groups implementation around macos, keldin, features, welcomehelpviewsswift, mostly in Features/Onboarding/WelcomeHelpViews.swift, Keldin/Components/PanelEmptyState.swift, Keldin/Domain/InterfaceText.swift. This section covers 47 nodes and 96 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
@@ -4479,7 +4838,7 @@ flowchart LR
   <td><code>PanelEmptyState</code><br><small style="color:var(--muted)">Keldin/Components/PanelEmptyState.swift</small></td>
   <td><span class="tag tag-class">Class</span></td>
   <td><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/GeneratedFilesTable.swift</small></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Benchmark/BenchmarkView.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/PanelEmptyState.swift</small></td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/PanelEmptyState.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Benchmark/BenchmarkView.swift</small></td>
   <td>PanelEmptyState node in Keldin/Components/PanelEmptyState.swift.</td>
 </tr>
 <tr>
@@ -4527,7 +4886,7 @@ flowchart LR
   <td><code>.localizedResource()</code><br><small style="color:var(--muted)">Keldin/Domain/InterfaceText.swift</small></td>
   <td><span class="tag tag-func">Function</span></td>
   <td><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/PanelEmptyState.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/GeneratedFilesTable.swift</small><br><code>InterfaceText</code><br><small style="color:var(--muted)">Keldin/Domain/InterfaceText.swift</small></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br>+12 more</td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Keldin/Navigation/ContentView.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br>+12 more</td>
   <td>.localizedResource() node in Keldin/Domain/InterfaceText.swift.</td>
 </tr>
 <tr>
@@ -4582,8 +4941,8 @@ flowchart LR
   <td>16</td>
   <td><code>Text</code><br><small style="color:var(--muted)"></small></td>
   <td><span class="tag tag-class">Class</span></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/PanelEmptyState.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br>+4 more</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br>+11 more</td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Keldin/Components/PanelEmptyState.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br>+4 more</td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Keldin/Navigation/ContentView.swift</small><br>+11 more</td>
   <td>Text node in project.</td>
 </tr>
 <tr>
@@ -4655,7 +5014,7 @@ flowchart LR
   <td><code>HelpSheet</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small></td>
   <td><span class="tag tag-class">Class</span></td>
   <td>External entry / no inbound edge</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Keldin/Navigation/ContentView.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small></td>
+  <td><code>.body</code><br><small style="color:var(--muted)">Features/Onboarding/WelcomeHelpViews.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Keldin/Navigation/ContentView.swift</small></td>
   <td>HelpSheet node in Features/Onboarding/WelcomeHelpViews.swift.</td>
 </tr>
 <tr>
@@ -4722,68 +5081,71 @@ flowchart LR
 </div>
 <hr>
 
-<!-- ====== 15. CodingKeys ====== -->
-<h2 id="codingkeys">15. CodingKeys</h2>
-<p>CodingKeys groups implementation around macos, keldin, domain, backendeventmodelsswift, mostly in Keldin/Domain/BackendEventModels.swift. This section covers 45 nodes and 44 internal edges; the diagram shows only representative relationships to stay readable.</p>
+<!-- ====== 16. Other ====== -->
+<h2 id="other">16. Other</h2>
+<p>Other groups implementation around docs, 2026, quality, review, mostly in Keldin/Domain/BackendEventModels.swift, Features/Generation/GeneratorWorkspaceView.swift, Core/overlay/graphs.py. This section covers 1936 nodes and 1960 internal edges; the diagram shows only representative relationships to stay readable.</p>
 
 <div class="mermaid">
 %%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
 flowchart LR
-    %% Section: CodingKeys (45 nodes, 44 edges)
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0("CodingKeys<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_b8d6fe50("backendVersion<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_453312ad("cached<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_da8297d9("capabilities<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_11c59da2("code<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_ddc9548c("command<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_737d05f4("cpuLoad<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_af06b47b("cpuMBs<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_855cddd0("detail<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_8fb1160e("diskFreeGB<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_9b4c1f2b("diskReadMBs<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_4375e0d5("diskWriteMBs<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_19e4dce6("downloadBytes<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_b24035a1("elapsed<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_d0f52055("eventID<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_1f51d541("installed<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_5b9110f8("jobID<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_2246057b("memoryAvailableGB<br/><small>Keldin/Domain/BackendEventModels.swift</small>")
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_b8d6fe50
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_453312ad
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_da8297d9
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_11c59da2
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_ddc9548c
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_737d05f4
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_af06b47b
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_855cddd0
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_8fb1160e
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_9b4c1f2b
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_4375e0d5
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_19e4dce6
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_b24035a1
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_d0f52055
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_1f51d541
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_5b9110f8
-    macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 -->|case of| macos_keldin_domain_backendeventmodels_codingkey_2246057b
-    %% Omitted for readability: 27 nodes, 0 edges
-    class macos_keldin_domain_backendeventmodels_codingkey_a119a6a0 klass;
-    class macos_keldin_domain_backendeventmodels_codingkey_b8d6fe50 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_453312ad function;
-    class macos_keldin_domain_backendeventmodels_codingkey_da8297d9 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_11c59da2 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_ddc9548c entry;
-    class macos_keldin_domain_backendeventmodels_codingkey_737d05f4 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_af06b47b function;
-    class macos_keldin_domain_backendeventmodels_codingkey_855cddd0 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_8fb1160e function;
-    class macos_keldin_domain_backendeventmodels_codingkey_9b4c1f2b function;
-    class macos_keldin_domain_backendeventmodels_codingkey_4375e0d5 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_19e4dce6 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_b24035a1 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_d0f52055 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_1f51d541 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_5b9110f8 function;
-    class macos_keldin_domain_backendeventmodels_codingkey_2246057b function;
+    %% Section: Other (1936 nodes, 1960 edges)
+    subgraph other_Backend_Core_assessment_objectives_py_a04dd05e["Backend/Core/assessment_objectives.py"]
+        backend_core_assessment_objectives_objectivepoli_0a06578f("ObjectivePolicy<br/><small>Backend/Core/assessment_objectives.py</small>")
+        backend_core_assessment_objectives_objectivepoli_f7ee7e42("fingerprint()<br/><small>Backend/Core/assessment_objectives.py</small>")
+        backend_core_assessment_objectives_objectivepoli_09765bf0("guidance()<br/><small>Backend/Core/assessment_objectives.py</small>")
+        backend_core_assessment_objectives_objectivepoli_369fbe2e("operations()<br/><small>Backend/Core/assessment_objectives.py</small>")
+        backend_core_assessment_objectives_objectivepoli_fe91c1d1("response_mode()<br/><small>Backend/Core/assessment_objectives.py</small>")
+        backend_core_assessment_objectives_objectivepoli_c6da37d7("task_operation()<br/><small>Backend/Core/assessment_objectives.py</small>")
+        backend_core_assessment_objectives_objectivepoli_742f1231("validate()<br/><small>Backend/Core/assessment_objectives.py</small>")
+    end
+    subgraph other_Core_document_dsl_reportlab_backend_py_c72fc357["Core/document_dsl/reportlab_backend.py"]
+        backend_core_document_dsl_reportlab_backend_repo_68e08faf("ReportLabBackend<br/><small>Core/document_dsl/reportlab_backend.py</small>")
+        backend_core_document_dsl_reportlab_backend_repo_f48efb50("_diagram()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
+        backend_core_document_dsl_reportlab_backend_repo_41380bb6("_draw()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
+        backend_core_document_dsl_reportlab_backend_repo_42868c0a("_draw_furniture()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
+        backend_core_document_dsl_reportlab_backend_repo_df9cc1c4("_fitted_font_size()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
+        backend_core_document_dsl_reportlab_backend_repo_5e0b6e03("_graph()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
+    end
+    subgraph other_Core_overlay_graphs_py_e43e7d49["Core/overlay/graphs.py"]
+        backend_core_overlay_graphs_save_21119de2("_save()<br/><small>Core/overlay/graphs.py</small>")
+        backend_core_overlay_graphs_ax_23f43dcb("_ax()<br/><small>Core/overlay/graphs.py</small>")
+        backend_core_overlay_graphs_arrow_axes_abe5018b("_arrow_axes()<br/><small>Core/overlay/graphs.py</small>")
+    end
+    backend_core_subjects_computer_science_booleanpa_bf1a3b15("_BooleanParser<br/><small>Core/subjects/computer_science.py</small>")
+    macos_keldin_features_generation_generatorworksp_51bd3887("QualityReviewView<br/><small>Features/Generation/GeneratorWorkspaceView.swift</small>")
+    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_f7ee7e42
+    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_09765bf0
+    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_369fbe2e
+    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_fe91c1d1
+    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_c6da37d7
+    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_742f1231
+    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_f48efb50
+    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_41380bb6
+    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_42868c0a
+    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_df9cc1c4
+    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_5e0b6e03
+    backend_core_document_dsl_reportlab_backend_repo_41380bb6 -->|calls| backend_core_document_dsl_reportlab_backend_repo_f48efb50
+    backend_core_document_dsl_reportlab_backend_repo_41380bb6 -->|calls| backend_core_document_dsl_reportlab_backend_repo_df9cc1c4
+    backend_core_document_dsl_reportlab_backend_repo_41380bb6 -->|calls| backend_core_document_dsl_reportlab_backend_repo_5e0b6e03
+    %% Omitted for readability: 1918 nodes, 0 edges
+    class backend_core_assessment_objectives_objectivepoli_0a06578f klass;
+    class backend_core_assessment_objectives_objectivepoli_f7ee7e42 function;
+    class backend_core_assessment_objectives_objectivepoli_09765bf0 function;
+    class backend_core_assessment_objectives_objectivepoli_369fbe2e function;
+    class backend_core_assessment_objectives_objectivepoli_fe91c1d1 function;
+    class backend_core_assessment_objectives_objectivepoli_c6da37d7 function;
+    class backend_core_assessment_objectives_objectivepoli_742f1231 function;
+    class backend_core_document_dsl_reportlab_backend_repo_68e08faf klass;
+    class backend_core_document_dsl_reportlab_backend_repo_f48efb50 function;
+    class backend_core_document_dsl_reportlab_backend_repo_41380bb6 function;
+    class backend_core_document_dsl_reportlab_backend_repo_42868c0a function;
+    class backend_core_document_dsl_reportlab_backend_repo_df9cc1c4 function;
+    class backend_core_document_dsl_reportlab_backend_repo_5e0b6e03 function;
+    class backend_core_overlay_graphs_save_21119de2 function;
+    class backend_core_overlay_graphs_ax_23f43dcb function;
+    class backend_core_overlay_graphs_arrow_axes_abe5018b function;
+    class backend_core_subjects_computer_science_booleanpa_bf1a3b15 function;
+    class macos_keldin_features_generation_generatorworksp_51bd3887 klass;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -5053,361 +5415,18 @@ flowchart LR
     <table style="width:100%;font-size:0.85rem;">
       <tr><th>File</th><th>Coverage</th></tr>
       <tr><td><code>Keldin/Domain/BackendEventModels.swift</code></td><td>45 nodes</td></tr>
-    </table>
-  </div>
-  <div class="card">
-    <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: case of x44. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
-  </div>
-</div>
-<hr>
-
-<!-- ====== 16. Other ====== -->
-<h2 id="other">16. Other</h2>
-<p>Other groups implementation around docs, 2026, quality, review, mostly in Features/Generation/GeneratorWorkspaceView.swift, docs/project-analysis/PROJECT_ANALYSIS.md, Core/overlay/graphs.py. This section covers 1863 nodes and 1885 internal edges; the diagram shows only representative relationships to stay readable.</p>
-
-<div class="mermaid">
-%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
-flowchart LR
-    %% Section: Other (1863 nodes, 1885 edges)
-    subgraph other_Backend_Core_assessment_objectives_py_a04dd05e["Backend/Core/assessment_objectives.py"]
-        backend_core_assessment_objectives_objectivepoli_0a06578f("ObjectivePolicy<br/><small>Backend/Core/assessment_objectives.py</small>")
-        backend_core_assessment_objectives_objectivepoli_f7ee7e42("fingerprint()<br/><small>Backend/Core/assessment_objectives.py</small>")
-        backend_core_assessment_objectives_objectivepoli_09765bf0("guidance()<br/><small>Backend/Core/assessment_objectives.py</small>")
-        backend_core_assessment_objectives_objectivepoli_369fbe2e("operations()<br/><small>Backend/Core/assessment_objectives.py</small>")
-        backend_core_assessment_objectives_objectivepoli_fe91c1d1("response_mode()<br/><small>Backend/Core/assessment_objectives.py</small>")
-        backend_core_assessment_objectives_objectivepoli_c6da37d7("task_operation()<br/><small>Backend/Core/assessment_objectives.py</small>")
-        backend_core_assessment_objectives_objectivepoli_742f1231("validate()<br/><small>Backend/Core/assessment_objectives.py</small>")
-    end
-    subgraph other_Core_document_dsl_reportlab_backend_py_c72fc357["Core/document_dsl/reportlab_backend.py"]
-        backend_core_document_dsl_reportlab_backend_repo_68e08faf("ReportLabBackend<br/><small>Core/document_dsl/reportlab_backend.py</small>")
-        backend_core_document_dsl_reportlab_backend_repo_f48efb50("_diagram()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
-        backend_core_document_dsl_reportlab_backend_repo_41380bb6("_draw()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
-        backend_core_document_dsl_reportlab_backend_repo_42868c0a("_draw_furniture()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
-        backend_core_document_dsl_reportlab_backend_repo_df9cc1c4("_fitted_font_size()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
-        backend_core_document_dsl_reportlab_backend_repo_5e0b6e03("_graph()<br/><small>Core/document_dsl/reportlab_backend.py</small>")
-    end
-    subgraph other_Core_overlay_graphs_py_e43e7d49["Core/overlay/graphs.py"]
-        backend_core_overlay_graphs_save_21119de2("_save()<br/><small>Core/overlay/graphs.py</small>")
-        backend_core_overlay_graphs_ax_23f43dcb("_ax()<br/><small>Core/overlay/graphs.py</small>")
-        backend_core_overlay_graphs_arrow_axes_abe5018b("_arrow_axes()<br/><small>Core/overlay/graphs.py</small>")
-    end
-    backend_core_subjects_computer_science_booleanpa_bf1a3b15("_BooleanParser<br/><small>Core/subjects/computer_science.py</small>")
-    macos_keldin_features_generation_generatorworksp_51bd3887("QualityReviewView<br/><small>Features/Generation/GeneratorWorkspaceView.swift</small>")
-    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_f7ee7e42
-    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_09765bf0
-    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_369fbe2e
-    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_fe91c1d1
-    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_c6da37d7
-    backend_core_assessment_objectives_objectivepoli_0a06578f -->|method| backend_core_assessment_objectives_objectivepoli_742f1231
-    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_f48efb50
-    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_41380bb6
-    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_42868c0a
-    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_df9cc1c4
-    backend_core_document_dsl_reportlab_backend_repo_68e08faf -->|method| backend_core_document_dsl_reportlab_backend_repo_5e0b6e03
-    backend_core_document_dsl_reportlab_backend_repo_41380bb6 -->|calls| backend_core_document_dsl_reportlab_backend_repo_f48efb50
-    backend_core_document_dsl_reportlab_backend_repo_41380bb6 -->|calls| backend_core_document_dsl_reportlab_backend_repo_df9cc1c4
-    backend_core_document_dsl_reportlab_backend_repo_41380bb6 -->|calls| backend_core_document_dsl_reportlab_backend_repo_5e0b6e03
-    %% Omitted for readability: 1845 nodes, 0 edges
-    class backend_core_assessment_objectives_objectivepoli_0a06578f klass;
-    class backend_core_assessment_objectives_objectivepoli_f7ee7e42 function;
-    class backend_core_assessment_objectives_objectivepoli_09765bf0 function;
-    class backend_core_assessment_objectives_objectivepoli_369fbe2e function;
-    class backend_core_assessment_objectives_objectivepoli_fe91c1d1 function;
-    class backend_core_assessment_objectives_objectivepoli_c6da37d7 function;
-    class backend_core_assessment_objectives_objectivepoli_742f1231 function;
-    class backend_core_document_dsl_reportlab_backend_repo_68e08faf klass;
-    class backend_core_document_dsl_reportlab_backend_repo_f48efb50 function;
-    class backend_core_document_dsl_reportlab_backend_repo_41380bb6 function;
-    class backend_core_document_dsl_reportlab_backend_repo_42868c0a function;
-    class backend_core_document_dsl_reportlab_backend_repo_df9cc1c4 function;
-    class backend_core_document_dsl_reportlab_backend_repo_5e0b6e03 function;
-    class backend_core_overlay_graphs_save_21119de2 function;
-    class backend_core_overlay_graphs_ax_23f43dcb function;
-    class backend_core_overlay_graphs_arrow_axes_abe5018b function;
-    class backend_core_subjects_computer_science_booleanpa_bf1a3b15 function;
-    class macos_keldin_features_generation_generatorworksp_51bd3887 klass;
-    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
-    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
-    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
-    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
-    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
-    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
-    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
-    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
-    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
-</div>
-
-<h3>Call Details</h3>
-<table class="call-table">
-<tr>
-  <th style="width:5%">#</th>
-  <th style="width:28%">Node</th>
-  <th style="width:10%">Type</th>
-  <th style="width:17%">Caller</th>
-  <th style="width:20%">Callees</th>
-  <th style="width:20%">Description</th>
-</tr>
-<tr>
-  <td>1</td>
-  <td><code>GeneratedFilesTable.swift</code><br><small style="color:var(--muted)">Keldin/Components/GeneratedFilesTable.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>GeneratedFilesTable.swift node in Keldin/Components/GeneratedFilesTable.swift.</td>
-</tr>
-<tr>
-  <td>2</td>
-  <td><code>GeneratedFilesTable</code><br><small style="color:var(--muted)">Keldin/Components/GeneratedFilesTable.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>GeneratedFilesTable node in Keldin/Components/GeneratedFilesTable.swift.</td>
-</tr>
-<tr>
-  <td>3</td>
-  <td><code>ApplicationCoordinator</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>ApplicationCoordinator node in project.</td>
-</tr>
-<tr>
-  <td>4</td>
-  <td><code>GeneratedFile</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>GeneratedFile node in project.</td>
-</tr>
-<tr>
-  <td>5</td>
-  <td><code>NativeVisualStyle.swift</code><br><small style="color:var(--muted)">Keldin/Components/NativeVisualStyle.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>NativeVisualStyle.swift node in Keldin/Components/NativeVisualStyle.swift.</td>
-</tr>
-<tr>
-  <td>6</td>
-  <td><code>View</code><br><small style="color:var(--muted)">Keldin/Components/NativeVisualStyle.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>View node in Keldin/Components/NativeVisualStyle.swift.</td>
-</tr>
-<tr>
-  <td>7</td>
-  <td><code>.nativePrimaryActionStyle()</code><br><small style="color:var(--muted)">Keldin/Components/NativeVisualStyle.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>.nativePrimaryActionStyle() node in Keldin/Components/NativeVisualStyle.swift.</td>
-</tr>
-<tr>
-  <td>8</td>
-  <td><code>GenerationGuidanceViews.swift</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>GenerationGuidanceViews.swift node in Features/Generation/GenerationGuidanceViews.swift.</td>
-</tr>
-<tr>
-  <td>9</td>
-  <td><code>ModelQualityAdviceView</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>ModelQualityAdviceView node in Features/Generation/GenerationGuidanceViews.swift.</td>
-</tr>
-<tr>
-  <td>10</td>
-  <td><code>String</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>String node in project.</td>
-</tr>
-<tr>
-  <td>11</td>
-  <td><code>PaperQualitySummarySection</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small><br>+1 more</td>
-  <td>PaperQualitySummarySection node in Features/Generation/GenerationGuidanceViews.swift.</td>
-</tr>
-<tr>
-  <td>12</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>PaperQualitySummarySection</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><code>FrenchDraftQualitySummarySection</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td>.body node in Features/Generation/GenerationGuidanceViews.swift.</td>
-</tr>
-<tr>
-  <td>13</td>
-  <td><code>.standardSummary</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>PaperQualitySummarySection</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><code>QualityCheckGroup</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td>.standardSummary node in Features/Generation/GenerationGuidanceViews.swift.</td>
-</tr>
-<tr>
-  <td>14</td>
-  <td><code>FrenchDraftQualitySummarySection</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small><br><code>findings()</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td>FrenchDraftQualitySummarySection node in Features/Generation/GenerationGuidanceViews.swift.</td>
-</tr>
-<tr>
-  <td>15</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>FrenchDraftQualitySummarySection</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><code>findings()</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td>.body node in Features/Generation/GenerationGuidanceViews.swift.</td>
-</tr>
-<tr>
-  <td>16</td>
-  <td><code>.findings()</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small><br><code>FrenchDraftQualitySummarySection</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.findings() node in Features/Generation/GenerationGuidanceViews.swift.</td>
-</tr>
-<tr>
-  <td>17</td>
-  <td><code>LocalizedStringResource</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>LocalizedStringResource node in project.</td>
-</tr>
-<tr>
-  <td>18</td>
-  <td><code>QualityCheckGroup</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td><code>.standardSummary</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>QualityCheckGroup node in Features/Generation/GenerationGuidanceViews.swift.</td>
-</tr>
-<tr>
-  <td>19</td>
-  <td><code>GeneratorWorkspaceView.swift</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>GeneratorWorkspaceView.swift node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-<tr>
-  <td>20</td>
-  <td><code>GeneratorWorkspace</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td><code>.generateHelp</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>.workspace</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>GeneratorWorkspace node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-<tr>
-  <td>21</td>
-  <td><code>ApplicationCoordinator</code><br><small style="color:var(--muted)"></small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td>External entry / no inbound edge</td>
-  <td>No direct outbound edge</td>
-  <td>ApplicationCoordinator node in project.</td>
-</tr>
-<tr>
-  <td>22</td>
-  <td><code>.workspace</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>GeneratorWorkspace</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><code>PaperConfiguration</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>RecentDocuments</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>.workspace node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-<tr>
-  <td>23</td>
-  <td><code>.generateHelp</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>GeneratorWorkspace</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.generateHelp node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-<tr>
-  <td>24</td>
-  <td><code>PaperConfiguration</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td><code>.workspace</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>.visibleAssessments</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>Reads, resolves, or persists project configuration.</td>
-</tr>
-<tr>
-  <td>25</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>PaperConfiguration</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>PaperQualitySummarySection</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td><code>GenerationBlockerSection</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>GenerationSettingsSection</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>.body node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-<tr>
-  <td>26</td>
-  <td><code>.visibleAssessments</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-async">Async</span></td>
-  <td><code>PaperConfiguration</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.visibleAssessments node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-<tr>
-  <td>27</td>
-  <td><code>RecentDocuments</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-class">Class</span></td>
-  <td><code>.workspace</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>RecentDocuments node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-<tr>
-  <td>28</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>GeneratedFilesTable</code><br><small style="color:var(--muted)">Keldin/Components/GeneratedFilesTable.swift</small><br><code>RecentDocuments</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.body node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-<tr>
-  <td>29</td>
-  <td><code>GenerationSettingsSection</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-async">Async</span></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>.modelAccessibilityValue</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td>GenerationSettingsSection node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-<tr>
-  <td>30</td>
-  <td><code>.body</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small></td>
-  <td><span class="tag tag-func">Function</span></td>
-  <td><code>GenerationSettingsSection</code><br><small style="color:var(--muted)">Features/Generation/GeneratorWorkspaceView.swift</small><br><code>ModelQualityAdviceView</code><br><small style="color:var(--muted)">Features/Generation/GenerationGuidanceViews.swift</small></td>
-  <td>No direct outbound edge</td>
-  <td>.body node in Features/Generation/GeneratorWorkspaceView.swift.</td>
-</tr>
-</table>
-
-<div class="grid">
-  <div class="card">
-    <h4>Key Files</h4>
-    <table style="width:100%;font-size:0.85rem;">
-      <tr><th>File</th><th>Coverage</th></tr>
-      <tr><td><code>Features/Generation/GeneratorWorkspaceView.swift</code></td><td>33 nodes</td></tr>
-<tr><td><code>docs/project-analysis/PROJECT_ANALYSIS.md</code></td><td>29 nodes</td></tr>
+<tr><td><code>Features/Generation/GeneratorWorkspaceView.swift</code></td><td>33 nodes</td></tr>
 <tr><td><code>Core/overlay/graphs.py</code></td><td>28 nodes</td></tr>
+<tr><td><code>docs/project-analysis/PROJECT_ANALYSIS.md</code></td><td>28 nodes</td></tr>
 <tr><td><code>superpowers/plans/2026-08-26-keldin-excellence-programme.md</code></td><td>28 nodes</td></tr>
 <tr><td><code>superpowers/specs/2026-08-26-keldin-excellence-programme-design.md</code></td><td>24 nodes</td></tr>
 <tr><td><code>Backend/Core/open_credit.py</code></td><td>22 nodes</td></tr>
 <tr><td><code>docs/quality/keldin-user-acceptance-2026-10-27.md</code></td><td>19 nodes</td></tr>
-<tr><td><code>README.md</code></td><td>18 nodes</td></tr>
     </table>
   </div>
   <div class="card">
     <h4>Design Notes</h4>
-    <p>This section comes from graphify community clustering. Relationship summary: contains x1326, calls x196, references x195, method x113. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+    <p>This section comes from graphify community clustering. Relationship summary: contains x1330, references x205, calls x197, method x121. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
   </div>
 </div>
 <hr>
@@ -5421,7 +5440,7 @@ flowchart LR
       <tr><td>Nodes</td><td>16150</td></tr>
       <tr><td>Edges</td><td>48072</td></tr>
       <tr><td>Hyperedges</td><td>0</td></tr>
-      <tr><td>Communities</td><td>689</td></tr>
+      <tr><td>Communities</td><td>688</td></tr>
       <tr><td>Documented Sections</td><td>15</td></tr>
     </table>
   </div>
@@ -5437,7 +5456,7 @@ flowchart LR
 
 <div style="text-align:center; padding:40px 0; color: var(--muted); font-size:0.9rem;">
   <p>Past Paper Creation — Architecture Documentation</p>
-  <p>Generated: 2026-12-01 05:28 UTC · graphify callflow-html</p>
+  <p>Generated: 2026-12-01 05:32 UTC · graphify callflow-html</p>
 </div>
 
 </div><!-- .container -->
