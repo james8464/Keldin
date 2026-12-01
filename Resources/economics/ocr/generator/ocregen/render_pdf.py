@@ -52,6 +52,7 @@ from Backend.Core.exam_pages import ExamPage, ExamPageProfile
 from Backend.Core.fonts import register_fonts
 from Backend.Core.reportlab_theme import OCRAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
+from Backend.Core.shared_source_scope import bound_extract_scope
 from ocregen.market_diagram import MarginalCostChange
 
 PAGE_WIDTH, PAGE_HEIGHT = A4
@@ -1519,7 +1520,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
 
 
 def _figure_two_data_table(option: GeneratedOption) -> Table:
-    figure = option.questions[3].authoring_context["figure"]
+    figure = _paper_three_figure_source(option, 2)
     table = Table(
         [
             ["Index", *figure["labels"]],
@@ -1545,10 +1546,24 @@ def _figure_two_data_table(option: GeneratedOption) -> Table:
     return table
 
 
-def _paper_three_figure(option: GeneratedOption, extract_number: int) -> Drawing:
+def _paper_three_figure_source(option: GeneratedOption, extract_number: int) -> dict:
     question_index = {1: 0, 2: 3, 3: 6}[extract_number]
-    context = option.questions[question_index].authoring_context
-    figure = context.get("figure", {})
+    question = option.questions[question_index]
+    bound = bound_extract_scope(
+        question.model_dump(mode="json"),
+        option.model_dump(mode="json"),
+    )
+    if bound is not None:
+        if bound.extract_id != f"Extract {extract_number}":
+            raise ValueError("Printed OCR figure does not match the extract number")
+        return bound.figure
+    if any("bound_extract_id" in item.authoring_context for item in option.questions):
+        raise ValueError("Printed OCR figure is missing its extract binding")
+    return question.authoring_context.get("figure", {})
+
+
+def _paper_three_figure(option: GeneratedOption, extract_number: int) -> Drawing:
+    figure = _paper_three_figure_source(option, extract_number)
     labels = [str(label) for label in figure.get("labels", option.chart_labels)]
     series = figure.get("series", [])
     if not labels or not series:

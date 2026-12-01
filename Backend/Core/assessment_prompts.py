@@ -24,6 +24,7 @@ from Backend.Core.reference_demand import (
     build_item_demand_target,
 )
 from Backend.Core.shared_source_scope import (
+    bound_extract_scope,
     declared_context_figure_id,
     owns_shared_source,
     printed_stimulus_id,
@@ -600,7 +601,12 @@ def task_source(
     # generic option extracts. Authoring metadata (word budgets, AO labels)
     # must not hide a case that the question actually asks the candidate to use.
     question = task.question.model_dump(mode="json")
-    option = task.option.model_dump(mode="json", exclude={"questions"})
+    scoped_option = "bound_extract_id" in context or any(
+        "bound_extract_id" in item.authoring_context for item in task.option.questions
+    )
+    option = task.option.model_dump(
+        mode="json", exclude=None if scoped_option else {"questions"}
+    )
     owns_source = owns_shared_source(question, option=option)
     source_title = task.option.title
     owned_case = context.get("candidate_source")
@@ -637,8 +643,22 @@ def task_source(
         ]
     )
     known = {record.id: record for record in evidence}
+    bound = bound_extract_scope(question, option)
     uses_option_source = not owns_source and uses_shared_option_source(question, option)
-    if uses_option_source:
+    if bound is not None:
+        source["stimulus"] = [bound.extract_text]
+        scoped_evidence = {
+            bound.extract_id: bound.extract_text,
+            bound.figure_id: _printed_figure_text(bound.figure, task.option),
+        }
+        for record in evidence:
+            if scoped_evidence.get(record.id) != record.text:
+                raise ValueError(f"Conflicting candidate-visible evidence: {record.id}")
+        evidence = [
+            EvidenceRecord(id=identifier, text=text)
+            for identifier, text in scoped_evidence.items()
+        ]
+    elif uses_option_source:
         stimulus = []
         printed_ids = set()
         for index, text in enumerate(task.option.stimulus, start=1):
@@ -719,7 +739,7 @@ def task_source(
     if evidence:
         source["evidence"] = [record.model_dump(mode="json") for record in evidence]
     if not include_option_title_without_source and not (
-        has_owned_title or uses_option_source
+        has_owned_title or uses_option_source or bound is not None
     ):
         source.pop("title", None)
     return source
@@ -769,7 +789,13 @@ def demand_item(task: AssessmentPromptTask) -> dict[str, object]:
         if shared_source_requires_context(value, task.option.model_dump(mode="json"))
         else []
     )
-    value["evidence_ids"] = list(task.question.source_references)
+    evidence = source.get("evidence")
+    value["evidence_ids"] = (
+        [record["id"] for record in evidence]
+        if "bound_extract_id" in task.question.authoring_context
+        and isinstance(evidence, list)
+        else list(task.question.source_references)
+    )
     return value
 
 

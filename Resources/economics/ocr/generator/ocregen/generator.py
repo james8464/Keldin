@@ -549,6 +549,7 @@ def _question(
     structured_scheme: list[MarkSchemePoint] = []
     if figure is not None:
         authoring_context = {
+            "bound_extract_id": f"Extract {extract_number}",
             "task_scope": (
                 f"Use only Extract {extract_number} and its bound Figure "
                 f"{extract_number}.1 when answering this item."
