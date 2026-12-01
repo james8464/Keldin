@@ -22,7 +22,7 @@ from Backend.Core.subjects.selected_response import (
 
 SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
 SLOTS = {
-    5: ("index_percentage_increase", None),
+    5: ("consumer_price_inflation", "macro-2"),
     10: ("exchange_purchase_cost", "macro-4"),
     15: ("unit_labour_cost_reduction", "micro-5"),
     20: ("four_firm_concentration", "micro-4"),
@@ -46,7 +46,7 @@ def test_paper_three_tests_six_distinct_calculations(seed: int) -> None:
         assert solution["answer"] == question.choices[question.correct_choice]
 
 
-@pytest.mark.parametrize("number", [10, 15, 20, 25, 30])
+@pytest.mark.parametrize("number", [5, 10, 15, 20, 25, 30])
 def test_exact_public_stem_is_required_for_new_calculations(number: int) -> None:
     paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
     item = paper.sections[0].options[number - 1].questions[0].model_dump(mode="json")
@@ -59,6 +59,16 @@ def test_exact_public_stem_is_required_for_new_calculations(number: int) -> None
 @pytest.mark.parametrize(
     ("operation", "inputs", "expected"),
     [
+        (
+            "consumer_price_inflation",
+            {
+                "consumer_previous": "120",
+                "consumer_current": "126",
+                "producer_previous": "100",
+                "producer_current": "103",
+            },
+            "5.0",
+        ),
         (
             "exchange_purchase_cost",
             {"euro_price": "100", "euros_per_pound": "1.25", "quantity": "3"},
@@ -130,6 +140,8 @@ def test_seeded_choices_stay_distinct_after_rounding() -> None:
                 operation, seeded_calculation_inputs(operation, seed)
             )
             assert len(set(map(float, case.choices))) == 4, (operation, seed)
+            if operation == "consumer_price_inflation":
+                assert all(float(choice) > 0 for choice in case.choices), seed
 
 
 def test_all_seedable_hourly_costs_round_exact_differences() -> None:

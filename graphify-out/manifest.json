@@ -465,8 +465,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/subjects/selected_response.py": {
-    "mtime": 1796086469.0853457,
-    "ast_hash": "9dc645d47da7d12b04e32f0808b62f6a",
+    "mtime": 1796087065.8114574,
+    "ast_hash": "724345b4823fd7aed5a9c176e62c0ae3",
     "semantic_hash": ""
   },
   "Backend/Core/subjects/sql_contracts.py": {
@@ -1130,8 +1130,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/generator.py": {
-    "mtime": 1796086469.0860052,
-    "ast_hash": "5da1ed688686d3dee75c69d307589f8e",
+    "mtime": 1796087065.9573257,
+    "ast_hash": "e4647fbc2254690fce57977f176928c7",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/render_pdf.py": {
@@ -1150,8 +1150,8 @@
     "semantic_hash": "c23a6a246580a5087b320d8e301cca34"
   },
   "Resources/economics/ocr/generator/tests/test_ocr_economics.py": {
-    "mtime": 1796086469.0881097,
-    "ast_hash": "7776c45569c8df426aa976b89d62d2df",
+    "mtime": 1796087323.573506,
+    "ast_hash": "a6d8c1e7466259880e1d3df9e9c92a01",
     "semantic_hash": ""
   },
   "Resources/empirical-calibration-policy.json": {
@@ -1535,8 +1535,8 @@
     "semantic_hash": ""
   },
   "tests/test_live_generation_matrix.py": {
-    "mtime": 1796054556.5063384,
-    "ast_hash": "dde79c4a3863941e63c62ee4784be508",
+    "mtime": 1796086906.936981,
+    "ast_hash": "c67d54ef540afc44a2a970b55fc708aa",
     "semantic_hash": ""
   },
   "tests/test_live_process.py": {
@@ -1770,8 +1770,8 @@
     "semantic_hash": ""
   },
   "tools/live_generation_matrix.py": {
-    "mtime": 1796054556.522802,
-    "ast_hash": "df6c3fdc02bf5edbc4d14732ca78b9de",
+    "mtime": 1796086906.7838793,
+    "ast_hash": "fac51219b4af7ed02bea50ae45c83347",
     "semantic_hash": ""
   },
   "tools/live_process.py": {
@@ -5990,8 +5990,8 @@
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/tests/test_source_authority.py": {
-    "mtime": 1796086469.0887303,
-    "ast_hash": "c55c693957a8b735986977e63b51e7f9",
+    "mtime": 1796087339.490149,
+    "ast_hash": "a40e97cf5f3b85407c1ca6073630c870",
     "semantic_hash": ""
   },
   "docs/quality/aqa-economics-source-authority-review.md": {
@@ -6575,13 +6575,13 @@
     "semantic_hash": ""
   },
   "Backend/Core/subjects/ocr_economics_choices.py": {
-    "mtime": 1796086469.0849266,
-    "ast_hash": "8794a63bde3ea38b47b4ad07be8151fc",
+    "mtime": 1796087323.5726116,
+    "ast_hash": "d82545bdbbd8da9dc4dc4a06f85aaa2d",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/tests/test_calculation_variety.py": {
-    "mtime": 1796086469.0875533,
-    "ast_hash": "c34f57cf062cb1ba46022da7dfa681a6",
+    "mtime": 1796087297.177084,
+    "ast_hash": "84817fefc4020c116fa6520d837f5895",
     "semantic_hash": ""
   },
   "Resources/economics/ocr/generator/ocregen/retrieval_choices.py": {

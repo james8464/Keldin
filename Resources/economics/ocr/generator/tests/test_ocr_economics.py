@@ -489,12 +489,16 @@ def test_paper_three_numeric_mcq_reserves_a_clear_tariff_gutter(tmp_path: Path) 
         page = next(
             page
             for page in document
-            if "Analysts in Arden use an index" in page.get_text()
+            if "The consumer price index was" in page.get_text()
         )
-        words = page.get_text("words")
-        value = next(word for word in words if word[4] == "129")
-        tariff = next(word for word in words if word[4] == "[1]")
-        assert tariff[0] - value[2] >= 15 * 72 / 25.4
+        blocks = page.get_text("blocks")
+        stem = next(block for block in blocks if block[4].startswith("5 The consumer"))
+        tariff = next(
+            block
+            for block in blocks
+            if block[4].strip() == "[1]" and abs(block[1] - stem[1]) < 2
+        )
+        assert tariff[0] - stem[2] >= 15 * 72 / 25.4
 
 
 def test_extra_answer_page_uses_open_ocr_rule_grammar(tmp_path: Path) -> None:
