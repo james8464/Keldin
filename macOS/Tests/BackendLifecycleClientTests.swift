@@ -1,8 +1,87 @@
 import Foundation
+import PDFKit
 import XCTest
 @testable import Keldin
 
 final class BackendLifecycleClientTests: XCTestCase {
+    @MainActor
+    private final class PreviewReceipt {
+        var events: [BackendEvent] = []
+        var result: Result<Int32, Error>?
+    }
+
+    @MainActor
+    func testNativeHostGeneratesPreviewWithBundledService() async throws {
+        let output = FileManager.default.temporaryDirectory
+            .appendingPathComponent("KeldinNativePreview-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: output) }
+
+        let lifecycle = BackendProcessLifecycle()
+        let client = BackendClient(lifecycle: lifecycle)
+        let arguments = [
+            "generate", "--subject", "economics_ocr", "--paper", "3",
+            "--seed", "123", "--dry-run", "--output", output.path,
+        ]
+        let launch = try client.launchConfiguration(arguments: arguments)
+        XCTAssertEqual(
+            launch.executable,
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/KeldinBackend/KeldinBackend")
+        )
+        XCTAssertEqual(launch.arguments, arguments)
+
+        let receipt = PreviewReceipt()
+        let finished = expectation(description: "Bundled preview finishes")
+        let process = try client.run(
+            arguments: arguments,
+            onEvent: { receipt.events.append($0) },
+            onFinish: {
+                receipt.result = $0
+                finished.fulfill()
+            }
+        )
+        defer { if process.isRunning { client.cancel(process) } }
+        await fulfillment(of: [finished], timeout: 30)
+        guard let result = receipt.result else {
+            lifecycle.prepareForShutdown()
+            let stopped = await lifecycle.waitForShutdown()
+            XCTAssertTrue(stopped, "The timed-out preview must stop its owned helper")
+            return
+        }
+        XCTAssertEqual(try result.get(), 0)
+        var files: [String: URL] = [:]
+        var completed = 0
+        let destination = output.resolvingSymlinksInPath()
+        for event in receipt.events {
+            switch event {
+            case let .file(role, path):
+                let file = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+                XCTAssertEqual(file.deletingLastPathComponent(), destination)
+                XCTAssertNil(files.updateValue(file, forKey: role), "Repeated file role: \(role)")
+            case .done:
+                completed += 1
+            case let .error(message, _):
+                XCTFail(message)
+            default:
+                break
+            }
+        }
+        XCTAssertEqual(completed, 1)
+        XCTAssertEqual(lifecycle.activeCount, 0)
+        XCTAssertEqual(Set(files.keys), ["question_paper", "mark_scheme", "assessment_package", "package_manifest"])
+        for role in ["question_paper", "mark_scheme"] {
+            let file = try XCTUnwrap(files[role])
+            let document = try XCTUnwrap(PDFDocument(url: file))
+            XCTAssertGreaterThan(document.pageCount, 0)
+        }
+        let manifestData = try Data(contentsOf: XCTUnwrap(files["package_manifest"]))
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
+        let request = try XCTUnwrap(manifest["request"] as? [String: Any])
+        XCTAssertEqual(request["subject"] as? String, "economics_ocr")
+        XCTAssertEqual(request["seed"] as? Int, 123)
+        XCTAssertEqual(request["preview_mode"] as? Bool, true)
+    }
+
     @MainActor
     func testNormalCancellationKillsStubbornOwnedHelperWithoutStoppingReplacement() async throws {
         let lifecycle = BackendProcessLifecycle()

@@ -21,7 +21,7 @@ class RetrievalChoice(NamedTuple):
 
 
 # The slot keeps its original topic and one-mark retrieval objective.
-_RETRIEVAL: dict[int, tuple[str, tuple[RetrievalChoice, RetrievalChoice]]] = {
+_LEGACY_RETRIEVAL: dict[int, tuple[str, tuple[RetrievalChoice, RetrievalChoice]]] = {
     2: (
         "normative_positive",
         (
@@ -211,6 +211,91 @@ _RETRIEVAL: dict[int, tuple[str, tuple[RetrievalChoice, RetrievalChoice]]] = {
     ),
 }
 
+_NEW_RETRIEVAL: dict[int, tuple[str, tuple[RetrievalChoice, RetrievalChoice]]] = {
+    24: (
+        "resources_and_free_goods",
+        (
+            RetrievalChoice(
+                "Which feature distinguishes a free good from an economic good?",
+                "It can be used without giving up an alternative use",
+                (
+                    "It is sold below its average cost",
+                    "It is financed by the government rather than its users",
+                    "It can only be used by one person at a time",
+                ),
+            ),
+            RetrievalChoice(
+                "What is the role of enterprise as a factor of production?",
+                "Organising the other factors and bearing business risk",
+                (
+                    "Providing the natural resources used as inputs",
+                    "Supplying the buildings and machinery used in production",
+                    "Providing the hours of work required to make the good",
+                ),
+            ),
+        ),
+    ),
+    26: (
+        "types_of_demand",
+        (
+            RetrievalChoice(
+                "What is the term for demand for complementary products that buyers use together?",
+                "Joint demand",
+                ("Competitive demand", "Composite demand", "Derived demand"),
+            ),
+            RetrievalChoice(
+                "What is the term for demand for one product that can be used for several different purposes?",
+                "Composite demand",
+                ("Competitive demand", "Joint demand", "Derived demand"),
+            ),
+        ),
+    ),
+    27: (
+        "average_and_marginal_revenue",
+        (
+            RetrievalChoice(
+                "Which expression gives a firm's average revenue?",
+                "Total revenue divided by the number of units sold",
+                (
+                    "Total cost divided by the number of units sold",
+                    "Total revenue minus total cost",
+                    "The increase in total revenue from one more sale",
+                ),
+            ),
+            RetrievalChoice(
+                "What is the name for the change in total revenue when a firm sells one additional unit?",
+                "Marginal revenue",
+                ("Marginal cost", "Average revenue", "Average profit"),
+            ),
+        ),
+    ),
+    29: (
+        "market_structure_and_conduct",
+        (
+            RetrievalChoice(
+                "Which condition explains why a market may be a natural monopoly?",
+                "One firm can supply the entire market at a lower cost than several firms",
+                (
+                    "The government has issued a patent for one branded product",
+                    "Consumers prefer particular brands despite identical production costs",
+                    "Each producer faces rising average costs as it expands output",
+                ),
+            ),
+            RetrievalChoice(
+                "Which behaviour is an example of collusion among firms in an oligopoly?",
+                "Rival firms agree a common minimum price",
+                (
+                    "One firm independently introduces a loyalty scheme",
+                    "Firms separately lower prices after their input costs fall",
+                    "A firm chooses a lower price to take sales from its rivals",
+                ),
+            ),
+        ),
+    ),
+}
+
+_RETRIEVAL = _LEGACY_RETRIEVAL | _NEW_RETRIEVAL
+
 
 def seeded_retrieval_choice(
     number: int, seed: int
@@ -240,18 +325,30 @@ def section_answer_positions(count: int, seed: int) -> list[int]:
 
 
 def validate_retrieval_choices(paper: GeneratedPaper) -> None:
-    """Refuse source/key drift at export; older markerless papers stay readable."""
+    """Verify legacy and expanded retrieval sets without re-keying old papers."""
     marked = [
         (section.id, index, question)
         for section in paper.sections
         for index, option in enumerate(section.options, start=1)
         for question in option.questions
         if "retrieval_competency" in question.authoring_context
+        or (
+            paper.paper_id == "paper_3"
+            and section.id == "A"
+            and index in _NEW_RETRIEVAL
+            and question.authoring_context.get("preserve_prompt") is True
+            and question.authoring_context.get("preserve_mark_scheme") is True
+        )
     ]
     if not marked:
         return
+    slots = (
+        _RETRIEVAL
+        if any(i in _NEW_RETRIEVAL for _, i, _ in marked)
+        else _LEGACY_RETRIEVAL
+    )
     if paper.paper_id != "paper_3" or [(sid, i) for sid, i, _ in marked] != [
-        ("A", index) for index in _RETRIEVAL
+        ("A", index) for index in slots
     ]:
         raise ValueError("Invalid locked OCR retrieval slots")
     positions = section_answer_positions(30, paper.seed)
@@ -264,7 +361,7 @@ def validate_retrieval_choices(paper: GeneratedPaper) -> None:
         position = positions[index - 1]
         if (
             question.number != str(index)
-            or context["retrieval_competency"] != competency
+            or context.get("retrieval_competency") != competency
             or context.get("app_owned_choice_position") is not True
             or context.get("preserve_prompt") is not True
             or context.get("preserve_mark_scheme") is not True

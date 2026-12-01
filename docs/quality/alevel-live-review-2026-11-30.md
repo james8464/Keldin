@@ -1,5 +1,23 @@
 # A-level generation: findings from the 30 November live test
 
+## 1 December follow-up: OCR Economics Paper 3
+
+Question 19 passed the automated live review, but its proposed answer inferred
+higher real output from higher planned investment without specifying short-run
+supply conditions. The new one-mark scenarios state that short-run aggregate
+supply slopes upwards and stays put, with spare capacity and other demand
+components unchanged. The two forms use opposite investment changes. The
+printed scenario, options and key stay together; live independent review of
+the question remains required. This repairs the task, not the saved live
+response. It is not evidence that the full paper or model has qualified.
+
+The same trial also accepted four recall questions that repeated the draft's
+decision with different wording or a different example. Paper 3 now varies
+the assessed concepts in Questions 24, 26, 27 and 29 across seeds: economic
+resources, types of demand, revenue measures, and market structure and conduct.
+The question, four options and single AO1 mark are reviewed as a unit. The
+other choices, Section B and live review requirements are unchanged.
+
 The seed 123 run at revision `70a32f30` produced no completed paper with
 `opencode-go/deepseek-v4.1-flash`. The plan covered 21 A-level routes, including
 three Computer Science topic banks. Of the 18 routes with a final result,

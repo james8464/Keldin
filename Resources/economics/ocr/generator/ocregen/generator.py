@@ -26,6 +26,12 @@ from Backend.Core.subjects.ocr_economics_choices import (
     seeded_calculation_inputs,
 )
 from Backend.Core.subjects.selected_response import selected_response_contract
+from ocregen.investment_scenario import (
+    INVESTMENT_SCENARIO,
+    INVESTMENT_SLOT,
+    SCENARIO_VERSION,
+    investment_choice,
+)
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.retrieval_choices import section_answer_positions, seeded_retrieval_choice
 from ocregen.syllabus import Syllabus, Topic
@@ -1153,6 +1159,21 @@ def _mcq(
                 preserve_mark_scheme=True,
             )
             structured_scheme = [choice.credit()]
+        elif number == INVESTMENT_SLOT:
+            investment = investment_choice(run_seed)
+            stem, correct, distractors = (
+                investment.prompt,
+                investment.correct,
+                list(investment.distractors),
+            )
+            authoring_context.update(
+                {
+                    INVESTMENT_SCENARIO: SCENARIO_VERSION,
+                    "preserve_prompt": True,
+                    "preserve_mark_scheme": True,
+                }
+            )
+            structured_scheme = [investment.credit()]
         elif rule.task_operation == "analyse":
             stem, correct, distractors = ANALYTICAL_FACTS[topic.id]
         else:
