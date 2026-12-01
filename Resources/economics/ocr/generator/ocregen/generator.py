@@ -410,17 +410,18 @@ def _written_option(
         for index, (decision, figure) in enumerate(
             zip(theme.decisions, figure_contexts, strict=True), 1
         ):
-            observations = " ".join(
-                f"The {series['label'].lower()} changed from {series['values'][0]:g} "
-                f"to {series['values'][-1]:g} index points."
-                for series in figure["series"]
+            # Keep numerical readings in the figure, rather than answering
+            # the data-reading questions in the adjoining extract.
+            measures = " and ".join(
+                series["label"].lower() for series in figure["series"]
+            )
+            evidence = (
+                f"Figure {figure['number']} shows the {measures} before the proposal."
             )
             if index == 1:
                 first, *_, last = figure["labels"]
-                observations = (
-                    f"{theme.opening_trend.observations(first, last)} {observations}"
-                )
-            extract = decision.extract(index, observations)
+                evidence = f"{evidence} {theme.opening_trend.observations(first, last)}"
+            extract = decision.extract(index, evidence)
             figure["extract_text"] = extract
             extracts.append(
                 _SourceExtract(extract, decision.policy, decision.constraint)

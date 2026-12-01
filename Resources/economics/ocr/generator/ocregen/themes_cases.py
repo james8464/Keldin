@@ -23,10 +23,10 @@ class Decision:
             f"{self.outcome}."
         )
 
-    def extract(self, index: int, observations: str) -> str:
+    def extract(self, index: int, evidence: str) -> str:
         return (
             f"Extract {index}: {self.title}. {self.fact} "
-            f"In the years before the proposal, the figures show the following. {observations}"
+            f"{evidence}"
             f"<br/><br/>Policymakers propose the {self.policy} to {self.outcome}. "
             f"{self.proposal} {self.constraint}"
         )

@@ -1453,7 +1453,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                 *_intro(data_section),
                 Paragraph(data.stimulus[0], STYLES["extract"]),
                 Spacer(1, 3 * mm),
-                _paper_three_figure(data, 1),
+                *_paper_three_figure_with_readings(data, 1),
             ],
             [
                 *_question_with_answer_lines(
@@ -1477,10 +1477,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                 Spacer(1, 3 * mm),
                 Paragraph(data.stimulus[1], STYLES["extract"]),
                 Spacer(1, 3 * mm),
-                _paper_three_figure(data, 2),
-                Paragraph("Figure 2.1 data (index points)", STYLES["body"]),
-                Spacer(1, 2 * mm),
-                _figure_two_data_table(data),
+                *_paper_three_figure_with_readings(data, 2),
             ],
             [
                 *_question_with_answer_lines(
@@ -1506,7 +1503,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                 Spacer(1, 3 * mm),
                 Paragraph(data.stimulus[2], STYLES["extract"]),
                 Spacer(1, 3 * mm),
-                _paper_three_figure(data, 3),
+                *_paper_three_figure_with_readings(data, 3),
                 *_question_with_answer_lines(
                     data.questions[6],
                     6,
@@ -1529,8 +1526,19 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
     return _page_sequence(pages)
 
 
-def _figure_two_data_table(option: GeneratedOption) -> Table:
-    figure = _paper_three_figure_source(option, 2)
+def _paper_three_figure_with_readings(
+    option: GeneratedOption, extract_number: int
+) -> list[Flowable]:
+    return [
+        _paper_three_figure(option, extract_number),
+        Paragraph(f"Figure {extract_number}.1 data (index points)", STYLES["body"]),
+        Spacer(1, 2 * mm),
+        _figure_data_table(option, extract_number),
+    ]
+
+
+def _figure_data_table(option: GeneratedOption, extract_number: int) -> Table:
+    figure = _paper_three_figure_source(option, extract_number)
     table = Table(
         [
             ["Index", *figure["labels"]],

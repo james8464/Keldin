@@ -617,9 +617,7 @@ def test_paper_three_questions_share_bound_extract_and_figure_data() -> None:
         figure = context["figure"]
         extract_number = int(figure["number"].split(".")[0])
         assert context["extract_text"] == option.stimulus[extract_number - 1]
-        primary = figure["series"][0]["values"]
-        assert f"{float(primary[0]):g}" in context["extract_text"]
-        assert f"{float(primary[-1]):g}" in context["extract_text"]
+        assert f"Figure {figure['number']}" in context["extract_text"]
         assert f"Extract {figure['number'].split('.')[0]}" in question.source_references
 
 
