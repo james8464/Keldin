@@ -1,13 +1,19 @@
+import re
+from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aqaaccountgen import cli
 from aqaaccountgen.cli import _LIVE_ADAPTER, ADAPTER
 from aqaaccountgen.configs import RULES
 from aqaaccountgen.generator import build_paper
+from aqaaccountgen.marking_policy import printed_mcq_rows
 from aqaaccountgen.syllabus import load_syllabus
 
 from Backend.Core.ai_assessment import (
+    GenerationPolicy,
+    _candidate_question,
     _independently_validate_candidate,
     _tasks,
     _validate_checkpoint_item,
@@ -16,9 +22,76 @@ from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     identity_for_blueprint,
 )
+from Backend.Core.assessment_package import _extract_items
+from Backend.Core.assessment_prompts import demand_item
 from Backend.Core.exam_blueprints import app_owns_choice_credit
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from Backend.Core.subjects.accounting_selected_response import derive_accounting_choice
 from tests.support.solver_responses import complete_solver_response
+
+
+@pytest.mark.parametrize("seed", [123, 270100, 270101])
+def test_live_paper_two_owns_balanced_answer_positions_even_if_model_always_chooses_a(
+    seed,
+):
+    syllabus = load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(RULES["paper_2"], syllabus, seed)
+    tasks = _tasks(paper, {topic.id: topic for topic in syllabus.topics})
+    choices = [item for item in tasks if item.question.kind == "multiple_choice"]
+    assert len(choices) == 10
+    counts = Counter(item.question.correct_choice for item in choices)
+    assert set(counts) == {0, 1, 2, 3}
+    assert sorted(counts.values()) == [2, 2, 3, 3]
+    changed = False
+    stems = {
+        "01": "Which account receives the credit entry when goods are sold on credit?",
+        "02": "Select the formula that calculates the gross profit margin.",
+        "03": "Select the ratio that measures short-term liquidity.",
+        "07": "Select the description that identifies a blanket production overhead absorption rate.",
+        "08": "Select the capital investment appraisal method that discounts future cash flows.",
+        "09": "Select the form of business that can issue ordinary shares.",
+        "10": "Which ethical principle requires professional honesty when preparing financial information?",
+    }
+    for task in choices:
+        question = task.question
+        key = question.correct_choice
+        answer = question.choices[key]
+        if not app_owns_choice_credit(question):
+            assert IndependentSolver().solve(question, []).answer == answer
+            assert any(
+                line.startswith(f"Option {'ABCD'[key]}:")
+                for line in question.mark_scheme
+            )
+            continue
+        model_choices = [
+            answer,
+            *[option for option in question.choices if option != answer],
+        ]
+        candidate = _candidate_question(
+            task,
+            {
+                "prompt": stems[question.number],
+                "choices": model_choices,
+                "correct_choice": 0,
+                "mark_scheme": [],
+            },
+            client=SimpleNamespace(provider="test", model="test"),
+            policy=GenerationPolicy(),
+        )
+        assert candidate.correct_choice == key
+        assert candidate.choices[key] == answer
+        assert set(candidate.choices) == set(model_choices)
+        assert answer in candidate.mark_scheme[0]
+        assert (
+            printed_mcq_rows([candidate])[0][1]
+            == f"Option {'ABCD'[key]}: {answer.removesuffix('.')}"
+        )
+        _validate_checkpoint_item(task, candidate)
+        changed |= key != 0
+    assert changed
 
 
 @pytest.mark.parametrize("seed", [123, 270100, 270101])
@@ -36,8 +109,28 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
     choice = questions["mcq_6"]
     assert (choice.number, choice.topic_id, choice.marks) == ("06", "accounting-11", 1)
     assert choice.assessment_objectives == {"AO1": 1}
+    task = next(
+        task
+        for task in _tasks(live, {topic.id: topic for topic in syllabus.topics})
+        if task.question.number == "06"
+    )
+    target = build_item_demand_target(
+        demand_item(task), profile_for(_LIVE_ADAPTER.id, "2")
+    )
+    assert target.response_mode == "selected-response"
+    assert target.requires_data_transformation
+    flattened = _extract_items(
+        live.model_dump(mode="json"), subject=_LIVE_ADAPTER.id, paper_number="2"
+    )
+    exported = next(item for item in flattened if item["id"].startswith("06@"))
+    assert exported["task_operation"] == "transform"
+    assert (
+        build_item_demand_target(exported, profile_for(_LIVE_ADAPTER.id, "2")) == target
+    )
     assert "next quarter" in choice.prompt
-    assert all(fact in choice.prompt for fact in ("£18", "£21", "£63,000", "£34"))
+    assert all(fact in choice.prompt for fact in ("£18", "£2,100", "100 units", "£34"))
+    printed_amounts = set(re.findall(r"£[\d,]+", choice.prompt))
+    assert set(choice.choices) - printed_amounts == {"£13", "£16", "£21"}
     assert not any(
         term in " ".join(choice.choices).casefold()
         for term in ("variance", "favourable", "adverse")
@@ -48,11 +141,11 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
     answer = IndependentSolver().solve(public, []).answer
     assert answer == "£21"
     assert choice.choices[choice.correct_choice] == answer
-    public["prompt"] = choice.prompt.replace("£21", "£22")
+    public["prompt"] = choice.prompt.replace("100 units", "200 units")
     with pytest.raises(ValueError, match="visible wording differs"):
         IndependentSolver().solve(public, [])
     public["prompt"] = choice.prompt
-    public["choices"] = ["£18", "£21", "£63,000", "£35"]
+    public["choices"] = ["£18", "£21", "£13", "£35"]
     with pytest.raises(ValueError, match="public classification domain"):
         IndependentSolver().solve(public, [])
     public["choices"] = choice.choices
@@ -336,16 +429,106 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
             == "material_variance_classification"
         )
         live_questions[5] = preview_questions[5]
+        for index, (current, baseline) in enumerate(
+            zip(live_questions[:10], preview_questions[:10], strict=True)
+        ):
+            if index == 5:
+                continue
+            current_key, baseline_key = (
+                current["correct_choice"],
+                baseline["correct_choice"],
+            )
+            assert current["choices"][current_key] == baseline["choices"][baseline_key]
+            assert set(current["choices"]) == set(baseline["choices"])
+            # Only the label and order may move; the credited value is unchanged.
+            old_label = f"Option {'ABCD'[current_key]}:"
+            new_label = f"Option {'ABCD'[baseline_key]}:"
+            for name in ("mark_scheme", "structured_mark_scheme"):
+                assert len(current[name]) == len(baseline[name])
+            assert [
+                text.replace(old_label, new_label, 1) for text in current["mark_scheme"]
+            ] == baseline["mark_scheme"]
+            assert [
+                {**row, "text": row["text"].replace(old_label, new_label, 1)}
+                for row in current["structured_mark_scheme"]
+            ] == baseline["structured_mark_scheme"]
+            current["authoring_context"].pop("app_owned_choice_position", None)
+            for name in (
+                "choices",
+                "correct_choice",
+                "mark_scheme",
+                "structured_mark_scheme",
+            ):
+                current[name] = baseline[name]
         live_written, preview_written = [
             paper["sections"][1]["options"][0]["questions"]
             for paper in (live_raw, preview_raw)
         ]
         for index, question in enumerate(live_written):
-            if question["rule_id"] in {"variance_1", "variance_3", "variance_4"}:
+            if question["rule_id"] in {
+                "variance_1",
+                "variance_3",
+                "variance_4",
+                "costing_2",
+            }:
                 assert question["number"] == preview_written[index]["number"]
                 assert question["marks"] == preview_written[index]["marks"]
                 live_written[index] = preview_written[index]
     assert live_raw == preview_raw
+
+
+def test_paper_two_does_not_supply_the_standard_cost_or_the_inspection_driver():
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270100)
+    cost = paper.sections[0].options[0].questions[5]
+    assert cost.choices[cost.correct_choice] == "£21"
+    assert "£21 " not in cost.prompt
+    assert "£2,100" in cost.prompt and "100 units" in cost.prompt
+    contract = cost.authoring_context["selected_response_contract"]
+    assert "£2,100 ÷ 100 = £21 per unit." in derive_accounting_choice(contract).steps
+    driver = next(
+        question
+        for question in paper.sections[1].options[0].questions
+        if question.rule_id == "costing_2"
+    )
+    assert driver.marks == 1
+    assert "same number of items" in driver.prompt
+    assert "take longer to check" in driver.prompt
+    assert "inspection time" not in driver.prompt.casefold()
+    assert "inspection time" in " ".join(driver.mark_scheme).casefold()
+
+
+@pytest.mark.parametrize("quantity", ["0", "1", "2.5", "101"])
+def test_standard_unit_cost_rejects_invalid_or_inexact_output(quantity):
+    syllabus = _LIVE_ADAPTER.load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 270100)
+    choice = paper.sections[0].options[0].questions[5]
+    contract = choice.authoring_context["selected_response_contract"]
+    contract["inputs"]["planned_quantity"] = quantity
+    with pytest.raises(ValueError, match="Planned"):
+        derive_accounting_choice(contract)
+
+
+def test_historical_standard_unit_cost_retains_its_choice_domain():
+    contract = {
+        "version": "accounting-selected-response-v1",
+        "subject": "accounting",
+        "operation": "planned_standard_production_cost",
+        "unit": "GBP",
+        "inputs": {
+            "previous_unit_cost": "18",
+            "planned_unit_cost": "21",
+            "planned_total_cost": "63000",
+            "unit_price": "34",
+        },
+    }
+    working = derive_accounting_choice(contract)
+    assert working.answer == "£21"
+    assert working.classification_choices == ("£18", "£21", "£63,000", "£34")
 
 
 def test_live_q04_derives_both_liquidity_definitions_without_a_draft_key():

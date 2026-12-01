@@ -464,52 +464,65 @@ def _standard_production_cost(
 
 
 def planned_standard_production_cost_prompt(raw: dict[str, Any]) -> str:
-    _, text = _planned_standard_cost_case(
+    _, text, _ = _planned_standard_cost_case(
         AccountingSelectedResponseContract.model_validate(raw)
     )
     return text
 
 
+def accounting_choice_requires_unit_cost_calculation(raw: object) -> bool:
+    if not isinstance(raw, dict):
+        return False
+    inputs = raw.get("inputs")
+    return (
+        raw.get("version") == ACCOUNTING_SELECTED_RESPONSE_VERSION
+        and raw.get("operation") == "planned_standard_production_cost"
+        and isinstance(inputs, dict)
+        and "planned_quantity" in inputs
+    )
+
+
 def _planned_standard_cost_case(
     contract: AccountingSelectedResponseContract,
-) -> tuple[dict[str, str], str]:
+) -> tuple[dict[str, str], str, tuple[str, ...]]:
     if (
         contract.operation != "planned_standard_production_cost"
         or contract.unit != "GBP"
     ):
         raise ValueError("Expected a planned standard production cost case")
+    uses_output = "planned_quantity" in contract.inputs
+    names = {"previous_unit_cost", "planned_total_cost", "unit_price"}
     values = _values(
-        contract,
-        {"previous_unit_cost", "planned_unit_cost", "planned_total_cost", "unit_price"},
+        contract, names | {"planned_quantity" if uses_output else "planned_unit_cost"}
     )
+    quantity = values.pop("planned_quantity", None)
+    if quantity is not None:
+        if quantity <= 1 or quantity != quantity.to_integral_value():
+            raise ValueError("Planned output must be a whole number greater than one")
+        unit_cost, remainder = divmod(values["planned_total_cost"], quantity)
+        if remainder:
+            raise ValueError("Planned production cost per unit must be exact")
+        values["planned_unit_cost"] = unit_cost
     labels = {key: pounds(value) for key, value in values.items()}
     if any(value <= 0 for value in values.values()) or len(set(labels.values())) != 4:
         raise ValueError("Standard cost case requires four distinct positive amounts")
     if values["planned_total_cost"] <= values["planned_unit_cost"]:
         raise ValueError("Planned total cost must exceed the cost of one unit")
-    return labels, (
+    plan = (
+        f"Next quarter it budgets {labels['planned_total_cost']} to produce {quantity:,.0f} units. "
+        if quantity is not None
+        else f"At normal output next quarter it expects to spend {labels['planned_unit_cost']} per unit "
+        f"and {labels['planned_total_cost']} in total. "
+    )
+    prompt = (
         "Meadow Works is preparing its production plan for next quarter. "
         f"Last quarter it spent {labels['previous_unit_cost']} per unit. "
-        f"At normal output next quarter it expects to spend {labels['planned_unit_cost']} per unit "
-        f"and {labels['planned_total_cost']} in total. "
+        f"{plan}"
         f"It plans to sell each unit for {labels['unit_price']}. "
         "Which amount should the accountant use as the standard production cost per unit for next quarter?"
     )
-
-
-def _planned_standard_production_cost(
-    contract: AccountingSelectedResponseContract,
-) -> AccountingChoiceWorking:
-    labels, _ = _planned_standard_cost_case(contract)
-    answer = labels["planned_unit_cost"]
-    return AccountingChoiceWorking(
-        answer,
-        (
-            f"{answer} is the planned production cost of one unit at normal output next quarter.",
-            "The other amounts describe a past actual cost, a total cost or a selling price.",
-        ),
-        {},
-        classification_choices=tuple(
+    if quantity is None:
+        choices = tuple(
             labels[key]
             for key in (
                 "previous_unit_cost",
@@ -517,7 +530,42 @@ def _planned_standard_production_cost(
                 "planned_total_cost",
                 "unit_price",
             )
+        )
+    else:
+        choices = (
+            labels["previous_unit_cost"],
+            labels["planned_unit_cost"],
+            pounds(values["unit_price"] - values["planned_unit_cost"]),
+            pounds(values["unit_price"] - values["previous_unit_cost"]),
+        )
+        if len(set(choices)) != 4:
+            raise ValueError("Standard cost case requires four distinct choices")
+    return labels, prompt, choices
+
+
+def _planned_standard_production_cost(
+    contract: AccountingSelectedResponseContract,
+) -> AccountingChoiceWorking:
+    labels, _, choices = _planned_standard_cost_case(contract)
+    answer = labels["planned_unit_cost"]
+    quantity = contract.inputs.get("planned_quantity")
+    explanation = (
+        f"{labels['planned_total_cost']} ÷ {Decimal(quantity):,.0f} = {answer} per unit."
+        if quantity is not None
+        else f"{answer} is the planned production cost of one unit at normal output next quarter."
+    )
+    return AccountingChoiceWorking(
+        answer,
+        (
+            explanation,
+            (
+                "The other choices use last quarter's unit cost or subtract a cost from selling price."
+                if quantity is not None
+                else "The other amounts describe a past actual cost, a total cost or a selling price."
+            ),
         ),
+        {},
+        classification_choices=choices,
     )
 
 

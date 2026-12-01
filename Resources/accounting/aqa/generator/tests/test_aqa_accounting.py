@@ -62,7 +62,7 @@ def test_live_paper_two_reviews_bounded_evidence_and_resumes(tmp_path, seed):
     mode = _LIVE_ADAPTER.staged_paper_review
     assert mode is not None
     assert mode(rule) == BoundedStagedReview(
-        payload_bytes=8_000, numbered_references=True
+        payload_bytes=8_000, numbered_references=True, compact_owner_ids=True
     )
     assert mode(RULES["paper_1"]) is False
     assert ADAPTER.staged_paper_review is None
@@ -98,9 +98,11 @@ def test_live_paper_two_reviews_bounded_evidence_and_resumes(tmp_path, seed):
         for field, _, owners in packet["references"]
         for owner in owners.values()
     }
+    expected_owners = {f"Q{item.id.split('@', 1)[0]}" for item in items}
+    assert {owner for owner, _ in within} == expected_owners
     assert all(
-        (item.id, "prompt") in within and (item.id, "mark_scheme") in within
-        for item in items
+        (owner, "prompt") in within and (owner, "mark_scheme") in within
+        for owner in expected_owners
     )
     resumed = CompletePacketReviewer()
     assert review(resumed).items == items
