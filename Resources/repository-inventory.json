@@ -3,7 +3,7 @@
     "build-release-configuration": 37,
     "design-resource": 1,
     "development-configuration": 10,
-    "documentation": 358,
+    "documentation": 360,
     "durable-derived-configuration": 1,
     "durable-derived-metadata": 15,
     "runtime-resource": 160,
@@ -14,6 +14,6 @@
   },
   "forbidden": [],
   "schema_version": 1,
-  "tracked_files": 1380,
+  "tracked_files": 1382,
   "unclassified": []
 }

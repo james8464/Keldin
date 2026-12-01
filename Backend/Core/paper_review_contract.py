@@ -11,6 +11,7 @@ MAX_PAPER_REVIEW_PAYLOAD_BYTES = 12_000
 @dataclass(frozen=True)
 class BoundedStagedReview:
     payload_bytes: int
+    numbered_references: bool = False
 
     def __post_init__(self) -> None:
         if (

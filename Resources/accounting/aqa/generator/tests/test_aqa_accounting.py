@@ -18,14 +18,19 @@ from aqaaccountgen.case_data import (
     SalesLedgerCase,
     ShareholderCase,
 )
-from aqaaccountgen.cli import generate_package
+from aqaaccountgen.cli import _LIVE_ADAPTER, ADAPTER, generate_package
 from aqaaccountgen.configs import RULES
 from aqaaccountgen.generator import build_paper
 from aqaaccountgen.syllabus import load_syllabus
 from pypdf import PdfReader
 
+from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+from Backend.Core.assessment_package import whole_paper_review_items
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.paper_review_contract import BoundedStagedReview
+from Backend.Core.whole_paper_review import review_and_repair_paper
 from tests.support.solver_responses import complete_solver_response
+from tests.test_assessment_checkpoints import identity
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
@@ -33,6 +38,73 @@ EXPECTED = {
     "paper_1": [1] * 10 + [6, 7, 5, 2, 14, 6, 6, 8, 6, 25, 25],
     "paper_2": [1] * 10 + [3, 6, 3, 8, 4, 8, 2, 6, 8, 1, 5, 6, 25, 25],
 }
+
+
+@pytest.mark.parametrize("seed", [123, 270100])
+def test_live_paper_two_reviews_bounded_evidence_and_resumes(tmp_path, seed):
+    class CompletePacketReviewer:
+        def __init__(self):
+            self.packets = []
+
+        def generate_request(self, request):
+            payload = request.prompt.split("\n", 1)[1]
+            assert len(payload.encode("utf-8")) <= 8_000
+            packet = json.loads(payload)
+            fields = request.schema["properties"]["findings"]["items"].get(
+                "properties", {}
+            )
+            assert fields["target_ref"]["type"] == "integer"
+            kinds = fields["kind"]["enum"]
+            self.packets.append((packet, kinds))
+            return {"findings": []}
+
+    rule = RULES["paper_2"]
+    mode = _LIVE_ADAPTER.staged_paper_review
+    assert mode is not None
+    assert mode(rule) == BoundedStagedReview(
+        payload_bytes=8_000, numbered_references=True
+    )
+    assert mode(RULES["paper_1"]) is False
+    assert ADAPTER.staged_paper_review is None
+
+    blueprint = _LIVE_ADAPTER.build(rule, SYLLABUS, seed)
+    items = whole_paper_review_items(
+        blueprint, subject="accounting_aqa", paper_number="2"
+    )
+    store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
+
+    def review(provider):
+        return review_and_repair_paper(
+            items,
+            provider,
+            staged_evidence=mode(rule),
+            repair=lambda *args: pytest.fail("No findings should trigger repair"),
+            window_checkpoint=store,
+        )
+
+    provider = CompletePacketReviewer()
+    assert review(provider).items == items
+    assert {kind for _, kinds in provider.packets for kind in kinds} == {
+        "answer_leakage",
+        "self_answer_leakage",
+        "credit_mismatch",
+        "duplicate_demand",
+        "contradiction",
+    }
+    within = {
+        (owner, field)
+        for packet, kinds in provider.packets
+        if "credit_mismatch" in kinds
+        for field, _, owners in packet["references"]
+        for owner in owners.values()
+    }
+    assert all(
+        (item.id, "prompt") in within and (item.id, "mark_scheme") in within
+        for item in items
+    )
+    resumed = CompletePacketReviewer()
+    assert review(resumed).items == items
+    assert resumed.packets == []
 
 
 def test_shareholder_case_exposes_candidate_visible_source_contract() -> None:

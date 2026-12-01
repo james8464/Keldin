@@ -500,8 +500,8 @@
     "semantic_hash": ""
   },
   "Resources/accounting/aqa/generator/aqaaccountgen/cli.py": {
-    "mtime": 1796073212.546828,
-    "ast_hash": "f976fa421aff45c6dc380948b7fe9966",
+    "mtime": 1796126245.8155577,
+    "ast_hash": "0c0f7341e1fb6b910704c3b58bade88f",
     "semantic_hash": ""
   },
   "Resources/accounting/aqa/generator/aqaaccountgen/configs.py": {
@@ -540,8 +540,8 @@
     "semantic_hash": "92165e8cc71f4c8d9883cb5b4d2ac7c1"
   },
   "Resources/accounting/aqa/generator/tests/test_aqa_accounting.py": {
-    "mtime": 1796066027.2366576,
-    "ast_hash": "8b9688c2c5bd346101004884c96a6e27",
+    "mtime": 1796126245.8159387,
+    "ast_hash": "7b73830b9d70023dc4f91362c8802fae",
     "semantic_hash": ""
   },
   "Resources/backend-protocol.schema.json": {
@@ -1235,8 +1235,8 @@
     "semantic_hash": "9089fa356046b0e497da7729dfba8605"
   },
   "Resources/repository-inventory.json": {
-    "mtime": 1796105195.3340929,
-    "ast_hash": "f5e84a8f4849825155350497583050a5",
+    "mtime": 1796127027.9334316,
+    "ast_hash": "c6b5dc6cd78a3cba373860ae14ed33b7",
     "semantic_hash": ""
   },
   "bridge.py": {
@@ -3860,8 +3860,8 @@
     "semantic_hash": ""
   },
   "Resources/implementation-audit-coverage.json": {
-    "mtime": 1796112431.7787778,
-    "ast_hash": "6c28e573fbbd6d92ae740c49c87cb55b",
+    "mtime": 1796127028.1539323,
+    "ast_hash": "4431805ab09d2a098d547419c15289a5",
     "semantic_hash": ""
   },
   "macOS/Keldin/Services/PDFDocumentAccess.swift": {
@@ -6385,13 +6385,13 @@
     "semantic_hash": ""
   },
   "Backend/Core/whole_paper_review.py": {
-    "mtime": 1796073212.5465136,
-    "ast_hash": "0645f2434dc8796a9315381568bd00b5",
+    "mtime": 1796126560.5626929,
+    "ast_hash": "0afc58e76a7b12836470a2773a9de421",
     "semantic_hash": ""
   },
   "tests/test_whole_paper_review.py": {
-    "mtime": 1796073212.578863,
-    "ast_hash": "f744f8221010ceb5d61196970b2b859f",
+    "mtime": 1796127018.4171193,
+    "ast_hash": "3d31a9122802ee3e36f185161a816e01",
     "semantic_hash": ""
   },
   "Backend/Core/item_stage_checkpoints.py": {
@@ -6420,8 +6420,8 @@
     "semantic_hash": ""
   },
   "Backend/Core/paper_review_contract.py": {
-    "mtime": 1796054556.2596505,
-    "ast_hash": "751638bbb6761b9f973d68c262b792d7",
+    "mtime": 1796126245.814637,
+    "ast_hash": "96af6b3c03fb2bc93835e2adac7eb195",
     "semantic_hash": ""
   },
   "Resources/business/aqa/generator/aqabizgen/source_figures.py": {
@@ -6647,6 +6647,16 @@
   "docs/project-analysis/ui-audit-french-archive/french-nsi-workspace.png": {
     "mtime": 1796112384.2054932,
     "ast_hash": "d950e10843fb3016ca764bc6834c8635",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-12-01-accounting-small-review.md": {
+    "mtime": 1796127018.4175367,
+    "ast_hash": "966c8be5a02ca643f5118d3f5135791f",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-12-01-accounting-small-review-design.md": {
+    "mtime": 1796126214.1290135,
+    "ast_hash": "fbdbd339f8a995fd815f5afb8f4298be",
     "semantic_hash": ""
   }
 }
