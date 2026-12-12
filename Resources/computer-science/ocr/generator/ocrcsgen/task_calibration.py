@@ -5,6 +5,17 @@
 # features; the separate discussion tasks retain best-fit evaluation.
 from __future__ import annotations
 
+from Backend.Core.subjects.ocr_analysis_tasks import (
+    ANALYSIS_TASKS,
+    OCR_DATA_RULES_PROMPT,
+    OCR_LICENSE_PROMPT,
+    OCR_NORMAL_FORMS_PROMPT,
+    OCR_QUEUE_URGENCY_PROMPT,
+    OCR_RECORD_TRANSFER_PROMPT,
+    OCR_WARNING_CIRCUIT_PROMPT,
+    OCR_WEB_LOG_PROMPT,
+)
+
 # Keys are (component, group, part); marks and syllabus coverage live in configs.
 TASKS: dict[tuple[int, str, int], tuple[str, list[str]]] = {
     (1, "1", 1): (
@@ -75,68 +86,32 @@ TASKS: dict[tuple[int, str, int], tuple[str, list[str]]] = {
         ],
     ),
     (1, "6", 2): (
-        "Describe the conditions for first, second and third normal form, and one purpose of normalising a relational database.",
-        [
-            "First normal form uses atomic attribute values with no repeating groups.",
-            "Second normal form is in first normal form with no partial dependency on a composite key.",
-            "Third normal form is in second normal form with no transitive non-key dependency.",
-            "Normalisation reduces redundant storage and the associated update, insertion or deletion anomalies.",
-        ],
+        OCR_NORMAL_FORMS_PROMPT,
+        list(ANALYSIS_TASKS[OCR_NORMAL_FORMS_PROMPT].points),
     ),
     (1, "10", 1): (
-        "Describe two data-protection principles and the unauthorised-access offence under computer-misuse legislation.",
-        [
-            "Personal data is collected for specified legitimate purposes and not incompatibly reused.",
-            "Personal data must be protected against unauthorised processing or accidental loss.",
-            "Knowingly securing unauthorised access to computer programs or data is an offence.",
-        ],
+        OCR_DATA_RULES_PROMPT,
+        list(ANALYSIS_TASKS[OCR_DATA_RULES_PROMPT].points),
     ),
     (1, "10", 2): (
-        "Describe how copyright protects software and how proprietary and open-source licences differ in permitted use of source code.",
-        [
-            "Copyright restricts unauthorised copying or adaptation of the software.",
-            "A proprietary licence normally withholds permission to inspect, modify or redistribute the source.",
-            "An open-source licence permits source inspection, modification and redistribution subject to its stated conditions.",
-        ],
+        OCR_LICENSE_PROMPT,
+        list(ANALYSIS_TASKS[OCR_LICENSE_PROMPT].points),
     ),
     (1, "5", 1): (
-        "Draw a labelled logic circuit for a warning system. The warning W must be on when sensor A is on and sensor B is off, or whenever override C is on. Show the intermediate signal and all gate connections.",
-        [
-            "A NOT gate produces NOT B.",
-            "An AND gate combines A and NOT B.",
-            "An OR gate combines the AND output with C.",
-            "A, B, C and W are labelled and connected without ambiguity.",
-        ],
+        OCR_WARNING_CIRCUIT_PROMPT,
+        list(ANALYSIS_TASKS[OCR_WARNING_CIRCUIT_PROMPT].points),
     ),
     (1, "8", 3): (
-        "Evaluate the suitability of a queue for a service required to process accepted requests in arrival order, but also to respond quickly to urgent requests. Explain the queue's operation and reach a conditional conclusion.",
-        [
-            "The queue inserts requests at the rear.",
-            "Removing from the front processes requests in arrival order.",
-            "A queue meets the fairness requirement, but an urgent arrival still waits behind earlier requests.",
-            "It is suitable if arrival order has priority; a priority queue is preferable if urgency must override that order.",
-        ],
+        OCR_QUEUE_URGENCY_PROMPT,
+        list(ANALYSIS_TASKS[OCR_QUEUE_URGENCY_PROMPT].points),
     ),
     (1, "6", 4): (
-        "Develop pseudocode for a web-log routine that reads URL strings until end of file, counts visits to each URL and outputs every URL with its count. Use a dictionary and do not discard repeat visits.",
-        [
-            "Initialise an empty dictionary.",
-            "Read each line until end of file.",
-            "Use the URL string as the dictionary key.",
-            "Initialise a previously unseen URL's count.",
-            "Increment the count on each occurrence.",
-            "Iterate over dictionary entries and output each URL and count.",
-        ],
+        OCR_WEB_LOG_PROMPT,
+        list(ANALYSIS_TASKS[OCR_WEB_LOG_PROMPT].points),
     ),
     (1, "9", 1): (
-        "Develop pseudocode for a record-transfer routine. For each received record, compare its supplied digest with hash(record.data). Store only records whose digests match, and report a failed check without stopping later records.",
-        [
-            "Iterate over all received records.",
-            "Compute the hash of each record's data.",
-            "Compare the computed and supplied digest.",
-            "Store the record only on a matching digest.",
-            "Report a mismatch and continue processing subsequent records.",
-        ],
+        OCR_RECORD_TRANSFER_PROMPT,
+        list(ANALYSIS_TASKS[OCR_RECORD_TRANSFER_PROMPT].points),
     ),
     (2, "1", 3): (
         "Explain why a reading equal to the threshold does not change total in the supplied code, and how replacing > with >= would change this boundary behaviour.",

@@ -94,6 +94,7 @@ final class ApplicationCoordinator: ObservableObject {
     @Published private(set) var previewedFileID: UUID?
 
     private(set) var pendingGenerationSeed: Int?
+    private var pausedOfflineTarget: GenerationRetryTarget?
 
     let distributionMode: DistributionMode
     // Existing isolation tests exercise historical jobs with controlled backends.
@@ -240,8 +241,6 @@ final class ApplicationCoordinator: ObservableObject {
         if showWelcome { return "Finish the welcome guide before creating a paper." }
         if aiProvider == .appleIntelligence { return "Apple Intelligence supports shorter tasks, but not complete French NSI papers in Keldin. Choose another provider." }
         if !hasFrenchReferences { return "Prepare French references first." }
-        if aiProvider == .appleIntelligence, appleIntelligenceAvailability.available,
-           !appleIntelligenceAvailability.frenchSupported { return "Apple Intelligence does not support French on this Mac." }
         return providerGenerationBlockerResource
     }
 
@@ -719,11 +718,6 @@ final class ApplicationCoordinator: ObservableObject {
         if let blocker = providerGenerationBlockerResource {
             pendingFrenchLargePrint = nil
             setError(InterfaceText.resolve(blocker, language: presentationLanguage))
-            return
-        }
-        if aiProvider == .appleIntelligence, !appleIntelligenceAvailability.frenchSupported {
-            pendingFrenchLargePrint = nil
-            setError(InterfaceText.resolve("Apple Intelligence does not support French on this Mac.", language: presentationLanguage))
             return
         }
         guard prepareOutputFolderForGeneration() else {
@@ -1209,6 +1203,12 @@ final class ApplicationCoordinator: ObservableObject {
         status = "Starting"
         generationProgress = 0.02
         beginGenerationEstimate()
+        if let paused = pausedOfflineTarget {
+            if paused != generationRetryTarget && pendingGenerationSeed == paused.seed {
+                pendingGenerationSeed = nil
+            }
+            pausedOfflineTarget = nil
+        }
         let generationSeed = pendingGenerationSeed
             ?? Int.random(in: 1 ... Int(Int32.max))
         pendingGenerationSeed = generationSeed
@@ -1272,6 +1272,9 @@ final class ApplicationCoordinator: ObservableObject {
         let effectiveProvider = selectedBoard.usesAI ? backendProvider : .ollama
         let watchesMemory = !dryRun && selectedBoard.usesAI && effectiveProvider == .ollama
             && LocalPaperMemoryMonitor.watches(endpoint: ollamaURL)
+        if watchesMemory {
+            arguments += ["--checkpoint-root", generationRecordsFolder.path]
+        }
         var backendEnvironment = BackendEnvironment.make(
             provider: effectiveProvider,
             distributionMode: distributionMode,
@@ -1280,7 +1283,7 @@ final class ApplicationCoordinator: ObservableObject {
             hostedAPIKey: dryRun ? "" : ukHostedAPIKey(for: effectiveProvider),
             runMetadata: [
                 "KELDIN_GENERATED_ON": Self.generationDateFormatter.string(from: Date()),
-                "KELDIN_JOB_ID": UUID().uuidString,
+                "KELDIN_JOB_ID": record.id.uuidString,
                 "KELDIN_APP_VERSION": Bundle.main.object(
                     forInfoDictionaryKey: "CFBundleShortVersionString"
                 ) as? String ?? "development",
@@ -1304,7 +1307,7 @@ final class ApplicationCoordinator: ObservableObject {
                 subject: "\(selectedBoard.subjectTitle) \(selectedBoard.shortTitle)", paper: selectedPaper.title,
                 workingFolder: processOutputFolder, requiredUKOutputRoles: selectedPaper.outputRoles
             ),
-            model: backendModel
+            model: backendModel, retryTarget: watchesMemory ? generationRetryTarget : nil
         )
         activeRun?.watchesLocalMemory = watchesMemory
         do {
@@ -1971,6 +1974,10 @@ final class ApplicationCoordinator: ObservableObject {
         case let .error(message, code):
             guard activeRun?.phase != .cancelling else { return }
             activeRun?.backendErrorMessage = message
+            if code == "local_memory_paused", activeRun?.documents.requiredUKOutputRoles != nil,
+               activeRun?.retryTarget != nil {
+                activeRun?.stoppedForLocalMemory = true
+            }
             activeRun?.failureKind = GenerationPresentation.failureKind(for: message, code: code)
             if activeRun?.intent == .mlxDownloadInfo {
                 progressEntries.append(ProgressEntry(stage: "mlx_download_info", message: message))
@@ -2013,9 +2020,6 @@ final class ApplicationCoordinator: ObservableObject {
         generatedFiles.insert(file, at: 0)
         generatedFiles = Array(generatedFiles.prefix(60))
         currentGenerationFileIDs.insert(file.id)
-        if file.role == "package_manifest" {
-            lastQualityReport = GenerationQualityReport.load(from: file.url)
-        }
         if file.role == "assessment_package" {
             lastFrenchDraftQualityReport = FrenchDraftQualityReport.load(from: file.url)
         }
@@ -2037,13 +2041,17 @@ final class ApplicationCoordinator: ObservableObject {
               let jobID = run.ownedJobID, generationCoordinator.activeJob?.id == jobID,
               run.watchesLocalMemory, let process = run.process, process.isRunning else { return }
 
-        let message = InterfaceText.resolve(
+        let canResume = run.documents.requiredUKOutputRoles != nil && run.retryTarget != nil
+        let message = canResume ? GenerationPresentation.error(
+            "", code: "local_memory_paused", language: presentationLanguage
+        ) : InterfaceText.resolve(
             "Keldin stopped local generation because memory pressure rose. Close other apps, choose a smaller model, or try another provider. No paper was saved.",
             language: presentationLanguage
         )
         // Keep ownership until this helper exits. A queued callback cannot
         // cancel a replacement job or publish this run's staged documents.
         run.phase = .cancelling
+        run.stoppedForLocalMemory = canResume
         run.backendErrorMessage = message
         run.stagedFiles.removeAll()
         activeRun = run
@@ -2129,7 +2137,7 @@ final class ApplicationCoordinator: ObservableObject {
 
         if run.phase == .cancelling, let message = run.backendErrorMessage, let jobID = run.ownedJobID {
             try? generationCoordinator.fail(message: message, failureKind: run.failureKind, expectedJobID: jobID)
-            pendingGenerationSeed = nil
+            preserveOfflineRetry(for: run)
             return
         }
 
@@ -2173,7 +2181,7 @@ final class ApplicationCoordinator: ObservableObject {
                 generationEstimate = nil
                 do {
                     let frenchPolicy: FrenchAssessmentRequest.PracticePolicy = run.documents.frameworkID == FrenchAssessmentRequest.assessmentID && run.model == FrenchAssessmentRequest.modelID ? .repeatPractice : .strict
-                    try generationCoordinator.complete(expectedJobID: jobID, artifacts: published, expectedFrenchPolicy: frenchPolicy)
+                    lastQualityReport = try generationCoordinator.complete(expectedJobID: jobID, artifacts: published, expectedFrenchPolicy: frenchPolicy)
                     if run.documents.frameworkID == FrenchAssessmentRequest.assessmentID, run.model == FrenchAssessmentRequest.modelID {
                         _ = try savedFrenchFamilies()
                     }
@@ -2204,7 +2212,7 @@ final class ApplicationCoordinator: ObservableObject {
                 if let jobID = run.ownedJobID {
                     try? generationCoordinator.fail(message: message, failureKind: run.failureKind, expectedJobID: jobID)
                 }
-                pendingGenerationSeed = nil
+                preserveOfflineRetry(for: run)
             }
         case let .failure(error):
             setError(error.localizedDescription)
@@ -2214,6 +2222,11 @@ final class ApplicationCoordinator: ObservableObject {
             }
             pendingGenerationSeed = nil
         }
+    }
+
+    private func preserveOfflineRetry(for run: BackendRun) {
+        pausedOfflineTarget = run.stoppedForLocalMemory ? run.retryTarget : nil
+        pendingGenerationSeed = pausedOfflineTarget?.seed
     }
 
     private func finishModelPull(_ result: Result<Int32, Error>, run: BackendRun) {

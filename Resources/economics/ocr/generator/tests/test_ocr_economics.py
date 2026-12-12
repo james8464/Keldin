@@ -4,6 +4,7 @@ import json
 from collections import Counter
 from itertools import groupby
 from pathlib import Path
+from types import SimpleNamespace
 
 import pymupdf as fitz
 import pytest
@@ -40,8 +41,397 @@ ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
 
 
+def test_micro_definition_authors_two_credits_and_solves_from_the_printed_stem(
+    monkeypatch,
+):
+    from Backend.Core import ai_assessment, independent_solver
+    from Backend.Core.assessment_prompts import compact_recall_stem_prompt
+
+    seed = 26094615
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed, live=True)
+    task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
+        0
+    ]
+    prompt = compact_recall_stem_prompt(task, "")
+    assert prompt is not None
+    meaning = "The demand for and supply of labour influence the wage rate."
+    explanation = "The competitive wage rate clears the labour market."
+    monkeypatch.setattr(
+        ai_assessment, "request_json", lambda *_: {"phrase": "the meaning of"}
+    )
+    client = SimpleNamespace(provider="ollama", model="test", compact_local_ollama=True)
+    authored = ai_assessment._author_recall_item(
+        task, client, prompt, seed=seed, attempt=1, subject="OCR A-level Economics"
+    )
+    candidate = ai_assessment._candidate_question(
+        task,
+        authored["questions"][0],
+        client=client,
+        policy=ai_assessment.GenerationPolicy(),
+    )
+    assert candidate.prompt == "Explain the meaning of wage determination."
+    credit = [entry.text for entry in candidate.structured_mark_scheme if entry.marks]
+    assert len(credit) == 2
+    assert "demand for labour" in credit[0]
+    assert "equals the quantity supplied" in credit[1]
+
+    def solve(_client, request):
+        assert request.prompt.endswith(candidate.prompt)
+        assert all(point not in request.prompt for point in credit)
+        return {"meaning": meaning, "explanation": explanation}
+
+    monkeypatch.setattr(independent_solver, "request_json", solve)
+    answer = ai_assessment._independently_validate_candidate(
+        task, candidate, client=client
+    )
+    assert answer.mark_points == [meaning, explanation]
+    assert answer.evidence_ids == []
+
+
+@pytest.mark.parametrize(
+    ("direction", "shift", "price", "quantity"),
+    [("rise", "left", "higher", "lower"), ("fall", "right", "lower", "higher")],
+)
+def test_micro_diagram_verifies_printed_cost_change_and_credit(
+    direction, shift, price, quantity
+):
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.model_review import _verified_source_workload
+    from Backend.Core.subjects.economics_contracts import ocr_market_cost_diagram_work
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094615, live=True)
+    task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
+        1
+    ]
+    extract = task.option.stimulus[0]
+    if direction == "rise":
+        modified = extract.replace("marginal costs fall", "marginal costs rise")
+        assert modified != extract
+        task.option.stimulus[0] = modified
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, task.question)
+    )
+    assert workload is not None
+    assert f"supply to the {shift}" in workload.steps[1]
+    assert f"{price} price and a {quantity} quantity" in workload.steps[2]
+    if direction == "fall":
+        answer = ai_assessment._independently_validate_candidate(
+            task, task.question, client=object()
+        )
+        assert workload.steps == answer.steps
+        bad_credit = task.question.model_dump()
+        bad_credit["structured_mark_scheme"][3]["text"] = (
+            "The equilibrium quantity stays the same."
+        )
+        assert not reconcile_solution(answer, bad_credit).passed
+    else:
+        with pytest.raises(ValueError, match="printed cost change"):
+            ai_assessment._independently_validate_candidate(
+                task, task.question, client=object()
+            )
+    with pytest.raises(ValueError, match="fixed demand"):
+        ocr_market_cost_diagram_work(
+            task.question.prompt,
+            [extract.replace("demand remains unchanged", "demand increases")],
+        )
+
+
+def test_micro_index_uses_the_printed_endpoints_of_the_two_mark_item():
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import _verified_source_workload
+    from Backend.Core.subjects.economics_contracts import (
+        ocr_economics_figure_percentage_work,
+    )
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094615, live=True)
+    task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
+        2
+    ]
+    solution = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert solution.answer_slots == {"percentage_change": "25.8%"}
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, task.question)
+    )
+    assert workload is not None and workload.marks == 2
+    assert (
+        "96.0 for 2021" in workload.steps[0] and "120.8 for 2025" in workload.steps[0]
+    )
+    assert (
+        ocr_economics_figure_percentage_work(
+            task.question.authoring_context,
+            task.question.prompt.replace("2021", "2022"),
+        )
+        is None
+    )
+
+
+def test_synoptic_opportunity_cost_follows_the_authored_transfer(monkeypatch):
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import _verified_source_workload
+
+    seed = 26094617
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed, live=True)
+    task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
+        0
+    ]
+    monkeypatch.setattr(
+        ai_assessment,
+        "request_json",
+        lambda *_: {"origin": "road repairs", "destination": "flood protection"},
+    )
+    client = SimpleNamespace(provider="ollama", model="test", compact_local_ollama=True)
+    authored = ai_assessment._author_ocr_resource_transfer(
+        task, client, seed=seed, attempt=1
+    )
+    candidate = ai_assessment._candidate_question(
+        task,
+        authored["questions"][0],
+        client=client,
+        policy=ai_assessment.GenerationPolicy(),
+    )
+    assert candidate.correct_choice == task.question.correct_choice
+    assert candidate.mark_scheme == [
+        "The road repairs those workers would otherwise have completed"
+    ]
+    solution = ai_assessment._independently_validate_candidate(
+        task, candidate, client=object()
+    )
+    assert solution.answer == candidate.mark_scheme[0]
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, candidate)
+    )
+    assert workload is not None and workload.steps == solution.steps
+    changed = candidate.model_copy(
+        update={
+            "prompt": candidate.prompt.replace(
+                "from road repairs to flood protection",
+                "from flood protection to road repairs",
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="public activities and choices"):
+        ai_assessment._independently_validate_candidate(task, changed, client=object())
+
+
+@pytest.mark.parametrize(
+    ("paper_id", "seed", "index", "expected"),
+    [
+        ("paper_1", 26094615, 3, "It is 24.8 index points higher in 2025."),
+        (
+            "paper_3",
+            26094617,
+            1,
+            "The council should give bus travel priority over parking",
+        ),
+        ("paper_3", 26094617, 2, "Demand is price inelastic, so total spending rises"),
+        ("paper_3", 26094617, 3, "A normal luxury"),
+        ("paper_3", 26094617, 13, "Households putting income into savings"),
+        (
+            "paper_3",
+            26094617,
+            17,
+            "More eligible people claim unemployment benefits under existing rules",
+        ),
+    ],
+)
+def test_source_bound_economics_answers_match_the_verified_workload(
+    paper_id, seed, index, expected
+):
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper = build_paper(RULES[paper_id], SYLLABUS, seed, live=True)
+    task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
+        index
+    ]
+    answer = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert answer.mark_points[-1] == expected
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, task.question)
+    )
+    assert workload is not None and workload.steps == answer.steps
+
+
+@pytest.mark.parametrize(
+    ("relation", "answer"),
+    [("above", "Average cost rises"), ("below", "Average cost falls")],
+)
+def test_marginal_cost_choice_credit_follows_the_authored_premise(
+    monkeypatch, relation, answer
+):
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import _verified_source_workload
+
+    seed = 26094617
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed, live=True)
+    tasks = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(task for task in tasks if task.question.number == "7")
+    monkeypatch.setattr(
+        ai_assessment, "request_json", lambda *_: {"relation": relation}
+    )
+    client = SimpleNamespace(provider="ollama", model="test", compact_local_ollama=True)
+    result = ai_assessment._author_ocr_marginal_cost(task, client, seed=seed, attempt=1)
+    candidate = ai_assessment._candidate_question(
+        task,
+        result["questions"][0],
+        client=client,
+        policy=ai_assessment.GenerationPolicy(),
+    )
+    solution = ai_assessment._independently_validate_candidate(
+        task, candidate, client=client
+    )
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, candidate)
+    )
+    assert solution.answer == answer
+    assert workload is not None and workload.steps == solution.steps
+    assert len(solution.steps) == 2
+
+
+@pytest.mark.parametrize("seed", [26094617, 26094619])
+def test_conditional_profit_uses_both_printed_contributions(seed):
+    from ocregen.market_structure_scenario import market_structure_choice
+
+    from Backend.Core.subjects.economics_contracts import ocr_profit_comparison_work
+
+    choice = market_structure_choice(seed)
+    options = [*choice.distractors, choice.correct]
+    verified = ocr_profit_comparison_work(choice.prompt, options)
+    assert verified is not None
+    answer, steps = verified
+    assert answer == choice.correct
+    assert steps[0].endswith("−£200.")
+    assert steps[1].endswith("+£200.")
+    assert ocr_profit_comparison_work(choice.prompt, [choice.correct] * 4) is None
+
+
+def test_monopsony_derives_the_effect_from_the_printed_labour_supply():
+    from Backend.Core.subjects.economics_contracts import (
+        ocr_monopsony_choice,
+        ocr_monopsony_work,
+    )
+
+    prompt, options = ocr_monopsony_choice("a hospital")
+    verified = ocr_monopsony_work(prompt, list(reversed(options)))
+    assert verified is not None
+    answer, steps = verified
+    assert answer == "Lower wages and fewer staff employed"
+    assert "marginal labour cost" in steps[1]
+    assert (
+        ocr_monopsony_work(prompt.replace("upward-sloping", "horizontal"), options)
+        is None
+    )
+
+
+def test_specialisation_and_trade_credit_requires_both_concepts(monkeypatch):
+    from Backend.Core import ai_assessment
+    from Backend.Core.assessment_prompts import compact_recall_stem_prompt
+    from Backend.Core.independent_solver import reconcile_solution
+
+    seed = 26112015
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed, live=True)
+    task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
+        0
+    ]
+    request = compact_recall_stem_prompt(task, "")
+    assert request is not None
+    monkeypatch.setattr(
+        ai_assessment, "request_json", lambda *_: {"phrase": "the meaning of"}
+    )
+    client = SimpleNamespace(provider="ollama", model="test", compact_local_ollama=True)
+    authored = ai_assessment._author_recall_item(
+        task, client, request, seed=seed, attempt=1, subject="OCR A-level Economics"
+    )
+    candidate = ai_assessment._candidate_question(
+        task,
+        authored["questions"][0],
+        client=client,
+        policy=ai_assessment.GenerationPolicy(),
+    )
+    answer = ai_assessment._independently_validate_candidate(
+        task, candidate, client=client
+    )
+    assert candidate.prompt == "Explain the meaning of specialisation and trade."
+    assert len(answer.mark_points) == 2
+    assert "exchange" in answer.mark_points[1]
+    mutated = candidate.model_dump()
+    mutated["structured_mark_scheme"][1]["text"] = "Specialisation increases output."
+    assert not reconcile_solution(answer, mutated).passed
+
+
+def test_micro_essays_verify_analysis_and_judgement_from_printed_conditions():
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import _verified_source_workload
+    from Backend.Core.subjects.ocr_macro_essays import OCR_MICRO_ESSAY_SCOPE
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094615, live=True)
+    tasks = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    essays = [task for task in tasks if task.question.rule_id == "essay"]
+    assert len(essays) == 4
+    for task in essays:
+        answer = ai_assessment._independently_validate_candidate(
+            task, task.question, client=object()
+        )
+        workload = _verified_source_workload(
+            ai_assessment._difficulty_candidate(task, task.question)
+        )
+        assert answer.verified_scope == OCR_MICRO_ESSAY_SCOPE
+        assert not answer.evidence_ids
+        assert workload is not None
+        assert workload.marks == 25
+        assert workload.steps == answer.steps
+        assert len(set(workload.steps)) == 5
+
+
 def test_mark_scheme_body_scale_matches_reference() -> None:
     assert STYLES["scheme"].fontSize == 11
+
+
+def test_microeconomics_chart_text_follows_printed_order(tmp_path: Path):
+    from Backend.Core.pdf_validation import _reading_order_score
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094615, live=True)
+    output = tmp_path / "question-paper.pdf"
+    render_question_paper(paper, output)
+    with fitz.open(output) as document:
+        page = document[1]
+        assert _reading_order_score(page) == 1
+        text = page.get_text()
+        assert "120.8" in text and "2025" in text
+
+
+def test_macro_mark_scheme_starts_each_essay_option_on_a_new_page(tmp_path: Path):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26091816)
+    output = tmp_path / "mark-scheme.pdf"
+    render_mark_scheme(paper, output)
+
+    with fitz.open(output) as document:
+        pages = [" ".join(page.get_text().split()) for page in document]
+
+    for section in paper.sections[1:]:
+        for option in section.options:
+            (question,) = option.questions
+            heading = f"Section {section.id} · Question {question.number}"
+            starts = [index for index, page in enumerate(pages) if heading in page]
+            assert len(starts) == 1
+            opening, continuation = pages[starts[0] : starts[0] + 2]
+            assert opening.startswith(f"H460/02 · Mark scheme {heading}")
+            assert question.prompt in opening
+            assert "Develop a counter-effect" in opening
+            assert (
+                f"Question {question.number} · Marking guidance continued"
+                in continuation
+            )
+            assert "Credit a supported judgement in either direction" in continuation
+            assert (
+                "Use the whole response and apply the level descriptors by best fit"
+                not in continuation
+            )
 
 
 def test_mark_scheme_explains_question_specific_credit_checks(tmp_path: Path) -> None:
@@ -443,6 +833,31 @@ def test_all_packages_render_reference_page_geometry(tmp_path: Path) -> None:
         page_six = scheme.pages[5].extract_text() or ""
         assert "ANNOTATION CONVENTIONS" in page_six
         assert "BLANK PAGE" not in page_six
+        with fitz.open(paths["question_paper"]) as document:
+            page = document[2]
+            lines = page.get_text(sort=False).splitlines()
+            assert lines[0] == "3"
+            assert lines[-2:] == [f"H460/0{paper}", "Turn over"]
+            if paper in {"1", "2"}:
+                leaf = document[17 if paper == "1" else 16]
+                folio = str(leaf.number + 1)
+                assert leaf.get_text(sort=False).splitlines()[:2] == [
+                    folio,
+                    "EXTRA ANSWER SPACE",
+                ]
+                bounds = leaf.search_for(folio)[0]
+                assert bounds.y0 == pytest.approx(43.33, abs=0.3)
+                assert min(leaf.get_pixmap(clip=bounds, dpi=150).samples) < 70
+        with fitz.open(paths["mark_scheme"]) as document:
+            for index in (2, -1):
+                page = document[index]
+                lines = page.get_text(sort=False).splitlines()
+                folio = f"Page {page.number + 1}"
+                assert lines[0] == f"H460/0{paper} · Mark scheme"
+                assert lines[-1] == folio
+                bounds = page.search_for(folio)[0]
+                assert bounds.x1 == pytest.approx(page.rect.width - 48.19, abs=0.3)
+                assert bounds.y0 == pytest.approx(page.rect.height - 32.30, abs=0.3)
 
 
 def test_paper_three_finishes_on_the_reference_page_roles(tmp_path: Path) -> None:
@@ -682,6 +1097,33 @@ def test_paper_three_review_uses_only_bound_extract_and_complete_figure(
         assert '"values": [88.0,' not in evidence[figure_id]
 
 
+def test_paper_one_export_reconstructs_verified_extract_and_figure_evidence() -> None:
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094615, live=True)
+    tasks = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    for task in tasks[1:6]:
+        candidate = ai_assessment._difficulty_candidate(task, task.question)
+        task.question.authoring_context["difficulty_evidence"] = {
+            "public_task_operation_evidence": {"schema_version": 4}
+        }
+        items = _extract_items(
+            paper.model_dump(mode="json"), subject="economics_ocr", paper_number="1"
+        )
+        item = next(item for item in items if item["prompt"] == task.question.prompt)
+        projection = type(candidate).model_validate(
+            item["difficulty_candidate_projection"]
+        )
+        assert (
+            projection.review_content["parent_source"]
+            == candidate.review_content["parent_source"]
+        )
+        assert _verified_source_workload(projection) == _verified_source_workload(
+            candidate
+        )
+
+
 def test_paper_three_export_uses_the_same_bound_reviewer_evidence() -> None:
     paper = build_paper(RULES["paper_3"], SYLLABUS, 123)
     option = paper.sections[1].options[0]
@@ -881,7 +1323,19 @@ def test_long_short_answer_scheme_terminates_without_losing_points(
         f"Overflow evidence point {index:02d}: credit this distinct valid reason."
         for index in range(1, 19)
     ]
-    questions[2] = target.model_copy(update={"mark_scheme": marking_points})
+    dependency = "Award the second step only after a correct intermediate deduction."
+    conditions = MarkSchemePoint(
+        text="Apply the working rule.",
+        marks=0,
+        credit_type="guidance",
+        depends_on=[dependency],
+    )
+    questions[2] = target.model_copy(
+        update={
+            "mark_scheme": marking_points,
+            "structured_mark_scheme": [*target.structured_mark_scheme, conditions],
+        }
+    )
     option = option.model_copy(update={"questions": questions})
     section = section.model_copy(update={"options": [option]})
     paper = paper.model_copy(update={"sections": [section, *paper.sections[1:]]})
@@ -898,6 +1352,7 @@ def test_long_short_answer_scheme_terminates_without_losing_points(
     assert result.elapsed_seconds < 5
     assert result.pages > 10
     assert all(point in text for point in marking_points)
+    assert " ".join(text.split()).count(f"Depends on: {dependency}") == 1
 
 
 def test_credit_table_terminates_when_generated_points_are_exhausted() -> None:

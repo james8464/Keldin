@@ -160,3 +160,38 @@ def test_writer_cannot_replace_the_public_inputs_or_solver_instructions(field):
 
     with pytest.raises(ValueError, match="changed immutable numeric source contract"):
         _independently_validate_candidate(task, candidate, client=Client())
+
+
+def test_compact_employee_judgement_keeps_independently_verified_figures():
+    item, required = company_item()
+
+    class Client:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            assert request.operation == "solver"
+            assert "PRIVATE_MARKING_CANARY" not in request.prompt
+            assert "PRIVATE_ANSWER_CANARY" not in request.prompt
+            assert len(request.prompt) < 1200
+            return {
+                "usefulness": "Employees can use the corrected profit in pay negotiations.",
+                "limitation": "Timely wages also depend on cash available.",
+                "judgement": "Useful for assessing performance alongside a cash forecast.",
+            }
+
+    answer = IndependentSolver(Client()).solve(item, [])
+    assert answer.solution_source == "independent-model"
+    assert answer.verified_scope == "semantic-review-only"
+    assert all(f"£{value:,.0f}" in answer.answer for value in required.values())
+
+    class UnsupportedAmount(Client):
+        def generate_request(self, request):
+            return {
+                **super().generate_request(request),
+                "judgement": "Employees can expect a £400 pay increase.",
+            }
+
+    with pytest.raises(
+        ValueError, match="figures outside the verified judgement evidence"
+    ):
+        IndependentSolver(UnsupportedAmount()).solve(item, [])

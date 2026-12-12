@@ -17,6 +17,7 @@ from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_
 from Backend.Core.generator_entry_points import FamilyGenerationRequest
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
+from Backend.Core.paper_review_contract import BoundedStagedReview
 
 
 def _artifacts(generated, _context, _syllabus, paper: str) -> tuple[ArtifactSpec, ...]:
@@ -55,13 +56,18 @@ ADAPTER = FamilyAdapter(
     backend_subject="business_aqa",
     load_message="Loading AQA Business specification map",
     build_message="Building AQA 7132 paper blueprint",
-    prompt_version="ai-assessment-v8",
+    prompt_version="aqa-business-fiscal-review-v3",
     load_syllabus=load_syllabus,
     load_rule=load_rule,
     build=lambda rule, syllabus, seed: build_paper(rule, syllabus, seed),
     validate=validate_paper,
     artifacts=_artifacts,
     stem=lambda _rule, paper: f"aqa-business-paper-{paper}",
+    staged_paper_review=lambda _rule: BoundedStagedReview(
+        payload_bytes=12_000,
+        verify_same_item_findings=True,
+        verify_cross_item_findings=True,
+    ),
 )
 
 

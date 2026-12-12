@@ -3,6 +3,7 @@ from copy import deepcopy
 from itertools import combinations
 from pathlib import Path
 
+import pymupdf
 import pytest
 from aqaaccountgen.case_data import (
     IncomeStatementCase,
@@ -11,11 +12,13 @@ from aqaaccountgen.case_data import (
     SalesLedgerCase,
 )
 from aqaaccountgen.cli import _LIVE_ADAPTER
+from aqaaccountgen.render_pdf import render_question_paper
 
 from Backend.Core import assessment_package as packages
 from Backend.Core.ai_assessment import _tasks
 from Backend.Core.assessment_prompts import demand_item
 from Backend.Core.paper_review_contract import PaperFinding
+from Backend.Core.preview_presentation import preview_presentation
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.whole_paper_review import (
     WHOLE_PAPER_REVIEW_V1,
@@ -23,6 +26,7 @@ from Backend.Core.whole_paper_review import (
     _addressed_payload,
     _cross_item_windows,
     _review_payload,
+    _verify_cross_item_finding,
     _within_item_windows,
 )
 
@@ -37,6 +41,65 @@ def paper():
 
 def _stored_blueprint(paper):
     return json.loads(json.dumps(paper.model_dump(mode="json"), sort_keys=True))
+
+
+def test_standalone_credit_sale_and_share_issue_cannot_contradict(paper):
+    blueprint = _stored_blueprint(paper)
+    family = {"subject": "accounting_aqa", "paper_number": "1"}
+
+    def claims():
+        items = packages.whole_paper_review_items(blueprint, **family)
+        return tuple(
+            next(item for item in items if item.id.startswith(label))
+            for label in ("08@", "09@")
+        )
+
+    sale, issue = claims()
+    finding = PaperFinding(
+        kind="contradiction",
+        target_id=sale.id,
+        peer_id=issue.id,
+        target_quote="recorded as a debit to cash",
+        peer_quote="deducted from share premium",
+        reason="The transactions supposedly post opposite entries.",
+    )
+
+    class Reviewer:
+        def generate_json(self, prompt):
+            return {
+                "relationship": "incompatible",
+                "first_quote": finding.target_quote,
+                "second_quote": finding.peer_quote,
+            }
+
+    reviewer = Reviewer()
+    assert not _verify_cross_item_finding(finding, sale, issue, reviewer, None)
+
+    # A rewritten claim may refer to a different case. Re-check the printed claims.
+    questions = blueprint["sections"][0]["options"][0]["questions"]
+    questions[8]["prompt"] += (
+        " These are also the issue costs of the preceding transaction."
+    )
+    assert _verify_cross_item_finding(finding, *claims(), reviewer, None)
+
+
+def test_accounting_cover_reads_candidate_details_before_footer(paper, tmp_path):
+    path = tmp_path / "question-paper.pdf"
+    with preview_presentation(True):
+        render_question_paper(paper, path)
+    with pymupdf.open(path) as pdf:
+        blocks = pdf[0].get_text("blocks")
+        data = next(
+            i for i, block in enumerate(blocks) if "Candidate number" in block[4]
+        )
+        footer = next(
+            i
+            for i, block in enumerate(blocks)
+            if "Unofficial independent practice" in block[4]
+        )
+        assert data < footer == len(blocks) - 1
+        assert blocks[footer][1] > 800
+        assert blocks[footer][4].splitlines()[-1] == "7127/1"
 
 
 def test_sales_journal_is_visible_only_to_its_owned_review_items(paper):

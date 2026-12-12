@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -13,6 +14,403 @@ BUDGET_PUBLIC_ASSUMPTIONS = (
     "There are no inventory changes, accruals, prepayments or non-cash charges. "
     "The capital payment purchases a non-current asset; there are no other transactions."
 )
+
+
+ACCOUNTING_TRADE_DISCOUNT_SCOPE = "accounting-trade-discount-reasons-v1"
+ACCOUNTING_ASSET_EXTRACT_SCOPE = "accounting-non-current-asset-extract-v1"
+ACCOUNTING_SCARCE_LABOUR_SCOPE = "accounting-scarce-labour-ranking-v1"
+ACCOUNTING_ACTIVITY_COST_SCOPE = "accounting-activity-based-overhead-v1"
+ACCOUNTING_INSPECTION_DRIVER_SCOPE = "accounting-inspection-driver-v1"
+ACCOUNTING_INSPECTION_TASK = (
+    "inspectors check the same number of items from two product lines. "
+    "Items from one line take longer to check. Inspectors are paid for their time. "
+    "State one suitable cost driver for allocating inspection costs between the two lines."
+)
+ACCOUNTING_PARTNERSHIP_ASSESSMENT_SCOPE = "accounting-partnership-assessment-v1"
+ACCOUNTING_COSTING_ASSESSMENT_SCOPE = "accounting-costing-assessment-v1"
+ACCOUNTING_SHAREHOLDER_ASSESSMENT_SCOPE = "accounting-shareholder-assessment-v1"
+ACCOUNTING_SYSTEM_ASSESSMENT_SCOPE = "accounting-system-assessment-v1"
+ACCOUNTING_RETIREMENT_SCOPE = "accounting-retirement-accounts-v1"
+ACCOUNTING_APPROPRIATION_SCOPE = "accounting-profit-appropriation-v1"
+ACCOUNTING_LEDGER_CONTROL_SCOPE = "accounting-sales-ledger-control-v1"
+ACCOUNTING_SALES_ACCOUNT_SCOPE = "accounting-sales-account-v1"
+ACCOUNTING_EMPLOYEE_ASSESSMENT_SCOPE = "accounting-employee-assessment-v1"
+ACCOUNTING_INCOME_STATEMENT_SCOPE = "accounting-income-statement-v1"
+ACCOUNTING_SPECIAL_ORDER_SCOPE = "accounting-special-order-opportunity-cost-v1"
+ACCOUNTING_PURCHASE_DECISIONS_SCOPE = "accounting-purchase-decisions-v1"
+ACCOUNTING_VARIANCE_INVESTIGATION_SCOPE = "accounting-variance-investigation-v1"
+ACCOUNTING_STANDARDS_SCOPE = "accounting-standards-investor-comparison-v1"
+ACCOUNTING_STANDARDS_PROMPT = (
+    "Explain one benefit to investors of companies preparing financial "
+    "statements in accordance with accounting standards."
+)
+
+
+_TRADE_DISCOUNT_PROMPT = re.compile(
+    r"Explain two reasons why (?P<business>[\w '&-]+) might offer this customer a trade "
+    r"discount only on orders of at least (?P<threshold>[0-9]+) cases\. The customer usually "
+    r"orders (?P<usual>[0-9]+) cases at a time\. The same van and driver can deliver up "
+    r"to (?P<capacity>[0-9]+) cases in one trip at the same delivery cost\. Use these facts "
+    r"in your answer\."
+)
+
+
+def solve_accounting_explanation(item: dict[str, Any]) -> dict[str, Any] | None:
+    if item.get("rule_id") == "costing_2":
+        return _solve_inspection_driver(item)
+    if item.get("rule_id") in {"variance_3", "variance_4"}:
+        return _solve_linked_variance_explanation(item)
+    if (
+        item.get("kind") != "analysis"
+        or str(item.get("command_word", "")).casefold() != "explain"
+        or item.get("source_references")
+    ):
+        return None
+    if item.get("rule_id") == "limitation":
+        return _solve_special_order_explanation(item)
+    if item.get("rule_id") != "explain_trade" or item.get("marks") != 6:
+        return _solve_standards_explanation(item)
+    match = _TRADE_DISCOUNT_PROMPT.fullmatch(str(item.get("prompt", "")))
+    if match is None:
+        return None
+    threshold, usual, capacity = (
+        int(match[group]) for group in ("threshold", "usual", "capacity")
+    )
+    if not 0 < usual < threshold <= capacity:
+        raise ValueError(
+            "The printed order threshold must be above the usual order and fit one delivery"
+        )
+    steps = [
+        f"The usual order of {usual} cases is below the {threshold}-case threshold, so a lower eligible unit price could encourage a larger order.",
+        f"An order just qualifying would sell {threshold - usual} more cases, increasing sales volume.",
+        f"Both order sizes fit one trip because {threshold} does not exceed the van's {capacity}-case capacity.",
+        "The larger order spreads the same trip cost over more cases, reducing delivery cost per case.",
+    ]
+    return {
+        "answer": "Sales volume: "
+        + " ".join(steps[:2])
+        + "\nDelivery cost per case: "
+        + " ".join(steps[2:]),
+        "steps": steps,
+        "mark_points": steps,
+        "evidence_ids": [],
+        "verified_scope": ACCOUNTING_TRADE_DISCOUNT_SCOPE,
+    }
+
+
+def _solve_inspection_driver(item: dict[str, Any]) -> dict[str, Any] | None:
+    if (
+        item.get("kind") != "analysis"
+        or item.get("marks") != 1
+        or item.get("command_word") != "State"
+        or item.get("source_references")
+        or not re.fullmatch(
+            r"At [\w &’'-]+, " + re.escape(ACCOUNTING_INSPECTION_TASK),
+            str(item.get("prompt", "")),
+        )
+    ):
+        return None
+    answer = "Total inspection time for each product line."
+    return {
+        "answer": answer,
+        "steps": [
+            "Identify paid inspection time as the cost driver: the two lines have equal inspection counts but require different inspection times."
+        ],
+        "mark_points": [answer],
+        "evidence_ids": [],
+        "verified_scope": ACCOUNTING_INSPECTION_DRIVER_SCOPE,
+    }
+
+
+def _solve_standards_explanation(
+    item: dict[str, Any],
+) -> dict[str, Any] | None:
+    if (
+        item.get("rule_id") != "frc"
+        or item.get("marks") != 3
+        or item.get("prompt") != ACCOUNTING_STANDARDS_PROMPT
+    ):
+        return None
+    # One defensible route through the open question. The causal links are
+    # independently derived from comparing figures prepared on a common basis.
+    steps = [
+        "Applying consistent recognition and measurement rules makes the figures comparable between companies.",
+        "Investors can use the more comparable figures to assess relative performance and make better-informed investment decisions.",
+    ]
+    return {
+        "answer": " ".join(steps),
+        "steps": steps,
+        "mark_points": steps,
+        "evidence_ids": [],
+        "verified_scope": ACCOUNTING_STANDARDS_SCOPE,
+    }
+
+
+def _solve_special_order_explanation(item: dict[str, Any]) -> dict[str, Any] | None:
+    if item.get("marks") != 3 or not re.fullmatch(
+        r"Explain one limitation of using contribution alone when deciding whether "
+        r"[\w &’'-]+ should accept a special order\.",
+        str(item.get("prompt", "")),
+    ):
+        return None
+    steps = [
+        "The special order's contribution deducts its variable costs but does not measure the opportunity cost of using scarce capacity.",
+        "If accepting the order displaces more profitable regular sales, the lost contribution can exceed the order's contribution. A positive contribution would then still leave overall profit lower.",
+    ]
+    return {
+        "answer": " ".join(steps),
+        "steps": steps,
+        "mark_points": steps,
+        "evidence_ids": [],
+        "verified_scope": ACCOUNTING_SPECIAL_ORDER_SCOPE,
+    }
+
+
+def accounting_asset_extract_source(
+    item: dict[str, Any], option: dict[str, Any]
+) -> tuple[str, ...]:
+    from aqaaccountgen.case_data import NonCurrentAssetCase
+
+    case = NonCurrentAssetCase.from_chart_values(
+        option["title"], option["chart_values"]
+    )
+    public = case.authoring_context()
+    context = item.get("authoring_context") or {}
+    fields = (
+        "opening_balances",
+        "transactions_at_start_of_year",
+        "depreciation_policy",
+    )
+    if any(context.get(field) != public[field] for field in fields):
+        raise ValueError(
+            "The printed non-current asset data differs from the solver inputs"
+        )
+    return case.candidate_context()
+
+
+def accounting_sales_ledger_source(
+    item: dict[str, Any], option: dict[str, Any]
+) -> tuple[str, ...]:
+    from aqaaccountgen.case_data import SalesLedgerCase
+
+    case = SalesLedgerCase.from_chart_values(option["title"], option["chart_values"])
+    public = (
+        case.ledger_authoring_context()
+        if item.get("rule_id") == "ledger_calculation"
+        else case.sales_account_authoring_context()
+    )
+    context = item.get("authoring_context") or {}
+    if any(
+        context.get(field) != public[field]
+        for field in ("source_data", "required_entries")
+    ):
+        raise ValueError("The printed sales journals differ from the solver inputs")
+    return case.candidate_context()
+
+
+def accounting_income_statement_source(
+    item: dict[str, Any], option: dict[str, Any]
+) -> tuple[str, ...]:
+    from aqaaccountgen.case_data import IncomeStatementCase
+
+    case = IncomeStatementCase.from_chart_values(
+        option["title"], option["chart_values"]
+    )
+    public = case.authoring_context()
+    context = item.get("authoring_context") or {}
+    fields = ("source_data", "adjustment_source_data", "adjustment_policy")
+    if any(context.get(field) != public[field] for field in fields):
+        raise ValueError(
+            "The printed income-statement data differs from the solver inputs"
+        )
+    return case.candidate_context()
+
+
+def accounting_employee_assessment_prompt(business: str) -> str:
+    return f"Assess the usefulness of the income statement from 14.1 to {business}'s employees."
+
+
+def accounting_employee_facts(amounts: dict[str, float]) -> list[str]:
+    return [
+        f"Profit for the year after both corrections is £{amounts['profit_for_year']:,.0f}.",
+        f"The write-off of £{amounts['irrecoverable_debt']:,.0f} and the supplier invoice of "
+        f"£{amounts['supplier_invoice']:,.0f} are expenses that reduce profit.",
+    ]
+
+
+def accounting_employee_assessment_workload(
+    item: dict[str, Any], option: dict[str, Any]
+) -> list[str] | None:
+    if (
+        item.get("rule_id") != "company_adjustment"
+        or item.get("command_word") != "Assess"
+        or item.get("marks") != 6
+        or item.get("assessment_objectives") != {"AO2": 2, "AO3": 4}
+        or item.get("prompt") != accounting_employee_assessment_prompt(option["title"])
+    ):
+        return None
+    verify_accounting_employee_dependency(item, option)
+    return [
+        "Use the corrected profit and the write-off and invoice adjustments from question 14.1.",
+        "Analyse how the corrected result can inform employees' decisions about pay and employment.",
+        "Use the limits of income-statement evidence to identify what employees still need to know.",
+        "Weigh what the statement shows and omits to reach a supported judgement about its usefulness.",
+    ]
+
+
+def verify_accounting_employee_dependency(
+    item: dict[str, Any], option: dict[str, Any]
+) -> None:
+    if item.get("rule_id") != "company_adjustment":
+        return
+    context = item.get("authoring_context") or {}
+    statement = context.get("referenced_question_data", {}).get("company_statement", {})
+    accounting_income_statement_source({"authoring_context": statement}, option)
+
+
+def _printed_contribution_inputs(
+    item: dict[str, Any],
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    data = item["authoring_context"]["source_data"]
+    fields = (
+        "units_sold",
+        "selling_price_per_unit",
+        "variable_cost_per_unit",
+        "fixed_cost",
+    )
+    units, selling, variable, fixed = (_number(data, field) for field in fields)
+    figures = (
+        f"expects to sell {units:,} units at £{selling:,} each. Variable cost is "
+        f"£{variable:,} per unit and fixed cost is £{fixed:,}. Calculate total contribution and profit. Show all workings."
+    )
+    if not item["prompt"].endswith(figures):
+        raise ValueError(
+            "The printed contribution inputs or requested calculations differ from their contract"
+        )
+    return units, selling, variable, fixed
+
+
+ACCOUNTING_CONTRIBUTION_WRITTEN_SCOPE = "accounting-contribution-profit-calculation-v1"
+
+
+def accounting_contribution_workload(item: dict[str, Any]) -> dict[str, Any] | None:
+    if (
+        item.get("rule_id") != "contribution"
+        or item.get("marks") != 6
+        or item.get("kind") != "calculation"
+        or item.get("source_references")
+    ):
+        return None
+    _printed_contribution_inputs(item)
+    return solve_accounting_calculation(item)
+
+
+def verify_accounting_contribution_credit(item: dict[str, Any]) -> None:
+    units, selling, variable, fixed = _printed_contribution_inputs(item)
+    unit_contribution = selling - variable
+    contribution = unit_contribution * units
+    profit = contribution - fixed
+    expected_rows = {
+        "Method: contribution per unit = selling price per unit − variable cost per unit.",
+        f"Contribution per unit: £{selling:,} − £{variable:,} = £{unit_contribution:,}.",
+        "Method: total contribution = contribution per unit × units sold.",
+        f"Total contribution: £{unit_contribution:,} × {units:,} = £{contribution:,}.",
+        "Method: profit = total contribution − fixed cost.",
+        f"Profit: £{contribution:,} − £{fixed:,} = £{profit:,}.",
+    }
+    credited = [row for row in item["structured_mark_scheme"] if row["marks"]]
+    if (
+        len(credited) != 6
+        or any(row["marks"] != 1 for row in credited)
+        or {row["text"] for row in credited} != expected_rows
+    ):
+        raise ValueError(
+            "Contribution marking must credit each verified method and result"
+        )
+
+
+ACCOUNTING_BUDGET_SCOPE = "accounting-budget-profit-cash-workload-v1"
+ACCOUNTING_INVOICE_VARIANCE_SCOPE = "accounting-invoice-price-variance-v1"
+ACCOUNTING_LABOUR_VARIANCE_SCOPE = "accounting-labour-overhead-variance-v1"
+
+
+def _budget_amount(value: int | Decimal) -> str:
+    return f"{'−' if value < 0 else ''}£{abs(value):,}"
+
+
+def accounting_budget_prompt(business: str, source: dict[str, int]) -> str:
+    return (
+        f"Calculate the budgeted profit and closing cash balance for {business}. "
+        f"Sales receipts are {_budget_amount(source['sales_receipts'])}, variable-cost payments "
+        f"{_budget_amount(source['variable_cost_payments'])}, fixed-cost payments "
+        f"{_budget_amount(source['fixed_cost_payments'])}, opening cash "
+        f"{_budget_amount(source['opening_cash'])} and a capital payment of "
+        f"{_budget_amount(source['capital_payment'])}. {BUDGET_PUBLIC_ASSUMPTIONS} Show all workings."
+    )
+
+
+def accounting_budget_marking(source: dict[str, int]) -> list[str]:
+    sales, variable, fixed, opening, capital = (
+        _number(source, key)
+        for key in (
+            "sales_receipts",
+            "variable_cost_payments",
+            "fixed_cost_payments",
+            "opening_cash",
+            "capital_payment",
+        )
+    )
+    contribution = sales - variable
+    profit = contribution - fixed
+    flow = profit - capital
+    return [
+        "Method: contribution = sales receipts − variable-cost payments.",
+        f"Contribution: {_budget_amount(sales)} − {_budget_amount(variable)} = {_budget_amount(contribution)}.",
+        "Method: budgeted profit = contribution − fixed-cost payments.",
+        f"Budgeted profit: {_budget_amount(contribution)} − {_budget_amount(fixed)} = {_budget_amount(profit)}.",
+        "Method: net cash flow = budgeted profit − capital payment.",
+        f"Net cash flow: {_budget_amount(profit)} − {_budget_amount(capital)} = {_budget_amount(flow)}.",
+        "Method: closing cash = opening cash + net cash flow.",
+        f"Closing cash: {_budget_amount(opening)} + ({_budget_amount(flow)}) = {_budget_amount(opening + flow)}.",
+    ]
+
+
+def accounting_budget_workload(item: dict[str, Any]) -> dict[str, Any] | None:
+    if (
+        item.get("rule_id") != "budget"
+        or item.get("marks") != 8
+        or item.get("kind") != "calculation"
+        or item.get("source_references")
+    ):
+        return None
+    context = item.get("authoring_context") or {}
+    if context.get("independent_solver_instructions") != [BUDGET_PUBLIC_ASSUMPTIONS]:
+        return None
+    stem = str(item.get("prompt", ""))
+    business = re.match(
+        r"^Calculate the budgeted profit and closing cash balance for ([\w &’'-]+)\.",
+        stem,
+    )
+    if business is None or stem != accounting_budget_prompt(
+        business[1], context["source_data"]
+    ):
+        raise ValueError(
+            "The printed cash budget differs from its public inputs or assumptions"
+        )
+    return solve_accounting_calculation(item)
+
+
+def verify_accounting_budget_credit(item: dict[str, Any]) -> None:
+    if accounting_budget_workload(item) is None:
+        raise ValueError("The cash budget has no verified printed workload")
+    expected = accounting_budget_marking(item["authoring_context"]["source_data"])
+    rows = [row for row in item["structured_mark_scheme"] if row["marks"]]
+    if (
+        len(rows) != len(expected)
+        or any(row["marks"] != 1 for row in rows)
+        or {row["text"] for row in rows} != set(expected)
+    ):
+        raise ValueError("Budget marking must credit each verified method and result")
 
 
 # Recompute known closed accounting contracts from candidate-visible data.
@@ -84,6 +482,9 @@ def solve_accounting_calculation(item: dict[str, Any]) -> dict[str, Any] | None:
             else "Product B"
             if values[1] > values[0]
             else "Equal priority"
+        )
+        solution["steps"].append(
+            "Compare the unrounded contributions per scarce labour hour and rank the products, or give equal priority for a tie."
         )
         solution["answer"]["ranked_first"] = priority
         solution["mark_points"]["ranked_first"] = priority
@@ -228,6 +629,491 @@ def invoice_variance_facts(source: dict[str, Any]) -> str:
         f"Invoice A: {values['invoice_a_quantity_kg']:,} kg for £{values['invoice_a_total']:,}. "
         f"Invoice B: {values['invoice_b_quantity_kg']:,} kg for £{values['invoice_b_total']:,}."
     )
+
+
+def accounting_labour_variance_facts(source: dict[str, Any]) -> str:
+    standard_rate, actual_rate, standard_hours, actual_hours, budgeted, actual = (
+        _number(source, field)
+        for field in (
+            "standard_hourly_rate",
+            "actual_hourly_rate",
+            "standard_hours",
+            "actual_hours",
+            "budgeted_fixed_overhead",
+            "actual_fixed_overhead",
+        )
+    )
+    return (
+        f"The standard labour allowance for the actual output was {standard_hours:,} hours at "
+        f"{_budget_amount(standard_rate)} per hour; actual labour was {actual_hours:,} hours at "
+        f"{_budget_amount(actual_rate)} per hour. Budgeted fixed overhead is {_budget_amount(budgeted)} "
+        f"and actual fixed overhead is {_budget_amount(actual)}."
+    )
+
+
+def verify_accounting_variance_dependency(
+    item: dict[str, Any], option: dict[str, Any]
+) -> None:
+    if item.get("rule_id") not in {"variance_3", "variance_4"}:
+        return
+    context = item.get("authoring_context") or {}
+    source = context.get("source_data")
+    if not isinstance(source, dict) or not _uses_invoice_variance(source):
+        return
+    preceding = [
+        question
+        for question in option["questions"]
+        if question.get("rule_id") == "variance_1"
+    ]
+    if (
+        len(preceding) != 1
+        or preceding[0].get("number") != context.get("source_question")
+        or preceding[0].get("authoring_context", {}).get("source_data") != source
+        or accounting_variance_workload(preceding[0]) is None
+    ):
+        raise ValueError("The linked question differs from its printed variance source")
+
+
+def _solve_linked_variance_explanation(item: dict[str, Any]) -> dict[str, Any] | None:
+    context = item.get("authoring_context") or {}
+    source = context.get("source_data")
+    if (
+        item.get("kind") != "analysis"
+        or item.get("source_references")
+        or context.get("source_question") != "14.1"
+        or not isinstance(source, dict)
+        or not _uses_invoice_variance(source)
+    ):
+        return None
+    stem = str(item.get("prompt", ""))
+    decisions = item.get("rule_id") == "variance_3"
+    pattern = (
+        r"State two possible purchasing decisions that could explain [\w &’'-]+'s "
+        r"direct-material price variance calculated above\. Link each to the "
+        r"difference between its standard and actual price\."
+        if decisions
+        else r"Explain two reasons why [\w &’'-]+ should investigate the direct-material "
+        r"price variance calculated above before changing its purchasing policy\."
+    )
+    if item.get("marks") != (2 if decisions else 6) or not re.fullmatch(pattern, stem):
+        return None
+    invoice_variance_facts(source)
+    results = _management(context, "variance_1")["numeric_results"]
+    quantity = results["total_quantity_purchased"]
+    actual = results["actual_purchase_cost"] / quantity
+    standard = results["standard_cost_for_actual_quantity"] / quantity
+    if actual >= standard:
+        raise ValueError(
+            "The linked purchasing examples require a favourable price variance"
+        )
+    actual_price, standard_price = (
+        _budget_amount(price) for price in (actual, standard)
+    )
+    comparison = f"The invoices give an actual average price of {actual_price} per kg, below the standard {standard_price} per kg."
+    if decisions:
+        scope = ACCOUNTING_PURCHASE_DECISIONS_SCOPE
+        steps = [
+            "Purchasing in larger batches could secure a bulk discount, making the actual price lower than standard.",
+            "Changing to a lower-priced supplier could reduce the price paid per kg below standard.",
+        ]
+    else:
+        scope = ACCOUNTING_VARIANCE_INVESTIGATION_SCOPE
+        steps = [
+            "If a lower-priced supplier provided lower-quality material, waste and production time could rise.",
+            "Investigate material quality and usage to see whether the extra costs outweigh the price saving.",
+            "If a bulk discount required a larger order, it could tie up cash and increase inventory storage costs.",
+            "Investigate order size and holding costs to see whether the discount gives a repeatable overall saving.",
+        ]
+    return {
+        "answer": " ".join([comparison, *steps]),
+        "steps": steps,
+        "mark_points": steps,
+        "evidence_ids": [],
+        "verified_scope": scope,
+    }
+
+
+def accounting_variance_workload(
+    item: dict[str, Any],
+) -> tuple[str, dict[str, Any]] | None:
+    rule = item.get("rule_id")
+    if item.get("kind") != "calculation" or item.get("source_references"):
+        return None
+    source = (item.get("authoring_context") or {}).get("source_data")
+    if not isinstance(source, dict):
+        return None
+    if (
+        rule == "variance_1"
+        and item.get("marks") == 4
+        and _uses_invoice_variance(source)
+    ):
+        scope = ACCOUNTING_INVOICE_VARIANCE_SCOPE
+        facts = invoice_variance_facts(source)
+    elif rule == "variance_2" and item.get("marks") == 8:
+        scope = ACCOUNTING_LABOUR_VARIANCE_SCOPE
+        facts = accounting_labour_variance_facts(source)
+    else:
+        return None
+    if facts not in str(item.get("prompt", "")):
+        raise ValueError("The printed variance figures differ from the solver inputs")
+    solved = solve_accounting_calculation(item)
+    return (scope, solved) if solved else None
+
+
+def accounting_abc_prompt(business: str, source: dict[str, Any]) -> str:
+    inputs = {
+        field: _number(source, field) for field in MANAGEMENT_INPUT_UNITS["costing_1"]
+    }
+    setup_cost_pool = inputs["setup_cost_pool"]
+    purchase_order_cost_pool = inputs["purchase_order_cost_pool"]
+    total_setups = inputs["total_setups"]
+    total_purchase_orders = inputs["total_purchase_orders"]
+    product_setups = inputs["product_setups"]
+    product_purchase_orders = inputs["product_purchase_orders"]
+    product_units = inputs["product_units"]
+    return (
+        f"Calculate the activity-based overhead cost per unit for a product made by {business}. "
+        f"Set-up costs are {_budget_amount(setup_cost_pool)} for {total_setups:,} set-ups and "
+        f"purchase-order costs are {_budget_amount(purchase_order_cost_pool)} for "
+        f"{total_purchase_orders:,} orders. The product uses {product_setups:,} set-ups "
+        f"and {product_purchase_orders:,} orders for {product_units:,} units. Show all workings. "
+        "Give your final monetary answer to two decimal places; retain full precision in calculations."
+    )
+
+
+def _abc_display(value: Decimal) -> str:
+    return _budget_amount(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def accounting_abc_marking(source: dict[str, Any]) -> list[str]:
+    inputs = {
+        field: _number(source, field) for field in MANAGEMENT_INPUT_UNITS["costing_1"]
+    }
+    setup_cost_pool = inputs["setup_cost_pool"]
+    purchase_order_cost_pool = inputs["purchase_order_cost_pool"]
+    total_setups = inputs["total_setups"]
+    total_purchase_orders = inputs["total_purchase_orders"]
+    product_setups = inputs["product_setups"]
+    product_purchase_orders = inputs["product_purchase_orders"]
+    product_units = inputs["product_units"]
+    display_setup_rate = Decimal(setup_cost_pool) / total_setups
+    display_order_rate = Decimal(purchase_order_cost_pool) / total_purchase_orders
+    display_setup = display_setup_rate * product_setups
+    display_orders = display_order_rate * product_purchase_orders
+    display_total = display_setup + display_orders
+    return [
+        "Method: set-up driver rate = set-up cost pool ÷ total set-ups;",
+        f"Set-up driver rate: {_budget_amount(setup_cost_pool)} ÷ {total_setups:,} = "
+        f"{_abc_display(display_setup_rate)};",
+        "Method: purchase-order driver rate = purchase-order cost pool ÷ total orders;",
+        f"Purchase-order driver rate: {_budget_amount(purchase_order_cost_pool)} ÷ "
+        f"{total_purchase_orders:,} = {_abc_display(display_order_rate)};",
+        f"Set-up overhead assigned: ({_budget_amount(setup_cost_pool)} ÷ {total_setups:,}) × "
+        f"{product_setups:,} = {_abc_display(display_setup)};",
+        f"Purchase-order overhead assigned: ({_budget_amount(purchase_order_cost_pool)} ÷ {total_purchase_orders:,}) × "
+        f"{product_purchase_orders:,} = {_abc_display(display_orders)};",
+        "Total activity-based overhead: unrounded set-up overhead + unrounded "
+        f"purchase-order overhead = {_abc_display(display_total)};",
+        "Overhead cost per unit: unrounded total activity-based overhead ÷ "
+        f"{product_units:,} = {_abc_display(display_total / product_units)}.",
+    ]
+
+
+def accounting_scarce_labour_prompt(business: str, source: dict[str, Any]) -> str:
+    contribution_a, hours_a, contribution_b, hours_b = (
+        _number(source, field) for field in MANAGEMENT_INPUT_UNITS["costing_3"]
+    )
+    return (
+        f"Calculate the contribution per scarce labour hour for both products made by "
+        f"{business}. Product A earns {_budget_amount(contribution_a)} contribution per unit and uses "
+        f"{hours_a} scarce labour hours per unit. Product B earns {_budget_amount(contribution_b)} "
+        f"contribution per unit and uses {hours_b} scarce labour hours per unit. "
+        "Show all workings and rank the products. "
+        "Give the monetary answers to two decimal places; use unrounded values to rank the products."
+    )
+
+
+def accounting_scarce_labour_marking(
+    source: dict[str, Any], priority: str
+) -> list[str]:
+    contribution_a, hours_a, contribution_b, hours_b = (
+        _number(source, field) for field in MANAGEMENT_INPUT_UNITS["costing_3"]
+    )
+    return [
+        "Method for Product A: contribution per unit ÷ scarce hours per unit;",
+        f"Product A: {_budget_amount(contribution_a)} ÷ {hours_a} = "
+        f"{_abc_display(contribution_a / hours_a)} per scarce hour.",
+        "Method for Product B: contribution per unit ÷ scarce hours per unit;",
+        f"Product B: {_budget_amount(contribution_b)} ÷ {hours_b} = "
+        f"{_abc_display(contribution_b / hours_b)} per scarce hour.",
+        (
+            "Ranking: Equal priority because both products earn the same contribution "
+            "per scarce hour; this criterion alone does not favour either product."
+            if priority == "Equal priority"
+            else f"Ranking: {priority} should be produced first because it has the higher contribution per scarce hour."
+        ),
+    ]
+
+
+def accounting_partnership_assessment_source(
+    item: dict[str, Any], option: dict[str, Any]
+) -> tuple[str, ...]:
+    from aqaaccountgen.case_data import PartnershipCase
+
+    case = PartnershipCase.from_chart_values(option["chart_values"])
+    context = item["authoring_context"]
+    if context.get("candidate_source") != case.agreement_candidate_source():
+        raise ValueError("The partnership agreement differs from the printed source")
+    return (*case.candidate_retirement_paragraphs(), case.candidate_drawings_intro())
+
+
+def linked_accounting_assessment_facts(item: dict[str, Any]) -> list[str] | None:
+    rule = item.get("rule_id")
+    if rule not in {"partnership_3", "costing_4", "decision_1", "decision_2"}:
+        return None
+    context = item.get("authoring_context") or {}
+    source = context["candidate_source"]
+    if rule == "decision_1":
+        from aqaaccountgen.case_data import AccountingSystemCase
+
+        case = AccountingSystemCase.from_candidate_source(source)
+        if source != case.candidate_source() or context.get("source_data") != source:
+            raise ValueError(
+                "The accounting-system decision differs from the printed case"
+            )
+        first_year_software = case.annual_software_cost + case.initial_training_cost
+        bookkeeper = case.annual_bookkeeper_salary
+        first_year_comparison = (
+            "higher"
+            if first_year_software > bookkeeper
+            else "lower"
+            if first_year_software < bookkeeper
+            else "the same"
+        )
+        recurring_comparison = (
+            "higher"
+            if case.annual_software_cost > bookkeeper
+            else "lower"
+            if case.annual_software_cost < bookkeeper
+            else "the same"
+        )
+        return [
+            "Current records: spreadsheets, cash book and paper invoices. "
+            "The owner spends two days a week on them. Errors delayed the accounts; "
+            "inventory counts disagree and reconciliations are in arrears. "
+            f"The annual accountant fee is £{case.annual_accountant_fee:,}; "
+            f"the estimated profit lost last year was £{case.estimated_lost_profit:,}.",
+            f"Bookkeeper: £{case.annual_bookkeeper_salary:,} annually, with double entry, "
+            "draft statements, credit control and monthly management information.",
+            f"Cloud system: £{case.annual_software_cost:,} annually and "
+            f"£{case.initial_training_cost:,} initial training, or £{first_year_software:,} "
+            "in year one for these two items. It automates reconciliations and invoicing; "
+            "the accountant provides quarterly information. Security, subscriptions, "
+            "unreliable internet and staff training are concerns.",
+            "Keeping current records avoids implementation costs, but leaves the "
+            "owner spending time on records and the existing reconciliation problems unresolved.",
+            "The bookkeeper's monthly reports could support earlier decisions and credit "
+            "control could improve collection, at the cost of a recurring salary.",
+            "Automation could reduce the reconciliation backlog if staff are trained "
+            "and access is reliable. The stated cloud costs compared with the "
+            f"bookkeeper's salary are {first_year_comparison} in the first year "
+            f"and {recurring_comparison} per year thereafter.",
+        ]
+    if rule == "decision_2":
+        from aqaaccountgen.case_data import ShareholderCase
+
+        case = ShareholderCase.from_candidate_source(source)
+        if source != case.candidate_source() or context.get("source_data") != source:
+            raise ValueError("The shareholder decision differs from the printed case")
+
+        def compare(own: float, peer: float) -> str:
+            return (
+                "higher than"
+                if own > peer
+                else "lower than"
+                if own < peer
+                else "equal to"
+            )
+
+        return [
+            f"The 1 for 5 bonus issue restates the opening share price from {case.share_price_start_pence}p "
+            f"to {case.comparable_opening_price_pence:.2f}p on the closing share-count basis. "
+            f"The closing price was {case.share_price_end_pence}p, a comparable change of "
+            f"{case.comparable_price_change_percent:+.1f}% before dividends. "
+            "The bonus issue alone does not increase the value of the holding.",
+            f"{case.business} has a price earnings ratio of {case.price_earnings_ratio:.1f} times, "
+            f"{compare(case.price_earnings_ratio, case.comparator_price_earnings_ratio)} "
+            f"{case.comparator_name}'s {case.comparator_price_earnings_ratio:.1f}. "
+            f"Its dividend yield of {case.dividend_yield_percent:.1f}% is "
+            f"{compare(case.dividend_yield_percent, case.comparator_dividend_yield_percent)} "
+            f"the peer's {case.comparator_dividend_yield_percent:.1f}%, and its gearing of "
+            f"{case.gearing_percent:.1f}% is {compare(case.gearing_percent, case.comparator_gearing_percent)} "
+            f"the peer's {case.comparator_gearing_percent:.1f}%.",
+            " ".join(source["qualitative_evidence"]),
+        ]
+    prior = context["referenced_question_data"]
+    if rule == "partnership_3":
+        retirement = prior["partnership_1"]["source_data"]
+        appropriation = prior["partnership_2"]["source_data"]
+        if (
+            retirement != source["retirement"]
+            or appropriation != source["appropriation"]
+        ):
+            raise ValueError(
+                "The partnership assessment differs from its linked accounts"
+            )
+        old, new = (
+            ":".join(str(ratio[name]) for name in names)
+            for ratio, names in (
+                (retirement["old_profit_sharing_ratio"], ("Alex", "Morgan", "Riley")),
+                (retirement["new_profit_sharing_ratio"], ("Alex", "Morgan")),
+            )
+        )
+        return [
+            "Riley retired on 31 August and his balance was settled separately. "
+            f"Goodwill is credited in the old {old} ratio and written off against Alex and Morgan in the new {new} ratio.",
+            f"Morgan's annual salary is {_budget_amount(appropriation['partner_salary_per_year']['Morgan'])}; "
+            f"interest on capital is {appropriation['capital_interest_rate_percent']}% a year. "
+            "Profit, salary and capital interest are apportioned across the two periods. "
+            "Goodwill is removed from the books; its allocation does not itself move cash.",
+        ]
+    data = prior["costing_1"]["source_data"]
+    units = _number(source, "planned_total_units")
+    result = _management({"source_data": data}, "costing_1")["numeric_results"]
+    absorption = (
+        _number(data, "setup_cost_pool") + _number(data, "purchase_order_cost_pool")
+    ) / units
+    printed_charge = _abc_display(absorption)
+    if (
+        source.get("absorption_overhead_per_unit")
+        != printed_charge.removeprefix("£").replace(",", "")
+        or f"{printed_charge} per unit" not in item.get("prompt", "")
+        or f"{units:,} units" not in item.get("prompt", "")
+    ):
+        raise ValueError("The absorption cost differs from the printed source")
+    abc = result["overhead_per_unit"].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    traditional = absorption.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    direction = (
+        "lower" if abc < traditional else "higher" if abc > traditional else "equal"
+    )
+    price_effect = {
+        "lower": "lower the indicated price",
+        "higher": "raise the indicated price",
+        "equal": "leave the indicated price unchanged",
+    }[direction]
+    return [
+        f"The previous activity-based cost is {_abc_display(abc)} per unit. "
+        f"The printed absorption cost is {printed_charge} per unit.",
+        f"This product uses {data['product_setups']:,} set-ups and {data['product_purchase_orders']:,} orders "
+        f"for {data['product_units']:,} units. The activity-based charge is {direction}. "
+        "These are allocations of the same pools, so the change in charge does not reduce spending. "
+        f"With unchanged markup and other costs, using the activity-based charge would {price_effect}.",
+    ]
+
+
+def verify_linked_accounting_assessment(
+    item: dict[str, Any], option: dict[str, Any]
+) -> None:
+    rule = item.get("rule_id")
+    if rule == "partnership_3":
+        accounting_partnership_assessment_source(item, option)
+    elif rule == "decision_1":
+        from aqaaccountgen.case_data import AccountingSystemCase
+
+        case = AccountingSystemCase.from_chart_values(
+            option["title"], option["chart_values"]
+        )
+        if item["authoring_context"].get("candidate_source") != case.candidate_source():
+            raise ValueError(
+                "The accounting-system decision differs from the printed case"
+            )
+    elif rule == "decision_2":
+        from aqaaccountgen.case_data import ShareholderCase
+
+        source = item["authoring_context"]["candidate_source"]
+        case = ShareholderCase.from_chart_values(
+            source["business"], option["chart_values"]
+        )
+        if source != case.candidate_source():
+            raise ValueError("The shareholder decision differs from the printed case")
+    elif rule == "costing_4":
+        prior = [
+            question
+            for question in option["questions"]
+            if question.get("rule_id") == "costing_1"
+        ]
+        data = item["authoring_context"]["referenced_question_data"]["costing_1"][
+            "source_data"
+        ]
+        if (
+            len(prior) != 1
+            or prior[0]["authoring_context"]["source_data"] != data
+            or f"question {prior[0]['number']}" not in item["prompt"]
+            or accounting_fixed_calculation_workload(prior[0], option) is None
+        ):
+            raise ValueError(
+                "The assessment refers to a different printed activity-based costing case"
+            )
+    linked_accounting_assessment_facts(item)
+
+
+def accounting_fixed_calculation_workload(
+    item: dict[str, Any], option: dict[str, Any]
+) -> tuple[str, dict[str, Any]] | None:
+    rule = item.get("rule_id")
+    scope = {
+        "costing_1": ACCOUNTING_ACTIVITY_COST_SCOPE,
+        "costing_3": ACCOUNTING_SCARCE_LABOUR_SCOPE,
+        "partnership_1": ACCOUNTING_RETIREMENT_SCOPE,
+        "partnership_2": ACCOUNTING_APPROPRIATION_SCOPE,
+    }.get(rule)
+    if scope is None or item.get("source_references"):
+        return None
+    solved = solve_accounting_calculation(item)
+    if solved is None:
+        return None
+    context = item["authoring_context"]
+    if rule == "costing_1":
+        if item.get("prompt") != accounting_abc_prompt(
+            option["title"], context["source_data"]
+        ):
+            raise ValueError(
+                "The printed activity-based costing inputs differ from their contract"
+            )
+        expected = accounting_abc_marking(context["source_data"])
+    elif rule == "costing_3":
+        source = context["source_data"]
+        if item.get("prompt") != accounting_scarce_labour_prompt(
+            option["title"], source
+        ):
+            raise ValueError(
+                "The printed scarce-labour task differs from its public inputs"
+            )
+        expected = accounting_scarce_labour_marking(
+            source, solved["answer"]["ranked_first"]
+        )
+    else:
+        from aqaaccountgen.case_data import PartnershipCase
+
+        case = PartnershipCase.from_chart_values(option["chart_values"])
+        if rule == "partnership_1":
+            public = case.retirement_authoring_context()
+            expected = case.retirement_mark_scheme_points()
+        else:
+            public = case.appropriation_authoring_context()
+            expected = case.appropriation_mark_scheme_points()
+        if any(
+            context.get(field) != public[field]
+            for field in ("source_data", "task_scope")
+        ):
+            raise ValueError(
+                "The printed partnership figures differ from their contract"
+            )
+    if item.get("mark_scheme", [])[: len(expected)] != expected:
+        raise ValueError(
+            "The published calculation methods differ from their source contract"
+        )
+    return scope, solved
 
 
 def _management_units(rule: str, source: dict[str, Any]) -> dict[str, str]:
@@ -650,7 +1536,7 @@ def _ledger(context: dict[str, Any]) -> dict[str, Any]:
     return _result(
         {"account_total": _exact(total), "closing_trade_receivables": _exact(closing)},
         [
-            "Debit the opening balance and credit sales.",
+            "Enter opening receivables and credit sales on the debit side.",
             "Credit receipts, returns, and discounts.",
             "Balance the account and bring the closing receivable down as a debit.",
         ],

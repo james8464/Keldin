@@ -1,12 +1,119 @@
 """Duration admission must precede benchmark side effects; no real probes run."""
 
 import json
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from Backend.Core import benchmark
 from Backend.Core.cli import build_parser
+
+
+def assert_output_error(events):
+    errors = [event for event in events if event["type"] == "error"]
+    assert len(errors) == 1
+    assert events[-1] is errors[0]
+    assert errors[0]["code"] == "benchmark_output_unusable"
+    assert errors[0]["message"] == (
+        "The benchmark needs a writable output folder. Check the folder and try again."
+    )
+    assert not any(event["type"] == "benchmark_done" for event in events)
+
+
+def test_public_cli_emits_output_error_and_preserves_existing_file(tmp_path):
+    output = tmp_path / "existing-file"
+    output.write_bytes(b"untouched")
+    bridge = Path(__file__).resolve().parents[1] / "bridge.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(bridge),
+            "benchmark",
+            "--duration=1",
+            "--output",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert result.stderr == ""
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    assert_output_error(events)
+    assert all(event["type"] in ("hello", "error") for event in events)
+    assert output.read_bytes() == b"untouched"
+
+
+@pytest.mark.parametrize("kind", ["file", "unwritable", "not-a-directory"])
+def test_unusable_output_is_rejected_before_sampling(
+    monkeypatch, tmp_path, capsys, kind
+):
+    output = tmp_path / "output"
+    original = b"existing output that must survive"
+    sentinel = output
+    if kind == "unwritable":
+        output.mkdir()
+        sentinel = output / "user-file"
+
+        def denied(*_args, **_kwargs):
+            raise PermissionError("fixture cannot create a temporary probe directory")
+
+        monkeypatch.setattr(benchmark.tempfile, "TemporaryDirectory", denied)
+    sentinel.write_bytes(original)
+    if kind == "not-a-directory":
+        output /= "nested"
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("The benchmark sampled an unusable output path")
+
+    monkeypatch.setattr(benchmark, "emit_static_metrics", unexpected)
+    monkeypatch.setattr(benchmark, "cpu_probe", unexpected)
+    args = build_parser().parse_args(["benchmark", "--output", str(output)])
+    assert args.handler(args) == 1
+    captured = capsys.readouterr()
+    events = [json.loads(line) for line in captured.out.splitlines()]
+    assert len(events) == 1
+    assert_output_error(events)
+    assert captured.err == ""
+    assert sentinel.read_bytes() == original
+
+
+@pytest.mark.parametrize("failed_probe", ["disk_probe", "pdf_probe"])
+def test_storage_failure_during_sampling_cleans_only_its_work_directory(
+    monkeypatch, tmp_path, capsys, failed_probe
+):
+    sentinel = tmp_path / f".past-paper-small-{benchmark.os.getpid()}-0.tmp"
+    sentinel.write_bytes(b"existing file")
+
+    def probe_failure(work_dir, *_args):
+        assert work_dir.parent == tmp_path
+        assert work_dir != tmp_path
+        assert work_dir.name.startswith(".keldin-benchmark-")
+        (work_dir / "partial").write_bytes(b"owned scratch")
+        raise OSError("filesystem failed during probe")
+
+    monkeypatch.setattr(benchmark, "cpu_probe", lambda _payload: 1)
+    monkeypatch.setattr(benchmark, "disk_probe", lambda *_args: (1, 1, 1, 1))
+    monkeypatch.setattr(benchmark, "memory_snapshot", lambda: (1, 1, 1))
+    monkeypatch.setattr(benchmark, "cpu_load_percent", lambda: 1)
+    monkeypatch.setattr(benchmark, "network_probe", lambda: (None, None))
+    monkeypatch.setattr(benchmark, "ollama_latency_ms", lambda: None)
+    monkeypatch.setattr(benchmark, "thermal_speed_limit_percent", lambda: None)
+    monkeypatch.setattr(benchmark, failed_probe, probe_failure)
+    args = build_parser().parse_args(["benchmark", "--output", str(tmp_path)])
+    assert args.handler(args) == 1
+    captured = capsys.readouterr()
+    events = [json.loads(line) for line in captured.out.splitlines()]
+    assert_output_error(events)
+    assert not any(event["type"] == "benchmark_sample" for event in events)
+    assert captured.err == ""
+    assert list(tmp_path.iterdir()) == [sentinel]
+    assert sentinel.read_bytes() == b"existing file"
 
 
 @pytest.mark.parametrize("duration", ["nan", "inf", "-inf", "1e309"])
@@ -84,6 +191,71 @@ def test_finite_duration_preserves_default_minimum_and_fractional_timing(
     samples = [event for event in events if event["type"] == "benchmark_sample"]
     assert len(samples) == clock.probes
     assert all(0 < sample["elapsed"] <= expected for sample in samples)
+    assert samples[0]["network_latency_ms"] == 0
+    assert all(sample["network_latency_ms"] is None for sample in samples[1:5])
+    assert all(sample["thermal_speed_limit_percent"] == 100 for sample in samples)
     assert events[-1]["type"] == "benchmark_done"
     assert events[-1]["score"] == 1.0
-    assert (tmp_path / "owned-output").is_dir()
+    assert list((tmp_path / "owned-output").iterdir()) == []
+
+
+def test_fallback_scores_are_reported_without_replacing_measurements(
+    monkeypatch, capsys
+):
+    monkeypatch.setattr(benchmark, "total_memory_gb", lambda: 16)
+    monkeypatch.setattr(benchmark, "power_status", lambda: ("Unknown", None, 0.9))
+    sample = {
+        "cpu_mb_s": 650,
+        "cpu_load": 0.0,
+        "memory_available_gb": 8,
+        "memory_pressure_percent": 0.0,
+        "swap_used_gb": 0.0,
+        "disk_write_mb_s": 400,
+        "disk_read_mb_s": 700,
+        "disk_free_gb": 20,
+        "small_file_ms": 0.0,
+        "pdf_pages_per_s": 18,
+        "thermal_speed_limit_percent": None,
+        "network_latency_ms": None,
+        "network_download_mb_s": 0.0,
+        "ollama_latency_ms": None,
+    }
+    gap = {
+        **sample,
+        **dict.fromkeys(
+            (
+                "cpu_load",
+                "memory_available_gb",
+                "memory_pressure_percent",
+                "swap_used_gb",
+                "pdf_pages_per_s",
+                "network_download_mb_s",
+            )
+        ),
+    }
+    samples = [sample, gap]
+    score_samples = [
+        benchmark.scoring_sample(reading, None, 0.0) for reading in samples
+    ]
+    benchmark.emit_final_metrics(samples, score_samples)
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    metrics = {event["name"]: event for event in events[:-1]}
+    assert {name for name, row in metrics.items() if row.get("used_fallback")} == {
+        "Average CPU Load",
+        "Free Memory",
+        "Memory Pressure",
+        "Swap Used",
+        "PDF Render",
+        "Network Latency",
+        "Thermal Speed Limit",
+        "Power Source",
+    }
+    assert metrics["Average CPU Load"]["value"] == 0
+    assert metrics["Free Memory"]["value"] == 8
+    assert metrics["Memory Pressure"]["value"] == 0
+    assert metrics["Network Download"]["value"] == 0
+    assert metrics["PDF Render"]["value"] == 18
+    assert metrics["Thermal Speed Limit"].get("value") is None
+    assert metrics["Thermal Speed Limit"]["score"] == 0.9
+    assert events[-1]["type"] == "benchmark_done"
+    assert events[-1]["score"] == 0.893

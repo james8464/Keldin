@@ -173,6 +173,7 @@ def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
                     ),
                     font=FONT,
                     bold_font=FONT_BOLD,
+                    paint_background=False,
                 ),
             ]
         )
@@ -337,7 +338,15 @@ def _scheme_tables(
         return [_scheme_page_table(items, content_width, shared_case_guidance)]
     except _SchemeOverflow:
         if len(items) == 1:
-            raise
+            question, segment, segment_count = items[0]
+            guidance = (
+                _repeated_guidance_from_items(items)
+                if shared_case_guidance is None
+                else shared_case_guidance
+            )
+            return _scheme_continuation_tables(
+                question, segment, segment_count, content_width, guidance
+            )
         split = len(items) // 2
         return [
             *_scheme_tables(items[:split], content_width, shared_case_guidance),
@@ -352,14 +361,7 @@ def _scheme_page_table(
 ) -> Table:
     if shared_case_guidance is None:
         shared_case_guidance = _repeated_guidance_from_items(items)
-    rows: list[list[object]] = [
-        [
-            Paragraph("Question", STYLES["scheme_header"]),
-            Paragraph("Answer", STYLES["scheme_header"]),
-            Paragraph("Mark", STYLES["scheme_header"]),
-            Paragraph("Guidance", STYLES["scheme_header"]),
-        ]
-    ]
+    rows: list[list[Paragraph]] = []
     item_count = len(items)
     for question, segment, segment_count in items:
         rows.append(
@@ -384,31 +386,45 @@ def _scheme_page_table(
                 ),
             ]
         )
-    body_height = 148 * mm
+    return _build_scheme_table(rows, content_width)
+
+
+def _scheme_column_widths(content_width: float) -> list[float]:
     question_width = 22 * mm
     mark_width = 16 * mm
     guidance_width = 48 * mm
     answer_width = content_width - question_width - mark_width - guidance_width
-    widths = [question_width, answer_width, mark_width, guidance_width]
+    return [question_width, answer_width, mark_width, guidance_width]
+
+
+def _scheme_maximum_body() -> float:
+    # Leave space for the landscape frame margins, padding and table header.
+    return OCR_MARK_SCHEME_LANDSCAPE_SIZE[1] - 37 * mm - 12 - 8 * mm
+
+
+def _build_scheme_table(rows: list[list[Paragraph]], content_width: float) -> Table:
+    body_height = 148 * mm
+    widths = _scheme_column_widths(content_width)
     needed = [
         max(
             cell.wrap(width - 8, body_height)[1] + 7
             for cell, width in zip(row, widths, strict=True)
         )
-        for row in rows[1:]
+        for row in rows
     ]
-    # Use the actual landscape frame, leaving its padding and table header.
-    # When complete credit exceeds it, the caller creates a continuation page.
-    maximum_body = OCR_MARK_SCHEME_LANDSCAPE_SIZE[1] - 37 * mm - 12 - 8 * mm
     body_height = max(body_height, sum(needed))
-    if body_height > maximum_body:
+    if body_height > _scheme_maximum_body():
         raise _SchemeOverflow(
             "OCR scheme content needs a content-preserving continuation"
         )
     spare = body_height - sum(needed)
-    row_heights = [8 * mm, *(height + spare / item_count for height in needed)]
+    row_heights = [8 * mm, *(height + spare / len(rows) for height in needed)]
+    headings = [
+        Paragraph(label, STYLES["scheme_header"])
+        for label in ("Question", "Answer", "Mark", "Guidance")
+    ]
     table = Table(
-        rows,
+        [headings, *rows],
         colWidths=widths,
         rowHeights=row_heights,
     )
@@ -423,10 +439,63 @@ def _scheme_page_table(
                 ("RIGHTPADDING", (0, 0), (-1, -1), 4),
                 ("TOPPADDING", (0, 0), (-1, -1), 4),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                # Keep the mark and guidance blocks after the answer baseline
+                # even when PDF text coordinates differ by floating-point noise.
+                ("TOPPADDING", (2, 1), (-1, -1), 4.1),
+                ("BOTTOMPADDING", (2, 1), (-1, -1), 2.9),
             ]
         )
     )
     return table
+
+
+def _scheme_continuation_tables(
+    question: GeneratedQuestion,
+    segment: int,
+    segment_count: int,
+    content_width: float,
+    shared_guidance: tuple[str, ...],
+) -> list[Table]:
+    """Split long cells at laid-out line boundaries, not at arbitrary characters."""
+    _, answer_width, _, guidance_width = _scheme_column_widths(content_width)
+    height = _scheme_maximum_body() - 7
+    style = STYLES["scheme_small"]
+    answer: Paragraph | None = _scheme_answer(question, segment, segment_count, 1)
+    guidance: Paragraph | None = Paragraph(
+        _scheme_guidance(question, segment, segment_count, shared_guidance), style
+    )
+
+    def take(
+        section: Paragraph | None, width: float
+    ) -> tuple[Paragraph, Paragraph | None]:
+        if section is None:
+            return Paragraph("", style), None
+        if section.wrap(width, height)[1] <= height:
+            return section, None
+        parts = section.split(width, height)
+        if len(parts) != 2 or parts[0].wrap(width, height)[1] > height:
+            raise _SchemeOverflow("OCR marking guidance cannot be split safely")
+        return parts[0], parts[1]
+
+    tables: list[Table] = []
+    while answer is not None or guidance is not None:
+        if len(tables) >= 16:
+            raise _SchemeOverflow(
+                "OCR marking guidance exceeds the continuation budget"
+            )
+        first = segment == 1 and not tables
+        answer_page, answer = take(answer, answer_width - 8)
+        guidance_page, guidance = take(guidance, guidance_width - 8)
+        row = [
+            Paragraph(escape(question.number) + ("" if first else " continued"), style),
+            answer_page,
+            Paragraph(
+                str(question.marks) if first else "", STYLES["scheme_small_centre"]
+            ),
+            guidance_page,
+        ]
+        tables.append(_build_scheme_table([row], content_width))
+    return tables
 
 
 def _scheme_answer(
@@ -448,6 +517,24 @@ def _scheme_answer(
         # Specific credited features are not an indicative sample: a prose or
         # programming rubric must be as complete as a closed numeric answer.
         selected = _observable_credit_points(question) or points
+    conditions = list(
+        dict.fromkeys(
+            f"{label}: {value}"
+            for point in question.structured_mark_scheme
+            for label, values in (
+                ("Accept", point.alternatives),
+                ("Allow", point.allow),
+                ("Do not accept", point.do_not_accept),
+                ("Ignore", point.ignore),
+                ("Depends on", point.depends_on),
+            )
+            for value in values
+        )
+    )
+    if conditions:
+        start = (segment - 1) * len(conditions) // segment_count
+        end = segment * len(conditions) // segment_count
+        selected = [*selected, *conditions[start:end]]
     prompt = (
         escape(question.prompt)
         if segment == 1
@@ -459,7 +546,7 @@ def _scheme_answer(
         prompt = ""
     bullets = "<br/>".join(f"• {escape(point)}" for point in selected)
     return Paragraph(
-        f"{prompt}<br/><br/>{bullets}" if prompt else bullets,
+        f"{prompt}<br/>{bullets}" if prompt else bullets,
         STYLES["scheme_small"],
     )
 
@@ -741,6 +828,7 @@ def _question_group_pages(
                             ),
                             font=FONT,
                             bold_font=FONT_BOLD,
+                            paint_background=False,
                         ),
                     ]
                 )
@@ -977,6 +1065,7 @@ def _additional_answer_page(
             ),
             font=FONT,
             bold_font=FONT_BOLD,
+            paint_background=False,
         )
     ]
 
@@ -1041,14 +1130,13 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
 
         doc.afterFlowable = record_question_end
 
-    def draw_chrome(canvas, value) -> None:
-        _chrome(canvas, value, paper.paper_code, kind)
+    def draw_header(canvas, value) -> None:
+        _page_header(canvas, value, paper.paper_code, kind)
 
-    chrome_callbacks = (
-        {"onPageEnd": draw_chrome}
-        if kind == "Question paper"
-        else {"onPage": draw_chrome}
-    )
+    def draw_footer(canvas, value) -> None:
+        _page_footer(canvas, value, paper.paper_code, kind)
+
+    chrome_callbacks = {"onPage": draw_header, "onPageEnd": draw_footer}
     templates = [
         PageTemplate(
             id="ocr-cs-practice",
@@ -1070,9 +1158,7 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
                 id="ocr-cs-mark-scheme-landscape",
                 frames=[landscape_frame],
                 pagesize=OCR_MARK_SCHEME_LANDSCAPE_SIZE,
-                onPage=lambda canvas, value: _chrome(
-                    canvas, value, paper.paper_code, kind
-                ),
+                **chrome_callbacks,
             )
         )
         final_width, final_height = OCR_MARK_SCHEME_FINAL_SIZE
@@ -1088,25 +1174,43 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
                 id="ocr-cs-mark-scheme-final",
                 frames=[final_frame],
                 pagesize=OCR_MARK_SCHEME_FINAL_SIZE,
-                onPage=lambda canvas, value: _chrome(
-                    canvas, value, paper.paper_code, kind
-                ),
+                **chrome_callbacks,
             )
         )
     doc.addPageTemplates(templates)
     return doc
 
 
-def _chrome(canvas, doc, code: str, kind: str) -> None:
+def _page_header(canvas, doc, code: str, kind: str) -> None:
+    if doc.page == 1:
+        return
     canvas.saveState()
     page_width, page_height = canvas._pagesize
-    if doc.page == 1:
-        canvas.restoreState()
-        return
-    if kind == "Question paper" and doc.page > 1:
+    if kind == "Question paper":
         canvas.setFillColor(INK)
         canvas.setFont(FONT, 11)
         canvas.drawCentredString(page_width / 2, page_height - 18.8 * mm, str(doc.page))
+    else:
+        canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
+        canvas.line(
+            20 * mm,
+            page_height - 13 * mm,
+            page_width - 17 * mm,
+            page_height - 13 * mm,
+        )
+        canvas.setFont(FONT, 7.5)
+        canvas.setFillColor(colors.HexColor("#666666"))
+        canvas.drawString(20 * mm, page_height - 15 * mm, f"{code} · {kind}")
+    canvas.restoreState()
+
+
+def _page_footer(canvas, doc, code: str, kind: str) -> None:
+    if doc.page == 1:
+        return
+    canvas.saveState()
+    page_width, _ = canvas._pagesize
+    if kind == "Question paper":
+        canvas.setFillColor(INK)
         canvas.setFont(FONT, 6)
         canvas.drawString(21.5 * mm, 20.2 * mm, code)
         if code in {"H446/1", "H446/01"} and doc.page == 27:
@@ -1122,19 +1226,10 @@ def _chrome(canvas, doc, code: str, kind: str) -> None:
         ):
             canvas.setFont(FONT_BOLD, 10)
             canvas.drawRightString(page_width - 23 * mm, 21.2 * mm, "Turn over")
-        canvas.restoreState()
-        return
-    canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
-    canvas.line(
-        20 * mm,
-        page_height - 13 * mm,
-        page_width - 17 * mm,
-        page_height - 13 * mm,
-    )
-    canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(colors.HexColor("#666666"))
-    canvas.drawString(20 * mm, page_height - 15 * mm, f"{code} · {kind}")
-    canvas.drawRightString(page_width - 17 * mm, 12 * mm, f"Page {doc.page}")
+    else:
+        canvas.setFont(FONT, 7.5)
+        canvas.setFillColor(colors.HexColor("#666666"))
+        canvas.drawRightString(page_width - 17 * mm, 12 * mm, f"Page {doc.page}")
     canvas.restoreState()
 
 

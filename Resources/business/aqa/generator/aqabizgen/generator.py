@@ -7,17 +7,24 @@ import secrets
 from decimal import Decimal
 
 from aqabizgen.financials import FinancialPosition, format_number
+from aqabizgen.paper_three_cases import SYNOPTIC_QUESTIONS
 from aqabizgen.paper_two_cases import (
     CASE_ANALYSES,
     CASE_EVALUATIONS,
+    CASE_EXPLANATIONS,
     CASE_MARKETS,
     CaseAnalysis,
     CaseEvaluation,
+    apply_case_explanation,
 )
 from aqabizgen.syllabus import Syllabus, Topic
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_THREE_CASE_REVISIONS,
+    BUSINESS_PAPER_THREE_REGISTERED_MARKING,
+    BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
+    BUSINESS_PAPER_TWO_CASE_MARKING,
     BUSINESS_PAPER_TWO_CASE_REVISIONS,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
@@ -41,6 +48,11 @@ from Backend.Core.numeric_integrity import (
     NumericOutput,
     display,
     percentage_change_context,
+)
+from Backend.Core.subjects.business_analysis import (
+    FISCAL_POLICY_PROMPT,
+    INNOVATION_HR_PROMPT,
+    business_evaluation_work,
 )
 
 _PRINTED_LEVEL_POLICIES = {
@@ -158,21 +170,30 @@ def build_paper(
     seed: int | None = None,
     *,
     legacy_paper_two: bool = False,
+    legacy_paper_three: bool = False,
     case_revision: str | None = None,
 ) -> GeneratedPaper:
     run_seed = seed if seed is not None else secrets.randbits(64)
     with_case_analysis = rule.id == "paper_2" and not legacy_paper_two
+    with_synoptic_case = rule.id == "paper_3" and not legacy_paper_three
     if with_case_analysis:
         # Materialise timing before enrichment so fresh builds and replay agree.
         rule = rule.model_copy(deep=True)
         validate_rule(rule, syllabus.topic_ids)
         if case_revision is None:
-            case_revision = BUSINESS_PAPER_TWO_CASE_EVALUATION
+            case_revision = BUSINESS_PAPER_TWO_CASE_MARKING
         if case_revision not in BUSINESS_PAPER_TWO_CASE_REVISIONS:
             raise ValueError("Unsupported Business Paper 2 case source revision.")
+    elif with_synoptic_case:
+        rule = rule.model_copy(deep=True)
+        validate_rule(rule, syllabus.topic_ids)
+        if case_revision is None:
+            case_revision = BUSINESS_PAPER_THREE_REGISTERED_MARKING
+        if case_revision not in BUSINESS_PAPER_THREE_CASE_REVISIONS:
+            raise ValueError("Unsupported Business Paper 3 case source revision.")
     elif case_revision is not None:
         raise ValueError(
-            "A case source revision requires a versioned Business Paper 2."
+            "A case source revision requires a versioned Business case paper."
         )
     scheme_policy = BUSINESS_SCHEME_POLICIES.get(rule.id)
     scheme_date = generation_date().isoformat() if scheme_policy else None
@@ -235,17 +256,44 @@ def build_paper(
                         if with_case_analysis
                         else None
                     )
-                    if case_revision == BUSINESS_PAPER_TWO_CASE_EVALUATION:
+                    if case_revision in (
+                        BUSINESS_PAPER_TWO_CASE_EVALUATION,
+                        *BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
+                    ):
                         decision = decision or CASE_EVALUATIONS.get(question.number)
                     if decision is not None:
                         question = decision.apply(question, business)
                         case_details.setdefault(decision.extract, []).append(
                             decision.facts
                         )
+                        if case_revision in BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS:
+                            question.authoring_context["preserve_mark_scheme"] = True
+                    if (
+                        case_revision in BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS
+                        and question.number in CASE_EXPLANATIONS
+                    ):
+                        question = apply_case_explanation(question, business)
+                    if with_synoptic_case:
+                        marking_bands = [
+                            line
+                            for line in question.mark_scheme
+                            if line.startswith("Level ")
+                        ]
+                        question = SYNOPTIC_QUESTIONS[question.number].apply(
+                            question, business
+                        )
+                        question.authoring_context["preserve_mark_scheme"] = True
+                        if (
+                            marking_bands
+                            and case_revision == BUSINESS_PAPER_THREE_REGISTERED_MARKING
+                        ):
+                            question.mark_scheme.extend(
+                                ["Levels-based marking", *marking_bands]
+                            )
                 if scheme_policy:
                     question.authoring_context[BUSINESS_SCHEME_MARKER] = scheme_policy
                     question.authoring_context[BUSINESS_SCHEME_DATE] = scheme_date
-                if with_case_analysis:
+                if with_case_analysis or with_synoptic_case:
                     question.authoring_context[BUSINESS_CASE_SOURCE_REVISION] = (
                         case_revision
                     )
@@ -315,7 +363,10 @@ def build_paper(
     printed_policies = _PRINTED_LEVEL_POLICIES.get(rule.id)
     if rule.id == "paper_2" and legacy_paper_two:
         printed_policies = None
-    elif case_revision == BUSINESS_PAPER_TWO_CASE_EVALUATION:
+    elif case_revision in (
+        BUSINESS_PAPER_TWO_CASE_EVALUATION,
+        *BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
+    ):
         printed_policies = {
             **_PRINTED_LEVEL_POLICIES["paper_2"],
             "evaluate": "aqa-business-16-mark-evaluation",
@@ -699,37 +750,34 @@ def _written_question(
             },
         }
     elif rule.id == "analysis_1" and rule.marks == 9:
+        authoring_context.update(preserve_prompt=True, item_specific_mark_scheme=True)
         prompt = (
             f"Analyse how the restructuring shown in the table might affect {business}'s "
             "speed of response to customer enquiries."
         )
         scheme = [
-            "Use the wider span of control and fewer hierarchy levels;",
-            "Analyse faster communication and delegated decision-making;",
-            "Consider workload, control and possible communication problems;",
-            "Develop a contextual chain to speed of customer response.",
+            "The span of control widens from 5 to 15 and the number of levels falls from 6 to 4.",
+            "Fewer management levels can reduce approval steps, so employees may resolve enquiries sooner.",
+            "A manager with more direct reports may have less time for escalations, delaying complex enquiries.",
+            "Credit either direction when the response explains how the changed structure affects enquiry handling.",
         ]
     elif rule.id == "analysis_2" and rule.marks == 9:
-        prompt = (
-            "Analyse how a government changing its fiscal policy might affect a "
-            "business which provides healthcare products."
-        )
+        authoring_context.update(preserve_prompt=True, item_specific_mark_scheme=True)
+        prompt = FISCAL_POLICY_PROMPT
         scheme = [
-            "Identify a relevant change in taxation or government expenditure;",
-            "Apply the change to demand, costs, investment or cash flow;",
-            "Develop a linked effect on objectives or performance;",
-            "Credit a relevant counter-effect or dependency.",
+            "Higher public health spending could increase orders from hospitals and clinics, increasing the supplier's sales.",
+            "Additional orders could spread fixed costs over more units if the supplier has spare capacity.",
+            "Higher employer taxes could raise labour costs, reducing margins if procurement contracts fix selling prices.",
+            "Credit other fiscal changes with a linked effect on a healthcare products business.",
         ]
     elif rule.id == "analysis_3" and rule.marks == 9:
-        prompt = (
-            "Analyse how adopting an innovation strategy might affect the human "
-            "resources function of a business."
-        )
+        authoring_context.update(preserve_prompt=True, item_specific_mark_scheme=True)
+        prompt = INNOVATION_HR_PROMPT
         scheme = [
-            "Explain relevant recruitment, training or workforce-planning needs;",
-            "Analyse the effect on skills, motivation, resistance or labour cost;",
-            "Link the HR response to successful implementation;",
-            "Credit a developed counter-effect or dependency.",
+            "A need for specialist skills could lead HR to recruit staff who can develop or test new processes.",
+            "Retraining current staff can improve adoption by helping them use new systems in their existing roles.",
+            "Recruitment and training increase short-term staff costs and may take staff away from routine work.",
+            "Credit other linked effects on HR that explain how the function would respond to innovation.",
         ]
     elif rule.kind == "calculation":
         authoring_context.update(growth_context)
@@ -864,6 +912,8 @@ def _written_question(
             ],
             "observable_mark_points": content,
         }
+        if business_evaluation_work(prompt):
+            authoring_context["preserve_prompt"] = True
     else:
         prompt = (
             f"Evaluate whether action on {point} is the best strategic response for "
@@ -882,21 +932,15 @@ def _written_question(
         else:
             scheme = _levels(rule.marks, _evaluation_content(topic, point))
     if rule.id in {"current_ratio", "roce_calculation"}:
-        from Backend.Core.numeric_integrity import MONEY, NUMBER
+        from Backend.Core.numeric_integrity import (
+            AQA_BUSINESS_FINANCIAL_WORK,
+            MONEY,
+            NUMBER,
+        )
 
         source = authoring_context["source_data"]
         is_ratio = rule.id == "current_ratio"
-        expressions = (
-            {
-                "current_assets": "inventories + receivables + cash",
-                "current_ratio": "current_assets / current_liabilities",
-            }
-            if is_ratio
-            else {
-                "capital_employed": "total_equity + non_current_liabilities",
-                "operating_profit": "capital_employed * roce_percent / 100",
-            }
-        )
+        expressions, _ = AQA_BUSINESS_FINANCIAL_WORK[rule.id]
         source = {
             key: value for key, value in source.items() if key != "capital_employed"
         }

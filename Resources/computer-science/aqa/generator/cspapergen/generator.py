@@ -57,8 +57,8 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
     "software_classification": (
         (
             (
-                "Blank 1 must name application software; blank 2 must name utility software. Answer order is immaterial only when each blank number is explicitly identified.",
-                "Accept applications for application software, but both missing branches must be named for both marks.",
+                "Award one mark independently for each correctly identified blank. For Blank 1, accept application software or the category label ‘applications’. For Blank 2, accept utility software.",
+                "If only one blank is correct, award one mark. A named product does not earn a mark. Answer order is immaterial only when each blank number is explicitly identified.",
             ),
             (
                 "Do not accept system software for the user-task examples or a named package where the question asks for a category.",
@@ -66,8 +66,8 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
         ),
         (
             (
-                "Accept a contrast expressed through purpose: maintaining or configuring the system versus completing a user-oriented task.",
-                "Accept one paired example only when the function of each example makes the distinction explicit.",
+                "A clear contrast in purpose earns full credit without examples: utility software maintains or configures the system, while applications help a user complete a task.",
+                "Alternatively, accept a paired example if the two functions make the contrast clear. This is another way to show the same difference, not an extra requirement.",
             ),
             (
                 "Do not award two independent descriptions that never establish a difference between the categories.",
@@ -86,7 +86,7 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
     "sound_sampling": (
         (
             (
-                "Accept an exact unrounded value or a correctly rounded two-decimal value when the unit MiB is stated.",
+                "For the answer mark, accept the correct MiB value, rounded to two decimal places or given exactly. For method credit, check the working uses the MiB conversion shown above.",
                 "Allow a single arithmetic slip after a correct rate × duration × resolution × channels method; award subsequent method marks consistently.",
             ),
             (
@@ -574,9 +574,9 @@ def _repartition_paper2_question(
         )
     if question.style_id == "ipv4_extended":
         rebuilt[0].prompt = (
-            "Explain how private addressing, NAT, DHCP, IPv6, subnetting and "
-            "firewalls operate. For each, identify its purpose and explain one "
-            "mechanism relevant to connecting or protecting networked devices."
+            "Explain the purpose and one operating mechanism of each of these six "
+            "approaches: private addressing, network address translation (NAT), "
+            "DHCP, IPv6, subnetting and firewalls."
         )
         rebuilt[0].marking.points = [
             "Private addresses identify devices inside a private network.",
@@ -597,7 +597,8 @@ def _repartition_paper2_question(
             "Credit each distinct correct purpose and mechanism, up to two marks per named approach."
         ]
         rebuilt[0].marking.reject = [
-            "Do not credit a bare product name or an unsupported claim of security."
+            "Do not credit a bare product name or an unsupported claim of security.",
+            "Do not treat network address translation as packet filtering or as a firewall.",
         ]
     if question.style_id == "fibonacci_recursion":
         rebuilt[
@@ -1198,6 +1199,12 @@ def _align_paper1_structure(
         recursive_n - 1,
         recursive_n - 2,
     )
+    skeleton = Stimulus(
+        kind="external-skeleton",
+        title="Supplied Skeleton Program",
+        code=context.skeleton_program,
+        lines=[questions[8].stem],
+    )
     parts_by_question: dict[int, list[QuestionPart]] = {
         1: [
             _paper1_part(
@@ -1772,6 +1779,8 @@ def _align_paper1_structure(
                 ],
             ),
         },
+        11: {"stimulus": skeleton},
+        12: {"stimulus": skeleton},
     }
     return [
         question.model_copy(

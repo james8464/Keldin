@@ -141,6 +141,13 @@ def test_paper_two_assembly_question_points_to_its_printed_reference(tmp_path, s
             index for index, text in enumerate(pages, start=1) if pointer in text
         ] == [question_page]
 
+        reference = document[reference_page - 1]
+        (caption,) = reference.search_for(
+            "Use this independently written instruction summary"
+        )
+        (end_marker,) = reference.search_for("END OF QUESTIONS")
+        assert end_marker.y0 >= caption.y1 + 8
+
 
 def test_paper_two_does_not_export_with_the_assembly_reference_displaced(tmp_path):
     from cspapergen.generator import build_paper2_blueprint

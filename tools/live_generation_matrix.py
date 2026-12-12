@@ -197,15 +197,11 @@ def run_matrix(
                 )
                 continue
 
-        # A fresh live test must not inherit authoring checkpoints that belong
-        # to an earlier run, even if the request uses the same model alias.
-        generation_dir = (
-            run_dir
-            if dry_run
-            else Path(tempfile.mkdtemp(prefix="attempt-", dir=run_dir))
-        )
+        # A fresh attempt must not replace prior artifacts or inherit authoring
+        # checkpoints, even if the request (or preview seed) is unchanged.
+        generation_dir = Path(tempfile.mkdtemp(prefix="attempt-", dir=run_dir))
         attempt = {
-            "generation_attempt": None if dry_run else generation_dir.name,
+            "generation_attempt": generation_dir.name,
             "run_origin": "current_run",
         }
         command = [
@@ -705,7 +701,7 @@ def _publication_error(
     subject, paper = job_id.rsplit(":", 1)
     if (
         type(manifest.get("schema_version")) is not int
-        or manifest["schema_version"] != 2
+        or manifest["schema_version"] not in {2, 3}
         or not isinstance(request, dict)
         or not isinstance(generator, dict)
         or generator.get("id") != family_id
@@ -837,7 +833,9 @@ def _runtime_sha256() -> str:
             if path.is_file()
             and "tests" not in path.parts
             and path.suffix.casefold() in {".py", ".json", ".toml", ".ttf", ".otf"}
-            and path.name != "repository-inventory.json"
+            # Review ledgers change independently of the generation runtime.
+            and path.name
+            not in {"repository-inventory.json", "implementation-audit-coverage.json"}
         )
     digest = hashlib.sha256()
     for path in sorted(runtime_files):
@@ -917,8 +915,13 @@ def _resumable_result(
     if result.get("request_identity") != request_identity:
         return None
     generation_dir = path.parent
-    if not request_identity["preview"]:
-        attempt = result.get("generation_attempt")
+    attempt = result.get("generation_attempt")
+    if attempt is None:
+        # Before previews had isolated attempts, their files were directly in
+        # the route directory. They still need to pass the same checks below.
+        if not request_identity["preview"]:
+            return None
+    else:
         if (
             not isinstance(attempt, str)
             or not attempt.startswith("attempt-")
@@ -961,6 +964,10 @@ def _resumable_result(
         event_files, error = _generation_files(events, generation_dir, expected)
         if error or {role: str(value) for role, value in event_files.items()} != files:
             return None
+        if attempt is None and any(
+            value.parent != generation_dir for value in event_files.values()
+        ):
+            return None
         if any(
             not value.is_file() or _sha256(value) != hashes[role]
             for role, value in event_files.items()
@@ -986,6 +993,99 @@ def _resumable_result(
     result["generation_passed"] = True
     result["reference_demand_passed"] = True
     return result
+
+
+def verify_release_matrix(path: Path) -> str:
+    """Verify all current routes and retained receipts for a pinned local run."""
+    data = path.read_bytes()
+    report = json.loads(data)
+    if (
+        not isinstance(report, dict)
+        or type(report.get("schema_version")) is not int
+        or report["schema_version"] != 1
+        or report.get("preview") is not False
+    ):
+        raise ValueError("release qualification requires a live generation matrix")
+    provider, model = report.get("provider"), report.get("model")
+    if provider not in ("ollama", "apple") or not isinstance(model, str) or not model:
+        raise ValueError("release qualification requires a pinned local model matrix")
+    jobs = matrix_jobs(json.loads(REGISTRY_PATH.read_text(encoding="utf-8")))
+    results = report.get("results")
+    if (
+        report.get("complete") is not True
+        or report.get("expected_jobs") != len(jobs)
+        or report.get("excluded_jobs") != []
+        or not isinstance(results, list)
+        or len(results) != len(jobs)
+    ):
+        raise ValueError("release qualification requires every advertised route")
+    runtime = _runtime_sha256()
+    pinned_digest = None
+    for job, row in zip(jobs, results, strict=True):
+        if not isinstance(row, dict) or row.get("id") != job.id:
+            raise ValueError("release matrix has unexpected or out-of-order routes")
+        identity = row.get("request_identity")
+        if not isinstance(identity, dict):
+            raise ValueError(f"{job.id}: missing live request identity")
+        model_digest = identity.get("model_digest")
+        digest_hex = (
+            model_digest.removeprefix("sha256:")
+            if isinstance(model_digest, str)
+            else ""
+        )
+        if (
+            identity.get("job") != job.id
+            or identity.get("version") != 3
+            or type(identity.get("seed")) is not int
+            or row.get("seed") != identity["seed"]
+            or row.get("preview") is not False
+            or identity.get("preview") is not False
+            or row.get("family_id") != job.family_id
+            or row.get("backend_subject") != job.backend_subject
+            or row.get("paper") != job.paper
+            or row.get("status") != "completed"
+            or row.get("passed") is not True
+            or row.get("generation_passed") is not True
+            or row.get("reference_demand_passed") is not True
+            or row.get("provider") != provider
+            or row.get("model") != model
+            or identity.get("provider") != provider
+            or identity.get("model") != model
+            or identity.get("expected_roles") != list(job.expected_roles)
+        ):
+            raise ValueError(f"{job.id}: invalid or failed live generation result")
+        if identity.get("runtime_sha256") != runtime:
+            raise ValueError(f"{job.id}: runtime sources changed; rerun the matrix")
+        if (
+            row.get("model_digest") != model_digest
+            or len(digest_hex) != 64
+            or any(letter not in "0123456789abcdef" for letter in digest_hex)
+            or (pinned_digest is not None and pinned_digest != digest_hex)
+        ):
+            raise ValueError(f"{job.id}: missing or changed local model pin")
+        pinned_digest = digest_hex
+        result_path = (
+            path.parent
+            / job.backend_subject
+            / f"paper-{job.paper}"
+            / "matrix-result.json"
+        )
+        retained = _resumable_result(result_path, request_identity=identity)
+        if retained is None or any(
+            retained.get(key) != row.get(key)
+            for key in (
+                "id",
+                "status",
+                "files",
+                "artifact_sha256",
+                "events_sha256",
+                "generation_attempt",
+            )
+        ):
+            raise ValueError(
+                f"{job.id}: the retained generation receipt could not be verified"
+            )
+    return hashlib.sha256(data).hexdigest()
 
 
 def _process_failure_message(
@@ -1057,6 +1157,32 @@ def _qualification_manifest(
     ]
     unavailable = "not-recorded"
     identity = result["request_identity"]
+    package_evidence = package.get("evidence")
+    checks = (
+        package_evidence.get("artifact_checks")
+        if generation_passed
+        and not unfinished
+        and package.get("schema_version") == 3
+        and isinstance(package_evidence, dict)
+        else None
+    )
+    saved_checks = {}
+    if isinstance(checks, dict):
+        for gate in (
+            "assessment_package",
+            "live_authoring",
+            "within_paper_duplicates",
+            "originality_against_history",
+        ):
+            try:
+                saved_checks[gate] = GateState(checks.get(gate))
+            except ValueError:
+                continue
+    # A fixture-profile comparison is not evidence that a live form matches
+    # reference demand, or that difficulty was calibrated with learners.
+    demand_gate = (
+        "fixture_reference_demand" if identity["preview"] else "reference_demand"
+    )
     return QualificationManifest(
         generator_id=job.family_id,
         paper_id=job.paper,
@@ -1080,6 +1206,8 @@ def _qualification_manifest(
         ),
         artifacts=artifacts,
         gate_results={
+            **saved_checks,
+            "reference_demand": GateState.NOT_RUN,
             "generation": GateState.NOT_RUN
             if unfinished
             else GateState.PASSED
@@ -1090,9 +1218,9 @@ def _qualification_manifest(
             else GateState.PASSED
             if generation_passed
             else GateState.FAILED,
-            "reference_demand": (
+            demand_gate: (
                 GateState.NOT_RUN
-                if unfinished
+                if unfinished or not generation_passed
                 else GateState.PASSED
                 if demand_passed
                 else GateState.FAILED
@@ -1280,7 +1408,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--resume",
         action="store_true",
-        help="Reuse verified completed results; any new live attempt starts without saved questions.",
+        help="Reuse verified completed results; every fresh attempt uses its own directory.",
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(

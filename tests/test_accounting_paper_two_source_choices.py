@@ -218,6 +218,35 @@ def restore_prior_calculation_units(question):
         question["authoring_context"]["max_prompt_words"] -= 6
 
 
+def restore_prior_special_order_credit(projection, context):
+    business = context["candidate_source"]["business"]
+    previous = (
+        "Contribution includes variable costs but does not by itself identify every relevant fixed or opportunity cost;",
+        f"The special order may use capacity that {business} could employ for a more profitable sale, or create an avoidable fixed cost;",
+        "A positive contribution therefore does not necessarily mean that accepting the order will produce the best overall profit.",
+    )
+    current = (
+        "Contribution is sales revenue less variable costs. It excludes contribution "
+        "forgone from regular sales and any additional fixed cost of taking the order.",
+        "The order could displace more profitable regular sales. Alternatively, taking it "
+        "could incur a fixed cost that the business would avoid by rejecting it.",
+        "If the lost contribution or additional fixed cost exceeds the special order's "
+        "contribution, accepting the order would reduce total profit despite its positive contribution.",
+    )
+    assert tuple(projection["mark_scheme"][:3]) == current
+    corrections = dict(zip(current, previous, strict=True))
+    projection["mark_scheme"][:3] = previous
+    for row in projection["structured_mark_scheme"]:
+        row["text"] = corrections.get(row["text"], row["text"])
+    if "authoring_context" in projection:
+        facts = projection["authoring_context"]
+        for row in facts["accounting_source_content"]:
+            row["text"] = corrections.get(row["text"], row["text"])
+        facts["observable_mark_points"] = [
+            corrections.get(line, line) for line in facts["observable_mark_points"]
+        ]
+
+
 def _pre_binding_content_digest():
     def original_projection(question, business, trader_name):
         projection = {
@@ -225,10 +254,23 @@ def _pre_binding_content_digest():
             for key, value in question.model_dump(mode="json").items()
             if key != "authoring_context"
         }
+        if question.rule_id in {
+            "mcq_1",
+            "mcq_2",
+            "mcq_3",
+            "mcq_7",
+            "mcq_8",
+            "mcq_9",
+            "mcq_10",
+        }:
+            assert projection["source_dependency"] == "none"
+            projection["source_dependency"] = None
         if question.rule_id == "costing_1":
             restore_prior_abc_working(projection, question.authoring_context)
         elif question.rule_id == "costing_3":
             restore_prior_scarce_hour_working(projection, question.authoring_context)
+        elif question.rule_id == "limitation":
+            restore_prior_special_order_credit(projection, question.authoring_context)
         restore_prior_costing_demands(projection, business)
         restore_prior_calculation_units(projection)
         # The later equal-priority fix intentionally changes one scheme sentence.

@@ -96,11 +96,24 @@ def verify_cs_paper1_questions(
         if len(json.dumps(public)) > _MAX_SOURCE_CHARACTERS:
             raise ValueError("CS1 source exceeds the existing public-content budget")
         if any(
-            q.stimulus and q.stimulus.kind not in {"code", "table", "fsm"}
+            q.stimulus
+            and q.stimulus.kind not in {"code", "table", "fsm", "external-skeleton"}
             for q in blueprint.questions
         ):
             raise ValueError(
                 "CS1 content policy has no adapter for this declared material"
+            )
+        supplements = [
+            (q.number, q.stimulus)
+            for q in blueprint.questions
+            if q.stimulus and q.stimulus.kind == "external-skeleton"
+        ]
+        if supplements and (
+            [number for number, _ in supplements] != [11, 12]
+            or supplements[0][1] != supplements[1][1]
+        ):
+            raise ValueError(
+                "CS1 requires a common external Skeleton Program for questions 11 and 12"
             )
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise LayoutConformanceError(str(error)) from error
@@ -123,7 +136,7 @@ def verify_cs_paper1_questions(
     source_text = {}
     for question in blueprint.questions:
         components = list(expected_prompts[question.number])
-        if question.stimulus:
+        if question.stimulus and question.stimulus.kind != "external-skeleton":
             declared = question.stimulus
             components.extend(
                 [
@@ -317,7 +330,7 @@ def verify_cs_paper1_questions(
                 )
             position = found + len(value)
         stimulus = question.stimulus
-        if stimulus is None:
+        if stimulus is None or stimulus.kind == "external-skeleton":
             if code[question.number] or circles[question.number]:
                 raise LayoutConformanceError(
                     "CS1 has undeclared code or diagram material"

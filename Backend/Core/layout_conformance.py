@@ -48,6 +48,7 @@ EDEXCEL_SCHEME_PAGINATION = "generated-edexcel-mark-scheme-content-v1"
 AQA_CS_SCHEME_PAGINATION = "generated-aqa-cs-paper2-mark-scheme-content-v1"
 AQA_CS_PAPER1_SCHEME_PAGINATION = "generated-aqa-cs-paper1-mark-scheme-content-v1"
 AQA_ECONOMICS_SCHEME = "generated-aqa-economics-mark-scheme-content-v1"
+OCR_CS_SCHEME_PAGINATION = "generated-ocr-cs-mark-scheme-content-v1"
 
 
 # Generated-content policy is not an observed reference-count range.
@@ -536,6 +537,75 @@ def _check_cs_scheme(document: _RenderedDocument) -> _ContentReport:
     )
 
 
+def _check_ocr_cs_scheme(document: _RenderedDocument) -> _ContentReport:
+    from ocrcsgen.render_pdf import render_mark_scheme
+
+    from Backend.Core.assessment_package import _extract_items
+    from Backend.Core.exam_blueprints import GeneratedPaper
+    from Backend.Core.preview_presentation import preview_presentation
+
+    if document.assessment_path is None:
+        raise LayoutConformanceError("OCR CS marking requires its assessment package")
+    package = read_json(document.assessment_path)
+    blueprint = package.get("blueprint") or {}
+    items = _extract_items(
+        blueprint, subject="computer_science_ocr", paper_number=document.paper
+    )
+    if (
+        package.get("subject") != "computer_science_ocr"
+        or package.get("paper") != document.paper
+        or type(package.get("preview")) is not bool
+        or blueprint.get("paper_id") != f"paper_{document.paper}"
+        or not items
+        or package.get("items") != items
+    ):
+        raise LayoutConformanceError("OCR CS marking requires matching assessed items")
+
+    def fingerprints(path: Path) -> list[bytes]:
+        with fitz.open(path) as pdf:
+            if (
+                not document.reference_count
+                <= pdf.page_count
+                <= 2 * document.reference_count
+            ):
+                raise LayoutConformanceError("Unexpected OCR CS mark scheme page count")
+            result = []
+            for index, page in enumerate(pdf):
+                landscape = 2 <= index < pdf.page_count - 1
+                if (page.rect.width > page.rect.height) != landscape:
+                    raise LayoutConformanceError(
+                        "OCR CS mark scheme page orientation changed"
+                    )
+                pixmap = page.get_pixmap(dpi=72, alpha=False)
+                result.append(hashlib.sha256(pixmap.samples).digest())
+            return result
+
+    actual = fingerprints(document.path)
+    with TemporaryDirectory(prefix="keldin-ocr-cs-scheme-") as directory:
+        expected = Path(directory) / "scheme.pdf"
+        with preview_presentation(package["preview"]):
+            render_mark_scheme(GeneratedPaper.model_validate(blueprint), expected)
+        if fingerprints(expected) != actual:
+            raise LayoutConformanceError(
+                "OCR CS mark scheme differs from its assessed blueprint"
+            )
+
+    # Continuations extend the landscape body, never the closing portrait leaf.
+    boxes = document.master["page_boxes"]
+    conform_pdf_to_box_template(
+        document.path,
+        [*boxes[:2], *([boxes[2]] * (len(actual) - 3)), boxes[-1]],
+        expected_page_count=len(actual),
+    )
+    return {
+        "policy": OCR_CS_SCHEME_PAGINATION,
+        "reference_page_count": document.reference_count,
+        "actual_page_count": len(actual),
+        "checked_parts": len(items),
+        "rendered_scheme_matches_blueprint": True,
+    }
+
+
 def _check_edexcel_scheme(document: _RenderedDocument) -> _ContentReport:
     document.apply_boxes(strict=False)
     return _edexcel_printed_credit(
@@ -685,6 +755,14 @@ _CONTENT_POLICIES: Mapping[str, _ContentPolicy] = {
         None,
         _check_ocr_scheme,
         "OCR scheme pagination policy cannot apply to this document",
+    ),
+    OCR_CS_SCHEME_PAGINATION: _ContentPolicy(
+        "ocr-computer-science",
+        "computer_science_ocr",
+        "mark_scheme",
+        None,
+        _check_ocr_cs_scheme,
+        "OCR CS scheme pagination policy cannot apply to this document",
     ),
     EDEXCEL_SCHEME_PAGINATION: _ContentPolicy(
         "edexcel-economics",

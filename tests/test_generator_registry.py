@@ -235,10 +235,32 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
         for family in generator_capabilities().values()
         if family.checkpoint_namespace is not None
     }
-    assert set(policies) == {"economics"}
+    assert set(policies) == {
+        "accounting_aqa",
+        "business_aqa",
+        "computer_science",
+        "economics",
+        "economics_aqa",
+        "economics_ocr",
+    }
+    accounting = policies["accounting_aqa"]
+    assert accounting.identity_key == "aqa_accounting_source_binding_version"
+    assert accounting.version == "aqa-accounting-verified-choice-v1"
+    business = policies["business_aqa"]
+    assert business.identity_key == "aqa_business_source_binding_version"
+    assert business.version == "aqa-business-fiscal-review-v3"
     policy = policies["economics"]
     assert policy.identity_key == "economics_source_binding_version"
     assert policy.version == "edexcel-declared-inputs-v1"
+    aqa_economics = policies["economics_aqa"]
+    assert aqa_economics.identity_key == "aqa_economics_source_binding_version"
+    assert aqa_economics.version == "aqa-economics-verified-workload-v3"
+    ocr_economics = policies["economics_ocr"]
+    assert ocr_economics.identity_key == "ocr_economics_extract_source_binding_version"
+    assert ocr_economics.version == "ocr-economics-extract-review-v5"
+    science = policies["computer_science"]
+    assert science.identity_key == "aqa_cs_source_binding_version"
+    assert science.version == "aqa-cs-printed-source-v2"
 
 
 @pytest.mark.parametrize(
@@ -294,10 +316,10 @@ def test_backend_bundle_includes_declarative_profile_resources() -> None:
     assert "Resources/board-profiles:Resources/board-profiles" in script
 
 
-def test_backend_bundle_includes_pymupdf_runtime_data() -> None:
+def test_backend_bundle_collects_pymupdf_libraries_without_development_files() -> None:
     script = (REPO_ROOT / "macOS" / "scripts" / "build_backend.sh").read_text()
-    # Layout-enabled PyMuPDF imports load YAML/model resources before bundle-check.
-    assert "--collect-data pymupdf" in script
+    assert "--collect-binaries pymupdf" in script
+    assert "--collect-data pymupdf" not in script
 
 
 def test_backend_bundle_does_not_ship_archived_french_correction_source() -> None:

@@ -31,6 +31,18 @@ def write_paper1_supporting_files(
     context: Paper1Context,
     output_dir: Path,
 ) -> dict[str, Path]:
+    for question in blueprint.questions:
+        if (
+            question.stimulus is not None
+            and question.stimulus.kind == "external-skeleton"
+            and (
+                question.stimulus.code != context.skeleton_program
+                or question.stimulus.lines != [blueprint.questions[8].stem]
+            )
+        ):
+            raise ValueError(
+                "reviewed Skeleton Program source differs from the supporting export"
+            )
     preliminary = output_dir / "cs-paper-1-preliminary-material.pdf"
     electronic_answer = output_dir / "cs-paper-1-electronic-answer-document.pdf"
     skeleton = output_dir / "cs-paper-1-skeleton-program.py"

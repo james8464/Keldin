@@ -7,6 +7,8 @@ struct JobHistoryView: View {
     @EnvironmentObject private var application: ApplicationCoordinator
     @Bindable var store: RecentDocumentStore
     @State private var selection: GenerationJobRecord.ID?
+    @State private var showsArtifactChecks = false
+    @State private var showsCatalogueQualification = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -84,6 +86,33 @@ struct JobHistoryView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
+            }
+            if let record = selectedRecord {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        DisclosureGroup("Saved artifact checks", isExpanded: $showsArtifactChecks) {
+                            ForEach(ArtifactCheck.displayed(forPreview: record.configuration.dryRun), id: \.self) { check in
+                                LabeledContent {
+                                    Text(InterfaceText.localizedResource(check.status(in: record.savedArtifactChecks), locale: locale))
+                                } label: {
+                                    Text(InterfaceText.localizedResource(check.title, locale: locale))
+                                }
+                            }
+                        }
+                        DisclosureGroup("Catalogue qualification", isExpanded: $showsCatalogueQualification) {
+                            ForEach(CatalogueQualificationLevel.allCases, id: \.self) { level in
+                                LabeledContent {
+                                    Text(InterfaceText.localizedResource(CatalogueQualificationLevel.status(record.qualification[level]), locale: locale))
+                                } label: {
+                                    Text(InterfaceText.localizedResource(level.title, locale: locale))
+                                }
+                            }
+                        }
+                    }
+                    .padding()
+                }
+                .frame(height: showsArtifactChecks || showsCatalogueQualification ? 180 : 72)
             }
             if !store.retentionFailureIDs.isEmpty {
                 Divider()

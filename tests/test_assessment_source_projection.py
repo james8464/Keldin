@@ -88,13 +88,13 @@ class CaptureSolverClient:
         raise CapturedSolverPrompt(prompt)
 
 
-def solver_prompt(task):
+def solver_prompt(task, *, compact_local_ollama=False):
     # Stop at the external-model boundary; source projection and blind-key
     # removal both execute normally.
+    client = CaptureSolverClient()
+    client.compact_local_ollama = compact_local_ollama
     with pytest.raises(CapturedSolverPrompt) as captured:
-        _independently_validate_candidate(
-            task, task.question, client=CaptureSolverClient()
-        )
+        _independently_validate_candidate(task, task.question, client=client)
     return str(captured.value)
 
 
@@ -444,35 +444,23 @@ def test_accounting_14_2_solver_uses_printed_company_case_not_unprinted_option_e
         "Staff turnover is 19%.",
     ]
 
-    payload = solver_payload(task)
-    for source in [payload, *model_sources(task)]:
+    for source in model_sources(task):
         text = json.dumps(source)
         assert "19%" not in text
         assert "710000" not in text
         assert "6789600" in text  # Printed revenue needed to recompute profit.
         assert '"supplier_invoice": 3059' in text
         assert '"trade_receivable": 186714' in text
-    # The open-response solver receives a code-derived calculation from the
-    # public inputs, never the private worked answer or marking points.
-    derived = payload["item"]["authoring_context"]["independently_derived_context"]
-    assert derived["source"] == "deterministic-candidate-inputs"
-    assert derived["numeric_results"]["profit_for_year"] == 1_001_495
-    assert derived["numeric_results"]["adjusted_marketing_expenses"] == 762_259
-    assert derived["numeric_results"]["irrecoverable_debt"] == 168_043
-    assert "verified_answers" not in json.dumps(payload)
-    assert "observable_mark_points" not in payload["item"]["authoring_context"]
-    instructions = payload["item"]["authoring_context"][
-        "independent_solver_instructions"
-    ]
-    assert any("recompute" in instruction.casefold() for instruction in instructions)
-    assert any(
-        "supplier invoice" in instruction.casefold() for instruction in instructions
+    prompt = solver_prompt(task, compact_local_ollama=True)
+    assert task.question.prompt in prompt
+    assert "£1,001,495" in prompt
+    assert "write-off of £168,043" in prompt
+    assert "supplier invoice of £3,059" in prompt
+    assert all(
+        value not in prompt
+        for value in ("19%", "710000", "6789600", "verified_answers")
     )
-    assert any(
-        "irrecoverable debt" in instruction.casefold() for instruction in instructions
-    )
-    assert "1,001,495" not in " ".join(instructions)
-    assert "Follow every independent_solver_instructions entry" in solver_prompt(task)
+    assert len(prompt) < 1200
 
 
 def test_self_contained_solver_excludes_contradictory_unrelated_option_data():
@@ -509,7 +497,29 @@ def test_editorial_review_respects_locked_wording_in_a_mixed_batch():
         in instructions
     )
     assert "while using materially new wording" not in instructions
-    assert "ensure exactly one option is fully correct" in instructions
+    assert "distractor" not in instructions
+    assert all("choices" not in item["question"] for item in items)
+
+
+def test_editorial_review_limits_choice_checks_to_multiple_choice_items():
+    written = task_with_source()
+    choice_question = written.question.model_copy(
+        update={
+            "kind": "multiple_choice",
+            "choices": ["One", "Two", "Three", "Four"],
+            "correct_choice": 0,
+        }
+    )
+    choice = replace(written, key=(0, 0, 1), question=choice_question)
+    review = _review_prompt(
+        [written, choice], [written.question, choice_question], subject="Accounting"
+    )
+    rules, payload = review.split("REVIEW_DATA=", 1)
+    first, second = json.loads(payload)
+    assert "For multiple-choice items only" in rules
+    assert "Verify exactly one complete answer" in rules
+    assert "choices" not in first["question"]
+    assert second["question"]["correct_choice_label"] == "A: One"
 
 
 def test_question_owned_inputs_do_not_inherit_an_unrelated_case_title():
@@ -574,8 +584,13 @@ def test_plural_source_references_retain_relevant_option_material(cue):
     ],
 )
 def test_real_economics_extract_questions_share_all_printed_sources(
-    board, package, paper_id, numbers
+    board, package, paper_id, numbers, monkeypatch
 ):
+    # Exercise the generic solver transport even for diagram questions now
+    # solved from the public cause and case by the deterministic route.
+    monkeypatch.setattr(
+        "Backend.Core.ai_assessment.aqa_economics_diagram", lambda *_: None
+    )
     rules = import_module(f"{package}.configs").RULES
     syllabus = import_module(f"{package}.syllabus").load_syllabus(
         Path(f"Resources/economics/{board}/generator/data/syllabus.json")
@@ -598,9 +613,16 @@ def test_real_economics_extract_questions_share_all_printed_sources(
         else:
             assert "extracts" in task.question.prompt.casefold()
         assert len(task.option.stimulus) == (3 if board == "ocr" else 4)
-        assert [source["text"] for source in solver_payload(task)["sources"]][
-            : len(task.option.stimulus)
-        ] == task.option.stimulus
+        if board == "ocr":
+            solution = _independently_validate_candidate(
+                task, task.question, client=CaptureSolverClient()
+            )
+            assert solution.evidence_ids == ["Extract 1"]
+            assert solution.solution_source == "deterministic-candidate-inputs"
+        else:
+            assert [source["text"] for source in solver_payload(task)["sources"]][
+                : len(task.option.stimulus)
+            ] == task.option.stimulus
         for source in model_sources(task):
             assert printed_stimulus(source) == task.option.stimulus
 

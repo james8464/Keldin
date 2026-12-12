@@ -11,12 +11,16 @@ from pathlib import Path
 
 from Backend.Core.benchmark import handle_benchmark
 from Backend.Core.events import BACKEND_VERSION, emit
-from Backend.Core.generation import handle_generate
 from Backend.Core.generator_entry_points import load_generator_entry_point
 from Backend.Core.generator_registry import generator_capabilities, generator_subjects
 from Backend.Core.legacy_migration import environment_value
 from Backend.Core.mlx_download_info import handle_mlx_download_info
-from Backend.Core.mlx_setup import handle_mlx_status, handle_setup_mlx
+from Backend.Core.mlx_setup import (
+    MLX_RUNTIME_PROBE_COMMAND,
+    handle_mlx_runtime_probe,
+    handle_mlx_status,
+    handle_setup_mlx,
+)
 from Backend.Core.model_recommendations import (
     default_ollama_model,
     handle_local_model_guidance,
@@ -34,6 +38,14 @@ DEFAULT_OUTPUT_DIR = Path.home() / "Downloads"
 DEFAULT_MODEL = environment_value("KELDIN_DEFAULT_MODEL", default_ollama_model())
 DEFAULT_OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 DEFAULT_BENCHMARK_DURATION_SECONDS = 30.0
+
+
+def handle_generate(args: argparse.Namespace) -> int:
+    # Polling local models and checking memory must not import the paper
+    # renderer or authoring engine alongside an already running job.
+    from Backend.Core.generation import handle_generate as generate
+
+    return generate(args)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -91,6 +103,12 @@ def build_parser() -> argparse.ArgumentParser:
     mlx_status = subparsers.add_parser("mlx-status")
     mlx_status.set_defaults(handler=handle_mlx_status)
 
+    mlx_probe = subparsers.add_parser(MLX_RUNTIME_PROBE_COMMAND, help=argparse.SUPPRESS)
+    mlx_probe.add_argument(
+        "--metadata-only", action="store_true", help=argparse.SUPPRESS
+    )
+    mlx_probe.set_defaults(handler=handle_mlx_runtime_probe)
+
     mlx_info = subparsers.add_parser("mlx-download-info")
     mlx_info.add_argument("--model", required=True)
     mlx_info.set_defaults(handler=handle_mlx_download_info)
@@ -110,6 +128,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     generate.add_argument("--paper", default="1")
     generate.add_argument("--output", default=str(DEFAULT_OUTPUT_DIR))
+    generate.add_argument(
+        "--checkpoint-root",
+        help="Private parent folder for offline recovery checkpoints",
+    )
     generate.add_argument("--seed", type=int, default=None)
     generate.add_argument("--model", default=DEFAULT_MODEL)
     generate.add_argument(
@@ -371,6 +393,8 @@ def _check_archived_french_catalogue() -> tuple[int, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.handler is handle_mlx_runtime_probe:
+        return handle_mlx_runtime_probe(args)
     emit(
         "hello",
         backend_version=BACKEND_VERSION,

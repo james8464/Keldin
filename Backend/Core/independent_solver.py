@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -26,7 +26,12 @@ from Backend.Core.credit_policy import (
     declared_rule_metadata_present,
 )
 from Backend.Core.generation_diagnostics import GenerationEvidenceError
-from Backend.Core.generation_requests import OutputContract, make_request, request_json
+from Backend.Core.generation_requests import (
+    GenerationRequest,
+    OutputContract,
+    make_request,
+    request_json,
+)
 from Backend.Core.json_client import JSONGenerationClient as SolverClient
 from Backend.Core.numeric_integrity import (
     NUMERIC_INTEGRITY_VERSION,
@@ -39,22 +44,198 @@ from Backend.Core.numeric_integrity import (
     numeric_result,
 )
 from Backend.Core.open_credit import validate_open_credit_review
-from Backend.Core.solver_prompts import build_solver_prompt, solver_output_contract
+from Backend.Core.solver_prompts import (
+    build_compact_written_solver_prompt,
+    build_solver_prompt,
+    solver_output_contract,
+)
 from Backend.Core.subjects.accounting import (
+    accounting_employee_facts,
     derive_accounting_open_response_context,
+    linked_accounting_assessment_facts,
     solve_accounting_calculation,
+    solve_accounting_explanation,
+)
+from Backend.Core.subjects.aqa_cpu_derivation import (
+    AQA_CPU_APPLICATION_SCOPES,
+    cpu_application_credit_matches,
+)
+from Backend.Core.subjects.aqa_floating_point import (
+    AQA_FLOAT_SCOPES,
+    floating_credit_matches,
+)
+from Backend.Core.subjects.aqa_functional_bank import AQA_FUNCTIONAL_BANK_WORKLOADS
+from Backend.Core.subjects.aqa_media_contracts import (
+    AQA_MEDIA_EXPLANATION_SCOPES,
+    AQA_MEDIA_SCOPES,
+    media_credit_matches,
+    media_explanation_matches,
+)
+from Backend.Core.subjects.aqa_program_analysis import (
+    AQA_ASSEMBLY_SHIFT_SCOPE,
+    AQA_BOOLEAN_SIMPLIFICATION_SCOPE,
+    assembly_credit_matches,
+    boolean_credit_matches,
+)
+from Backend.Core.subjects.aqa_sql_derivation import (
+    AQA_DATABASE_WRITTEN_SCOPES,
+    AQA_SQL_BOOKING_SCOPES,
+    AQA_SQL_NULL_SCOPE,
+    booking_credit_matches,
+)
+from Backend.Core.subjects.aqa_truth_table import AQA_TRUTH_SCOPES, truth_credit_matches
+from Backend.Core.subjects.business_analysis import business_analysis_work
+from Backend.Core.subjects.business_case_explanations import (
+    business_case_work,
 )
 from Backend.Core.subjects.computer_science_contracts import (
     AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
     AQA_ADJACENCY_MATRIX_SCOPE,
+    AQA_BINARY_TREE_INORDER_SCOPE,
+    AQA_BINARY_TREE_PROPERTIES_SCOPE,
+    AQA_BINARY_TREE_STACK_SCOPE,
+    AQA_BUBBLE_PASSES_SCOPE,
+    AQA_CENTRAL_NETWORK_SCOPE,
+    AQA_CIRCULAR_DEQUEUE_SCOPE,
+    AQA_CIRCULAR_REUSE_SCOPE,
+    AQA_COMPRESSION_REASONS_SCOPE,
+    AQA_FUNCTIONAL_BASE_SCOPE,
+    AQA_FUNCTIONAL_PATTERN_SCOPE,
+    AQA_FUNCTIONAL_PURITY_SCOPE,
+    AQA_FUNCTIONAL_RESULT_SCOPE,
+    AQA_GRAPH_TREE_CONTRAST_SCOPE,
+    AQA_HASH_LOAD_SCOPE,
+    AQA_IPV4_APPROACHES_SCOPE,
+    AQA_LANGUAGE_LEVELS_SCOPE,
+    AQA_LEGAL_SCENARIO_SCOPE,
+    AQA_LINEAR_PROBING_SCOPE,
+    AQA_LOSSLESS_CONSEQUENCE_SCOPE,
+    AQA_PAPER_ONE_ALGORITHM_WORKLOADS,
+    AQA_PAPER_ONE_CYCLE_SCOPE,
+    AQA_PAPER_ONE_FSM_DETERMINISM_SCOPE,
+    AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE,
+    AQA_PARTIAL_APPLICATION_SCOPE,
+    AQA_QUEUE_STACK_REVERSE_SCOPE,
+    AQA_QUEUE_STORAGE_COMPARE_SCOPE,
     AQA_RECURSIVE_CALLS_SCOPE,
     AQA_RECURSIVE_TRACE_SCOPE,
+    AQA_SOFTWARE_CLASSIFICATION_SCOPE,
+    AQA_SOFTWARE_PURPOSE_SCOPE,
+    aqa_lossless_credit_matches,
+    aqa_paper_one_cycle_credit_matches,
     aqa_published_adjacency_rows,
     aqa_published_recursive_calls,
+    aqa_software_classification_credit_matches,
+    aqa_structure_credit_matches,
+    aqa_tree_traversal_credit_matches,
     solve_computer_science_contract,
 )
-from Backend.Core.subjects.economics_contracts import solve_economics_contract
-from Backend.Core.subjects.selected_response import solve_selected_response
+from Backend.Core.subjects.economics_contracts import (
+    AQA_ECONOMICS_DIAGRAM_SCOPE,
+    AQA_ECONOMICS_DISCUSSION_SCOPE,
+    AQA_ECONOMICS_EVALUATION_SCOPE,
+    AQA_ECONOMICS_EXTRACT_SCOPE,
+    AQA_ECONOMICS_INVESTMENT_RECOMMENDATION_SCOPE,
+    AQA_ECONOMICS_MULTIPLIER_EXPLANATION_SCOPE,
+    AQA_ECONOMICS_MULTIPLIER_INVESTIGATION_SCOPE,
+    AQA_ECONOMICS_THEORY_SCOPE,
+    OCR_ACTIVITY_COMPARISON_SCOPE,
+    OCR_AUTOMATIC_STABILISER_SCOPE,
+    OCR_CIRCULAR_FLOW_SCOPE,
+    OCR_ECONOMICS_ACTIVITY_EVALUATION_SCOPE,
+    OCR_ECONOMICS_FIGURE_RELATIONSHIP_SCOPE,
+    OCR_ECONOMICS_IDENTIFICATION_SCOPE,
+    OCR_ECONOMICS_POLICY_EVALUATION_PROMPT,
+    OCR_ECONOMICS_POLICY_EVALUATION_SCOPE,
+    OCR_ECONOMICS_TABLE_RELATIONSHIP_SCOPE,
+    OCR_ELASTICITY_SPENDING_SCOPE,
+    OCR_INCOME_ELASTICITY_SCOPE,
+    OCR_INTEREST_RATE_SCOPE,
+    OCR_INVESTMENT_CHANGE_SCOPE,
+    OCR_MARGINAL_COST_SCOPE,
+    OCR_MARKET_COST_DIAGRAM_SCOPE,
+    OCR_MONOPSONY_SCOPE,
+    OCR_POLLUTION_OUTPUT_SCOPE,
+    OCR_PROFIT_COMPARISON_SCOPE,
+    OCR_RESOURCE_TRANSFER_SCOPE,
+    OCR_SPECIALISATION_SCOPE,
+    OCR_TRADE_ADJUSTMENT_SCOPE,
+    OCR_TRADE_ELASTICITY_SCOPE,
+    OCR_VALUE_JUDGEMENT_SCOPE,
+    aqa_economics_diagram,
+    aqa_economics_discussion_steps,
+    aqa_economics_extract_steps,
+    aqa_economics_investment_recommendation_steps,
+    aqa_economics_multiplier_explanation_steps,
+    aqa_economics_multiplier_investigation_steps,
+    aqa_economics_theory_evaluation_steps,
+    aqa_economics_theory_steps,
+    ocr_automatic_stabiliser_work,
+    ocr_circular_flow_work,
+    ocr_economics_activity_work,
+    ocr_economics_identification_work,
+    ocr_economics_policy_evaluation_work,
+    ocr_economics_relationship_work,
+    ocr_elasticity_spending_work,
+    ocr_income_elasticity_work,
+    ocr_interest_rate_work,
+    ocr_investment_change_work,
+    ocr_marginal_cost_work,
+    ocr_market_cost_diagram_work,
+    ocr_monopsony_work,
+    ocr_pollution_output_work,
+    ocr_profit_comparison_work,
+    ocr_resource_transfer_work,
+    ocr_specialisation_work,
+    ocr_trade_adjustment_work,
+    ocr_trade_elasticity_work,
+    ocr_value_judgement_work,
+    solve_aqa_economics_concept_choice,
+    solve_economics_contract,
+)
+from Backend.Core.subjects.edexcel_source_reasoning import (
+    printed_reasoning,
+)
+from Backend.Core.subjects.ocr_algorithm_tasks import (
+    OCR_BOUNDARY_CODE_ID,
+    OCR_BOUNDARY_PROMPT,
+    OCR_BOUNDARY_SCOPE,
+    OCR_CYCLE_PROMPT,
+    OCR_CYCLE_SCOPE,
+    OCR_CYCLE_STEPS,
+    OCR_FIRST_ABOVE_PROMPT,
+    OCR_FIRST_ABOVE_SCOPE,
+    OCR_MATCH_SUMMARY_PROMPT,
+    OCR_MATCH_SUMMARY_SCOPE,
+    boundary_credit,
+    first_above_solution,
+    match_summary_solution,
+)
+from Backend.Core.subjects.ocr_analysis_tasks import (
+    ANALYSIS_SCOPES,
+    ANALYSIS_TASKS,
+    worked_analysis,
+)
+from Backend.Core.subjects.ocr_case_discussion import (
+    DISCUSSION_CASE_ID,
+    worked_discussion_case,
+)
+from Backend.Core.subjects.ocr_macro_essays import (
+    OCR_ECONOMICS_ESSAY_SCOPES,
+    ocr_economics_essay_for_prompt,
+)
+from Backend.Core.subjects.ocr_programming_recall import (
+    OCR_CONSTRUCT_EXAMPLE_SCOPE,
+    OCR_SUBROUTINE_PAIR_SCOPE,
+)
+from Backend.Core.subjects.ocr_structure_recall import (
+    OCR_ALGORITHM_RECALL_SCOPE,
+    OCR_STRUCTURE_RECALL_SCOPE,
+)
+from Backend.Core.subjects.selected_response import (
+    solve_business_concept_choice,
+    solve_selected_response,
+)
 from Backend.Core.subjects.sql_contracts import SQLValidationResult
 
 _without_answer_key = without_private_answer_keys
@@ -82,6 +263,93 @@ class SolverResponseEnvelope(BaseModel):
     partial_credit_boundaries: list[str]
     follow_through_rules: list[str]
     has_single_valid_choice: bool | None = None
+
+
+class _OCRCaseDiscussionAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    approach: str
+    user_risk: str
+    alternative: str
+    test_of_both_designs: str
+    case_id: str
+
+
+class _CompactWrittenSolverResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    steps: list[str] = Field(min_length=1, max_length=12)
+    answer: str = Field(min_length=1)
+    mark_points: list[str] = Field(min_length=1, max_length=12)
+    evidence_ids: list[str]
+
+
+class _CompactDefinitionSolverResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    meaning: str = Field(min_length=1, max_length=400)
+    explanation: str = Field(min_length=1, max_length=400)
+
+
+class _CompactChoiceSolverResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    choice: Literal["A", "B", "C", "D", "none", "multiple"]
+    reason: str = Field(min_length=1)
+
+
+class _BusinessRestructuringResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    hierarchy_mechanism: str = Field(min_length=1)
+    hierarchy_response_time: Literal["shorter", "longer", "unchanged"]
+    span_mechanism: str = Field(min_length=1)
+    span_response_time: Literal["shorter", "longer", "unchanged"]
+
+
+class _BusinessAnalysisRoute(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    mechanism: str = Field(min_length=1)
+    business_consequence: str = Field(min_length=1)
+
+
+class _BusinessAnalysisResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    routes: list[_BusinessAnalysisRoute] = Field(min_length=2, max_length=2)
+
+
+class _EconomicsExtractResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    extract_quote: str
+    mechanism: str
+    consequence: str
+
+
+class _AccountingAssessmentResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    usefulness: str
+    limitation: str
+    judgement: str
+
+
+class _AccountingSystemRecommendation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    choice: Literal["current records", "bookkeeper", "cloud system"]
+    reason: str = Field(min_length=1)
+    condition_for_changing: str = Field(min_length=1)
+
+
+class _ShareholderAssessmentResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    recommendation: Literal["retain", "sell"]
+    reason: str
+    condition_for_changing: str
 
 
 class CanonicalSolution(BaseModel):
@@ -135,8 +403,11 @@ class ReconciliationResult(BaseModel):
 
 # Solve an item in a context that deliberately excludes its draft scheme.
 class IndependentSolver:
-    def __init__(self, client: SolverClient | None = None) -> None:
+    def __init__(
+        self, client: SolverClient | None = None, *, compact_written: bool = False
+    ) -> None:
         self.client = client
+        self.compact_written = compact_written
 
     def solve(
         self,
@@ -194,6 +465,277 @@ class IndependentSolver:
         ):
             raise ValueError(f"{item_id} invalid closed response slot contract")
         deterministic = _deterministic_subject_solution(raw_item)
+        if deterministic is None and (edexcel := printed_reasoning(solver_item)):
+            if (
+                len(sources) != 1
+                or sources[0].id != edexcel.evidence_id
+                or json.loads(sources[0].text) != solver_item["stimulus"]
+            ):
+                raise ValueError(
+                    f"{item_id} Edexcel evidence differs from the printed source"
+                )
+            answer = edexcel.answer or " ".join(edexcel.steps)
+            deterministic = {
+                "answer": answer,
+                "steps": edexcel.steps,
+                "mark_points": [answer]
+                if edexcel.answer is not None
+                else edexcel.steps,
+                "evidence_ids": [edexcel.evidence_id],
+                "verified_scope": edexcel.scope,
+            }
+        if (
+            deterministic is None
+            and raw_item.get("subject") == "computer_science_ocr"
+            and len(sources) == 1
+            and sources[0].id == DISCUSSION_CASE_ID
+            and (
+                discussion := worked_discussion_case(
+                    str(solver_item.get("prompt")), sources[0].text
+                )
+            )
+        ):
+            scope, example = discussion
+            deterministic = {
+                "answer": " ".join(example),
+                "steps": example,
+                "mark_points": example,
+                "evidence_ids": [DISCUSSION_CASE_ID],
+                "verified_scope": scope,
+            }
+        if deterministic is None and (
+            analysis := ANALYSIS_TASKS.get(str(solver_item.get("prompt")))
+        ):
+            if (
+                sources
+                or solver_item.get("marks") != analysis.marks
+                or solver_item.get("kind") != analysis.kind
+            ):
+                raise ValueError(
+                    f"{item_id} fixed analysis must use its printed conditions and mark allocation"
+                )
+            deterministic = {
+                "answer": worked_analysis(analysis),
+                "steps": list(analysis.steps or analysis.points),
+                "mark_points": list(analysis.points),
+                "verified_scope": analysis.scope,
+            }
+        if deterministic is None and solver_item.get("prompt") == OCR_BOUNDARY_PROMPT:
+            if len(sources) != 1 or sources[0].id != OCR_BOUNDARY_CODE_ID:
+                raise ValueError(
+                    f"{item_id} requires the printed strict-threshold code"
+                )
+            steps = boundary_credit(sources[0].text)
+            deterministic = {
+                "answer": " ".join(steps),
+                "steps": steps,
+                "mark_points": steps,
+                "evidence_ids": [OCR_BOUNDARY_CODE_ID],
+                "verified_scope": OCR_BOUNDARY_SCOPE,
+            }
+        if deterministic is None and solver_item.get("prompt") in {
+            OCR_FIRST_ABOVE_PROMPT,
+            OCR_MATCH_SUMMARY_PROMPT,
+        }:
+            if sources:
+                raise ValueError(f"{item_id} search must use its parameters as inputs")
+            first_match = solver_item["prompt"] == OCR_FIRST_ABOVE_PROMPT
+            answer, steps = (
+                first_above_solution() if first_match else match_summary_solution()
+            )
+            deterministic = {
+                "answer": answer,
+                "steps": steps,
+                "mark_points": steps[1:],
+                "verified_scope": OCR_FIRST_ABOVE_SCOPE
+                if first_match
+                else OCR_MATCH_SUMMARY_SCOPE,
+            }
+        if deterministic is None and solver_item.get("prompt") == OCR_CYCLE_PROMPT:
+            if sources:
+                raise ValueError(
+                    f"{item_id} cycle analysis must use its printed conditions"
+                )
+            deterministic = {
+                "answer": (
+                    "On a path A → B → C → A, a late visited update has not happened "
+                    "for A when the final edge is explored. Recursion can enter A again "
+                    "and repeat the cycle. Marking each vertex on entry means the check "
+                    "rejects A at the final edge and breaks the repetition."
+                ),
+                "steps": list(OCR_CYCLE_STEPS),
+                "mark_points": list(OCR_CYCLE_STEPS),
+                "verified_scope": OCR_CYCLE_SCOPE,
+            }
+        if deterministic is None and raw_item.get("subject") == "business_aqa":
+            deterministic = solve_business_concept_choice(solver_item)
+            if (
+                deterministic is None
+                and len(sources) == 1
+                and (solver_item.get("kind"), solver_item.get("command_word"))
+                in {
+                    ("analysis", "Explain"),
+                    ("analysis", "Analyse"),
+                    ("extended_response", "Evaluate"),
+                }
+                and (
+                    work := business_case_work(
+                        solver_item["prompt"],
+                        {sources[0].id: sources[0].text},
+                        solver_item["marks"],
+                    )
+                )
+                is not None
+            ):
+                scope, reference, steps = work
+                deterministic = {
+                    "answer": " ".join(steps),
+                    "steps": steps,
+                    "mark_points": steps,
+                    "evidence_ids": [reference],
+                    "verified_scope": scope,
+                }
+            if (
+                deterministic is None
+                and not sources
+                and (work := business_analysis_work(solver_item))
+            ):
+                scope, steps = work
+                deterministic = {
+                    "answer": " ".join(steps),
+                    "steps": steps,
+                    "mark_points": steps[1::2],
+                    "verified_scope": scope,
+                }
+        if deterministic is None and raw_item.get("subject") == "economics_aqa":
+            deterministic = (
+                solve_aqa_economics_concept_choice(solver_item)
+                if solver_item.get("choices")
+                else _solve_aqa_economics_case(raw_item["prompt"], sources)
+            )
+        if deterministic is None and (
+            diagram_work := ocr_market_cost_diagram_work(
+                solver_item.get("prompt") or "",
+                [source.text for source in sources if source.id == "Extract 1"],
+            )
+        ):
+            if (solver_item.get("kind"), solver_item.get("marks")) != (
+                "diagram_analysis",
+                4,
+            ):
+                raise ValueError(f"{item_id} changed the OCR market diagram tariff")
+            steps, credit = diagram_work
+            deterministic = {
+                "answer": " ".join(steps),
+                "steps": steps,
+                "mark_points": credit,
+                "evidence_ids": ["Extract 1"],
+                "verified_scope": OCR_MARKET_COST_DIAGRAM_SCOPE,
+            }
+        if (
+            deterministic is None
+            and (raw_item.get("rule_id"), raw_item.get("kind"), raw_item.get("marks"))
+            == ("comparison", "data_response", 2)
+            and str(solver_item.get("prompt", "")).startswith(
+                "Using Figure 1, compare the activity index in "
+            )
+        ):
+            charts = [source.text for source in sources if source.id == "Figure 1"]
+            comparison = (
+                ocr_economics_relationship_work(
+                    solver_item["prompt"], "Figure 1", charts[0]
+                )
+                if len(charts) == 1
+                else None
+            )
+            if comparison is None or comparison[0] != OCR_ACTIVITY_COMPARISON_SCOPE:
+                raise ValueError(
+                    f"{item_id} requires the named printed activity indices"
+                )
+            scope, steps, credit = comparison
+            deterministic = {
+                "answer": " ".join(steps),
+                "steps": steps,
+                "mark_points": credit,
+                "evidence_ids": ["Figure 1"],
+                "verified_scope": scope,
+            }
+        if deterministic is None and raw_item.get("subject") == "economics_ocr":
+            work = ocr_economics_identification_work(
+                solver_item["prompt"],
+                [source.text for source in sources if source.id == "Extract 1"],
+            )
+            specialisation = (
+                ocr_specialisation_work(solver_item["prompt"])
+                if not sources and solver_item.get("marks") == 2
+                else None
+            )
+            if specialisation is not None:
+                deterministic = {
+                    "answer": " ".join(specialisation),
+                    "steps": specialisation,
+                    "mark_points": specialisation,
+                    "verified_scope": OCR_SPECIALISATION_SCOPE,
+                }
+            elif work is not None:
+                steps, credit = work
+                deterministic = {
+                    "answer": " ".join(steps),
+                    "steps": steps,
+                    "mark_points": credit,
+                    "evidence_ids": ["Extract 1"],
+                    "verified_scope": OCR_ECONOMICS_IDENTIFICATION_SCOPE,
+                }
+            elif solver_item["prompt"] == OCR_ECONOMICS_POLICY_EVALUATION_PROMPT:
+                if len(sources) != 1 or sources[0].id != "Extract 1":
+                    raise ValueError(f"{item_id} requires the printed policy proposal")
+                steps = ocr_economics_policy_evaluation_work(sources[0].text)
+                deterministic = {
+                    "answer": " ".join(steps),
+                    "steps": steps,
+                    "mark_points": steps[1:],
+                    "evidence_ids": ["Extract 1"],
+                    "verified_scope": OCR_ECONOMICS_POLICY_EVALUATION_SCOPE,
+                }
+            elif [source.id for source in sources] == ["Extract 2", "Extract 3"] and (
+                steps := ocr_economics_activity_work(
+                    solver_item["prompt"], [source.text for source in sources]
+                )
+            ) is not None:
+                deterministic = {
+                    "answer": " ".join(steps),
+                    "steps": steps,
+                    "mark_points": steps[1:],
+                    "evidence_ids": ["Extract 2", "Extract 3"],
+                    "verified_scope": OCR_ECONOMICS_ACTIVITY_EVALUATION_SCOPE,
+                }
+            elif (
+                not sources
+                and solver_item.get("kind") == "essay"
+                and (essay := ocr_economics_essay_for_prompt(solver_item["prompt"]))
+                is not None
+            ):
+                steps = list(essay.work)
+                deterministic = {
+                    "answer": " ".join(steps),
+                    "steps": steps,
+                    "mark_points": steps,
+                    "verified_scope": essay.scope,
+                }
+            elif len(sources) == 1 and solver_item.get("kind") == "data_response":
+                source = sources[0]
+                relationship = ocr_economics_relationship_work(
+                    solver_item["prompt"], source.id, source.text
+                )
+                if relationship is not None:
+                    scope, steps, credit = relationship
+                    deterministic = {
+                        "answer": " ".join(steps),
+                        "steps": steps,
+                        "mark_points": credit,
+                        "evidence_ids": [source.id],
+                        "verified_scope": scope,
+                    }
         expression = context.get("calculation_expression")
         variables = context.get("calculation_variables")
         expressions = context.get("calculation_expressions")
@@ -247,21 +789,85 @@ class IndependentSolver:
             raise ValueError(f"{item_id} unsupported closed numeric output contract")
         result: dict[str, Any] = deterministic or {}
         if deterministic is None and self.client is not None:
-            raw_result = _generate_solver_response(
-                self.client,
-                build_solver_prompt(
-                    solver_item,
-                    sources,
-                    response_slots,
-                    correction_findings=correction_findings,
-                    sql_contract_present=context.get("sql_answer_contract") is not None,
-                ),
-                item_id=item_id,
-                derived_context=derived_context,
-                output_contract=solver_output_contract(
-                    solver_item, response_slots, sources
-                ),
+            compact_written = (
+                self.compact_written
+                and not response_slots
+                and not raw_item.get("choices")
+                and not correction_findings
+                and derived_context is None
+                and not any(
+                    value
+                    for key, value in context.items()
+                    if key != "expected_answer_form"
+                )
+                and re.match(
+                    r"(?i)^discuss\b"
+                    if solver_item.get("subject") == "computer_science_ocr"
+                    else r"(?i)^(?:describe|explain|state|outline|compare|analyse)\b",
+                    str(solver_item.get("prompt", "")),
+                )
+                is not None
             )
+            linked_facts = (
+                linked_accounting_assessment_facts(solver_item)
+                if getattr(self.client, "compact_local_ollama", False) is True
+                and not sources
+                else None
+            )
+            if linked_facts:
+                rule = solver_item["rule_id"]
+                if rule == "decision_1":
+                    raw_result = _generate_accounting_system_assessment(
+                        self.client, item_id, linked_facts
+                    )
+                elif rule == "decision_2":
+                    raw_result = _generate_shareholder_assessment(
+                        self.client, item_id, linked_facts
+                    )
+                else:
+                    raw_result = _generate_linked_accounting_assessment(
+                        self.client, item_id, rule, linked_facts
+                    )
+            elif (
+                derived_context is not None
+                and getattr(self.client, "compact_local_ollama", False) is True
+                and not sources
+            ):
+                raw_result = _generate_employee_assessment(
+                    self.client,
+                    solver_item["prompt"],
+                    derived_context["required_numeric_evidence"],
+                )
+            elif compact_written:
+                raw_result = _generate_compact_written_solution(
+                    self.client, solver_item, sources, item_id
+                )
+            elif (
+                getattr(self.client, "compact_local_ollama", False) is True
+                and solver_item.get("subject") in {"business_aqa", "economics_ocr"}
+                and (solver_item.get("kind"), solver_item.get("marks"))
+                == ("multiple_choice", 1)
+                and len(solver_item.get("choices", [])) == 4
+                and not (sources or response_slots or correction_findings)
+            ):
+                raw_result = _generate_compact_choice_solution(self.client, solver_item)
+            else:
+                raw_result = _generate_solver_response(
+                    self.client,
+                    build_solver_prompt(
+                        solver_item,
+                        sources,
+                        response_slots,
+                        correction_findings=correction_findings,
+                        sql_contract_present=context.get("sql_answer_contract")
+                        is not None,
+                    ),
+                    item_id=item_id,
+                    derived_context=derived_context,
+                    output_contract=solver_output_contract(
+                        solver_item, response_slots, sources
+                    ),
+                )
             is_model_choice = (
                 raw_item.get("kind") == "multiple_choice"
                 and isinstance(raw_item.get("choices"), list)
@@ -308,6 +914,8 @@ class IndependentSolver:
                 raise ValueError(
                     f"{item_id} returned an invalid solver response envelope"
                 )
+            if compact_written:
+                _validate_compact_written_response(envelope, item_id)
             if is_model_choice and raw_item.get("marks") == 1 and envelope.alternatives:
                 raise ValueError(
                     f"{item_id} one-mark choice alternatives must be empty"
@@ -471,8 +1079,201 @@ class IndependentSolver:
 
 
 # Repair missing public numeric evidence at the solver, not by rewriting the question.
+def _solve_aqa_economics_case(
+    prompt: str, sources: Sequence[EvidenceRecord]
+) -> dict[str, Any] | None:
+    ids = [source.id for source in sources]
+    if not ids:
+        if evaluation := aqa_economics_theory_evaluation_steps(prompt):
+            scope, steps = AQA_ECONOMICS_EVALUATION_SCOPE, evaluation
+        else:
+            scope, steps = (
+                AQA_ECONOMICS_THEORY_SCOPE,
+                aqa_economics_theory_steps(prompt),
+            )
+    elif ids == ["Extract A", "Extract B", "Extract C", "Extract D"]:
+        scope, steps = (
+            AQA_ECONOMICS_INVESTMENT_RECOMMENDATION_SCOPE,
+            aqa_economics_investment_recommendation_steps(
+                prompt, *(source.text for source in sources)
+            ),
+        )
+    elif ids == ["Extract A", "Extract B"]:
+        if explanation := aqa_economics_multiplier_explanation_steps(
+            prompt, sources[0].text, sources[1].text
+        ):
+            scope, steps = AQA_ECONOMICS_MULTIPLIER_EXPLANATION_SCOPE, explanation
+        else:
+            scope, steps = (
+                AQA_ECONOMICS_MULTIPLIER_INVESTIGATION_SCOPE,
+                aqa_economics_multiplier_investigation_steps(
+                    prompt, sources[0].text, sources[1].text
+                ),
+            )
+    elif ids == ["Extract A", "Extract C"]:
+        scope, steps = (
+            AQA_ECONOMICS_DISCUSSION_SCOPE,
+            aqa_economics_discussion_steps(prompt, sources[0].text, sources[1].text),
+        )
+    elif ids == ["Extract A"]:
+        if diagram := aqa_economics_diagram(prompt, sources[0].text):
+            scope, steps = AQA_ECONOMICS_DIAGRAM_SCOPE, diagram[1]
+        else:
+            scope, steps = (
+                AQA_ECONOMICS_EXTRACT_SCOPE,
+                aqa_economics_extract_steps(prompt, sources[0].text),
+            )
+    else:
+        return None
+    if not steps:
+        return None
+    return {
+        "answer": " ".join(steps),
+        "steps": steps,
+        "mark_points": steps,
+        "evidence_ids": ids,
+        "verified_scope": scope,
+    }
+
+
 def _deterministic_subject_solution(item: dict[str, Any]) -> dict[str, Any] | None:
+    prompt = item.get("prompt")
+    prompt = prompt if isinstance(prompt, str) else ""
+    if item.get("kind") == "multiple_choice" and (
+        pollution_output := ocr_pollution_output_work(prompt, item.get("choices", []))
+    ):
+        answer, steps = pollution_output
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": [answer],
+            "verified_scope": OCR_POLLUTION_OUTPUT_SCOPE,
+        }
+    if (item.get("authoring_context") or {}).get("trade_adjustment"):
+        work = ocr_trade_adjustment_work(prompt, item.get("choices", []))
+        if work is None:
+            raise ValueError(
+                "the trade balance must follow the printed demand assumptions"
+            )
+        answer, steps = work
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": [answer],
+            "verified_scope": OCR_TRADE_ADJUSTMENT_SCOPE,
+        }
+    if (item.get("authoring_context") or {}).get("interest_rate_transmission"):
+        work = ocr_interest_rate_work(prompt, item.get("choices", []))
+        if work is None:
+            raise ValueError(
+                "the interest-rate answer must follow the printed lending assumptions"
+            )
+        answer, steps = work
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": [answer],
+            "verified_scope": OCR_INTEREST_RATE_SCOPE,
+        }
+    if (item.get("authoring_context") or {}).get("investment_scenario"):
+        work = ocr_investment_change_work(prompt, item.get("choices", []))
+        if work is None:
+            raise ValueError(
+                "the investment answer must follow the printed supply assumptions"
+            )
+        answer, steps = work
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": [answer],
+            "verified_scope": OCR_INVESTMENT_CHANGE_SCOPE,
+        }
+    if (item.get("authoring_context") or {}).get("market_structure_scenario"):
+        work = ocr_profit_comparison_work(prompt, item.get("choices", []))
+        if work is None:
+            raise ValueError(
+                "the conditional profit answer must agree with the printed contributions"
+            )
+        answer, steps = work
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": [answer],
+            "verified_scope": OCR_PROFIT_COMPARISON_SCOPE,
+        }
+    if item.get("kind") == "multiple_choice" and (
+        monopsony := ocr_monopsony_work(prompt, item.get("choices", []))
+    ):
+        answer, steps = monopsony
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": [answer],
+            "verified_scope": OCR_MONOPSONY_SCOPE,
+        }
+    if item.get("kind") == "multiple_choice" and (
+        marginal_cost := ocr_marginal_cost_work(prompt, item.get("choices", []))
+    ):
+        answer, steps = marginal_cost
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": [answer],
+            "verified_scope": OCR_MARGINAL_COST_SCOPE,
+        }
+    if (item.get("authoring_context") or {}).get("verify_elasticity_spending"):
+        work = ocr_elasticity_spending_work(
+            item.get("prompt") or "", item.get("choices", [])
+        )
+        if work is None:
+            raise ValueError(
+                "The OCR elasticity question must use its printed changes and one consistent option"
+            )
+        answer, steps = work
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": [answer],
+            "verified_scope": OCR_ELASTICITY_SPENDING_SCOPE,
+        }
+    competency = (item.get("authoring_context") or {}).get("retrieval_competency")
+    choice_rules = {
+        "trade_elasticity": (OCR_TRADE_ELASTICITY_SCOPE, ocr_trade_elasticity_work),
+        "automatic_stabilisers": (
+            OCR_AUTOMATIC_STABILISER_SCOPE,
+            ocr_automatic_stabiliser_work,
+        ),
+        "circular_flow_withdrawals": (OCR_CIRCULAR_FLOW_SCOPE, ocr_circular_flow_work),
+        "normative_positive": (OCR_VALUE_JUDGEMENT_SCOPE, ocr_value_judgement_work),
+        "income_elasticity": (OCR_INCOME_ELASTICITY_SCOPE, ocr_income_elasticity_work),
+    }
+    if competency in choice_rules:
+        scope, derive = choice_rules[competency]
+        judgement = derive(item.get("prompt") or "", item.get("choices", []))
+        if judgement is None:
+            raise ValueError("The OCR retrieval item must have one verified answer")
+        answer, reason = judgement
+        return {
+            "answer": answer,
+            "steps": [reason],
+            "mark_points": [answer],
+            "verified_scope": scope,
+        }
+    if item.get("kind") == "multiple_choice" and (
+        transfer := ocr_resource_transfer_work(
+            item.get("prompt") or "", item.get("choices", [])
+        )
+    ):
+        answer, steps = transfer
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": [answer],
+            "verified_scope": OCR_RESOURCE_TRANSFER_SCOPE,
+        }
     result = solve_accounting_calculation(item)
+    if result is None:
+        result = solve_accounting_explanation(item)
     if result is None:
         result = solve_computer_science_contract(item)
     if result is None:
@@ -585,6 +1386,444 @@ def solution_failure_evidence(
     }
 
 
+def _generate_linked_accounting_assessment(
+    client: SolverClient, item_id: str, rule: str, facts: list[str]
+) -> dict[str, object]:
+    if rule == "partnership_3":
+        instruction = (
+            "Explain how written terms about profit sharing and goodwill could reduce disputes among these partners. "
+            "Name one practical limitation of a written agreement. Give a balanced recommendation. "
+            "Treat the rules as the partners' choices. Use no other amounts or legal assumptions."
+        )
+    else:
+        instruction = (
+            "Compare these costing methods for this product. Explain a possible effect on price at unchanged markup. "
+            "Name one cost of switching or one missing piece of pricing evidence. Explain when switching would be worthwhile. "
+            "Use no numbers in the response."
+        )
+    prompt = (
+        instruction
+        + " Give a full sentence in each of usefulness, limitation and judgement.\n\nCase facts:\n"
+        + "\n".join(facts)
+    )
+    return _request_accounting_assessment(
+        client, prompt, item_id, facts, set(_numbers(" ".join(facts)))
+    )
+
+
+def _generate_accounting_system_assessment(
+    client: SolverClient, item_id: str, facts: list[str]
+) -> dict[str, object]:
+    tradeoffs = facts[3:]
+    recommendation = _AccountingSystemRecommendation.model_validate(
+        request_json(
+            client,
+            GenerationRequest(
+                "Choose one recordkeeping approach from this case. Give a reason that compares "
+                "its benefit with a cost or risk and a condition that could change your decision. "
+                "Use only these verified comparisons. Give one short sentence per field.\n\n"
+                + "\n".join(tradeoffs),
+                "solver",
+                _AccountingSystemRecommendation.model_json_schema(),
+                temperature=0,
+                output_budget=128,
+            ),
+        )
+    )
+    return _assemble_accounting_assessment(
+        item_id,
+        facts,
+        [
+            f"Choose {recommendation.choice}: {recommendation.reason} "
+            f"{recommendation.condition_for_changing}",
+        ],
+        set(),
+    )
+
+
+def _generate_shareholder_assessment(
+    client: SolverClient, item_id: str, facts: list[str]
+) -> dict[str, object]:
+    prompt = (
+        "You hold shares in this company. Based on the supplied comparisons, choose retain or sell. "
+        "In reason, explain the trade-off between income or financial risk and the potential benefit "
+        "from expansion. In condition_for_changing, explain the circumstances or investor priority "
+        "that would make the other choice sensible. Write a complete sentence for each explanation. "
+        "Use only the supplied facts; future returns are uncertain.\n\nCase facts:\n"
+        + "\n".join(facts)
+    )
+    response = _ShareholderAssessmentResponse.model_validate(
+        request_json(
+            client,
+            GenerationRequest(
+                prompt,
+                "solver",
+                _ShareholderAssessmentResponse.model_json_schema(),
+                temperature=0,
+                output_budget=512,
+            ),
+        )
+    )
+    if not response.reason.strip():
+        raise ValueError(f"{item_id} returned incomplete judgement evidence")
+    return _assemble_accounting_assessment(
+        item_id,
+        facts,
+        [
+            f"Recommendation: {response.recommendation}. {response.reason}",
+            response.condition_for_changing,
+        ],
+        set(_numbers(" ".join(facts))),
+    )
+
+
+def _generate_employee_assessment(
+    client: SolverClient, stem: str, amounts: dict[str, float]
+) -> dict[str, object]:
+    facts = accounting_employee_facts(amounts)
+    prompt = (
+        "You are an employee reading your employer's annual income statement and considering whether "
+        "the business can afford to raise pay or maintain jobs. Assess the usefulness of the statement. "
+        "State what its reported profitability suggests, what other company financial information you "
+        "would ask for, and how far you could rely on the statement alone. Explain why for each. "
+        "Do not invent company facts or repeat figures.\n\n"
+        f"Printed question: {stem}\n"
+        + " ".join(facts)
+        + " No cash balance or cash forecast is printed."
+    )
+    return _request_accounting_assessment(
+        client, prompt, "company_adjustment", facts, set(amounts.values())
+    )
+
+
+def _request_accounting_assessment(
+    client: SolverClient,
+    prompt: str,
+    item_id: str,
+    facts: list[str],
+    allowed_figures: set[float],
+) -> dict[str, object]:
+    response = _AccountingAssessmentResponse.model_validate(
+        request_json(
+            client,
+            GenerationRequest(
+                prompt,
+                "solver",
+                _AccountingAssessmentResponse.model_json_schema(),
+                temperature=0,
+                output_budget=256,
+            ),
+        )
+    )
+    return _assemble_accounting_assessment(
+        item_id,
+        facts,
+        [response.usefulness, response.limitation, response.judgement],
+        allowed_figures,
+    )
+
+
+def _assemble_accounting_assessment(
+    item_id: str, facts: list[str], responses: list[str], allowed_figures: set[float]
+) -> dict[str, object]:
+    reasoning = [response.strip() for response in responses]
+    if not all(reasoning) or len({point.casefold() for point in reasoning}) != len(
+        reasoning
+    ):
+        raise ValueError(f"{item_id} returned missing or duplicate judgement evidence")
+    if not set(_numbers(" ".join(reasoning))) <= allowed_figures:
+        raise ValueError(
+            f"{item_id} returned figures outside the verified judgement evidence"
+        )
+    steps = [*facts, *reasoning]
+    return {
+        "answer": " ".join(steps),
+        "steps": steps,
+        "mark_points": steps,
+        "evidence_ids": [],
+        "alternatives": [],
+        "partial_credit_boundaries": [],
+        "follow_through_rules": [],
+    }
+
+
+def _generate_compact_choice_solution(
+    client: SolverClient, item: dict[str, Any]
+) -> dict[str, object]:
+    options = dict(zip("ABCD", item["choices"], strict=True))
+    result = _CompactChoiceSolverResponse.model_validate(
+        request_json(
+            client,
+            GenerationRequest(
+                "Answer the question. Select the fully correct option, "
+                "or choose none or multiple if there is no unique answer. "
+                "Give one short reason.\n\n"
+                + item["prompt"]
+                + "\n"
+                + "\n".join(f"{letter}. {text}" for letter, text in options.items()),
+                "solver",
+                _CompactChoiceSolverResponse.model_json_schema(),
+                temperature=0,
+                output_budget=96,
+            ),
+        )
+    )
+    answer = options.get(result.choice, "")
+    return {
+        "answer": answer,
+        "steps": [result.reason],
+        "mark_points": [answer] if answer else [],
+        "evidence_ids": [],
+        "alternatives": [],
+        "partial_credit_boundaries": [],
+        "follow_through_rules": [],
+        "has_single_valid_choice": bool(answer),
+    }
+
+
+def _generate_compact_written_solution(
+    client: SolverClient,
+    item: dict[str, Any],
+    sources: Sequence[EvidenceRecord],
+    item_id: str,
+) -> dict[str, object]:
+    if (
+        item.get("subject") == "economics_ocr"
+        and (item.get("kind"), item.get("marks")) == ("short_answer", 2)
+        and not sources
+    ):
+        definition = _CompactDefinitionSolverResponse.model_validate(
+            request_json(
+                client,
+                GenerationRequest(
+                    build_compact_written_solver_prompt(item, sources),
+                    "solver",
+                    _CompactDefinitionSolverResponse.model_json_schema(),
+                    temperature=0,
+                    output_budget=160,
+                ),
+            )
+        )
+        points = [definition.meaning, definition.explanation]
+        if definition.meaning.casefold() == definition.explanation.casefold():
+            raise ValueError(f"{item_id} repeated the same definition point")
+        return {
+            "answer": " ".join(points),
+            "steps": points,
+            "mark_points": points,
+            "evidence_ids": [],
+            "alternatives": [],
+            "partial_credit_boundaries": [],
+            "follow_through_rules": [],
+        }
+    if item.get("subject") == "economics_aqa":
+        return _generate_economics_extract_solution(client, item, sources, item_id)
+    if item.get("subject") == "business_aqa":
+        if sources:
+            return _generate_business_restructuring_solution(client, item, sources)
+        return _generate_business_analysis_solution(client, item)
+    if item.get("subject") == "computer_science_ocr" and sources:
+        discussion = _OCRCaseDiscussionAnswer.model_validate(
+            request_json(
+                client,
+                GenerationRequest(
+                    build_compact_written_solver_prompt(item, sources),
+                    "solver",
+                    _OCRCaseDiscussionAnswer.model_json_schema(),
+                    temperature=0.1,
+                    output_budget=384,
+                ),
+            )
+        )
+        points = [
+            discussion.approach,
+            discussion.user_risk,
+            discussion.alternative,
+            discussion.test_of_both_designs,
+        ]
+        return {
+            "answer": " ".join(points),
+            "steps": points,
+            "mark_points": points,
+            "evidence_ids": [discussion.case_id],
+            "alternatives": [],
+            "partial_credit_boundaries": [],
+            "follow_through_rules": [],
+        }
+    request = GenerationRequest(
+        build_compact_written_solver_prompt(item, sources),
+        "solver",
+        _CompactWrittenSolverResponse.model_json_schema(),
+        temperature=0.1,
+        output_budget=512,
+    )
+    try:
+        result = _CompactWrittenSolverResponse.model_validate(
+            request_json(client, request), strict=True
+        )
+    except ValidationError as error:
+        raise ValueError(
+            f"{item_id} returned invalid written solution evidence"
+        ) from error
+    # This route excludes structured/open-credit contracts. The omitted arrays
+    # would contain model-advisory examiner guidance rather than solution facts.
+    return {
+        **result.model_dump(),
+        "alternatives": [],
+        "partial_credit_boundaries": [],
+        "follow_through_rules": [],
+    }
+
+
+def _generate_business_analysis_solution(
+    client: SolverClient, item: dict[str, Any]
+) -> dict[str, object]:
+    stem = item["prompt"]
+    routes = _BusinessAnalysisResponse.model_validate(
+        request_json(
+            client,
+            GenerationRequest(
+                "Answer the A-level Business analysis as a student. Give two distinct "
+                "causal chains. For each, explain a concrete mechanism and then its effect "
+                "on the specific business function named in the question. Use conditional "
+                f"language and keep each field to one sentence.\n\n{stem}",
+                "solver",
+                _BusinessAnalysisResponse.model_json_schema(),
+                temperature=0,
+                output_budget=256,
+            ),
+        )
+    ).routes
+    steps = [
+        sentence
+        for route in routes
+        for sentence in (route.mechanism, route.business_consequence)
+    ]
+    return {
+        "answer": " ".join(steps),
+        "steps": steps,
+        "mark_points": [route.business_consequence for route in routes],
+        "evidence_ids": [],
+        "alternatives": [],
+        "partial_credit_boundaries": [],
+        "follow_through_rules": [],
+    }
+
+
+def _generate_business_restructuring_solution(
+    client: SolverClient, item: dict[str, Any], sources: Sequence[EvidenceRecord]
+) -> dict[str, object]:
+    if len(sources) != 1 or sources[0].id != "Restructuring table":
+        raise ValueError("Business restructuring requires the printed table")
+    from aqabizgen.financials import restructuring_facts
+
+    facts = restructuring_facts(sources[0].text)
+    result = _BusinessRestructuringResponse.model_validate(
+        request_json(
+            client,
+            GenerationRequest(
+                "Answer the Business question as a student. Explain one possible effect "
+                "of the change in hierarchy and one possible effect of the change in span "
+                "of control. For each, connect the change through a mechanism to the speed "
+                "of handling customer enquiries. In each response_time field, choose the "
+                "direction implied by the mechanism. Use the observed directions below.\n\n"
+                + "\n".join([item["prompt"], *facts]),
+                "solver",
+                _BusinessRestructuringResponse.model_json_schema(),
+                temperature=0,
+                output_budget=256,
+            ),
+        )
+    )
+    effects = [
+        f"{mechanism.rstrip('.')} This could leave enquiry response times {direction}."
+        for mechanism, direction in (
+            (result.hierarchy_mechanism, result.hierarchy_response_time),
+            (result.span_mechanism, result.span_response_time),
+        )
+    ]
+    return {
+        "answer": " ".join(
+            sentence for pair in zip(facts, effects, strict=True) for sentence in pair
+        ),
+        "steps": [*facts, *effects],
+        "mark_points": effects,
+        "evidence_ids": [sources[0].id],
+        "alternatives": [],
+        "partial_credit_boundaries": [],
+        "follow_through_rules": [],
+    }
+
+
+def _generate_economics_extract_solution(
+    client: SolverClient,
+    item: dict[str, Any],
+    sources: Sequence[EvidenceRecord],
+    item_id: str,
+) -> dict[str, object]:
+    if len(sources) != 1 or sources[0].id != "Extract A":
+        raise ValueError(f"{item_id} requires the printed Extract A")
+    extract = sources[0]
+    request = GenerationRequest(
+        "Explain the economics in this question. Copy a relevant phrase verbatim "
+        "from Extract A into extract_quote. In mechanism, explain the intermediate "
+        "economic link that connects the cause to the outcome. Do not just say that "
+        "one causes the other. In consequence, use the quoted fact to explain "
+        "the effect on every outcome in the question. Do not reverse the cause "
+        "and effect or introduce a new outcome. If asked about demand, explain "
+        "why more or less is wanted at an unchanged price or wage. "
+        "Use short sentences.\n\n"
+        f"{item['prompt']}\nExtract A: {extract.text}",
+        "solver",
+        _EconomicsExtractResponse.model_json_schema(),
+        temperature=0,
+        output_budget=256,
+    )
+    solved = _EconomicsExtractResponse.model_validate(request_json(client, request))
+    quote = solved.extract_quote.strip()
+    mechanism, consequence = solved.mechanism.strip(), solved.consequence.strip()
+    if (
+        len(quote.split()) < 4
+        or quote not in extract.text
+        or not mechanism
+        or not consequence
+    ):
+        raise ValueError(f"{item_id} lacks a source-grounded Economics explanation")
+    steps = [quote, mechanism, consequence]
+    return {
+        "answer": " ".join(steps),
+        "steps": steps,
+        "mark_points": steps,
+        "evidence_ids": [extract.id],
+        "alternatives": [],
+        "partial_credit_boundaries": [],
+        "follow_through_rules": [],
+    }
+
+
+def _validate_compact_written_response(
+    envelope: SolverResponseEnvelope, item_id: str
+) -> None:
+    answer, points = envelope.answer, envelope.mark_points
+    if (
+        not isinstance(answer, str)
+        or not answer.strip()
+        or re.match(r'^\s*(?:\[\s*"|\{\s*")', answer)
+        or not isinstance(points, list)
+        or not points
+        or not envelope.steps
+        or any(
+            not value.strip()
+            for value in [
+                *points,
+                *envelope.steps,
+                *envelope.evidence_ids,
+            ]
+        )
+    ):
+        raise ValueError(f"{item_id} returned invalid written solution evidence")
+
+
 def require_solution_matches_scheme(
     solution: CanonicalSolution,
     scheme: dict[str, Any],
@@ -651,6 +1890,99 @@ def reconcile_solution(
     normalised_text = _normalise(text)
     issues: list[ReconciliationIssue] = []
 
+    if solution.verified_scope == AQA_PARTIAL_APPLICATION_SCOPE and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or [_rubric_text(point) for point in points] != solution.mark_points
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="credit disagrees with the printed function calls",
+            )
+        )
+
+    if (
+        solution.verified_scope in AQA_FUNCTIONAL_BANK_WORKLOADS
+        and not solution.answer_slots
+        and [_rubric_text(point) for point in points] != solution.mark_points
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="credit disagrees with the verified functional-programming task",
+            )
+        )
+
+    if (analysis := ANALYSIS_SCOPES.get(solution.verified_scope)) and [
+        (_rubric_text(point), point.get("marks"), point.get("assessment_objective"))
+        for point in points
+        if isinstance(point, dict) and point.get("marks")
+    ] != [
+        (text, weight, objective)
+        for text, weight, objective in zip(
+            analysis.points,
+            analysis.credit_weights or (1,) * len(analysis.points),
+            analysis.credit_objectives or (analysis.objective,) * len(analysis.points),
+            strict=True,
+        )
+        if weight
+    ]:
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="credit disagrees with the verified analysis",
+            )
+        )
+
+    if solution.verified_scope in {
+        OCR_STRUCTURE_RECALL_SCOPE,
+        OCR_ALGORITHM_RECALL_SCOPE,
+        OCR_CONSTRUCT_EXAMPLE_SCOPE,
+        OCR_SUBROUTINE_PAIR_SCOPE,
+        OCR_SPECIALISATION_SCOPE,
+    } and [
+        (_rubric_text(point), point.get("marks"), point.get("assessment_objective"))
+        for point in points
+        if isinstance(point, dict) and point.get("marks")
+    ] != [(text, 1, "AO1") for text in solution.mark_points]:
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="credit disagrees with the facts verified from the recall stem",
+            )
+        )
+
+    if solution.verified_scope in {
+        OCR_BOUNDARY_SCOPE,
+        OCR_CYCLE_SCOPE,
+        OCR_FIRST_ABOVE_SCOPE,
+        OCR_MATCH_SUMMARY_SCOPE,
+    }:
+        weights = (
+            (2, 1, 1)
+            if solution.verified_scope == OCR_FIRST_ABOVE_SCOPE
+            else (2, 1, 1, 1, 1, 1)
+        )
+        expected = (
+            [(point, 1, "AO2") for point in solution.mark_points]
+            if solution.verified_scope in {OCR_BOUNDARY_SCOPE, OCR_CYCLE_SCOPE}
+            else list(
+                zip(solution.mark_points, weights, ("AO3",) * len(weights), strict=True)
+            )
+        )
+        awarded = [
+            (_rubric_text(point), point["marks"], point.get("assessment_objective"))
+            for point in points
+            if isinstance(point, dict) and point.get("marks")
+        ]
+        if awarded != expected:
+            issues.append(
+                ReconciliationIssue(
+                    field="mark_points",
+                    message="credit disagrees with the verified programming task",
+                )
+            )
+
     if solution.open_credit_contract:
         try:
             review_item = raw.get("credit_review_item", {})
@@ -673,6 +2005,81 @@ def reconcile_solution(
             issues.append(
                 ReconciliationIssue(field="open_credit_review", message=str(error))
             )
+
+    if solution.verified_scope == OCR_MARKET_COST_DIAGRAM_SCOPE and [
+        (_rubric_text(point), point.get("marks"), point.get("assessment_objective"))
+        for point in points
+        if isinstance(point, dict) and point.get("marks")
+    ] != list(
+        zip(
+            solution.mark_points,
+            (1, 1, 1, 1),
+            ("AO1", "AO1", "AO2", "AO2"),
+            strict=True,
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="OCR market diagram credit conflicts with the printed cost change",
+            )
+        )
+    if (
+        solution.verified_scope == OCR_ECONOMICS_IDENTIFICATION_SCOPE
+        and [
+            _rubric_text(point)
+            for point in points
+            if point.get("marks") == 1 and point.get("assessment_objective") == "AO2"
+        ]
+        != solution.mark_points
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="OCR Economics credits must match the two printed Extract 1 facts",
+            )
+        )
+
+    if solution.verified_scope in {
+        OCR_ECONOMICS_FIGURE_RELATIONSHIP_SCOPE,
+        OCR_ECONOMICS_TABLE_RELATIONSHIP_SCOPE,
+    } and (
+        [_rubric_text(point) for point in points] != solution.mark_points
+        or (raw.get("mark_scheme") or [])[: len(solution.mark_points)]
+        != solution.mark_points
+        or [point.get("assessment_objective") for point in points]
+        != ["AO1", "AO1", *(["AO2"] * (len(solution.mark_points) - 2))]
+        or any(point.get("marks") != 1 for point in points)
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="OCR Economics relationship credit disagrees with the printed figures",
+            )
+        )
+
+    if solution.verified_scope == OCR_ACTIVITY_COMPARISON_SCOPE and [
+        (_rubric_text(point), point.get("marks"), point.get("assessment_objective"))
+        for point in points
+        if isinstance(point, dict) and point.get("marks")
+    ] != [(text, 1, "AO2") for text in solution.mark_points]:
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="The OCR comparison credit must match the printed indices and difference",
+            )
+        )
+
+    if solution.verified_scope in OCR_ECONOMICS_ESSAY_SCOPES and (
+        len(solution.steps) < 4
+        or not all(_normalise(step) in normalised_text for step in solution.steps)
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="The essay scheme must credit the mechanisms and conditions in the printed proposition",
+            )
+        )
 
     requires_free_entry_numeric_contract = raw.get("kind") != "multiple_choice" and (
         _requires_numeric_contract(raw) or bool(solution.numeric_results)
@@ -843,11 +2250,291 @@ def reconcile_solution(
                 message="closed response is missing its required slot contract",
             )
         )
+    if solution.verified_scope in AQA_CPU_APPLICATION_SCOPES and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not cpu_application_credit_matches(
+            solution.verified_scope, [_rubric_text(point) for point in points]
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="credit disagrees with the printed processor task",
+            )
+        )
+    if solution.verified_scope in AQA_MEDIA_EXPLANATION_SCOPES and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not media_explanation_matches(
+            solution.verified_scope, [_rubric_text(point) for point in points]
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="credit disagrees with the printed media explanation",
+            )
+        )
+    if solution.verified_scope in AQA_DATABASE_WRITTEN_SCOPES and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or [_rubric_text(point) for point in points] != solution.mark_points
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="verified credit disagrees with the printed database task",
+            )
+        )
+    source_bound_booking = solution.verified_scope in AQA_SQL_BOOKING_SCOPES
+    if source_bound_booking and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not booking_credit_matches(
+            solution.verified_scope,
+            solution.answer_slots,
+            [_rubric_text(point) for point in points],
+            raw.get("closed_answers"),
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="credit disagrees with the printed booking rows",
+            )
+        )
+    if solution.verified_scope == AQA_LOSSLESS_CONSEQUENCE_SCOPE and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not aqa_lossless_credit_matches(
+            solution.steps, [_rubric_text(point) for point in points]
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="lossless compression credit disagrees with the printed source type",
+            )
+        )
+    if solution.verified_scope == AQA_FUNCTIONAL_RESULT_SCOPE and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or [_rubric_text(point) for point in points]
+        != [solution.answer_slots.get("result", "") + ";"]
+        or raw.get("closed_answers")
+        != {"result": [solution.answer_slots.get("result")]}
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="result credit disagrees with the printed list calculation",
+            )
+        )
+    if solution.verified_scope == AQA_BOOLEAN_SIMPLIFICATION_SCOPE and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not boolean_credit_matches(
+            solution.steps, [_rubric_text(point) for point in points]
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="marking does not preserve the printed Boolean expression",
+            )
+        )
+    if solution.verified_scope == AQA_ASSEMBLY_SHIFT_SCOPE and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not assembly_credit_matches(
+            solution.steps, [_rubric_text(point) for point in points]
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="marking does not match the printed assembly program",
+            )
+        )
+    source_bound_floating = solution.verified_scope in AQA_FLOAT_SCOPES
+    if source_bound_floating and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not floating_credit_matches(
+            solution.verified_scope,
+            solution.answer_slots,
+            solution.numeric_results,
+            [_rubric_text(point) for point in points],
+            raw.get("closed_answers"),
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="credit disagrees with the printed floating-point task",
+            )
+        )
+    source_bound_truth = solution.verified_scope in AQA_TRUTH_SCOPES
+    if source_bound_truth and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not truth_credit_matches(
+            solution.verified_scope,
+            solution.answer_slots,
+            solution.numeric_results,
+            [_rubric_text(point) for point in points],
+            raw.get("closed_answers"),
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="credit disagrees with the printed truth table task",
+            )
+        )
+    source_bound_media = solution.verified_scope in AQA_MEDIA_SCOPES
+    if source_bound_media and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not media_credit_matches(
+            solution.verified_scope,
+            solution.numeric_results,
+            [_rubric_text(point) for point in points],
+            raw.get("closed_answers"),
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="credit disagrees with the printed media calculation",
+            )
+        )
+    source_bound_classification = (
+        solution.verified_scope == AQA_SOFTWARE_CLASSIFICATION_SCOPE
+    )
+    if source_bound_classification and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not aqa_software_classification_credit_matches(
+            solution.answer_slots,
+            raw.get("closed_answers"),
+            [_rubric_text(point) for point in points],
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="software classification credit disagrees with the printed figure",
+            )
+        )
+    if solution.verified_scope == AQA_BINARY_TREE_INORDER_SCOPE and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not aqa_tree_traversal_credit_matches(
+            solution.answer_slots, [_rubric_text(point) for point in points]
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="answer",
+                message="printed tree traversal disagrees with the public links",
+            )
+        )
+    if solution.verified_scope in (
+        AQA_BINARY_TREE_PROPERTIES_SCOPE,
+        AQA_BINARY_TREE_STACK_SCOPE,
+        AQA_SOFTWARE_PURPOSE_SCOPE,
+        AQA_GRAPH_TREE_CONTRAST_SCOPE,
+        AQA_QUEUE_STACK_REVERSE_SCOPE,
+        AQA_LANGUAGE_LEVELS_SCOPE,
+        AQA_SQL_NULL_SCOPE,
+        AQA_LEGAL_SCENARIO_SCOPE,
+        AQA_CENTRAL_NETWORK_SCOPE,
+        AQA_FUNCTIONAL_BASE_SCOPE,
+        AQA_FUNCTIONAL_PATTERN_SCOPE,
+        AQA_FUNCTIONAL_PURITY_SCOPE,
+        AQA_COMPRESSION_REASONS_SCOPE,
+        AQA_IPV4_APPROACHES_SCOPE,
+        AQA_QUEUE_STORAGE_COMPARE_SCOPE,
+        *(
+            AQA_PAPER_ONE_ALGORITHM_WORKLOADS.keys()
+            - {
+                AQA_BUBBLE_PASSES_SCOPE,
+                AQA_PAPER_ONE_CYCLE_SCOPE,
+                AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE,
+            }
+        ),
+    ) and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not aqa_structure_credit_matches(
+            solution.verified_scope, [_rubric_text(point) for point in points]
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="verified marking criteria disagree with the printed task",
+            )
+        )
+    if solution.verified_scope == AQA_BUBBLE_PASSES_SCOPE and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or [_rubric_text(point) for point in points]
+        != [f"{solution.answer_slots.get('passes')} passes;"]
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="bubble-sort credit disagrees with the printed list length",
+            )
+        )
+    if solution.verified_scope == AQA_PAPER_ONE_CYCLE_SCOPE and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not aqa_paper_one_cycle_credit_matches(
+            raw.get("credit_review_item", {}), [_rubric_text(point) for point in points]
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="the marking example disagrees with the printed cycle task",
+            )
+        )
+    if solution.verified_scope == AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or [_rubric_text(point) for point in points]
+        != [
+            f"S2 with input {symbol} transitions to {solution.answer_slots.get(f'S2-input-{symbol}')};"
+            for symbol in ("0", "1")
+        ]
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message="transition credit disagrees with the printed diagram",
+            )
+        )
     source_bound_matrix = solution.verified_scope == AQA_ADJACENCY_MATRIX_SCOPE
     source_bound_cells = solution.verified_scope == AQA_ADJACENCY_MATRIX_CELLS_SCOPE
     source_bound_trace = solution.verified_scope == AQA_RECURSIVE_TRACE_SCOPE
     source_bound_calls = solution.verified_scope == AQA_RECURSIVE_CALLS_SCOPE
-    source_bound_slots = source_bound_cells or source_bound_trace or source_bound_calls
+    if solution.verified_scope in (
+        AQA_CIRCULAR_DEQUEUE_SCOPE,
+        AQA_CIRCULAR_REUSE_SCOPE,
+        AQA_HASH_LOAD_SCOPE,
+        AQA_LINEAR_PROBING_SCOPE,
+    ) and (
+        solution.solution_source != "deterministic-candidate-inputs"
+        or not aqa_structure_credit_matches(
+            solution.verified_scope, [_rubric_text(point) for point in points]
+        )
+    ):
+        issues.append(
+            ReconciliationIssue(
+                field="mark_points",
+                message=(
+                    "hash table credit disagrees with the printed probing strategy"
+                    if solution.verified_scope
+                    in (AQA_HASH_LOAD_SCOPE, AQA_LINEAR_PROBING_SCOPE)
+                    else "circular queue credit disagrees with the printed queue representation"
+                ),
+            )
+        )
+    source_bound_slots = (
+        source_bound_cells
+        or source_bound_trace
+        or source_bound_calls
+        or solution.verified_scope == AQA_BUBBLE_PASSES_SCOPE
+        or solution.verified_scope == AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE
+        or solution.verified_scope == AQA_PAPER_ONE_FSM_DETERMINISM_SCOPE
+    )
     if source_bound_slots and (
         solution.solution_source != "deterministic-candidate-inputs"
         or solution.numeric_checks
@@ -928,6 +2615,14 @@ def reconcile_solution(
             matches_slot = all if source_bound_matrix or source_bound_slots else any
             for slot in solution.response_slots:
                 alternatives = accepted[slot]
+                if (
+                    source_bound_classification
+                    or source_bound_media
+                    or source_bound_booking
+                    or source_bound_truth
+                    or source_bound_floating
+                ):
+                    continue
                 if source_bound_cells:
                     if alternatives != [solution.answer_slots[slot]]:
                         issues.append(
@@ -1141,6 +2836,16 @@ def _route_vertices(value: str) -> tuple[str, ...] | None:
 
 
 def _closed_slot_equal(slot: str, left: str, right: str) -> bool:
+    if slot == "passes":
+
+        def passes(value: str) -> re.Match[str] | None:
+            return re.fullmatch(
+                r"([0-9]+)(?:\s*pass(?:es)?)?[.;]?", value.strip(), re.IGNORECASE
+            )
+
+        left_count, right_count = passes(left), passes(right)
+        if left_count is not None and right_count is not None:
+            return left_count[1] == right_count[1]
     if slot in {"called-current-vertices-in-order", "visited-additions-in-order"}:
 
         def sequence(text: str) -> str:

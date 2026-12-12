@@ -11,7 +11,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen.canvas import Canvas
-from reportlab.platypus import Flowable
+from reportlab.platypus import Flowable, NextPageTemplate, PageBreak
 
 from Backend.Core.document_dsl import BlankPage, ContinuationPage, RuleSet
 
@@ -28,11 +28,12 @@ def draw_aqa_gutter_warning(
     text_width = width - 5 * mm - left - 0.5
     font_size = 5.6
     lines = simpleSplit("Do not write outside the box", font, font_size, text_width)
-    pdf.saveState()
-    pdf.setFont(font, font_size)
-    for index, line in enumerate(lines):
-        pdf.drawString(left, height - (19 + 3 * index) * mm, line)
-    pdf.restoreState()
+    # Keep the narrow label together as one reading block ahead of the body.
+    warning = pdf.beginText(left, height - 19 * mm)
+    warning.setFont(font, font_size, leading=8)
+    for line in lines:
+        warning.textLine(line)
+    pdf.drawText(warning)
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,9 @@ class ExamPageProfile:
     legal_notice: bool = False
     do_not_write: bool = False
     message: str = ""
+    turn_over: bool = False
+    gutter_warning: bool = False
+    end_of_questions: bool = False
 
 
 # A full-page shell that can also live inside a Platypus story.
@@ -56,6 +60,7 @@ class ExamPage(Flowable):
         bold_font: str,
         page_number: int = 0,
         page_size: tuple[float, float] = A4,
+        paint_background: bool = True,
     ) -> None:
         super().__init__()
         self.profile = profile
@@ -63,6 +68,7 @@ class ExamPage(Flowable):
         self.bold_font = bold_font
         self.page_number = page_number
         self.page_width, self.page_height = page_size
+        self.paint_background = paint_background
         self.width = 167 * mm
         self.height = 226 * mm
 
@@ -92,11 +98,30 @@ class ExamPage(Flowable):
             bold_font=self.bold_font,
             page_number=self.page_number,
             include_footer=True,
+            paint_background=self.paint_background,
         )
 
     def draw(self) -> None:
         # ``drawOn`` deliberately works in page coordinates.
         return None
+
+
+def use_standalone_exam_page_template(
+    story: list[Flowable], *, template: str
+) -> list[Flowable]:
+    """Use a folio-only template when a leaf paints its own frame and footer."""
+    result: list[Flowable] = []
+    for index, flowable in enumerate(story):
+        if (
+            type(flowable) is PageBreak
+            and flowable.nextTemplate is None
+            and index + 1 < len(story)
+            and isinstance(story[index + 1], ExamPage)
+        ):
+            # An explicit switch also works between adjacent standalone leaves.
+            result.append(NextPageTemplate(template))
+        result.append(flowable)
+    return result
 
 
 def draw_exam_page(
@@ -109,13 +134,15 @@ def draw_exam_page(
     bold_font: str,
     page_number: int,
     include_footer: bool = True,
+    paint_background: bool = True,
 ) -> None:
-    pdf.saveState()
-    pdf.setFillColor(colors.white)
-    # Preserve the template's folio. Repainting it would leave a second hidden
-    # text layer in extraction even when the visual background is opaque.
-    pdf.rect(0, 0, width, height - 30, stroke=0, fill=1)
-    pdf.restoreState()
+    if paint_background:
+        pdf.saveState()
+        pdf.setFillColor(colors.white)
+        # Preserve the template's folio. Repainting it would leave a second hidden
+        # text layer in extraction even when the visual background is opaque.
+        pdf.rect(0, 0, width, height - 30, stroke=0, fill=1)
+        pdf.restoreState()
     pdf.saveState()
     pdf.setFillColor(colors.black)
     pdf.setStrokeColor(colors.black)
@@ -173,18 +200,40 @@ def _draw_aqa_page(
             )
             pdf.setLineWidth(0.75)
             pdf.line(114.0, height - 662.1, 538.6, height - 54.0)
+        if profile.gutter_warning:
+            draw_aqa_gutter_warning(pdf, width=width, height=height, font=font)
         pdf.setFont(bold_font, 11.04)
         pdf.drawCentredString(width / 2, height - 78, profile.heading)
         if profile.do_not_write:
             pdf.setFont(bold_font, 11.04)
-            pdf.drawCentredString(width / 2, height - 407, "DO NOT WRITE ON THIS PAGE")
+            warning = "DO NOT WRITE ON THIS PAGE"
+            instruction = "ANSWER IN THE SPACES PROVIDED"
+            # The diagonal indicates an unusable leaf, not a strike-through
+            # of the instructions. Leave a clean knockout behind both lines.
+            plate_width = 12 + max(
+                pdf.stringWidth(label) for label in (warning, instruction)
+            )
+            pdf.saveState()
+            pdf.setFillColor(colors.white)
+            pdf.rect(
+                (width - plate_width) / 2,
+                height - 425,
+                plate_width,
+                32,
+                stroke=0,
+                fill=1,
+            )
+            pdf.restoreState()
+            pdf.drawCentredString(width / 2, height - 407, warning)
             pdf.drawCentredString(
                 width / 2,
                 height - 420,
-                "ANSWER IN THE SPACES PROVIDED",
+                instruction,
             )
         if profile.legal_notice:
             _draw_independent_notice(pdf, font=font, bold_font=bold_font, height=height)
+        if profile.turn_over:
+            draw_aqa_turn_over(pdf, font=font)
         if include_footer:
             _draw_aqa_footer(
                 pdf, profile, width=width, font=font, page_number=page_number
@@ -210,6 +259,10 @@ def _draw_aqa_page(
             )
         return
 
+    if profile.end_of_questions:
+        pdf.setFont(bold_font, 10)
+        pdf.drawCentredString(282, height - 54, "END OF QUESTIONS")
+
     left = 50.0
     right = 528.5
     top = 66.5
@@ -229,9 +282,19 @@ def _draw_aqa_page(
         pdf.line(gutter, height - rule, right, height - rule)
         rule += 25.5
 
-    pdf.setFont(font, 9)
-    pdf.drawString(56.4, height - 81.12, "Question")
-    pdf.drawString(56.4, height - 91.44, "number")
+    # The standalone response frame owns its warning. Keep it separate from
+    # candidate writing space and within the strict 5 mm print inset.
+    warning_left = right + 5 * mm
+    warning_width = width - 5 * mm - warning_left - 0.75
+    warning_font_size = 8.0
+    pdf.setFont(font, warning_font_size)
+    for index, line in enumerate(
+        simpleSplit(
+            "Do not write outside the box", font, warning_font_size, warning_width
+        )
+    ):
+        pdf.drawString(warning_left, height - 62 - 9 * index, line)
+
     pdf.setFont(bold_font, 10.56)
     pdf.drawCentredString((gutter + right) / 2, height - 80.76, profile.heading)
     pdf.drawCentredString(
@@ -239,6 +302,9 @@ def _draw_aqa_page(
         height - 92.88,
         "Write the question numbers in the left-hand margin.",
     )
+    pdf.setFont(font, 9)
+    pdf.drawString(56.4, height - 81.12, "Question")
+    pdf.drawString(56.4, height - 91.44, "number")
 
     if profile.legal_notice:
         pdf.setLineWidth(1.4)
@@ -246,6 +312,11 @@ def _draw_aqa_page(
         _draw_independent_notice(pdf, font=font, bold_font=bold_font, height=height)
     if include_footer:
         _draw_aqa_footer(pdf, profile, width=width, font=font, page_number=page_number)
+
+
+def draw_aqa_turn_over(pdf: Canvas, *, font: str) -> None:
+    pdf.setFont(font, 9)
+    pdf.drawRightString(500, 62, "Turn over >")
 
 
 def _draw_aqa_footer(
@@ -260,11 +331,13 @@ def _draw_aqa_footer(
     if profile.legal_notice:
         _draw_barcode(pdf, width - 145, 17, f"{profile.code}:legal")
     pdf.setFont(font, 6.5)
-    pdf.drawCentredString(
-        width / 2,
-        18,
-        f"{profile.code} • {page_number or 1} • UNOFFICIAL PRACTICE",
+    label = (
+        f"{profile.code} • {page_number or pdf.getPageNumber()} • UNOFFICIAL PRACTICE"
     )
+    if profile.legal_notice:
+        pdf.drawCentredString(width / 2, 18, label)
+    else:
+        pdf.drawRightString(width - 19 * mm, 18, label)
 
 
 def _draw_independent_notice(

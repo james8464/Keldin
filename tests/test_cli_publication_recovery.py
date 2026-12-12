@@ -1,11 +1,122 @@
-"""A failed CLI commit must not replace only part of an accepted paper set."""
+"""Public CLI collision handling and private family rollback regressions."""
 
+import errno
 import json
+import subprocess
+import sys
 from argparse import Namespace
+from pathlib import Path
 
 import pytest
 
-from Backend.Core import cli, generation
+from Backend.Core import cli, document_publication, generation
+
+
+@pytest.mark.parametrize("collision", ["question", "scheme", "dangling_symlink"])
+def test_public_preview_refuses_existing_names_without_announcing_files(
+    tmp_path, collision
+):
+    question = tmp_path / "aqa-accounting-paper-1-question-paper.pdf"
+    scheme = tmp_path / "aqa-accounting-paper-1-mark-scheme.pdf"
+    existing = question if collision == "question" else scheme
+    target = tmp_path / "missing-target"
+    if collision == "dangling_symlink":
+        existing.symlink_to(target)
+    else:
+        existing.write_bytes(b"sentinel")
+
+    bridge = Path(__file__).resolve().parents[1] / "bridge.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(bridge),
+            "generate",
+            "--subject",
+            "accounting_aqa",
+            "--paper",
+            "1",
+            "--seed",
+            "70",
+            "--dry-run",
+            "--output",
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert events[-1]["type"] == "error"
+    assert events[-1]["code"] == "output_conflict"
+    assert existing.name in events[-1]["message"]
+    assert "choose a new output folder" in events[-1]["message"].lower()
+    assert not any(event["type"] in {"done", "file"} for event in events)
+    assert list(
+        path for path in tmp_path.iterdir() if not path.name.startswith(".")
+    ) == [existing]
+    if collision == "dangling_symlink":
+        assert (
+            existing.is_symlink()
+            and existing.readlink() == target
+            and not target.exists()
+        )
+    else:
+        assert existing.read_bytes() == b"sentinel"
+
+
+@pytest.mark.parametrize("fail_at", [1, 4])
+def test_publication_reports_unusable_filesystem_and_does_not_replace(
+    tmp_path, monkeypatch, capsys, fail_at
+):
+    def stage(_capability, _args, directory, **_kwargs):
+        paths = {
+            "question_paper": directory / "question.pdf",
+            "mark_scheme": directory / "scheme.pdf",
+            "assessment_package": directory / "assessment.json",
+        }
+        for path in paths.values():
+            path.write_bytes(b"new output")
+        return paths
+
+    monkeypatch.setattr(generation, "_invoke_plugin", stage)
+    monkeypatch.setattr(generation, "validate_assessment_package", lambda *a, **k: {})
+    monkeypatch.setattr(generation, "conform_generated_documents", lambda *a: {})
+    monkeypatch.setattr(generation, "validate_preview_pdf", lambda *a: {})
+    monkeypatch.setattr(generation, "validate_pdf_for_release", lambda *a, **k: {})
+
+    link = document_publication.os.link
+    calls = 0
+
+    def no_hard_links(source, destination, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == fail_at:
+            raise OSError(errno.ENOTSUP, "injected unsupported filesystem")
+        return link(source, destination, **kwargs)
+
+    monkeypatch.setattr(document_publication.os, "link", no_hard_links)
+    status = cli.main(
+        [
+            "generate",
+            "--subject",
+            "accounting_aqa",
+            "--paper",
+            "1",
+            "--seed",
+            "70",
+            "--output",
+            str(tmp_path),
+            "--dry-run",
+        ]
+    )
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert status == 1
+    assert events[-1]["type"] == "error"
+    assert events[-1]["code"] == "output_unusable"
+    assert not any(event["type"] in {"done", "file"} for event in events)
+    assert list(tmp_path.iterdir()) == [tmp_path / ".keldin-checkpoints"]
 
 
 def test_generation_interrupt_reports_cancellation(monkeypatch, capsys):
@@ -23,7 +134,7 @@ def test_generation_interrupt_reports_cancellation(monkeypatch, capsys):
 
 
 @pytest.fixture
-def prepared(tmp_path, monkeypatch):
+def prepared(tmp_path):
     output = tmp_path / "output"
     output.mkdir()
     stage = output / ".stage"
@@ -37,28 +148,10 @@ def prepared(tmp_path, monkeypatch):
         source.write_bytes(f"new {role}".encode())
     manifest = stage / "manifest.json"
     manifest.write_bytes(b"new manifest")
-    monkeypatch.setattr(generation, "validate_assessment_package", lambda *a, **k: {})
-    monkeypatch.setattr(generation, "validate_package_novelty", lambda *a, **k: {})
-    monkeypatch.setattr(generation, "conform_generated_documents", lambda *a: {})
-    monkeypatch.setattr(generation, "validate_pdf_for_release", lambda *a, **k: {})
-    monkeypatch.setattr(generation, "_write_package_manifest", lambda **k: manifest)
-    capability = generation.generator_capability("accounting_aqa")
-    args = Namespace(
-        subject=capability.backend_subject,
-        paper="1",
-        dry_run=False,
-        provider="ollama",
-        model="unused",
-    )
-    finalize = generation.finalize_generated_documents
 
     def finish():
-        return finalize(
-            args=args,
-            capability=capability,
-            staging_dir=stage,
-            output_dir=output,
-            paths=paths,
+        return document_publication.publish_document_set(
+            paths | {"package_manifest": manifest}, output
         )
 
     return output, paths, manifest, finish
@@ -82,7 +175,7 @@ def test_failed_later_publication_restores_complete_previous_set(
     saved = existing(output, paths, manifest) if previous else {}
     unrelated = output / "unrelated.pdf"
     unrelated.write_bytes(b"keep unrelated")
-    publish = generation._atomic_publish
+    publish = document_publication.atomic_publish
     calls = 0
 
     def fail(source, destination):
@@ -92,7 +185,7 @@ def test_failed_later_publication_restores_complete_previous_set(
             raise OSError("injected publication failure")
         return publish(source, destination)
 
-    monkeypatch.setattr(generation, "_atomic_publish", fail)
+    monkeypatch.setattr(document_publication, "atomic_publish", fail)
     with pytest.raises(OSError, match="injected publication failure"):
         finish()
     assert calls == failure_at
@@ -153,7 +246,7 @@ def test_backup_failure_happens_before_any_destination_write(prepared, monkeypat
     output, paths, manifest, finish = prepared
     saved = existing(output, paths, manifest)
     calls = 0
-    link = generation.os.link
+    link = document_publication.os.link
 
     def fail_second_backup(source, destination):
         nonlocal calls
@@ -162,10 +255,10 @@ def test_backup_failure_happens_before_any_destination_write(prepared, monkeypat
             raise OSError("hard links unavailable")
         return link(source, destination)
 
-    monkeypatch.setattr(generation.os, "link", fail_second_backup)
+    monkeypatch.setattr(document_publication.os, "link", fail_second_backup)
     monkeypatch.setattr(
-        generation,
-        "_atomic_publish",
+        document_publication,
+        "atomic_publish",
         lambda *args: pytest.fail("publication before backup completion"),
     )
     with pytest.raises(OSError, match="hard links unavailable"):
@@ -180,7 +273,7 @@ def test_cancellation_restores_all_attempted_destinations(
 ):
     output, paths, manifest, finish = prepared
     saved = existing(output, paths, manifest)
-    publish = generation._atomic_publish
+    publish = document_publication.atomic_publish
     calls = 0
 
     def cancel(source, destination):
@@ -192,7 +285,7 @@ def test_cancellation_restores_all_attempted_destinations(
             raise generation.GenerationCancelled
         return publish(source, destination)
 
-    monkeypatch.setattr(generation, "_atomic_publish", cancel)
+    monkeypatch.setattr(document_publication, "atomic_publish", cancel)
     with pytest.raises(generation.GenerationCancelled):
         finish()
     assert all(destination.read_bytes() == data for destination, data in saved.items())
@@ -206,7 +299,7 @@ def test_failed_rollback_retains_named_backup_outside_render_staging(
 
     output, paths, manifest, finish = prepared
     saved = existing(output, paths, manifest)
-    replace = generation.os.replace
+    replace = document_publication.os.replace
 
     def fail(source, destination):
         if source.parent.name.startswith(".keldin-publish-"):
@@ -215,7 +308,7 @@ def test_failed_rollback_retains_named_backup_outside_render_staging(
             raise OSError("publication refused")
         return replace(source, destination)
 
-    monkeypatch.setattr(generation.os, "replace", fail)
+    monkeypatch.setattr(document_publication.os, "replace", fail)
     with pytest.raises(RuntimeError, match="Recovery copies remain in") as caught:
         finish()
     recovery = next(output.glob(".keldin-publish-*"))
@@ -309,7 +402,7 @@ def test_cancellation_during_backup_is_not_postcommit_maintenance(
     def cancelled_backup(*args):
         raise generation.GenerationCancelled
 
-    monkeypatch.setattr(generation.os, "link", cancelled_backup)
+    monkeypatch.setattr(document_publication.os, "link", cancelled_backup)
     with pytest.raises(generation.GenerationCancelled):
         finish()
     assert all(path.read_bytes() == data for path, data in saved.items())

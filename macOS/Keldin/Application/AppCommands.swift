@@ -130,7 +130,8 @@ struct AppCommands: Commands {
 
             Button(localized("Copy Provenance")) {
                 guard canCopyProvenance else { return }
-                documentActions?.copyProvenance()
+                let locale = interfaceLanguage == "system" ? Locale.current : Locale(identifier: interfaceLanguage)
+                documentActions?.copyProvenance(locale: locale)
             }
                 .disabled(!canCopyProvenance)
 

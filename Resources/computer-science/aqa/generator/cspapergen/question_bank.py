@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
+from decimal import Decimal
 from itertools import groupby
 
 from Backend.Core.subjects.sql_contracts import (
@@ -654,7 +655,8 @@ def _software_classification_question(
             (
                 "2",
                 2,
-                "Explain one difference between utility software and application software.",
+                "Explain one difference in purpose between utility software and application software. "
+                "You do not need to name specific software products.",
                 [
                     "Utility software maintains, protects or configures the computer system;",
                     "Application software helps a user perform a specific task;",
@@ -1540,7 +1542,7 @@ def _sound_question(
     seconds = rng.choice([90, 120, 180])
     resolution = rng.choice([16, 24])
     channels = rng.choice([1, 2])
-    size_mib = rate * seconds * resolution * channels / 8 / 1024**2
+    size_mib = Decimal(rate * seconds * resolution * channels) / (8 * 1024**2)
     stimulus = Stimulus(
         kind="table",
         title="Table 1",
@@ -1560,7 +1562,7 @@ def _sound_question(
                 "Calculate the size of the recording in mebibytes. Show your working and give your answer to two decimal places.",
                 [
                     f"File size = {rate} × {seconds} × {resolution} × {channels} bits;",
-                    "Divide by 8 and then by 1024² to convert bits to MiB;",
+                    "Divide the bit count by 8 to get bytes. Divide the byte count by 1,048,576 (1024 squared) to get MiB;",
                     f"Final answer = {size_mib:.2f} MiB;",
                 ],
                 "MiB",
@@ -2255,7 +2257,8 @@ def _stored_program_question(
             (
                 "2",
                 6,
-                "Describe how one instruction is processed during the fetch-decode-execute cycle.",
+                "Describe how one instruction is processed during the fetch-decode-execute cycle. "
+                "Cover all three stages and state when the program counter is advanced.",
                 [
                     "The program counter value is copied to the memory address register, then the address bus carries that address to memory;",
                     "The control unit sends a memory-read signal on the control bus;",

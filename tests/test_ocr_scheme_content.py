@@ -26,6 +26,12 @@ from Backend.Core.layout_master import LayoutConformanceError
         "wrong-alternative-label",
         "missing-label",
         "labels-complete",
+        "dependency-complete",
+        "dependency-missing",
+        "dependency-wrong-label",
+        "dependency-wrong-owner",
+        "split-credit",
+        "split-across-columns",
     ],
 )
 def test_ocr_scheme_checks_credit_per_question_not_reference_page_count(
@@ -66,6 +72,10 @@ def test_ocr_scheme_checks_credit_per_question_not_reference_page_count(
     if mutation in {"missing-label", "labels-complete"}:
         questions[1]["structured_mark_scheme"][0]["do_not_accept"] = [
             "Equivalent reasoning."
+        ]
+    if mutation and mutation.startswith("dependency-"):
+        questions[1]["structured_mark_scheme"][0]["depends_on"] = [
+            "A correct intermediate deduction."
         ]
     blueprint = {"sections": [{"options": [{"questions": questions}]}]}
     package = tmp_path / "assessment.json"
@@ -114,14 +124,42 @@ def test_ocr_scheme_checks_credit_per_question_not_reference_page_count(
         pdf.drawString(122, y, text)
         if mutation == "missing" and index == 1:
             pdf.drawString(435, y, "8")  # A tariff is not an answer credit.
+    split_credit = mutation in {"split-credit", "split-across-columns"}
+    first, separator, last = questions[1]["mark_scheme"][2].partition(" to incentives")
     pdf.drawString(48, 265, "1(b)")
-    pdf.drawString(122, 265, questions[1]["mark_scheme"][2])
+    pdf.drawString(122, 265, first if split_credit else questions[1]["mark_scheme"][2])
+    if split_credit:
+        pdf.drawString(470, 265, "Credit evidence from the source.")
     pdf.drawString(48, 215, "1(b)")
     pdf.drawString(122, 215, questions[1]["prompt"])
     if mutation in {"numeric-alternative", "wrong-alternative-label"}:
         prefix = "Do not accept" if mutation == "wrong-alternative-label" else "Allow"
         pdf.drawString(470, 215, f"{prefix}: 9")
+    if mutation in {
+        "dependency-complete",
+        "dependency-wrong-label",
+        "dependency-wrong-owner",
+    }:
+        label = "Allow" if mutation == "dependency-wrong-label" else "Depends on"
+        y = 515 if mutation == "dependency-wrong-owner" else 215
+        pdf.drawString(470, y, f"{label}: A correct intermediate deduction.")
     pdf.showPage()
+    if split_credit:
+        pdf.setFont("Helvetica", 11)
+        for x, label in (
+            (48, "Question"),
+            (122, "Answer"),
+            (435, "Mark"),
+            (470, "Guidance"),
+        ):
+            pdf.drawString(x, 540, label)
+        pdf.drawString(48, 515, "1(b)")
+        pdf.drawString(
+            122 if mutation == "split-credit" else 470,
+            515,
+            (separator + last).strip(),
+        )
+        pdf.showPage()
     if mutation == "blank":
         pdf.drawString(48, 540, "Question Answer Mark Guidance")
         pdf.showPage()
@@ -135,12 +173,18 @@ def test_ocr_scheme_checks_credit_per_question_not_reference_page_count(
         with pymupdf.open(path) as doc:
             doc.fullcopy_page(10, 11)
             doc.saveIncr()
-    if mutation not in {None, "numeric-alternative", "labels-complete"}:
+    if mutation not in {
+        None,
+        "numeric-alternative",
+        "labels-complete",
+        "dependency-complete",
+        "split-credit",
+    }:
         with pytest.raises(LayoutConformanceError):
             verify_ocr_scheme_content(path, package, paper="1", reference_count=30)
     else:
         result = verify_ocr_scheme_content(path, package, paper="1", reference_count=30)
-        assert result["actual_page_count"] == 12
+        assert result["actual_page_count"] == (13 if split_credit else 12)
         assert result["checked_parts"] == 2
         assert result["complete_printed_credit"] is True
 

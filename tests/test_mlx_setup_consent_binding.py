@@ -8,6 +8,7 @@ from types import ModuleType
 import pytest
 
 from Backend.Core.mlx_setup import (
+    MLXRuntimeStatus,
     MLXSetupError,
     handle_setup_mlx,
     load_mlx_model,
@@ -33,7 +34,8 @@ def test_remote_setup_pins_approved_revision_and_later_local_resolution(
     loads = fake_runtime(monkeypatch)
     snapshot = tmp_path / SHA
     snapshot.mkdir()
-    (snapshot / "model.safetensors").write_bytes(b"fixture weights")
+    for name in ("config.json", "tokenizer.json", "model.safetensors"):
+        (snapshot / name).write_bytes((tmp_path / name).read_bytes())
     calls = []
 
     def resolve(**kwargs):
@@ -125,7 +127,9 @@ def test_cli_passes_bound_setup_options_without_changing_legacy_loaders(monkeypa
     monkeypatch.setattr(
         "Backend.Core.mlx_setup.validate_mlx_setup_environment", lambda **_: None
     )
-    monkeypatch.setattr("Backend.Core.mlx_setup.mlx_runtime_available", lambda: True)
+    monkeypatch.setattr(
+        "Backend.Core.mlx_setup.probe_mlx_runtime", lambda: MLXRuntimeStatus.READY
+    )
     monkeypatch.setattr(
         "Backend.Core.mlx_setup.load_mlx_model",
         lambda model, **kwargs: calls.append((model, kwargs)),

@@ -42,7 +42,7 @@ struct KeldinApp: App {
     var body: some Scene {
         WindowGroup("Keldin", id: MainWindowRouting.sceneID, for: MainWindowIdentity.self) { _ in
             ContentView()
-                .tint(Color("AccentColor"))
+                .tint(Color("ForegroundAccent"))
                 .environmentObject(application)
                 .environment(application.catalogStore)
                 .environment(application.benchmarkCoordinator)
@@ -57,7 +57,7 @@ struct KeldinApp: App {
 
         Settings {
             SettingsPane()
-                .tint(Color("AccentColor"))
+                .tint(Color("ForegroundAccent"))
                 .environmentObject(application)
                 .environment(application.catalogStore)
                 .environment(application.benchmarkCoordinator)

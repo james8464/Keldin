@@ -37,7 +37,7 @@ struct SidebarView: View {
     }
 
     private func expandSelectedSubject() {
-        guard case let .board(boardID) = selection,
+        guard let boardID = selection?.boardID,
               let board = ExamCatalog.board(id: boardID),
               !expandedSubjects.contains(board.subjectID) else {
             return
@@ -89,15 +89,15 @@ private struct CatalogSidebarSections: View {
             if !store.favoriteIDs.isEmpty {
                 Section("Favourites") {
                     ForEach(favouriteBoards) { board in
-                        boardLink(board)
+                        boardLink(board, placement: .favourite)
                     }
                 }
             }
 
-            if !store.recentConfigurationIDs.isEmpty {
-                Section("Recent Configurations") {
+            if !recentBoards.isEmpty {
+                Section("Recent Boards") {
                     ForEach(recentBoards) { board in
-                        boardLink(board)
+                        boardLink(board, placement: .recent)
                     }
                 }
             }
@@ -169,10 +169,15 @@ private struct CatalogSidebarSections: View {
         }
     }
 
-    private func boardLink(_ board: ExamBoardOption) -> some View {
-        NavigationLink(value: SidebarItem.board(board.id)) {
+    private func boardLink(
+        _ board: ExamBoardOption,
+        placement: SidebarItem.ShortcutPlacement? = nil
+    ) -> some View {
+        let destination = placement.map { SidebarItem.boardShortcut(board.id, $0) } ?? .board(board.id)
+        return NavigationLink(value: destination) {
             BoardRow(
                 board: board,
+                showsSubject: placement != nil,
                 isFavourite: store.favoriteIDs.contains(board.id)
             ) {
                 store.toggleFavourite(board.id)
@@ -181,14 +186,27 @@ private struct CatalogSidebarSections: View {
     }
 }
 
+enum SidebarBoardLabel {
+    static func title(_ board: ExamBoardOption, locale: Locale) -> String {
+        let subject = String(localized: InterfaceText.localizedResource(
+            LocalizedStringResource(stringLiteral: board.subjectTitle), locale: locale
+        ))
+        return "\(subject) · \(board.shortTitle)"
+    }
+}
+
 private struct BoardRow: View {
+    @Environment(\.locale) private var locale
     let board: ExamBoardOption
+    let showsSubject: Bool
     let isFavourite: Bool
     let toggleFavourite: () -> Void
 
     var body: some View {
         HStack {
-            Text(board.shortTitle)
+            Text(showsSubject ? SidebarBoardLabel.title(board, locale: locale) : board.shortTitle)
+                .lineLimit(2)
+                .accessibilityLabel(SidebarBoardLabel.title(board, locale: locale))
             Spacer()
             Button(
                 isFavourite ? "Remove from Favourites" : "Add to Favourites",

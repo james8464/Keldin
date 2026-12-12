@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import math
@@ -10,7 +11,7 @@ import re
 import statistics
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -30,12 +31,18 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from Backend.Core.pdf_validation import (
+    PDF_EVIDENCE_SCHEMA_VERSION,
+    PDF_READING_ORDER_BASIS,
     compare_page_evidence,
     extract_pdf_evidence,
 )
 from tools.build_supported_layout_masters import REFERENCES
 
 ROOT = Path(__file__).resolve().parents[1]
+AUDIT_SCHEMA_VERSION = 3
+SCORING_SCHEMA_VERSION = 3
+THRESHOLD_SCHEMA_VERSION = 2
+PRINT_PROFILE_SCHEMA_VERSION = 1
 LINE_MARK = re.compile(
     r"(?:\[|\()(\d{1,2})(?:\s+marks?)?(?:\]|\))\s*$",
     re.IGNORECASE | re.MULTILINE,
@@ -105,13 +112,16 @@ GENERATED_DOCUMENTS = {
 }
 
 FAMILIES: dict[str, dict[str, str]] = {}
+MATRIX_FAMILIES: dict[str, str] = {}
 for (subject, paper), (
     family,
     reference_question,
     reference_scheme,
 ) in REFERENCES.items():
     generated_dir, question_name, scheme_name = GENERATED_DOCUMENTS[subject]
-    FAMILIES[f"{family}-paper-{paper}"] = {
+    key = f"{family}-paper-{paper}"
+    MATRIX_FAMILIES[f"{subject}:{paper}"] = key
+    FAMILIES[key] = {
         "generated_dir": generated_dir,
         "question": question_name.format(paper=paper),
         "scheme": scheme_name.format(paper=paper),
@@ -197,23 +207,47 @@ class PrintProfile:
 
 def load_print_profile(path: Path, name: str) -> PrintProfile:
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if payload.get("schema_version") != 1:
+    if not isinstance(payload, dict) or not _matches_version(
+        payload.get("schema_version"), PRINT_PROFILE_SCHEMA_VERSION
+    ):
         raise ValueError("unsupported print profile schema")
+    profiles = payload.get("profiles")
+    if not isinstance(profiles, dict) or name not in profiles:
+        raise ValueError(f"unknown print profile: {name}")
+    return _parse_print_config(profiles[name], name)
+
+
+def _matches_version(value: Any, expected: int) -> bool:
+    return type(value) is int and value == expected
+
+
+def _finite_number(value: Any) -> bool:
+    if type(value) not in (int, float):
+        return False
     try:
-        value = payload["profiles"][name]
-    except KeyError as error:
-        raise ValueError(f"unknown print profile: {name}") from error
-    profile = PrintProfile(
-        dpi=int(value["dpi"]),
-        scale_percent=int(value["scale_percent"]),
-        non_printable_margin_mm=float(value["non_printable_margin_mm"]),
-        monochrome=bool(value["monochrome"]),
-        minimum_rule_pt=float(value["minimum_rule_pt"]),
-        minimum_contrast_ratio=float(value["minimum_contrast_ratio"]),
-        minimum_reading_order_score=float(value["minimum_reading_order_score"]),
-        require_embedded_fonts=bool(value["require_embedded_fonts"]),
-        require_tags=bool(value["require_tags"]),
-    )
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _parse_print_config(value: Any, name: str) -> PrintProfile:
+    integers = {"dpi", "scale_percent"}
+    booleans = {"monochrome", "require_embedded_fonts", "require_tags"}
+    numbers = {
+        "non_printable_margin_mm",
+        "minimum_rule_pt",
+        "minimum_contrast_ratio",
+        "minimum_reading_order_score",
+    }
+    if (
+        not isinstance(value, dict)
+        or value.keys() != integers | booleans | numbers
+        or any(type(value[key]) is not int for key in integers)
+        or any(type(value[key]) is not bool for key in booleans)
+        or any(not _finite_number(value[key]) for key in numbers)
+    ):
+        raise ValueError(f"invalid print profile: {name}")
+    profile = PrintProfile(**(value | {key: float(value[key]) for key in numbers}))
     if (
         profile.dpi <= 0
         or profile.scale_percent != 100
@@ -224,6 +258,34 @@ def load_print_profile(path: Path, name: str) -> PrintProfile:
     ):
         raise ValueError(f"invalid print profile: {name}")
     return profile
+
+
+def _print_configuration_sha256(profile: PrintProfile) -> str:
+    configuration = {
+        "schema_version": PRINT_PROFILE_SCHEMA_VERSION,
+        **asdict(profile),
+    }
+    payload = json.dumps(configuration, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _comparison_identity(
+    name: str, profile: PrintProfile, *, perceptual_dpi: int
+) -> dict[str, Any]:
+    return {
+        "name": name,
+        "perceptual_dpi": perceptual_dpi,
+        "print_profile_schema_version": PRINT_PROFILE_SCHEMA_VERSION,
+        "configuration_sha256": _print_configuration_sha256(profile),
+        "scoring_schema_version": SCORING_SCHEMA_VERSION,
+        "extractor_schema_version": PDF_EVIDENCE_SCHEMA_VERSION,
+        "reading_order_basis": PDF_READING_ORDER_BASIS,
+    }
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def _print_policy_failures(
@@ -517,6 +579,151 @@ def _render_page_pixmap(
     return pixmap
 
 
+def _opaque_rectangles(drawings: list[dict[str, Any]]) -> list[tuple[int, fitz.Rect]]:
+    # A path's bounding box alone does not establish opaque coverage. Only
+    # accept a single filled rectangle outside clipping/transparency groups.
+    return [
+        (drawing["seqno"], drawing["items"][0][1])
+        for drawing in drawings
+        if drawing.get("level", 0) == 0
+        and drawing.get("fill") is not None
+        and drawing.get("fill_opacity") == 1
+        and len(drawing.get("items", ())) == 1
+        and drawing["items"][0][0] == "re"
+    ]
+
+
+def _painted_over(
+    bounds: fitz.Rect, sequence: int, covers: list[tuple[int, fitz.Rect]]
+) -> bool:
+    return any(order > sequence and cover.contains(bounds) for order, cover in covers)
+
+
+def _visible_text_blocks(
+    page: fitz.Page, covers: list[tuple[int, fitz.Rect]]
+) -> list[dict[str, Any]]:
+    hidden: set[tuple[int, float, float]] = set()
+    visible: set[tuple[int, float, float]] = set()
+    for trace in page.get_texttrace():
+        for code, _glyph, origin, bbox in trace["chars"]:
+            key = (code, round(origin[0], 2), round(origin[1], 2))
+            if (
+                trace["type"] == 3
+                or trace.get("opacity") == 0
+                or _painted_over(fitz.Rect(bbox), trace["seqno"], covers)
+            ):
+                hidden.add(key)
+            else:
+                visible.add(key)
+    # Keep ambiguous coincident overprints rather than losing visible glyphs.
+    hidden.difference_update(visible)
+    if not hidden:
+        return page.get_text(
+            "dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES
+        )["blocks"]
+
+    raw = page.get_text(
+        "rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES
+    )
+    blocks = []
+    for block in raw["blocks"]:
+        lines = []
+        block_bounds = fitz.Rect()
+        for line in block.get("lines", []):
+            spans = []
+            for span in line["spans"]:
+                chars = span["chars"]
+                survivors = [
+                    char
+                    for char in chars
+                    if (
+                        ord(char["c"]),
+                        round(char["origin"][0], 2),
+                        round(char["origin"][1], 2),
+                    )
+                    not in hidden
+                ]
+                value = "".join(char["c"] for char in survivors)
+                if not value.strip():
+                    continue
+                bounds = fitz.Rect(span["bbox"])
+                if len(survivors) != len(chars):
+                    bounds = fitz.Rect()
+                    for char in survivors:
+                        if char["c"].strip():
+                            bounds |= fitz.Rect(char["bbox"])
+                block_bounds |= bounds
+                spans.append(
+                    {"text": value, "font": span["font"], "size": span["size"]}
+                )
+            if spans:
+                lines.append({"spans": spans})
+        if lines:
+            blocks.append({"bbox": tuple(block_bounds), "lines": lines})
+    return blocks
+
+
+def _block_lines(block: dict[str, Any]) -> str:
+    return "\n".join(
+        "".join(span["text"] for span in line["spans"])
+        for line in block.get("lines", [])
+    )
+
+
+def _visible_page_drawings(
+    drawings: list[dict[str, Any]], covers: list[tuple[int, fitz.Rect]]
+) -> list[dict[str, Any]]:
+    result = []
+    for drawing in drawings:
+        if drawing["type"] not in ("s", "f", "fs"):
+            continue
+        # A plain paper-coloured knockout has no positive ink geometry. It
+        # still acts as an occluder and is measured in the rendered raster.
+        if (
+            drawing["type"] == "f"
+            and drawing.get("fill") == (1.0, 1.0, 1.0)
+            and drawing.get("fill_opacity") == 1
+        ):
+            continue
+        bounds = fitz.Rect(drawing["rect"])
+        # A stroke can extend beyond its centreline, including at a join.
+        padding = 5 * float(drawing.get("width") or 0)
+        bounds += (-padding, -padding, padding, padding)
+        if not _painted_over(bounds, drawing["seqno"], covers):
+            result.append(drawing)
+    return result
+
+
+def _visible_page_images(
+    page: fitz.Page, covers: list[tuple[int, fitz.Rect]]
+) -> list[dict[str, Any]]:
+    images = page.get_image_info(hashes=False)
+    if not images or not covers:
+        return images
+
+    def key(bounds: Any) -> tuple[float, ...]:
+        return tuple(round(float(value), 3) for value in bounds)
+
+    placements = Counter(key(image["bbox"]) for image in images)
+    recorded: Counter[tuple[float, ...]] = Counter()
+    covered: Counter[tuple[float, ...]] = Counter()
+    for sequence, (operation, bounds) in enumerate(page.get_bboxlog()):
+        if operation != "fill-image":
+            continue
+        entry = key(bounds)
+        recorded[entry] += 1
+        if _painted_over(fitz.Rect(bounds), sequence, covers):
+            covered[entry] += 1
+    # Keep unmatched and ambiguous placements. Suppress only groups for
+    # which the display list accounts for every placement and covers each.
+    invisible = {
+        entry
+        for entry, count in placements.items()
+        if count == recorded[entry] == covered[entry]
+    }
+    return [image for image in images if key(image["bbox"]) not in invisible]
+
+
 def profile(
     path: Path,
     *,
@@ -538,10 +745,13 @@ def profile(
     geometry: list[dict[str, Any]] = []
     font_counts: Counter[tuple[str, float]] = Counter()
     for page in document:
-        text = page.get_text("text")
+        drawings_on_page = page.get_drawings(extended=True)
+        covers = _opaque_rectangles(drawings_on_page)
+        blocks = _visible_text_blocks(page, covers)
+        text = "\n".join(_block_lines(block) for block in blocks)
         texts.append(text)
         text_boxes: list[tuple[float, float, float, float]] = []
-        for block in page.get_text("dict").get("blocks", []):
+        for block in blocks:
             has_text = False
             for line in block.get("lines", []):
                 for span in line.get("spans", []):
@@ -562,10 +772,10 @@ def profile(
             top.append(min(block[1] for block in text_boxes))
             right.append(page.rect.width - max(block[2] for block in text_boxes))
             bottom.append(page.rect.height - max(block[3] for block in text_boxes))
-        page_drawings = page.get_drawings()
-        page_images = page.get_image_info(hashes=False)
+        page_drawings = _visible_page_drawings(drawings_on_page, covers)
+        page_images = _visible_page_images(page, covers)
         drawings.append(len(page_drawings))
-        images.append(len(page.get_images(full=True)))
+        images.append(len(page_images))
         geometry.append(
             _geometry_page(
                 page,
@@ -889,7 +1099,11 @@ def _document_page_roles(path: Path, document_role: str) -> list[str]:
     with fitz.open(path) as document:
         roles = []
         for index, page in enumerate(document, start=1):
-            text = page.get_text("text")
+            drawings = page.get_drawings(extended=True)
+            covers = _opaque_rectangles(drawings)
+            text = "\n".join(
+                _block_lines(block) for block in _visible_text_blocks(page, covers)
+            )
             role = classify_page_role(
                 text,
                 document_role=document_role,
@@ -903,7 +1117,10 @@ def _document_page_roles(path: Path, document_role: str) -> list[str]:
                 and len(words) < 160
                 and QUESTION_MARK.search(text) is None
                 and (
-                    _full_width_horizontal_rules(page) >= 10
+                    _full_width_horizontal_rules(
+                        page, _visible_page_drawings(drawings, covers)
+                    )
+                    >= 10
                     or _text_answer_lines(text) >= 10
                 )
             ):
@@ -921,9 +1138,11 @@ def _document_page_roles(path: Path, document_role: str) -> list[str]:
         return roles
 
 
-def _full_width_horizontal_rules(page: fitz.Page) -> int:
+def _full_width_horizontal_rules(
+    page: fitz.Page, drawings: list[dict[str, Any]]
+) -> int:
     count = 0
-    for drawing in page.get_drawings():
+    for drawing in drawings:
         for item in drawing.get("items", []):
             if item[0] == "l":
                 start, end = item[1], item[2]
@@ -984,13 +1203,14 @@ def _normalised_block_text(value: str) -> str:
 
 def _text_blocks(page: fitz.Page) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
-    for block in page.get_text("blocks"):
-        text = _normalised_block_text(str(block[4]))
+    covers = _opaque_rectangles(page.get_drawings(extended=True))
+    for block in _visible_text_blocks(page, covers):
+        text = _normalised_block_text(_block_lines(block))
         if not text:
             continue
         result.append(
             {
-                "bbox": tuple(float(value) for value in block[:4]),
+                "bbox": tuple(float(value) for value in block["bbox"]),
                 "text": text,
             }
         )
@@ -1333,20 +1553,34 @@ def audit(
     *,
     perceptual_dpi: int = 0,
     print_profile: PrintProfile | None = None,
+    print_profile_name: str | None = None,
+    matrix_report: Path | None = None,
 ) -> dict[str, Any]:
+    matrix_input, bound_documents = (
+        _matrix_documents(matrix_report, generated_root)
+        if matrix_report is not None
+        else (None, {})
+    )
     families: dict[str, Any] = {}
     for family, paths in FAMILIES.items():
-        generated_dir = generated_root / paths["generated_dir"]
-        generated_question = _generated_document(
-            generated_dir,
-            paths["question"],
-            search_root=generated_root,
-        )
-        generated_scheme = _generated_document(
-            generated_dir,
-            paths["scheme"],
-            search_root=generated_root,
-        )
+        if matrix_input is not None:
+            if family not in bound_documents:
+                families[family] = {"missing": ["completed matrix route"]}
+                continue
+            generated_question = bound_documents[family]["question_paper"]
+            generated_scheme = bound_documents[family]["mark_scheme"]
+        else:
+            generated_dir = generated_root / paths["generated_dir"]
+            generated_question = _generated_document(
+                generated_dir,
+                paths["question"],
+                search_root=generated_root,
+            )
+            generated_scheme = _generated_document(
+                generated_dir,
+                paths["scheme"],
+                search_root=generated_root,
+            )
         reference_question = ROOT / paths["reference_question"]
         reference_scheme = ROOT / paths["reference_scheme"]
         required = [
@@ -1391,6 +1625,7 @@ def audit(
                 perceptual_dpi=perceptual_dpi,
                 reference_paths=question_references,
                 print_profile=print_profile,
+                document_role="question_paper",
             ),
             "mark_scheme": _document_result(
                 generated_scheme,
@@ -1399,6 +1634,7 @@ def audit(
                 perceptual_dpi=perceptual_dpi,
                 reference_paths=scheme_references,
                 print_profile=print_profile,
+                document_role="mark_scheme",
             ),
         }
     comparable = [value for value in families.values() if "missing" not in value]
@@ -1424,14 +1660,34 @@ def audit(
         if print_profile
         else []
     )
-    return {
-        "schema_version": 3,
+    report = {
+        "schema_version": AUDIT_SCHEMA_VERSION,
         "perceptual_dpi": perceptual_dpi,
         "generated_root": str(generated_root),
         "families": families,
         "overall": round(overall, 3),
         "print_failures": print_failures,
     }
+    if print_profile and print_profile_name:
+        report["print_profile"] = {"name": print_profile_name, **asdict(print_profile)}
+        report["comparison_profile"] = _comparison_identity(
+            print_profile_name, print_profile, perceptual_dpi=perceptual_dpi
+        )
+    if matrix_input is not None:
+        report["matrix_input"] = matrix_input
+        for family, documents in bound_documents.items():
+            if "missing" in families[family]:
+                continue
+            if any(
+                not (
+                    families[family][role]["generated_sha256"]
+                    == matrix_input["artifact_sha256"][family][role]
+                    == _sha256(path)
+                )
+                for role, path in documents.items()
+            ):
+                raise ValueError(f"{family}: matrix artifact changed during audit")
+    return report
 
 
 def _document_result(
@@ -1442,8 +1698,9 @@ def _document_result(
     perceptual_dpi: int,
     reference_paths: list[Path] | None = None,
     print_profile: PrintProfile | None = None,
+    document_role: str | None = None,
 ) -> dict[str, Any]:
-    document_role = (
+    document_role = document_role or (
         "mark_scheme"
         if "mark-scheme" in generated_path.name.casefold()
         else "question_paper"
@@ -1628,8 +1885,10 @@ def _document_result(
     )
     return {
         "generated_path": str(generated_path),
+        "generated_sha256": _sha256(generated_path),
         "reference_path": str(reference_path),
         "reference_paths": [str(path) for path in reference_paths],
+        "reference_sha256": {str(path): _sha256(path) for path in reference_paths},
         "reference_document_count": len(reference_paths),
         "page_count_policy": {
             "kind": (
@@ -1706,37 +1965,292 @@ def _generated_document(
     return direct
 
 
-# Return stable, human-readable release-gate failures.
-def validate_thresholds(
+def _matrix_documents(
+    report_path: Path, generated_root: Path
+) -> tuple[dict[str, Any], dict[str, dict[str, Path]]]:
+    """Select and verify the artifacts bound to a matrix report's successes."""
+    data = report_path.read_bytes()
+    report = json.loads(data)
+    if (
+        not isinstance(report, dict)
+        or not _matches_version(report.get("schema_version"), 1)
+        or not isinstance(report.get("results"), list)
+        or type(report.get("preview")) is not bool
+    ):
+        raise ValueError("unsupported matrix report")
+    matrix_root = report_path.resolve().parent
+    if matrix_root != generated_root.resolve():
+        raise ValueError("matrix report does not belong to the generated root")
+    seen: set[str] = set()
+    documents: dict[str, dict[str, Path]] = {}
+    hashes: dict[str, dict[str, str]] = {}
+    for row in report["results"]:
+        job = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(job, str) or job in seen:
+            raise ValueError("matrix report has invalid or duplicate route identities")
+        seen.add(job)
+        family = MATRIX_FAMILIES.get(job)
+        if not family or row.get("passed") is not True:
+            continue
+        subject, paper = job.rsplit(":", 1)
+        identity = row.get("request_identity")
+        if (
+            row.get("status") != "completed"
+            or row.get("generation_passed") is not True
+            or row.get("backend_subject") != subject
+            or row.get("paper") != paper
+            or row.get("preview") is not report["preview"]
+            or not isinstance(identity, dict)
+            or identity.get("job") != job
+            or identity.get("preview") is not report["preview"]
+            or type(row.get("seed")) is not int
+            or type(identity.get("seed")) is not int
+            or identity.get("seed") != row["seed"]
+        ):
+            raise ValueError(f"{job}: inconsistent matrix route identity")
+        route_root = matrix_root / subject / f"paper-{paper}"
+        attempt = row.get("generation_attempt")
+        if attempt is not None:
+            if (
+                not isinstance(attempt, str)
+                or not attempt.startswith("attempt-")
+                or attempt == "attempt-"
+                or Path(attempt).name != attempt
+            ):
+                raise ValueError(f"{job}: invalid matrix attempt identity")
+            route_root /= attempt
+        files = row.get("files")
+        digests = row.get("artifact_sha256")
+        if not isinstance(files, dict) or not isinstance(digests, dict):
+            raise ValueError(f"{job}: missing matrix artifact bindings")
+        selected: dict[str, Path] = {}
+        selected_digests: dict[str, str] = {}
+        for role, key in (("question_paper", "question"), ("mark_scheme", "scheme")):
+            value = files.get(role)
+            digest = digests.get(role)
+            if not isinstance(value, str) or not isinstance(digest, str):
+                raise ValueError(f"{job}/{role}: missing matrix artifact binding")
+            path = Path(value)
+            resolved = path.resolve()
+            if (
+                not path.is_absolute()
+                or path.name != FAMILIES[family][key]
+                or resolved.parent != route_root
+                or not resolved.is_relative_to(matrix_root)
+                or path.is_symlink()
+                or not path.is_file()
+                or _sha256(path) != digest
+            ):
+                raise ValueError(f"{job}/{role}: unverifiable matrix artifact")
+            selected[role] = resolved
+            selected_digests[role] = digest
+        documents[family] = selected
+        hashes[family] = selected_digests
+    return (
+        {
+            "path": str(report_path),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "preview": report["preview"],
+            "model": report.get("model"),
+            "provider": report.get("provider"),
+            "artifact_sha256": hashes,
+        },
+        documents,
+    )
+
+
+def _supplementary_print_evidence(
+    matrix_report: Path, matrix_digest: str, profile: PrintProfile
+) -> dict[str, Any]:
+    """Apply print policy to verified live PDF roles without reference pairs."""
+    data = matrix_report.read_bytes()
+    if hashlib.sha256(data).hexdigest() != matrix_digest:
+        raise ValueError("matrix report changed during qualification")
+    failures: list[str] = []
+    pdfs = 0
+    for row in json.loads(data)["results"]:
+        for role, value in row["files"].items():
+            path = Path(value)
+            if path.suffix.casefold() != ".pdf" or (
+                row["id"] in MATRIX_FAMILIES
+                and role in ("question_paper", "mark_scheme")
+            ):
+                continue
+            pdfs += 1
+            evidence = extract_pdf_evidence(
+                path, non_printable_margin_mm=profile.non_printable_margin_mm
+            )
+            failures.extend(
+                f"{row['id']}/{role}: {failure}"
+                for failure in _print_policy_failures(evidence, profile)
+            )
+    return {"pdfs": pdfs, "failures": failures}
+
+
+def _threshold_compatibility_errors(
     report: dict[str, Any],
     thresholds: dict[str, Any],
 ) -> list[str]:
-    errors: list[str] = []
-    if thresholds.get("schema_version") != 1:
+    if not isinstance(thresholds, dict) or not _matches_version(
+        thresholds.get("schema_version"), THRESHOLD_SCHEMA_VERSION
+    ):
         return [
-            "thresholds/schema/document: expected schema version 1; "
-            f"observed {thresholds.get('schema_version', 'missing')}"
+            f"thresholds/schema: expected schema version {THRESHOLD_SCHEMA_VERSION}"
         ]
-    expected_audit_schema = thresholds.get("audit_schema_version")
-    observed_audit_schema = report.get("schema_version")
-    if expected_audit_schema != observed_audit_schema:
+    if not (
+        _matches_version(thresholds.get("audit_schema_version"), AUDIT_SCHEMA_VERSION)
+        and _matches_version(report.get("schema_version"), AUDIT_SCHEMA_VERSION)
+    ):
         return [
-            "thresholds/audit/document: "
-            f"expected schema version {expected_audit_schema}; "
-            f"observed {observed_audit_schema}"
+            f"thresholds/audit: expected schema version {AUDIT_SCHEMA_VERSION}; "
+            f"observed report {report.get('schema_version')}, "
+            f"thresholds {thresholds.get('audit_schema_version')}"
         ]
+    if thresholds.get("role_weights") != ROLE_WEIGHTS:
+        return ["thresholds/scoring: incompatible page-role weights"]
+    location = _nonfinite_value(report)
+    if location:
+        return [f"{location}: observed nonfinite score or measurement"]
+    location = _nonfinite_value(thresholds, "thresholds")
+    if location:
+        return [f"{location}: invalid threshold floors or settings (nonfinite value)"]
 
-    report_families = report.get("families", {})
-    threshold_families = thresholds.get("families", {})
+    profile = report.get("comparison_profile")
+    if not isinstance(profile, dict) or not isinstance(profile.get("name"), str):
+        return ["thresholds/profile: an explicit accepted print profile is required"]
+    name = profile["name"]
+    accepted = thresholds.get("accepted_comparison_profiles")
+    expected = accepted.get(name) if isinstance(accepted, dict) else None
+    if not isinstance(expected, dict):
+        return [f"thresholds/profile: unaccepted comparison profile {name!r}"]
+    dpi = expected.get("perceptual_dpi")
+    if (
+        type(dpi) is not int
+        or dpi <= 0
+        or not _matches_version(profile.get("perceptual_dpi"), dpi)
+        or not _matches_version(report.get("perceptual_dpi"), dpi)
+    ):
+        return [
+            f"thresholds/profile: {name!r} requires {dpi} DPI; "
+            f"observed {report.get('perceptual_dpi')} DPI"
+        ]
+    settings = report.get("print_profile")
+    try:
+        if not isinstance(settings, dict) or settings.get("name") != name:
+            raise ValueError(f"invalid print profile: {name}")
+        configuration = _parse_print_config(
+            {key: value for key, value in settings.items() if key != "name"}, name
+        )
+    except ValueError as error:
+        return [f"thresholds/profile: {error}"]
+    actual = _comparison_identity(name, configuration, perceptual_dpi=dpi)
+    if configuration.dpi != dpi:
+        return [f"thresholds/profile: {name!r} print configuration DPI is incompatible"]
+    for key in (
+        "print_profile_schema_version",
+        "configuration_sha256",
+        "scoring_schema_version",
+        "extractor_schema_version",
+        "reading_order_basis",
+    ):
+        if (
+            type(expected.get(key)) is not type(actual[key])
+            or type(profile.get(key)) is not type(actual[key])
+            or expected[key] != actual[key]
+            or profile[key] != actual[key]
+        ):
+            return [f"thresholds/profile: {name!r} has incompatible {key}"]
+
+    families = report.get("families")
+    if not isinstance(families, dict) or not isinstance(
+        thresholds.get("families"), dict
+    ):
+        return ["thresholds/families: missing comparison or floor definitions"]
+    for family, documents in families.items():
+        if not isinstance(documents, dict):
+            return [f"{family}: invalid comparison report"]
+        for role in ("question_paper", "mark_scheme"):
+            document = documents.get(role)
+            if not isinstance(document, dict):
+                continue  # Report missing documents alongside the other floor failures.
+            evidence = document.get("print_evidence")
+            if (
+                not isinstance(evidence, dict)
+                or not _matches_version(
+                    evidence.get("extractor_schema_version"),
+                    PDF_EVIDENCE_SCHEMA_VERSION,
+                )
+                or evidence.get("reading_order_basis") != PDF_READING_ORDER_BASIS
+                or evidence.get("status") not in ("passed", "failed")
+            ):
+                return [f"{family}/{role}: incompatible or unassessed print evidence"]
+    return []
+
+
+def _score_in_range(value: Any) -> bool:
+    return _finite_number(value) and 0 <= value <= 1
+
+
+def _nonfinite_value(value: Any, path: str = "report") -> str | None:
+    if isinstance(value, float) and not math.isfinite(value):
+        return path
+    items = (
+        value.items()
+        if isinstance(value, dict)
+        else enumerate(value)
+        if isinstance(value, (list, tuple))
+        else ()
+    )
+    for key, item in items:
+        found = _nonfinite_value(item, f"{path}/{key}")
+        if found is not None:
+            return found
+    return None
+
+
+def _threshold_score_errors(
+    report: dict[str, Any], thresholds: dict[str, Any]
+) -> list[str]:
+    if not _score_in_range(report.get("overall")):
+        return ["report/overall: observed invalid or missing score"]
+    errors: list[str] = []
+    report_families = report["families"]
+    threshold_families = thresholds["families"]
+    if not report_families and not threshold_families:
+        return ["thresholds/families: no documents to assess"]
     for family in sorted(report_families.keys() - threshold_families.keys()):
         errors.append(
             f"{family}/question_paper/document: "
             "expected configured minimum; observed unqualified"
         )
     for family, documents in threshold_families.items():
+        if not isinstance(documents, dict) or set(documents) != {
+            "question_paper",
+            "mark_scheme",
+        }:
+            errors.append(f"{family}: expected both primary document floors")
+            continue
+        invalid = [
+            document
+            for document, requirement in documents.items()
+            if not isinstance(requirement, dict)
+            or not _score_in_range(requirement.get("minimum"))
+            or not isinstance(requirement.get("roles"), dict)
+            or not requirement["roles"]
+            or any(
+                role not in ROLE_WEIGHTS or not _score_in_range(value)
+                for role, value in requirement["roles"].items()
+            )
+            or not _valid_optional_threshold_roles(requirement)
+        ]
+        if invalid:
+            errors.extend(
+                f"{family}/{role}: invalid threshold floors" for role in invalid
+            )
+            continue
         result = report_families.get(family)
         if not isinstance(result, dict) or "missing" in result:
-            first_document = next(iter(documents), "question_paper")
+            first_document = "question_paper"
             minimum = float(documents[first_document]["minimum"])
             errors.append(
                 f"{family}/{first_document}/document: "
@@ -1753,34 +2267,83 @@ def validate_thresholds(
                     f"expected >= {minimum:.3f}; observed missing"
                 )
                 continue
-            observed = observed_document.get("comparison", {}).get("overall")
+            comparison = observed_document.get("comparison")
+            observed = (
+                comparison.get("overall") if isinstance(comparison, dict) else None
+            )
             if observed is None:
                 errors.append(
                     f"{family}/{document}/document: "
                     f"expected >= {minimum:.3f}; observed missing"
                 )
-            elif float(observed) < minimum:
+            elif not _score_in_range(observed):
+                errors.append(f"{family}/{document}/document: observed invalid score")
+            elif observed < minimum:
                 errors.append(
                     f"{family}/{document}/document: "
-                    f"expected >= {minimum:.3f}; observed {float(observed):.3f}"
+                    f"expected >= {minimum:.3f}; observed {observed:.3f}"
                 )
 
             observed_roles = observed_document.get("role_scores", {})
+            if not isinstance(observed_roles, dict):
+                errors.append(f"{family}/{document}: invalid page-role scores")
+                continue
             for role, role_minimum_value in requirement.get("roles", {}).items():
+                if role not in observed_roles and role in requirement.get(
+                    "optional_roles", []
+                ):
+                    continue
                 role_minimum = float(role_minimum_value)
-                role_observed = observed_roles.get(role, {}).get("overall")
+                observed_role = observed_roles.get(role)
+                role_observed = (
+                    observed_role.get("overall")
+                    if isinstance(observed_role, dict)
+                    else None
+                )
                 if role_observed is None:
                     errors.append(
                         f"{family}/{document}/{role}: "
                         f"expected >= {role_minimum:.3f}; observed missing"
                     )
-                elif float(role_observed) < role_minimum:
+                elif not _score_in_range(role_observed):
+                    errors.append(f"{family}/{document}/{role}: observed invalid score")
+                elif role_observed < role_minimum:
                     errors.append(
                         f"{family}/{document}/{role}: "
                         f"expected >= {role_minimum:.3f}; "
-                        f"observed {float(role_observed):.3f}"
+                        f"observed {role_observed:.3f}"
                     )
     return errors
+
+
+def _valid_optional_threshold_roles(requirement: dict[str, Any]) -> bool:
+    # A measured blank leaf may be absent from an independently authored paper.
+    # A declared blank still uses its existing visual floor, as do all core roles.
+    roles = requirement.get("optional_roles", [])
+    return roles == [] or (
+        roles == ["intentional_blank"] and "intentional_blank" in requirement["roles"]
+    )
+
+
+# Return stable, human-readable release-gate failures.
+def validate_thresholds(
+    report: dict[str, Any], thresholds: dict[str, Any]
+) -> list[str]:
+    return _threshold_compatibility_errors(
+        report, thresholds
+    ) or _threshold_score_errors(report, thresholds)
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        # The release gate rejects these. Preserve them in a standards-compliant
+        # diagnostic report without pretending they are real numeric scores.
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
 
 
 def markdown(report: dict[str, Any]) -> str:
@@ -1811,6 +2374,19 @@ def markdown(report: dict[str, Any]) -> str:
     rows.extend(
         ["", f"Aggregate structural/visual similarity: **{report['overall']:.1%}**", ""]
     )
+    if gate := report.get("release_gate"):
+        status = str(gate["status"]).replace("_", " ")
+        comparison = str(report["comparison_gate"]["status"]).replace("_", " ")
+        rows.extend(
+            [
+                f"Release gate: **{status}**",
+                f"Comparison gate: **{comparison}**",
+                "",
+                f"- Threshold issues: {len(report['comparison_gate']['threshold_failures'])}",
+                f"- Print-policy issues: {len(report['print_failures'])}",
+                "",
+            ]
+        )
     return "\n".join(rows)
 
 
@@ -2207,13 +2783,26 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Compare generated papers with official references."
     )
-    parser.add_argument("--generated-root", type=Path, required=True)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument(
+        "--generated-root", type=Path, help="Find historical PDFs by filename."
+    )
+    inputs.add_argument(
+        "--matrix-report",
+        type=Path,
+        help="Use the hash-bound artifacts from a specific matrix report.",
+    )
     parser.add_argument("--json", type=Path)
     parser.add_argument("--markdown", type=Path)
     parser.add_argument(
+        "--release",
+        action="store_true",
+        help="Require a complete, verified live local-model matrix at qualification DPI.",
+    )
+    parser.add_argument(
         "--thresholds",
         type=Path,
-        help="Fail when a versioned document or page-role minimum is missed.",
+        help="Apply versioned release floors. Requires an accepted print profile.",
     )
     parser.add_argument(
         "--artifacts",
@@ -2224,16 +2813,14 @@ def main() -> int:
     parser.add_argument(
         "--perceptual-dpi",
         type=int,
-        default=96,
         help=(
             "DPI for registered, variable-content-masked page comparison; "
-            "use 0 to disable."
+            "defaults to the chosen print profile or 96. Use 0 for diagnostics only."
         ),
     )
     parser.add_argument(
         "--print-profile",
-        choices=("ci", "qualification"),
-        help="Use a versioned 100%%-scale print profile for perceptual comparison.",
+        help="Use a versioned 100%%-scale print profile (ci or qualification).",
     )
     parser.add_argument(
         "--print-profiles",
@@ -2242,22 +2829,99 @@ def main() -> int:
         help=argparse.SUPPRESS,
     )
     args = parser.parse_args()
-    print_profile = (
-        load_print_profile(args.print_profiles, args.print_profile)
-        if args.print_profile
-        else None
+    if args.perceptual_dpi is not None and args.perceptual_dpi < 0:
+        parser.error("--perceptual-dpi must be nonnegative")
+    print_profile = None
+    profile_error = None
+    if args.print_profile:
+        try:
+            print_profile = load_print_profile(args.print_profiles, args.print_profile)
+        except (OSError, ValueError) as error:
+            profile_error = str(error)
+    actual_dpi = (
+        args.perceptual_dpi
+        if args.perceptual_dpi is not None
+        else print_profile.dpi
+        if print_profile
+        else 96
     )
-    report = audit(
-        args.generated_root.resolve(),
-        perceptual_dpi=(print_profile.dpi if print_profile else args.perceptual_dpi),
-        print_profile=print_profile,
+    matrix_report = args.matrix_report.resolve() if args.matrix_report else None
+    release_matrix_digest = None
+    if args.release:
+        canonical_thresholds = ROOT / "Resources" / "fidelity-thresholds.json"
+        if (
+            matrix_report is None
+            or args.print_profile != "qualification"
+            or args.thresholds is None
+            or args.thresholds.resolve() != canonical_thresholds.resolve()
+            or profile_error is not None
+            or print_profile is None
+            or actual_dpi != print_profile.dpi
+        ):
+            parser.error(
+                "--release requires a live --matrix-report, the qualification profile and the repository thresholds"
+            )
+        from tools.live_generation_matrix import verify_release_matrix
+
+        try:
+            release_matrix_digest = verify_release_matrix(matrix_report)
+        except (OSError, RuntimeError, ValueError) as error:
+            parser.error(str(error))
+    generated_root = (
+        matrix_report.parent if matrix_report else args.generated_root.resolve()
     )
-    if print_profile:
-        report["print_profile"] = {
-            "name": args.print_profile,
-            **print_profile.__dict__,
+    try:
+        report = audit(
+            generated_root,
+            perceptual_dpi=actual_dpi,
+            print_profile=print_profile,
+            print_profile_name=args.print_profile,
+            matrix_report=matrix_report,
+        )
+        if release_matrix_digest is not None and print_profile is not None:
+            if report["matrix_input"]["sha256"] != release_matrix_digest:
+                raise ValueError("matrix report changed during qualification")
+            supplementary = _supplementary_print_evidence(
+                matrix_report, release_matrix_digest, print_profile
+            )
+            report["supplementary_print_evidence"] = supplementary
+            report["print_failures"].extend(supplementary["failures"])
+            if verify_release_matrix(matrix_report) != release_matrix_digest:
+                raise ValueError("live evidence changed during qualification")
+    except (OSError, RuntimeError, ValueError) as error:
+        parser.error(str(error))
+    if profile_error is not None:
+        report["comparison_profile_error"] = profile_error
+    failures: list[str] = []
+    print_failures = report["print_failures"]
+    if args.thresholds:
+        thresholds = None
+        try:
+            thresholds = json.loads(args.thresholds.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            incompatible = [f"thresholds/configuration: {error}"]
+        else:
+            incompatible = _threshold_compatibility_errors(report, thresholds)
+        failures = incompatible or _threshold_score_errors(report, thresholds)
+        report["comparison_gate"] = {
+            "status": (
+                "not_assessed"
+                if incompatible
+                else "failed"
+                if failures or print_failures
+                else "passed"
+            ),
+            "threshold_failures": failures,
         }
-    rendered = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+        report["release_gate"] = {
+            "status": report["comparison_gate"]["status"]
+            if args.release
+            else "not_assessed",
+        }
+    rendered = (
+        json.dumps(_json_safe(report), allow_nan=False, indent=2, ensure_ascii=False)
+        + "\n"
+    )
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(rendered, encoding="utf-8")
@@ -2271,24 +2935,19 @@ def main() -> int:
         write_visual_artifacts(report, artifact_root, dpi=args.dpi)
         write_overview_sheets(report, artifact_root, dpi=args.dpi)
         write_worst_page_sheets(report, artifact_root, dpi=args.dpi)
-    if args.thresholds:
-        thresholds = json.loads(args.thresholds.read_text(encoding="utf-8"))
-        failures = validate_thresholds(report, thresholds)
-        if failures:
-            for failure in failures:
-                print(f"fidelity threshold failed: {failure}", file=sys.stderr)
-            return 1
-    if print_profile and report["print_failures"]:
-        for failure in report["print_failures"][:50]:
-            print(f"print qualification failed: {failure}", file=sys.stderr)
-        remaining = len(report["print_failures"]) - 50
-        if remaining > 0:
-            print(
-                f"print qualification failed: {remaining} additional failure(s)",
-                file=sys.stderr,
-            )
-        return 1
-    return 0
+    if profile_error is not None:
+        print(f"print qualification not assessed: {profile_error}", file=sys.stderr)
+    for failure in failures:
+        print(f"fidelity threshold failed: {failure}", file=sys.stderr)
+    for failure in print_failures[:50]:
+        print(f"print qualification failed: {failure}", file=sys.stderr)
+    remaining = len(print_failures) - 50
+    if remaining > 0:
+        print(
+            f"print qualification failed: {remaining} additional failure(s)",
+            file=sys.stderr,
+        )
+    return int(bool(profile_error or failures or print_failures))
 
 
 if __name__ == "__main__":

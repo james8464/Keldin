@@ -20,10 +20,24 @@ from Backend.Core.exam_blueprints import (
     validate_rule,
 )
 from Backend.Core.mark_scheme_enrichment import enrich_paper
+from Backend.Core.subjects.economics_contracts import (
+    OCR_ACTIVITY_COMPARISON_PROMPT,
+    OCR_ECONOMICS_IDENTIFICATION_PROMPT,
+    OCR_ECONOMICS_POLICY_EVALUATION_PROMPT,
+    OCR_MARKET_COST_DIAGRAM_PROMPT,
+    ocr_activity_comparison_work,
+    ocr_economics_activity_prompt,
+    ocr_economics_activity_work,
+)
 from Backend.Core.subjects.ocr_economics_choices import (
     CALCULATION_SLOTS,
     ocr_calculation_case,
     seeded_calculation_inputs,
+)
+from Backend.Core.subjects.ocr_macro_essays import (
+    MacroEssay,
+    build_ocr_macro_essay,
+    build_ocr_micro_essay,
 )
 from Backend.Core.subjects.selected_response import selected_response_contract
 from ocregen.investment_scenario import (
@@ -104,6 +118,29 @@ POLICY_OPTIONS = [
     "public investment financed through a mix of taxation and borrowing",
     "a time-limited regulatory standard followed by an independent review",
 ]
+_POLICY_ALLOCATION_MECHANISMS = dict(
+    zip(
+        POLICY_OPTIONS,
+        [
+            "A subsidy can lower marginal costs for the targeted activity and "
+            "expand provision where the market supplies too little. Targeting matters "
+            "because subsidising activity that would occur anyway wastes scarce funds.",
+            "A levy can raise the private cost of the targeted activity and reduce "
+            "its use. Information can help people choose substitutes. Allocative "
+            "efficiency improves if the activity was overused and users can switch.",
+            "Disclosure can help buyers compare offers, while competition rules can "
+            "limit practices that reduce effective choice. Better-informed switching "
+            "can move demand towards providers offering better value.",
+            "Public investment can increase capacity where potential social benefits "
+            "make private provision too low. Compare those benefits with the real "
+            "resources diverted from other uses.",
+            "A standard can raise minimum quality when buyers struggle to observe it. "
+            "It can improve allocation if the benefit from higher quality exceeds "
+            "the resources spent on compliance.",
+        ],
+        strict=True,
+    )
+)
 EVIDENCE_LIMITS = [
     "the sample excluded informal activity",
     "the series covered only a short period",
@@ -293,7 +330,7 @@ _OCR_ANALYTICAL_TOPICS = {
 
 
 def build_paper(
-    rule: PaperRule, syllabus: Syllabus, seed: int | None = None
+    rule: PaperRule, syllabus: Syllabus, seed: int | None = None, *, live: bool = False
 ) -> GeneratedPaper:
     # Resolve optional timing/demand before enrichment without warming the
     # caller's reusable rule or making output depend on previous builds.
@@ -332,6 +369,7 @@ def build_paper(
                     question_rules[0],
                     positions[option_index],
                     run_seed,
+                    live=live,
                 )
             else:
                 option = _written_option(
@@ -343,6 +381,7 @@ def build_paper(
                     rng,
                     theme=theme_for_seed(run_seed) if rule.id == "paper_3" else None,
                     topics_by_id=topics_by_id,
+                    live=live,
                 )
             options.append(option)
         instructions = _instructions(rule.id, section_rule.id)
@@ -392,6 +431,7 @@ def _written_option(
     *,
     theme: Theme | None,
     topics_by_id: dict[str, Topic],
+    live: bool,
 ) -> GeneratedOption:
     case_id = rng.randint(1000, 9999)
     context = rng.choice(CONTEXTS_BY_TOPIC.get(topic.id, CONTEXTS))
@@ -489,9 +529,18 @@ def _written_option(
                 case_id,
                 values,
                 rng,
+                live=live,
                 figure_contexts=figure_contexts,
                 identification_extract=extracts[0]
                 if rule.id == "identification"
+                else None,
+                policy_extract=extracts[0]
+                if rule.id == "evaluation_8"
+                and (macro is not None or (live and paper_rule.id == "paper_1"))
+                else None,
+                activity_extracts=[extract.text for extract in extracts[1:]]
+                if rule.id == "evaluation_12"
+                and (macro is not None or (live and paper_rule.id == "paper_1"))
                 else None,
                 marginal_cost_change=marginal_cost_change
                 if rule.id == "diagram"
@@ -499,6 +548,11 @@ def _written_option(
                 theme_decision=decision,
                 opening_trend=theme.opening_trend if theme is not None else None,
                 macro=macro,
+                macro_essay=build_ocr_macro_essay(topic.id, case_id)
+                if paper_rule.id == "paper_2" and rule.kind == "essay"
+                else build_ocr_micro_essay(topic.id, case_id)
+                if paper_rule.id == "paper_1" and live and rule.kind == "essay"
+                else None,
             )
         )
     chart_values = (
@@ -538,12 +592,16 @@ def _question(
     values: list[float],
     rng: random.Random,
     *,
+    live: bool = False,
     figure_contexts: list[dict[str, object]] | None = None,
     identification_extract: _SourceExtract | None = None,
+    policy_extract: _SourceExtract | None = None,
+    activity_extracts: list[str] | None = None,
     marginal_cost_change: MarginalCostChange | None = None,
     theme_decision: Decision | None = None,
     opening_trend: TrendEvidence | None = None,
     macro: MacroRelationships | None = None,
+    macro_essay: MacroEssay | None = None,
 ) -> GeneratedQuestion:
     extract_number = _extract_number(rule.id)
     if extract_number is None:
@@ -700,10 +758,7 @@ def _question(
     elif rule.id == "identification":
         if identification_extract is None:
             raise ValueError("OCR Paper 2 identification requires Extract 1")
-        prompt = (
-            "Using Extract 1, identify the proposed policy and one limitation "
-            "of the evidence."
-        )
+        prompt = OCR_ECONOMICS_IDENTIFICATION_PROMPT
         source_references.append("Extract 1")
         structured_scheme = [
             MarkSchemePoint(
@@ -751,35 +806,25 @@ def _question(
             f"Accurate explanation of {point}.",
             "Accept an equivalent economic definition.",
         ]
+        if live and rule.id == "definition":
+            authoring_context.update(
+                authoring_syllabus_point=point,
+                required_prompt_terms=[point],
+                preserve_mark_scheme=False,
+            )
     elif rule.kind == "diagram_analysis":
         if marginal_cost_change is None:
             raise ValueError(
                 "OCR Microeconomics diagram requires its printed cost change"
             )
         change = marginal_cost_change
-        price, quantity = change.equilibrium_changes
         topic_id = "micro-2"
-        prompt = (
-            "Using the change in suppliers' marginal costs described in Extract 1, explain, "
-            "with a supply and demand diagram, the effect on equilibrium price and quantity."
-        )
+        prompt = OCR_MARKET_COST_DIAGRAM_PROMPT
         structured_scheme = [
             MarkSchemePoint(text=text, marks=1, assessment_objective=objective)
-            for objective, text in [
-                ("AO1", "Labels price and quantity on the correct axes."),
-                (
-                    "AO1",
-                    "Draws and labels the original downward-sloping demand and upward-sloping supply curves and identifies their initial intersection.",
-                ),
-                (
-                    "AO2",
-                    f"Shows that supply shifts {change.supply_direction} in the market for {context} because Extract 1 states that marginal costs {change.value}, leaving demand unchanged.",
-                ),
-                (
-                    "AO2",
-                    f"Identifies the new intersection and explains that it has a {price} equilibrium price and a {quantity} equilibrium quantity.",
-                ),
-            ]
+            for objective, text in zip(
+                ("AO1", "AO1", "AO2", "AO2"), change.credit(context), strict=True
+            )
         ]
         scheme = [criterion.text for criterion in structured_scheme]
         source_references.append("Extract 1")
@@ -849,9 +894,8 @@ def _question(
             source_references.append(f"Figure {figure_number}")
         elif rule.id == "comparison":
             labels = authoring_context["figure"]["labels"]
-            prompt = (
-                f"Using Figure 1, compare the activity index in {labels[0]} with "
-                f"the activity index in {labels[-1]}."
+            prompt = OCR_ACTIVITY_COMPARISON_PROMPT.format(
+                first=labels[0], last=labels[-1]
             )
             source_references.append("Figure 1")
         else:
@@ -902,16 +946,11 @@ def _question(
                 ]
             authoring_context["item_specific_mark_scheme"] = True
         elif rule.id == "comparison":
-            labels = authoring_context["figure"]["labels"]
-            direction = (
-                "higher" if question_values[-1] >= question_values[0] else "lower"
-            )
-            scheme = [
-                f"The activity index is {question_values[0]} in {labels[0]} and "
-                f"{question_values[-1]} in {labels[-1]}.",
-                f"It is {abs(question_values[-1] - question_values[0]):.1f} index points "
-                f"{direction} in {labels[-1]}.",
-            ]
+            scheme = ocr_activity_comparison_work(prompt, authoring_context["figure"])
+            if scheme is None:
+                raise ValueError(
+                    "The OCR comparison must use the printed Activity index"
+                )
         else:
             direction = (
                 "an increase"
@@ -954,6 +993,74 @@ def _question(
                     theme_decision.policy,
                     theme_decision.outcome,
                 ],
+            }
+        )
+    elif policy_extract is not None:
+        prompt = OCR_ECONOMICS_POLICY_EVALUATION_PROMPT
+        source_references = ["Extract 1"]
+        mechanism = _POLICY_ALLOCATION_MECHANISMS[policy_extract.proposed_policy]
+        scheme = [
+            f"Apply the proposal in Extract 1: {policy_extract.proposed_policy}.",
+            mechanism,
+            "Assess how administrative costs, avoidance or unequal regional effects "
+            "could offset the gains described in Extract 1. Develop a relevant limitation.",
+            f"Consider the evidence limitation in Extract 1: "
+            f"{policy_extract.evidence_limitation}. The reported change alone cannot show "
+            "how effective the proposed policy would be.",
+            "Make a supported judgement about whether the allocation gains would outweigh "
+            "the costs in this market. Credit any defensible judgement supported by the extract.",
+            *_evaluation_scheme(topic, point, rule.marks)[4:],
+        ]
+        authoring_context.update(
+            {
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "case_specific_evaluation": True,
+                "item_specific_mark_scheme": True,
+            }
+        )
+    elif activity_extracts is not None:
+        prompt = ocr_economics_activity_prompt(topic_id)
+        source_references = ["Extract 2", "Extract 3"]
+        work = ocr_economics_activity_work(prompt, activity_extracts)
+        if work is None:
+            raise ValueError(
+                "OCR Economics index evaluation has no public source contract"
+            )
+        scheme = [
+            f"Use the printed readings to support an argument. {work[0]}",
+            f"Develop a chain linking the named factor to an index movement. {work[1]}",
+            f"Develop an expectations-based explanation. {work[2]}",
+            f"Evaluate what the two extracts can establish about causation. {work[3]}",
+            "Credit a supported comparative judgement in either direction. A candidate "
+            "may explain that the effects interact, if they use the evidence to weigh their importance.",
+            *_evaluation_scheme(topic, point, rule.marks)[4:],
+        ]
+        authoring_context.update(
+            {
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "case_specific_evaluation": True,
+                "item_specific_mark_scheme": True,
+            }
+        )
+    elif macro_essay is not None:
+        prompt = macro_essay.prompt
+        application, effect, counter_effect, conditions, judgement = macro_essay.work
+        scheme = [
+            f"Apply the economic analysis to the printed conditions. {application}",
+            f"Develop a reason why the proposed effect could occur. {effect}",
+            f"Develop a counter-effect and explain what limits the outcome. {counter_effect}",
+            f"Weigh the competing effects under the stated assumptions. {conditions}",
+            f"Credit a supported judgement in either direction. One defensible judgement is: {judgement}",
+            *_evaluation_scheme(topic, point, rule.marks)[4:],
+        ]
+        authoring_context.update(
+            {
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "case_specific_evaluation": True,
+                "item_specific_mark_scheme": True,
             }
         )
     elif rule.kind == "essay":
@@ -1213,6 +1320,8 @@ def _mcq(
     rule: QuestionRule,
     answer_position: int,
     run_seed: int,
+    *,
+    live: bool = False,
 ) -> GeneratedOption:
     authoring_context: dict[str, object] = {}
     structured_scheme: list[MarkSchemePoint] = []
@@ -1285,6 +1394,20 @@ def _mcq(
             structured_scheme = [market.credit()]
         elif rule.task_operation == "analyse":
             stem, correct, distractors = ANALYTICAL_FACTS[topic.id]
+            if live and number == 3:
+                authoring_context.update(
+                    preserve_prompt=True,
+                    preserve_mark_scheme=True,
+                    verify_elasticity_spending=True,
+                )
+                structured_scheme = [
+                    MarkSchemePoint(
+                        text=correct,
+                        marks=1,
+                        assessment_objective="AO3",
+                        credit_type="answer",
+                    )
+                ]
         else:
             source = (
                 ALTERNATE_FACTS
@@ -1292,6 +1415,14 @@ def _mcq(
                 else MACRO_RETRIEVAL_FACTS
             )
             stem, correct, distractors = source[topic.id]
+        if live and not authoring_context.get("preserve_mark_scheme"):
+            authoring_context["app_owned_choice_credit"] = True
+            if number == 21:
+                authoring_context["retrieval_competency"] = "trade_elasticity"
+            elif number == 22:
+                authoring_context["interest_rate_transmission"] = True
+            elif number == 23:
+                authoring_context["trade_adjustment"] = True
         choices = [correct, *distractors]
         prompt = stem
     rng.shuffle(choices)

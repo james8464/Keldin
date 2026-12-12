@@ -173,7 +173,7 @@ private struct HelpTopicPage: View {
             HelpSteps(
                 rows: [
                     ("Choose a generator", "Select a supported subject and exam board in the sidebar."),
-                    ("Prepare AI", "Choose Apple Intelligence on a compatible Mac, an installed Ollama model, or a hosted provider in Settings. Read the model's quality warnings before generating."),
+                    ("Prepare AI", "Choose Ollama, local models (MLX), OpenAI, or Anthropic in Settings. Read the model's quality warnings before generating. Apple Intelligence is unavailable for live papers."),
                     ("Configure the paper", "Choose a paper, output folder, and provider. Leave preview mode off for new AI-written questions."),
                     ("Create and review", "Create the paper, then inspect both PDFs and the quality evidence before using them."),
                 ]

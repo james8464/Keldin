@@ -28,10 +28,68 @@ if ! "$PYTHON" -c 'import PyInstaller' 2>/dev/null; then
   exit 1
 fi
 
-if ! "$PYTHON" -c 'import mlx_lm, outlines, llguidance' 2>/dev/null; then
-  echo "error: Apple MLX support is missing from .venv. Run 'make backend-env' before building." >&2
+if ! MLX_PACKAGE_NAMES="$("$PYTHON" -c '
+from Backend.Core.mlx_setup import MLX_PACKAGE_SPECS, mlx_packages_current
+
+if not mlx_packages_current():
+    raise SystemExit(1)
+print(*(spec.partition("==")[0] for spec in MLX_PACKAGE_SPECS), sep="\n")
+')"; then
+  echo "error: Pinned Apple MLX packages are missing or out of date in .venv. Run 'make backend-env' before building." >&2
   exit 1
 fi
+
+mlx_collection_args() {
+  # PyInstaller's --collect-all imports subpackages to enumerate them. Some
+  # initialize Metal during import, so enumerate installed files instead.
+  "$PYTHON" - <<'PY'
+from importlib.machinery import EXTENSION_SUFFIXES
+from importlib.util import find_spec
+from pathlib import Path
+
+for package in ("mlx", "mlx_lm", "outlines", "outlines_core", "llguidance"):
+    spec = find_spec(package)
+    if spec is None or not spec.submodule_search_locations:
+        raise SystemExit(f"Cannot locate build package {package}.")
+    print("--collect-data", package, "--collect-binaries", package, sep="\n")
+    modules = {package}
+    for location in spec.submodule_search_locations:
+        root = Path(location)
+        for source in sorted(root.rglob("*")):
+            if not source.is_file():
+                continue
+            relative = source.relative_to(root)
+            if source.suffix == ".py":
+                # --collect-all also included source as data, not just in PYZ.
+                destination = Path(package) / relative.parent
+                print("--add-data", f"{source}:{destination}", sep="\n")
+                stem = source.stem
+            else:
+                stem = next(
+                    (source.name.removesuffix(suffix) for suffix in EXTENSION_SUFFIXES
+                     if source.name.endswith(suffix)),
+                    None,
+                )
+                if stem is None:
+                    continue
+            parents = relative.parts[:-1]
+            if not all(
+                (root.joinpath(*parents[:index]) / "__init__.py").is_file()
+                for index in range(1, len(parents) + 1)
+            ):
+                continue
+            parts = parents if stem == "__init__" else (*parents, stem)
+            if all(part.isidentifier() for part in parts):
+                modules.add(".".join((package, *parts)))
+    for module in sorted(modules):
+        print("--hidden-import", module, sep="\n")
+PY
+}
+
+font_asset_paths() {
+  find "$ROOT_DIR/Backend/Core/fonts" -type f \
+    \( -name '*.ttf' -o -name '*.otf' -o -name OFL.txt \) -print0 | sort -z
+}
 
 build_fingerprint() {
   # Command substitutions do not reliably inherit errexit. Every input stage
@@ -81,11 +139,9 @@ print(json.dumps(distributions, ensure_ascii=True, separators=(",", ":")))
     find "$ROOT_DIR/Backend" -type f -name '*.py' -print0 \
       | sort -z \
       | xargs -0 shasum || return
-    # PyInstaller includes the entire font directory, not only Python sources.
-    find "$ROOT_DIR/Backend/Core/fonts" -type f -print0 \
-      | sort -z \
-      | xargs -0 shasum || return
-    find "$ROOT_DIR/Resources" -path '*/generator/*' -type f \
+    font_asset_paths | xargs -0 shasum || return
+    # Generator test modules are outside the installed generator packages.
+    find "$ROOT_DIR/Resources" -path '*/generator/*' ! -path '*/tests/*' -type f \
       \( -name '*.py' -o -name 'pyproject.toml' \) -print0 \
       | sort -z \
       | xargs -0 shasum || return
@@ -129,14 +185,14 @@ PYINSTALLER_ARGS=(
   --workpath "$WORK_DIR/work"
   --specpath "$WORK_DIR"
   --paths "$ROOT_DIR"
-  --hidden-import fitz
   --hidden-import keldin_edexcel.cli
-  --collect-data pymupdf
-  --collect-all mlx
-  --collect-all mlx_lm
-  --collect-all outlines
-  --collect-all outlines_core
-  --collect-all llguidance
+  # MuPDF's shared libraries are needed at runtime. Its C headers and static
+  # build archive are only used to compile third-party extensions.
+  --collect-binaries pymupdf
+  --copy-metadata outlines_core
+  # Pydantic's static type-checker plugins pull the mypy tools into PyInstaller.
+  --exclude-module pydantic.mypy
+  --exclude-module pydantic.v1.mypy
   --add-data "$ROOT_DIR/Resources/layout-master-runtime.json:Resources"
   --add-data "$ROOT_DIR/Resources/layout-profiles.json:Resources"
   --add-data "$ROOT_DIR/Resources/generator-registry.json:Resources"
@@ -148,8 +204,21 @@ PYINSTALLER_ARGS=(
   --add-data "$ROOT_DIR/Resources/reference-demand-profiles.json:Resources"
   --add-data "$ROOT_DIR/Resources/level-of-response-policies.json:Resources"
   --add-data "$ROOT_DIR/Resources/board-profiles:Resources/board-profiles"
-  --add-data "$ROOT_DIR/Backend/Core/fonts:Backend/Core/fonts"
 )
+
+while IFS= read -r -d '' font_asset; do
+  relative_font_path="${font_asset#"$ROOT_DIR/"}"
+  PYINSTALLER_ARGS+=(--add-data "$font_asset:${relative_font_path%/*}")
+done < <(font_asset_paths)
+
+MLX_COLLECTION_ARGS="$(mlx_collection_args)"
+while IFS= read -r argument; do
+  PYINSTALLER_ARGS+=("$argument")
+done <<< "$MLX_COLLECTION_ARGS"
+
+while IFS= read -r package; do
+  PYINSTALLER_ARGS+=(--copy-metadata "$package")
+done <<< "$MLX_PACKAGE_NAMES"
 
 # UK generation still uses the shared request budget and Ollama transport.
 # Keep the archived exam implementation out of the frozen helper.
@@ -193,20 +262,27 @@ done < <(
 KELDIN_PYINSTALLER_NATIVE=1 \
   "$PYTHON" -m PyInstaller "${PYINSTALLER_ARGS[@]}" "$ROOT_DIR/bridge.py"
 
+# The Agg diagram renderer uses Matplotlib's fonts and styles. Sample datasets
+# and toolbar artwork are unused by the packaged backend.
+MPL_DATA="$DIST_DIR/KeldinBackend/_internal/matplotlib/mpl-data"
+rm -rf -- "$MPL_DATA/sample_data" "$MPL_DATA/images"
+
 if ! "$DIST_DIR/KeldinBackend/KeldinBackend" bundle-check \
   > "$WORK_DIR/bundle-check.jsonl"; then
   cat "$WORK_DIR/bundle-check.jsonl" >&2
   echo "error: Packaged backend failed its generator health check." >&2
   exit 1
 fi
-if ! "$DIST_DIR/KeldinBackend/KeldinBackend" mlx-status \
-  > "$WORK_DIR/mlx-status.jsonl"; then
-  cat "$WORK_DIR/mlx-status.jsonl" >&2
-  echo "error: Packaged backend is missing Apple MLX support." >&2
+# Verify bundle contents independently of whether the build session has Metal.
+# Exercise mlx-status separately from each signed distribution on a Metal Mac.
+if ! "$DIST_DIR/KeldinBackend/KeldinBackend" mlx-runtime-probe --metadata-only; then
+  echo "error: Packaged backend is missing pinned Apple MLX package metadata." >&2
   exit 1
 fi
 
-ditto "$DIST_DIR/KeldinBackend" "$BACKEND_DIR"
+# Install the validated staging bundle without leaving a second backend in DerivedData.
+mv "$DIST_DIR/KeldinBackend" "$BACKEND_DIR"
+rmdir "$DIST_DIR"
 
 find "$BACKEND_DIR/_internal/Resources" -type f -exec chmod 0644 {} +
 xattr -cr "$BACKEND_DIR"

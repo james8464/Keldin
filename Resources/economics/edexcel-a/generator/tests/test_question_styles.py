@@ -458,7 +458,11 @@ def test_ped_table_guidance_is_bound_to_age_group_data() -> None:
     guidance = " ".join(explanation.mark_scheme).casefold()
 
     assert explanation.mark_breakdown == "AO1 2, AO2 1, AO3 1"
-    assert len(explanation.mark_scheme) == 4
+    assert len(explanation.mark_scheme) == 5
+    assert (
+        sum(point.startswith("AO1 (1 mark):") for point in explanation.mark_scheme) == 2
+    )
+    assert "relevant determinant of price elasticity" in guidance
     assert "-0.7" in guidance and "-0.4" in guidance
     assert "larger proportional response" in guidance
     assert "exact phrase 'proportional response' is not required" in guidance
@@ -475,7 +479,12 @@ def test_ped_table_guidance_is_bound_to_age_group_data() -> None:
     )
     assert (
         keyed_text
-        == "The 16–18 group has more price elastic demand because |−0.7| > |−0.4|"
+        == "The 16–18 group is more responsive to price changes than the adult group"
+    )
+    assert all(
+        magnitude not in option.text
+        for option in multiple_choice.options
+        for magnitude in ("0.7", "0.4")
     )
     assert not any(
         "change in income" in option.text.casefold()

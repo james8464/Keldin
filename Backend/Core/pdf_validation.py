@@ -18,6 +18,9 @@ from Backend.Core.json_io import read_json
 from Backend.Core.paths import REPO_ROOT
 from Backend.Core.pdf_text import TEXT_DICT_WITHOUT_IMAGES
 
+PDF_EVIDENCE_SCHEMA_VERSION = 2
+PDF_READING_ORDER_BASIS = "content_block_geometry_v1"
+
 CONTROLLED_FONT_PREFIXES = {
     "economics": (
         "OpenSansRoman-Medium",
@@ -118,8 +121,8 @@ def extract_pdf_evidence(
             for page in document
         ]
     return {
-        "schema_version": 2,
-        "reading_order_basis": "content_block_geometry_v1",
+        "schema_version": PDF_EVIDENCE_SCHEMA_VERSION,
+        "reading_order_basis": PDF_READING_ORDER_BASIS,
         "semantic_order": "not_assessed",
         "path": str(path),
         "tagged": tagged,

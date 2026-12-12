@@ -9,6 +9,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct DocumentPreviewView: View {
+    @Environment(\.locale) private var locale
     @EnvironmentObject private var application: ApplicationCoordinator
     let files: [GeneratedFile]
     let selectedID: GeneratedFile.ID?
@@ -98,7 +99,9 @@ struct DocumentPreviewView: View {
                 Button("Export…", systemImage: "square.and.arrow.up", action: documentActions.exportSelected)
                     .disabled(!documentActions.canAccessDocument)
 
-                Button("Copy Provenance", systemImage: "doc.on.clipboard", action: documentActions.copyProvenance)
+                Button("Copy Provenance", systemImage: "doc.on.clipboard") {
+                    documentActions.copyProvenance(locale: locale)
+                }
                     .disabled(!documentActions.canCopyProvenance)
 
                 Button("Reveal in Finder", systemImage: "folder", action: documentActions.revealSelected)
@@ -380,11 +383,11 @@ final class DocumentActionController: ObservableObject {
         Task { @MainActor in quickLook.closeOwnedPreview() }
     }
 
-    func copyProvenance() {
+    func copyProvenance(locale: Locale = .current) {
         guard canCopyProvenance, let provenance else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(provenance.provenanceSummary, forType: .string)
+        pasteboard.setString(provenance.provenanceSummary(locale: locale), forType: .string)
     }
 }
 

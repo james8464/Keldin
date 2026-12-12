@@ -126,6 +126,7 @@ def test_calculation_credit_follows_public_operands(
     solution = solve_selected_response(item)
     assert solution is not None
     assert solution["answer"] == expected
+    assert len(solution["steps"]) == 2
 
     # A missing answer cannot be replaced by the suggested option position.
     item["choices"][-1] = "99999." + "0" * CALCULATION_PLACES[operation]

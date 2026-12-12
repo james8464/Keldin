@@ -1,9 +1,5 @@
 {
   "outputs": {
-    "Design/AppIcon/Keldin-AppIcon-Master.png": {
-      "pixels": 1024,
-      "sha256": "86a778c32903a3b7fa13f8f20c27448b727fba99a1a06f891a74761b3108458c"
-    },
     "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-128x128@1x.png": {
       "pixels": 128,
       "sha256": "294d75550e92f2ab2e8170bcb80fdf735b200554024501e764d5b03982d88d11"
@@ -20,25 +16,13 @@
       "pixels": 32,
       "sha256": "583e142f1a7f587319e137beca2e962322aae8dee473eff2fd1f393a8feef2c5"
     },
-    "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-256x256@1x.png": {
-      "pixels": 256,
-      "sha256": "5771aa4580ec7786896a6eb006c948aaa8cf1d747c97542b26a2849bfd3bcfdb"
-    },
     "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-256x256@2x.png": {
       "pixels": 512,
       "sha256": "1df9973bc75f818d1a3d5f3a482feba949325189aedf7e924395ddd708cc7e58"
     },
-    "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-32x32@1x.png": {
-      "pixels": 32,
-      "sha256": "583e142f1a7f587319e137beca2e962322aae8dee473eff2fd1f393a8feef2c5"
-    },
     "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-32x32@2x.png": {
       "pixels": 64,
       "sha256": "37c89374d46f5716fe528b37eb90e7a9001b71fde641f20f4290e9c690ef6047"
-    },
-    "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-512x512@1x.png": {
-      "pixels": 512,
-      "sha256": "1df9973bc75f818d1a3d5f3a482feba949325189aedf7e924395ddd708cc7e58"
     },
     "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-512x512@2x.png": {
       "pixels": 1024,

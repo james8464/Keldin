@@ -2,7 +2,83 @@
 
 from dataclasses import dataclass
 
-from Backend.Core.exam_blueprints import GeneratedQuestion
+from Backend.Core.exam_blueprints import GeneratedQuestion, MarkSchemePoint
+from Backend.Core.subjects.business_case_explanations import (
+    business_case_explanation_prompt,
+)
+
+# Credit statements are authored separately from the public explanation routes.
+CASE_EXPLANATIONS = {"01.2", "02.2"}
+_EXPLANATION_CREDIT = {
+    "aqa-business-case-engagement-v1": (
+        "business-6",
+        2,
+        (
+            "Engagement reflects how involved employees feel in their work.",
+            "Staff who feel more involved may be more willing to attend their shifts.",
+            "Absence has recently risen at the busiest site in Extract 2.",
+            "Better engagement could reduce that absence where disengagement is contributing to it.",
+        ),
+    ),
+    "aqa-business-case-transport-v1": (
+        "business-4",
+        2,
+        (
+            "Transport costs can be operating expenses when moving inputs or deliveries.",
+            "Higher expenses reduce operating profit if revenue and other costs are unchanged.",
+            "The suppliers in Extract 2 warn of volatility in transport costs, so the firm faces a risk of an increase.",
+            "If the firm absorbs an increase passed on by suppliers, transporting the same quantity costs more and reduces its operating profit.",
+        ),
+    ),
+    "aqa-business-case-partnership-v1": (
+        "business-9",
+        3,
+        (
+            "A partnership lets firms share access to resources or markets.",
+            "Reaching additional customers can increase sales.",
+            "Splitting control requires agreement between partners and can slow decisions if their aims differ.",
+            "The larger rival could help the firm enter the new regional markets described in Extract 3.",
+            "Those regions could bring orders that the firm would not secure through its existing markets.",
+            "Shared investment decisions in Extract 3 could delay a planned investment if the partner disagrees about committing funds.",
+        ),
+    ),
+}
+
+
+def apply_case_explanation(
+    question: GeneratedQuestion, business: str
+) -> GeneratedQuestion:
+    if question.number == "02.2":
+        scope = "aqa-business-case-partnership-v1"
+    elif question.topic_id == "business-6":
+        scope = "aqa-business-case-engagement-v1"
+    else:
+        scope = "aqa-business-case-transport-v1"
+    topic, extract, credit = _EXPLANATION_CREDIT[scope]
+    reference = f"Extract {extract}"
+    knowledge = question.assessment_objectives["AO1"]
+    return question.model_copy(
+        update={
+            "topic_id": topic,
+            "source_references": [reference],
+            "prompt": business_case_explanation_prompt(scope, business),
+            "mark_scheme": list(credit),
+            "structured_mark_scheme": [
+                MarkSchemePoint(
+                    text=text,
+                    marks=1,
+                    assessment_objective="AO1" if index < knowledge else "AO2",
+                )
+                for index, text in enumerate(credit)
+            ],
+            "authoring_context": {
+                **question.authoring_context,
+                "item_specific_mark_scheme": True,
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+            },
+        }
+    )
 
 
 @dataclass(frozen=True)

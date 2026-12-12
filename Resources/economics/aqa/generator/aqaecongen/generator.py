@@ -379,6 +379,7 @@ def build_paper(
         if rule.id == "paper_3" and section_rule.id == "B":
             question_number = 31
         options: list[GeneratedOption] = []
+        used_contexts: set[str] = set()
         for option_index in range(section_rule.option_count):
             question_rules = resolve_question_rules(section_rule, option_index + 1)
             topic = shuffled_topics[topic_cursor % len(shuffled_topics)]
@@ -400,6 +401,7 @@ def build_paper(
                     question_number,
                     topic,
                     rng,
+                    used_contexts=used_contexts,
                 )
             options.append(option)
         instructions = _section_instructions(
@@ -438,9 +440,26 @@ def _build_written_option(
     question_number: int,
     topic: Topic,
     rng: random.Random,
+    *,
+    used_contexts: set[str] | None = None,
 ) -> tuple[GeneratedOption, int]:
     is_data = section_id == "A" or rule.id == "paper_3"
-    context_name = rng.choice(WRITTEN_CONTEXTS_BY_TOPIC[topic.id])
+    contexts = WRITTEN_CONTEXTS_BY_TOPIC[topic.id]
+    context_index = rng.randrange(len(contexts))
+    context_name = contexts[context_index]
+    if (
+        used_contexts is not None
+        and section_id == "A"
+        and rule.id in {"paper_1", "paper_2"}
+    ):
+        # Retain the seeded draw for the case data. When two alternatives pick
+        # the same setting, take the next free name without consuming a draw.
+        context_name = next(
+            name
+            for name in contexts[context_index:] + contexts[:context_index]
+            if name not in used_contexts
+        )
+        used_contexts.add(context_name)
     task_profile = profile_for(topic.id)
     start = rng.randint(72, 138)
     changes = [rng.randint(-9, 14) for _ in range(4)]
@@ -607,6 +626,8 @@ def _written_question(
             ]
     elif rule.marks <= 15:
         prompt = task_profile.analysis_prompt
+        if paper_id == "paper_3":
+            prompt += " Use evidence from the source insert to apply your explanation."
         scheme = [
             *task_profile.analysis_points,
             "Credit a relevant diagram or numerical example only when it advances the analytical chain.",

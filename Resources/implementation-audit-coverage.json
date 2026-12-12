@@ -183,9 +183,9 @@
       "classification": "maintained-source",
       "status": "reviewed",
       "reason": "Complete file-level review at the recorded source hash; scope and limits are in the linked note. Not whole-project or live-quality certification.",
-      "source_sha256": "83eae23215ca81df4453b44519f6ac70e45aed21da8d88d43e9c8ef95613735b",
+      "source_sha256": "5430ac4b4a34611d43e18a94b91fe3733e8f48cc1de0c3961cbef750b9590bbc",
       "review_evidence": "docs/quality/response-simulation-projection-review.md",
-      "review_evidence_sha256": "59ff4d3c284a70249d4beccffdb8d87389e0ade7b313e4f103684b7a627e242a"
+      "review_evidence_sha256": "4e5cec96241f6d386a2febca7f2151eff9a5acda6c26362438453658238ff304"
     },
     {
       "path": "Backend/Core/apple_intelligence.py",
@@ -238,11 +238,8 @@
     {
       "path": "Backend/Core/benchmark.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "root: prior 723-line EOF plus complete 11-line fix delta, not a fresh final EOF reread. Exact source identity verified at e4649b83; selective dependencies and broader runtime/qualification limits are documented separately.",
-      "source_sha256": "ff719ab1a3ee185aaa75523910f3835fa6e1a362d84cf8c4d69fd675e7d4bb54",
-      "review_evidence": "docs/quality/remaining-native-backend-boundaries-review-2026-11-02.md",
-      "review_evidence_sha256": "af676cdb6e47d3d6e61361f2722f7b605c0ef7b3db9afeefcfd5562776c7787d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/board_profiles.py",
@@ -298,11 +295,8 @@
     {
       "path": "Backend/Core/computer_science_audit.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete EOF static review recorded; dependencies and runtime/model/qualification limits remain explicit.",
-      "source_sha256": "202ae299fbc2ec1afbaa3476db996d157b5dff5e092ab18fc8552bdc45589d71",
-      "review_evidence": "docs/quality/model-download-and-packaging-input-review-2026-11-02.md",
-      "review_evidence_sha256": "9f13e6fbd83877c17dbad7659d266ce11619458437938f95242ecd585565908e"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/computer_science_authoring.py",
@@ -448,11 +442,8 @@
     {
       "path": "Backend/Core/document_publication.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete file-level source review recorded in the linked scope note; no whole-project, model-quality or distribution approval claim.",
-      "source_sha256": "86f0b7b0acf705a9ef66cd85f627eef9b7d31aecb7f3cc15d0e8e54f1c39155b",
-      "review_evidence": "docs/quality/family-document-set-publication-review.md",
-      "review_evidence_sha256": "c47e21abafa4f7e2cbe3f76ae7fc2c388c72ec2502027f380f4446872b625b66"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/education_context.py",
@@ -478,20 +469,14 @@
     {
       "path": "Backend/Core/exam_cover.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Recorded complete baseline plus complete independently reviewed repair delta and relevant call paths; not a fresh whole-file or whole-repository read. Targeted tests and source-only render limits remain explicit.",
-      "source_sha256": "4ea5dbc5a125afc660cbbc72cc7f42f6fb52d6545dc1d5ec1100552c3515badf",
-      "review_evidence": "docs/quality/business-source-and-marking-review.md",
-      "review_evidence_sha256": "06e603c846a5c676e1b045434cf45573610b3a986ee084130e7d3839dea41af8"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/exam_pages.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file review of current page furniture, canvas state, and shared print-safe AQA gutter.",
-      "source_sha256": "2d7f66c6f775210ef47d7205bceac7b1cd5f5c4d588e95cb95aeb34f98d45036",
-      "review_evidence": "docs/quality/print-safe-answer-gutters-review.md",
-      "review_evidence_sha256": "395b36494b5e8eac725f06af0c699687afacfd84bf59747db79f7bd5b3ff4c77"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/family_adapter.py",
@@ -1622,10 +1607,10 @@
       "path": "Backend/Core/open_credit.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "French-release reviewer completed all 568 lines through EOF with selectively traced typed solver/reconciliation/export callers. Declared two-criterion model-semantic review only, not general essay entailment, cryptographic authenticity or live paper qualification.",
-      "source_sha256": "6d588bd5548f9bc89939f7ce638088e837590924f2d3ed9c4b8fd3e895a9ebfe",
-      "review_evidence": "docs/quality/reference-and-slot-boundary-review.md",
-      "review_evidence_sha256": "ff98e4bb5e3ec2be7218c3f16bc6ecef8cc83426408de1a1a202fb7228c0ec6b"
+      "reason": "Reviewed the deterministic stored-program eligibility and compact prompt against the existing typed reconciliation and saved-evidence checks. Retained strict two-criterion semantic judgement for both solution sources and verified the current acceptance and tamper paths in the stored-program regressions.",
+      "source_sha256": "4abe9882728b819b95719a529a429d6243349a380ed865232e28e80b885fcae2",
+      "review_evidence": "docs/ASSESSMENT_QUALITY.md",
+      "review_evidence_sha256": "d942adbc442cd97dbe7e4f6b0359de02d65a0e5b93ced0eafdc39921e1a5fe68"
     },
     {
       "path": "Backend/Core/overlay/__init__.py",
@@ -1639,11 +1624,8 @@
     {
       "path": "Backend/Core/overlay/graphs.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete prior 894-line EOF source baseline plus complete independently reviewed externality/surplus geometry repair and scoped active Edexcel drawing dispatcher. Current exact source pin includes source-bound intersections, fills and aliases. Bounded synthetic PDF/draw controls, not whole-paper, all-input or official-equivalence proof.",
-      "source_sha256": "7c13bc0d8f54aa545636d1dad9cd6391cce9a6699f1b797fab202571a27ec29e",
-      "review_evidence": "docs/quality/overlay-market-geometry-review.md",
-      "review_evidence_sha256": "78a70a2bbbc9f2c9da6406f6c6c4c9ec4d23392ff8260fae2e939b05a0a81eaf"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/overlay/humanities.py",
@@ -1714,11 +1696,8 @@
     {
       "path": "Backend/Core/preview_presentation.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file semantic review at the recorded source and evidence hashes; dependencies and remaining release qualification are limited to the documented scope.",
-      "source_sha256": "09ff7bdb901422ebf897b077f10084532bf8eb2cf44a46104d1362881eb24dd8",
-      "review_evidence": "docs/quality/preview-raster-order-review.md",
-      "review_evidence_sha256": "dd1d37a5e37e28f4f9a4b9d16cc3f31428f4300af14f0e3135c118e131e850b7"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/providers.py",
@@ -1768,11 +1747,8 @@
     {
       "path": "Backend/Core/render_transaction.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file semantic review within the documented scope, with exact-byte evidence; remaining release gates and broader project audit are separate.",
-      "source_sha256": "d78662bf3fb09cfc42fe68827de0f827ac7ea8ead3c1541309def336603259da",
-      "review_evidence": "docs/quality/release-safety-python-review-2026-10-29.md",
-      "review_evidence_sha256": "b997baa2bc32df2ea3571e6453175065c54bad7174c67d459bb54cfb53af9809"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/reportlab_theme.py",
@@ -1790,7 +1766,7 @@
       "reason": "Complete file-level review at the recorded source hash; scope and limits are in the linked note. Not whole-project or live-quality certification.",
       "source_sha256": "e7795aca2be21e2be3c12d651c0db98db04074e415db741371373ae2ceaa1978",
       "review_evidence": "docs/quality/response-simulation-projection-review.md",
-      "review_evidence_sha256": "59ff4d3c284a70249d4beccffdb8d87389e0ade7b313e4f103684b7a627e242a"
+      "review_evidence_sha256": "4e5cec96241f6d386a2febca7f2151eff9a5acda6c26362438453658238ff304"
     },
     {
       "path": "Backend/Core/review_workers.py",
@@ -1856,6 +1832,42 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Backend/Core/subjects/aqa_cpu_derivation.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/aqa_floating_point.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/aqa_media_contracts.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/aqa_program_analysis.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/aqa_sql_derivation.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/aqa_truth_table.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Backend/Core/subjects/biology.py",
       "classification": "maintained-source",
       "status": "reviewed",
@@ -1863,6 +1875,12 @@
       "source_sha256": "d234cde687241c09b1c5825a8788b04081059002fa8d136292dd683c465bc680",
       "review_evidence": "docs/quality/assessment-helper-boundary-review.md",
       "review_evidence_sha256": "0d0fe0dd3e01b2739fa5321d40675e60e8cb275c1d56cefe60d462838789e6f1"
+    },
+    {
+      "path": "Backend/Core/subjects/business_analysis.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/subjects/chemistry.py",
@@ -1914,6 +1932,12 @@
     },
     {
       "path": "Backend/Core/subjects/ocr_economics_choices.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/ocr_macro_essays.py",
       "classification": "maintained-source",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
@@ -1983,12 +2007,6 @@
       "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "review_evidence": "docs/quality/entrypoint-topic-evidence-review.md",
       "review_evidence_sha256": "dff7a5c51d4b12804c7ac1a1c0803fc26b0fd494344c4fe888a6bcdf41bd23f8"
-    },
-    {
-      "path": "Design/AppIcon/Keldin-AppIcon-Master.png",
-      "classification": "design-asset",
-      "status": "excluded",
-      "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
     },
     {
       "path": "README.md",
@@ -2299,11 +2317,8 @@
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/models.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete unchanged file read through EOF with exact source pin. Bounded static review, not executed model/paper qualification.",
-      "source_sha256": "283a2dce00b69c6cc4a9b534bb38c88a565d15f68cd0760d1f929a2477875557",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/notes.py",
@@ -2329,11 +2344,8 @@
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/paper1_assets.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Full 269-line baseline and complete continuation delta reviewed by root and independent reviewer. Measured wrapping, preplanning, field identity and atomic replacement tested; 160 baseline page rasters unchanged and five new stress pages viewed. Not live question-quality or official-equivalence qualification.",
-      "source_sha256": "c3fa0c867fd848b1bd2c97585a525ebabb638bfae1322c7aae6151024f498dc6",
-      "review_evidence": "docs/quality/cs1-answer-response-flow-review.md",
-      "review_evidence_sha256": "f0b04dbaed30b6132fcb755c4ac8b4c036fa3e5dae491c7ee6fcc88c815a102d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/question_bank.py",
@@ -2365,11 +2377,8 @@
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/validation.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Attributed prior complete-file EOF semantic review, not a fresh full read. Current 208-line source SHA and count match the explicit positive item nov7-entrypoint-eof-audit-batch2.json/complete_source_eof/2; exact provenance/ranges and limitations in tracked note. Complete selected module only with scoped callers/tests; no dynamic rendering/model execution, transitive dependency or output-quality audit. Follow the row's reachability classification. No execution, broad dependency, official-equivalence or whole-project-quality claim.",
-      "source_sha256": "895af20afb237bcd6daf2617cbb9b1880a06acf7a12b77e2a4ac35828443e08e",
-      "review_evidence": "docs/quality/attributed-eof-backfill-review-2026-11-07.md",
-      "review_evidence_sha256": "92d4635ed7b71056840a08929f060b7e4f7fa4a1476142c950761a291aff42a0"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/aqa/generator/data/syllabus_seed.json",
@@ -2485,11 +2494,8 @@
     {
       "path": "Resources/computer-science/ocr/generator/ocrcsgen/cli.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Attributed prior complete-file EOF semantic review, not a fresh full read. Current 79-line source SHA and count match the explicit positive item nov7-entrypoint-eof-audit.json/files/4; exact provenance/ranges and limitations in tracked note. Complete selected entrypoint/model/date/syllabus leaf only. Active wrapper/standalone roles are distinguished in the cited row; no downstream runtime, official-date or syllabus-semantic certification. No execution, broad dependency, official-equivalence or whole-project-quality claim.",
-      "source_sha256": "3b3b7921f0e14e03a316c16d39e77d9fa5d8459a36022a35628d294c40f21a40",
-      "review_evidence": "docs/quality/attributed-eof-backfill-review-2026-11-07.md",
-      "review_evidence_sha256": "92d4635ed7b71056840a08929f060b7e4f7fa4a1476142c950761a291aff42a0"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/ocr/generator/ocrcsgen/configs.py",
@@ -2524,11 +2530,8 @@
     {
       "path": "Resources/computer-science/ocr/generator/ocrcsgen/task_calibration.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Attributed prior complete-file EOF semantic review, not a fresh full read. Current 338-line source SHA and count match the explicit positive item nov7-entrypoint-eof-audit-batch2.json/complete_source_eof/4; exact provenance/ranges and limitations in tracked note. Complete selected module only with scoped callers/tests; no dynamic rendering/model execution, transitive dependency or output-quality audit. Follow the row's reachability classification. No execution, broad dependency, official-equivalence or whole-project-quality claim.",
-      "source_sha256": "6482091750bebfb39eaafaecc0930abba4bd400d58448e4a05a243b0fbb6066c",
-      "review_evidence": "docs/quality/attributed-eof-backfill-review-2026-11-07.md",
-      "review_evidence_sha256": "92d4635ed7b71056840a08929f060b7e4f7fa4a1476142c950761a291aff42a0"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/ocr/generator/pyproject.toml",
@@ -2599,11 +2602,8 @@
     {
       "path": "Resources/economics/aqa/generator/aqaecongen/cli.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete unchanged file read through EOF with exact source pin. Bounded static review, not executed model/paper qualification.",
-      "source_sha256": "14938b43eba1c642b67ad31942d4dbbe607e12b5ddcd51504814b4f6eb750f5b",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/aqa/generator/aqaecongen/configs.py",
@@ -2767,11 +2767,8 @@
     {
       "path": "Resources/economics/edexcel-a/generator/pastpapergen/credit_contracts.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete 704-line baseline plus the complete 16-line repair delta, covering the current 708 lines. The earlier bounded review missed an actual eight-mark trade-barrier knowledge mismatch. The later witness and repair supersede that no-finding conclusion. Other tariffs and source-owned routes have explicit compatibility controls; no universal economic or model-answer proof is claimed.",
-      "source_sha256": "0163063c78e0e5f012720f1faf62fe791ddb21dc23ab241b47898096796c74c8",
-      "review_evidence": "docs/quality/implementation-audit-reconciliation-2026-11-10.md",
-      "review_evidence_sha256": "799d0c38f8fce9352aa3b7697bae3e7e9bd9ccf480cafc45c12e94e6d1582c10"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/edexcel-a/generator/pastpapergen/exam_dates.py",
@@ -2842,11 +2839,8 @@
     {
       "path": "Resources/economics/edexcel-a/generator/pastpapergen/source_credit.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Attributed prior complete-file EOF semantic review, not a fresh full read. Current 202-line source SHA and count match the explicit positive item nov7-entrypoint-eof-audit-batch2.json/complete_source_eof/8; exact provenance/ranges and limitations in tracked note. Complete selected module only with scoped callers/tests; no dynamic rendering/model execution, transitive dependency or output-quality audit. Follow the row's reachability classification. No execution, broad dependency, official-equivalence or whole-project-quality claim.",
-      "source_sha256": "06fcabdd4817a5deb13e24f6e7faa04dcd4ac206f4017bdf81e85bb7a66b08d9",
-      "review_evidence": "docs/quality/attributed-eof-backfill-review-2026-11-07.md",
-      "review_evidence_sha256": "92d4635ed7b71056840a08929f060b7e4f7fa4a1476142c950761a291aff42a0"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/edexcel-a/generator/pastpapergen/stimulus_data.py",
@@ -3037,11 +3031,8 @@
     {
       "path": "Resources/economics/ocr/generator/ocregen/cli.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete unchanged file read through EOF with exact source pin. Bounded static review, not executed model/paper qualification.",
-      "source_sha256": "2dd32384a45650d14ba446bf7dcf08beff5a8e624104571000573afee2206c61",
-      "review_evidence": "docs/quality/renderer-eof-audit-and-release-follow-ups.md",
-      "review_evidence_sha256": "bb98a3b38c4795e8b83ad544940570d72884305e0cb6edbe836c7081490fe8f6"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/economics/ocr/generator/ocregen/configs.py",
@@ -3295,20 +3286,14 @@
     {
       "path": "bridge.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Root complete 11-line EOF review and bounded import/export or test-discovery review; exact bytes rechecked in integration worktree. Imported dependency implementations, model quality and final release gates remain separate.",
-      "source_sha256": "b30ee99bf335f09656677ce2ae3f78a0517bb79d03b556fcc1e6ba16d963f23b",
-      "review_evidence": "docs/quality/entrypoint-topic-evidence-review.md",
-      "review_evidence_sha256": "dff7a5c51d4b12804c7ac1a1c0803fc26b0fd494344c4fe888a6bcdf41bd23f8"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "conftest.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete root fixture and collection-hook review; synthetic subprocess discovery, cwd, import and hidden-family controls.",
-      "source_sha256": "286405fd60ada6cfff5073d7feb9398ec528f8b570e421bc55fd30d4f0ac6900",
-      "review_evidence": "docs/quality/generator-development-inventory-review.md",
-      "review_evidence_sha256": "302b1eee3bd00c35602f0a7d1212677a617756c87d706d839489e9d82cf9ce0f"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "docs/ARCHITECTURE.md",
@@ -5716,11 +5701,8 @@
     {
       "path": "macOS/Keldin/Application/AppCommands.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Previously reviewed full-file baseline and complete delta; selected-document commands respect the native picker's tracking state.",
-      "source_sha256": "7bc718e7d574e7d4a8839c45d7f42fd76eb43450f392f1ca9ac41d4aa36dc279",
-      "review_evidence": "docs/quality/document-picker-print-review-2026-11-15.md",
-      "review_evidence_sha256": "22cf09d25dcb7a1a306f30e0681590f9f13f64dd6401debf65f38e9cb1d7858b"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Keldin/Application/AppConfiguration.swift",
@@ -5753,15 +5735,6 @@
       "review_evidence_sha256": "ef1b926242f6836f860fa3c35d3eecf0c25d8fc2009955bd75dfe3088e8caaf9"
     },
     {
-      "path": "macOS/Keldin/Assets.xcassets/AccentColor.colorset/Contents.json",
-      "classification": "configuration-or-runtime-data",
-      "status": "reviewed",
-      "reason": "Native configuration reviewer read this complete 39-line file through EOF and selectively traced build/signing/privacy/tint callers. Source review only; no new OS-enforcement, full HIG, external privacy certification or Store approval claim.",
-      "source_sha256": "277705fd066f1993b212e95456d38e63d9a07cc4ef500fc1a17b08c239dfec5c",
-      "review_evidence": "docs/quality/assessment-helper-boundary-review.md",
-      "review_evidence_sha256": "0d0fe0dd3e01b2739fa5321d40675e60e8cb275c1d56cefe60d462838789e6f1"
-    },
-    {
       "path": "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-128x128@1x.png",
       "classification": "design-asset",
       "status": "excluded",
@@ -5786,31 +5759,13 @@
       "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
     },
     {
-      "path": "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-256x256@1x.png",
-      "classification": "design-asset",
-      "status": "excluded",
-      "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
-    },
-    {
       "path": "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-256x256@2x.png",
       "classification": "design-asset",
       "status": "excluded",
       "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
     },
     {
-      "path": "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-32x32@1x.png",
-      "classification": "design-asset",
-      "status": "excluded",
-      "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
-    },
-    {
       "path": "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-32x32@2x.png",
-      "classification": "design-asset",
-      "status": "excluded",
-      "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
-    },
-    {
-      "path": "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-512x512@1x.png",
       "classification": "design-asset",
       "status": "excluded",
       "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
@@ -5824,20 +5779,8 @@
     {
       "path": "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/Contents.json",
       "classification": "configuration-or-runtime-data",
-      "status": "reviewed",
-      "reason": "Complete-file semantic review within the documented scope, with exact-byte evidence; remaining release gates and broader project audit are separate.",
-      "source_sha256": "84b151d2ff91504e722d6d188de9d9b4a56e733b3b4346c641fc676b3a939b3e",
-      "review_evidence": "docs/quality/release-configuration-file-review-2026-10-29.md",
-      "review_evidence_sha256": "d53bef3a6c3b434af79ffc3308e1f44741395ce155c087bc98f1108083734521"
-    },
-    {
-      "path": "macOS/Keldin/Assets.xcassets/BrandAccent.colorset/Contents.json",
-      "classification": "configuration-or-runtime-data",
-      "status": "reviewed",
-      "reason": "Complete-file review and follow-up diff review within the documented scope; broader audit and release acceptance remain separate.",
-      "source_sha256": "2e1ef28e55fc721e195b1f0aa7caddf27b489eb4bc38f95a0a298d0eeff76874",
-      "review_evidence": "docs/quality/hosted-and-french-full-file-review-2026-10-30.md",
-      "review_evidence_sha256": "b7a3ff04f6a4a638cef56a16de250d8632a243968adb58aecc5b36d92fdd2755"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Keldin/Assets.xcassets/Contents.json",
@@ -5865,30 +5808,6 @@
       "source_sha256": "277705fd066f1993b212e95456d38e63d9a07cc4ef500fc1a17b08c239dfec5c",
       "review_evidence": "docs/quality/hosted-and-french-full-file-review-2026-10-30.md",
       "review_evidence_sha256": "b7a3ff04f6a4a638cef56a16de250d8632a243968adb58aecc5b36d92fdd2755"
-    },
-    {
-      "path": "macOS/Keldin/Assets.xcassets/TutorialModelSettings.imageset/Contents.json",
-      "classification": "configuration-or-runtime-data",
-      "status": "pending",
-      "reason": "No file-level semantic implementation review recorded in this ledger."
-    },
-    {
-      "path": "macOS/Keldin/Assets.xcassets/TutorialModelSettings.imageset/TutorialModelSettings.png",
-      "classification": "design-asset",
-      "status": "excluded",
-      "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
-    },
-    {
-      "path": "macOS/Keldin/Assets.xcassets/TutorialWorkspace.imageset/Contents.json",
-      "classification": "configuration-or-runtime-data",
-      "status": "pending",
-      "reason": "No file-level semantic implementation review recorded in this ledger."
-    },
-    {
-      "path": "macOS/Keldin/Assets.xcassets/TutorialWorkspace.imageset/TutorialWorkspace.png",
-      "classification": "design-asset",
-      "status": "excluded",
-      "reason": "Visual/font asset requires a separate design, rendering and rights review, not a code-practice review."
     },
     {
       "path": "macOS/Keldin/Components/GeneratedFilesTable.swift",
@@ -6037,11 +5956,8 @@
     {
       "path": "macOS/Keldin/Domain/NativeInterfaceCopy.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file implementation review recorded with scope and limitations in the linked evidence.",
-      "source_sha256": "f90f179dfe623afbf2d4052b5902cb85ea2eb1083c09cdd767c6c7ec7323f514",
-      "review_evidence": "docs/quality/business-rounding-and-benchmark-completion-2026-11-03.md",
-      "review_evidence_sha256": "99dbd2c83dbbdb74f6c6aa07666bb33cbcb458a391f02c32c92a6d7036d596da"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Keldin/Domain/OllamaModelGuide.swift",
@@ -6073,11 +5989,8 @@
     {
       "path": "macOS/Keldin/Features/Benchmark/BenchmarkView.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file EOF implementation review by release_gap_audit within the documented scope; exact source identity checked after integration. Dependencies, runtime acceptance and whole-project completion remain separate.",
-      "source_sha256": "f3f2f37868faad7862ee1328d2ade7dc8453e74eefe0fdc569d1406f2325b4f8",
-      "review_evidence": "docs/quality/native-interface-file-reviews-2026-11-02.md",
-      "review_evidence_sha256": "4665323a90eb980561527f316487a28a58b13867782b9f9d50847d66b6c390fd"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Keldin/Features/Documents/DocumentPickerView.swift",
@@ -6091,11 +6004,8 @@
     {
       "path": "macOS/Keldin/Features/Documents/DocumentPreviewView.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Prior source-bound full-file, picker and failure-alert reviews plus the complete inactive Quick Look delta and scoped lease checks; foreground panel readiness remains a separate acceptance limit.",
-      "source_sha256": "4f5f9386b81965de160b913a45c4f3f8789cff307499c3f45219cee0810d761e",
-      "review_evidence": "docs/quality/document-action-cancellation-review-2026-11-15.md",
-      "review_evidence_sha256": "725635f3da6cceedcd74cb21287abc53d8cb771820f424e1a3ec230cf90fa1cc"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Keldin/Features/Documents/JobHistoryView.swift",
@@ -6301,11 +6211,8 @@
     {
       "path": "macOS/Keldin/State/BenchmarkCoordinator.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete benchmark ownership context and cancellation dispatch reviewed; native spy binds the owning-backend integration.",
-      "source_sha256": "d0c7de495d4906e7544f6a888446717fdea51703c0634fcbd4c396e4c2b64167",
-      "review_evidence": "docs/quality/owned-helper-cancellation-review.md",
-      "review_evidence_sha256": "52f259dd6ffadbd34a0557bd7cd7cc5af7b3234dda3117649ad6bf97089a5c34"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Keldin/State/CatalogStore.swift",
@@ -6316,20 +6223,14 @@
     {
       "path": "macOS/Keldin/State/CoordinatorDependencies.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete-file semantic review within the documented boundary scope. Patch-only larger files and final release acceptance remain separate; no whole-project clearance.",
-      "source_sha256": "fc4057732cd30726d63b05421e3c9b99dddd8974ea6086a1202c3cab57e7dd1e",
-      "review_evidence": "docs/quality/native-release-safety-review-2026-10-29.md",
-      "review_evidence_sha256": "67053cc5cc00ad0a12244a3b787c06427c802aa8b28680fa9883eeb395c1fd0c"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Keldin/State/GenerationCoordinator.swift",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Existing source-bound complete baseline plus entire reviewed delta for production files; new tests read in full. Bounded scope and release limits are in the linked evidence.",
-      "source_sha256": "f1e62bda4a50135cc27a8c2479cd8d2f4064fd16b4169f9544e707c22d0f4d6e",
-      "review_evidence": "docs/quality/generation-failure-history-review.md",
-      "review_evidence_sha256": "32ed19810dedb46a67f49217135746afdde3af8f8151efa9ce4f79e2563e4d6d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Keldin/State/ModelCoordinator.swift",
@@ -6460,11 +6361,8 @@
     {
       "path": "macOS/Tests/FailureHistoryTests.swift",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Existing source-bound complete baseline plus entire reviewed delta for production files; new tests read in full. Bounded scope and release limits are in the linked evidence.",
-      "source_sha256": "e206bd0272587a1459a222c67c568ecca67d681aed05dd7cb7a16b0b85ca7222",
-      "review_evidence": "docs/quality/generation-failure-history-review.md",
-      "review_evidence_sha256": "32ed19810dedb46a67f49217135746afdde3af8f8151efa9ce4f79e2563e4d6d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/Tests/FailurePresentationTests.swift",
@@ -6634,11 +6532,8 @@
     {
       "path": "macOS/scripts/build_apple_intelligence.sh",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete EOF static review recorded; dependencies and runtime/model/qualification limits remain explicit.",
-      "source_sha256": "16e3d9ee8f7557cfc99254dbca8d972adf42194b83d7d3e2aefa255cca8aa899",
-      "review_evidence": "docs/quality/model-download-and-packaging-input-review-2026-11-02.md",
-      "review_evidence_sha256": "9f13e6fbd83877c17dbad7659d266ce11619458437938f95242ecd585565908e"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/scripts/build_backend.sh",
@@ -6667,11 +6562,8 @@
     {
       "path": "macOS/scripts/export_app_icon.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Attributed prior complete-file EOF semantic review, not a fresh full read. Current 100-line source SHA and count match the explicit positive item nov7-entrypoint-eof-audit-batch2.json/complete_source_eof/10; exact provenance/ranges and limitations in tracked note. Complete selected module only with scoped callers/tests; no dynamic rendering/model execution, transitive dependency or output-quality audit. Follow the row's reachability classification. No execution, broad dependency, official-equivalence or whole-project-quality claim.",
-      "source_sha256": "eb6c733e8af6826d4d9ad4fe622879545e50efe746eb57a6de851e8565ff38dc",
-      "review_evidence": "docs/quality/attributed-eof-backfill-review-2026-11-07.md",
-      "review_evidence_sha256": "92d4635ed7b71056840a08929f060b7e4f7fa4a1476142c950761a291aff42a0"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "macOS/scripts/move_to_trash.sh",
@@ -6979,11 +6871,8 @@
     {
       "path": "tests/test_benchmark_duration.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "root: EOF; release_gap_audit: complete fix/test diff review. Exact source identity verified at e4649b83; selective dependencies and broader runtime/qualification limits are documented separately.",
-      "source_sha256": "427675c7ab092c04eb23101b2762b01d2cb56ed87682681f108764616a568464",
-      "review_evidence": "docs/quality/remaining-native-backend-boundaries-review-2026-11-02.md",
-      "review_evidence_sha256": "af676cdb6e47d3d6e61361f2722f7b605c0ef7b3db9afeefcfd5562776c7787d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_benchmark_verdict_copy.py",
@@ -7003,11 +6892,8 @@
     {
       "path": "tests/test_build_script_integrity.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Root read original 205-line EOF and all test additions; independent full final test review. Isolated production Bash fingerprint and build/log/filter status controls, not model qualification.",
-      "source_sha256": "eac3696555bb0cbbbc2f54232cecbc235920354bfcb4251b335f30c68737a6a0",
-      "review_evidence": "docs/quality/model-download-and-packaging-input-review-2026-11-02.md",
-      "review_evidence_sha256": "9f13e6fbd83877c17dbad7659d266ce11619458437938f95242ecd585565908e"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_business_scheme_pagination.py",
@@ -8575,11 +8461,8 @@
     {
       "path": "tests/test_mlx_cached_storage.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "quality_status_review read all 103 lines through EOF; root ran real validator with mocked loader/runtime/storage. Eight cases cover local cached success, download/runtime headroom, platform guards, missing cache and app branding without model/network calls.",
-      "source_sha256": "0f121a353238966377c44e8823239784de3f497f9e2f12a4c6ca52ef90f31043",
-      "review_evidence": "docs/quality/cached-mlx-preparation-and-solver-audit-2026-11-03.md",
-      "review_evidence_sha256": "c7542516acd3d96a737e3497a9b376ab68965c8c8b5d0d8183d71f74a1eaf465"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_mlx_download_info.py",
@@ -8749,11 +8632,8 @@
     {
       "path": "tests/test_ollama_resource_admission.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Prior complete baseline and independently reviewed headroom and cloud-route deltas, plus independent review of the synthetic hosted-credential fixture change. This is not a new whole-file read or live model qualification.",
-      "source_sha256": "8078ed9e21f8db907ed1908ace47e8d6cf0b41a1657f0729d88dd0ff123d5884",
-      "review_evidence": "docs/quality/hosted-consent-and-local-routing-review.md",
-      "review_evidence_sha256": "10b876562658f58114bfcd1bae1af47bdcb25d941185718519edc22a1233db79"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_ollama_status.py",
@@ -8771,10 +8651,10 @@
       "path": "tests/test_open_credit_reconciliation.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Prior EOF review retained through the linked evidence. The added checkpoint regression confirms a single fresh two-criterion rejection and preserves the existing request-order assertions. No general entailment or live qualification claim.",
-      "source_sha256": "3d7b03789ad5b40c1156941055b454f747e8ae8967dfd5d33ff04d0cb9180287",
-      "review_evidence": "docs/quality/aqa-cs-reference-recovery-review.md",
-      "review_evidence_sha256": "64111a4e1df65cb75ca468b05811d6f3a0d7d4b55ac82775359fface52967517"
+      "reason": "Reviewed the added compact stored-program regression and ran the complete open-credit test module. The new case verifies independent judgement and rejects a changed deterministic answer alongside the existing model-solved receipt cases.",
+      "source_sha256": "80e81eb04cb62ad04d95cbb02ff3962563dc7dd840dbe99a529983b2223b98d3",
+      "review_evidence": "docs/ASSESSMENT_QUALITY.md",
+      "review_evidence_sha256": "d942adbc442cd97dbe7e4f6b0359de02d65a0e5b93ced0eafdc39921e1a5fe68"
     },
     {
       "path": "tests/test_paper_fidelity_audit.py",
@@ -8860,11 +8740,8 @@
     {
       "path": "tests/test_qualification_manifest.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Added cleanup/descriptor faults, invalid policies and mutated/constructed empty-policy bypasses.",
-      "source_sha256": "99a64db4cded660e81c23facce425e53062fb2e707bb6c25f25978c9c9e8ac6a",
-      "review_evidence": "docs/quality/qualification-boundary-audit-2026-10-29.md",
-      "review_evidence_sha256": "69281beaf26320c6eac473664131dd1a96918104246f228c414c7cb7cb64ec1a"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_reference_corpus.py",
@@ -8957,7 +8834,7 @@
       "reason": "Complete file-level review at the recorded source hash; scope and limits are in the linked note. Not whole-project or live-quality certification.",
       "source_sha256": "53804ac16ff0b46f5d8877601c367e581c7f9d9fe04812a06b389fc94b2b8502",
       "review_evidence": "docs/quality/response-simulation-projection-review.md",
-      "review_evidence_sha256": "59ff4d3c284a70249d4beccffdb8d87389e0ade7b313e4f103684b7a627e242a"
+      "review_evidence_sha256": "4e5cec96241f6d386a2febca7f2151eff9a5acda6c26362438453658238ff304"
     },
     {
       "path": "tests/test_review_workers.py",

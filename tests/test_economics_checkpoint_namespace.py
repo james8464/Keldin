@@ -45,6 +45,74 @@ def test_editorial_rubric_revision_never_reuses_previous_accepted_items(
     assert previous_path.read_bytes() == old_bytes
 
 
+def test_aqa_computer_science_review_upgrade_keeps_old_checkpoint(tmp_path):
+    args = request("computer_science")
+    args.paper = "bank-4.2"
+    original = historical_path(args, tmp_path)
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"old review evidence")
+    current = checkpoint_path_for_job(args, tmp_path)
+
+    assert current != original
+    assert current.name.startswith("aqa-cs-printed-source-v2.")
+    assert checkpoint_path_for_job(args, tmp_path) == current
+    assert not current.exists()
+    assert original.read_bytes() == b"old review evidence"
+
+
+def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path):
+    args = request("economics_aqa")
+    original = historical_path(args, tmp_path)
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"old review evidence")
+
+    current = checkpoint_path_for_job(args, tmp_path)
+
+    assert current != original
+    assert current.name.startswith("aqa-economics-verified-workload-v3.")
+    assert not current.exists()
+    assert original.read_bytes() == b"old review evidence"
+
+
+def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path):
+    args = request("business_aqa")
+    args.paper = "1"
+    original = historical_path(args, tmp_path)
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"old review evidence")
+
+    current = checkpoint_path_for_job(args, tmp_path)
+
+    assert current != original
+    assert current.name.startswith("aqa-business-fiscal-review-v3.")
+    assert not current.exists()
+    assert original.read_bytes() == b"old review evidence"
+
+
+def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path):
+    args = request("economics_ocr")
+    original = historical_path(args, tmp_path)
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"old review evidence")
+    current = checkpoint_path_for_job(args, tmp_path)
+    assert current != original and not current.exists()
+    assert current.name.startswith("ocr-economics-extract-review-v5.")
+    assert original.read_bytes() == b"old review evidence"
+
+
+def test_aqa_accounting_review_upgrade_keeps_old_checkpoint(tmp_path):
+    args = request("accounting_aqa")
+    original = historical_path(args, tmp_path)
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"old review evidence")
+    current = checkpoint_path_for_job(args, tmp_path)
+
+    assert current != original
+    assert current.name.startswith("aqa-accounting-verified-choice-v1.")
+    assert not current.exists()
+    assert original.read_bytes() == b"old review evidence"
+
+
 def request(subject="economics"):
     return Namespace(
         subject=subject,
@@ -125,7 +193,20 @@ def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
 
 
 @pytest.mark.parametrize(
-    "subject", [s for s in generator_subjects() if s != "economics"]
+    "subject",
+    [
+        s
+        for s in generator_subjects()
+        if s
+        not in {
+            "accounting_aqa",
+            "business_aqa",
+            "economics",
+            "economics_aqa",
+            "economics_ocr",
+            "computer_science",
+        }
+    ],
 )
 def test_other_advertised_subject_checkpoint_paths_are_byte_identical(
     subject, tmp_path

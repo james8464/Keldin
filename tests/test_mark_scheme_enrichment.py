@@ -86,6 +86,13 @@ def test_business_paper_three_uses_distinct_analysis_and_evaluation_bands() -> N
     syllabus = load_syllabus(resources / "business/aqa/generator/data/syllabus.json")
     paper = build_paper(load_rule("3"), syllabus, 270240)
     questions = paper.sections[0].options[0].questions
+    legacy = build_paper(load_rule("3"), syllabus, 270240, legacy_paper_three=True)
+    for question, original in zip(
+        questions, legacy.sections[0].options[0].questions, strict=True
+    ):
+        assert [line for line in question.mark_scheme if line.startswith("Level ")] == [
+            line for line in original.mark_scheme if line.startswith("Level ")
+        ]
     assert [question.kind for question in questions[:3]] == [
         "analysis",
         "analysis",
@@ -118,8 +125,8 @@ def test_business_paper_three_uses_distinct_analysis_and_evaluation_bands() -> N
             word not in " ".join(guidance).lower()
             for word in ("evaluation", "judgement")
         )
-        # The grading bands are source-owned; the generic draft credit is not.
-        assert question.authoring_context["preserve_mark_scheme"] is False
+        assert question.authoring_context["preserve_mark_scheme"] is True
+        assert len(question.source_references) == 1
 
     evaluation = questions[2]
     assert evaluation.assessment_objectives["AO4"] == 7

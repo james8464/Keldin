@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import shutil
+import stat
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
@@ -104,33 +106,45 @@ def default_ollama_model() -> str:
 
 def handle_local_model_guidance(args: Any) -> int:
     """Report current cold-load estimates without downloading or starting a model."""
-    import shutil
-
     from Backend.Core.events import emit
     from Backend.Core.ollama_admission import (
+        LocalReadinessReason,
         ResourceAdmissionError,
+        _checked_headroom,
         _checked_physical_memory,
-        _headroom_snapshot,
         local_ollama_cached_sizes,
     )
 
-    try:
-        physical = _checked_physical_memory()
-        cached_sizes = local_ollama_cached_sizes()
-        available = _headroom_snapshot(physical)
-        # The app bundle and the default Ollama cache can be on different volumes.
-        cache = Path.home() / ".ollama" / "models"
-        disk = shutil.disk_usage(
-            next(path for path in (cache, *cache.parents) if path.is_dir())
-        ).free
-    except (ResourceAdmissionError, OSError):
+    def unverified(reason: LocalReadinessReason) -> int:
         emit(
             "model_guidance",
             prefer_cloud=True,
             conditions_verified=False,
             recommendations=[],
+            reason_code=reason,
         )
         return 0
+
+    try:
+        physical = _checked_physical_memory()
+    except ResourceAdmissionError as error:
+        return unverified(
+            error.reason_code or LocalReadinessReason.MEMORY_SENSOR_UNAVAILABLE
+        )
+    cached_sizes = local_ollama_cached_sizes()
+    try:
+        available = _checked_headroom(physical)
+    except ResourceAdmissionError as error:
+        return unverified(
+            error.reason_code or LocalReadinessReason.HEADROOM_UNAVAILABLE
+        )
+    try:
+        disk = _default_cache_free_bytes()
+    except InterruptedError:
+        raise
+    except OSError:
+        return unverified(LocalReadinessReason.STORAGE_UNAVAILABLE)
+
     gib = 1 << 30
     budget = min(available, physical - max(4 * gib, (physical + 3) // 4))
     payload = read_json(MODEL_RECOMMENDATIONS_PATH)
@@ -154,6 +168,11 @@ def handle_local_model_guidance(args: Any) -> int:
                 "quality_verified": False,
             }
         )
+    reason_fields = (
+        {}
+        if any(row["estimated_fit_now"] for row in rows)
+        else {"reason_code": LocalReadinessReason.NO_MODEL_FITS}
+    )
     emit(
         "model_guidance",
         prefer_cloud=True,
@@ -162,8 +181,40 @@ def handle_local_model_guidance(args: Any) -> int:
         available_memory_bytes=available,
         free_disk_bytes=disk,
         recommendations=rows,
+        **reason_fields,
     )
     return 0
+
+
+def _default_cache_free_bytes() -> int:
+    # The bundle and the default Ollama cache can be on different volumes.
+    try:
+        home = Path.home()
+    except RuntimeError as error:
+        raise OSError("Could not locate the default Ollama cache.") from error
+    cache = home / ".ollama" / "models"
+    for path in (cache, cache.parent, home):
+        try:
+            mode = path.stat().st_mode
+        except FileNotFoundError as error:
+            # Only a genuinely absent directory can inherit its parent's volume.
+            # An inaccessible path or a dangling link does not establish that volume.
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue
+            raise OSError(
+                "Could not resolve the default Ollama cache directory."
+            ) from error
+        if not stat.S_ISDIR(mode):
+            raise NotADirectoryError(
+                "The default Ollama cache path is not a directory."
+            )
+        free = shutil.disk_usage(path).free
+        if type(free) is not int or free < 0:
+            raise OSError("Invalid free space on the default Ollama cache volume.")
+        return free
+    raise FileNotFoundError("Could not locate the default Ollama cache volume.")
 
 
 def _memory_boundary(value: object, name: str) -> float:

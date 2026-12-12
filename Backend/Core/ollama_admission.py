@@ -7,6 +7,7 @@ import json
 import platform
 import re
 import subprocess
+from enum import StrEnum
 from typing import cast
 from urllib.parse import urlsplit
 from urllib.request import Request
@@ -18,10 +19,49 @@ METADATA_LIMIT = 4 * 1024 * 1024
 PAPER_OLLAMA_CONTEXT_TOKENS = 16_384
 
 
+class LocalReadinessReason(StrEnum):
+    MEMORY_SENSOR_UNAVAILABLE = "memory_sensor_unavailable"
+    MEMORY_PRESSURE_HIGH = "memory_pressure_high"
+    HEADROOM_UNAVAILABLE = "headroom_unavailable"
+    HEADROOM_LOW = "headroom_low"
+    MODEL_METADATA_UNAVAILABLE = "model_metadata_unavailable"
+    MODEL_TOO_LARGE = "model_too_large"
+    STORAGE_UNAVAILABLE = "storage_unavailable"
+    NO_MODEL_FITS = "no_model_fits"
+
+
 class ResourceAdmissionError(RuntimeError):
     """Resource refusal must never enter structured-output repair retries."""
 
     code = "local_memory_unavailable"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason_code: LocalReadinessReason | None = None,
+        memory: dict[str, int | bool] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
+        self.memory = memory or {}
+        self.operation: str | None = None
+        self.context_tokens: int | None = None
+
+    @property
+    def is_transient(self) -> bool:
+        return self.reason_code in {
+            LocalReadinessReason.MEMORY_PRESSURE_HIGH,
+            LocalReadinessReason.HEADROOM_LOW,
+        }
+
+    def diagnostic_fields(self) -> dict[str, object]:
+        return {
+            "memory_reason": self.reason_code,
+            "operation": self.operation,
+            "context_tokens": self.context_tokens,
+            **self.memory,
+        }
 
 
 class LocalOllamaCloudRouteError(ResourceAdmissionError):
@@ -99,19 +139,31 @@ def require_local_ollama_capacity(
         raise ResourceAdmissionError(
             "This local Ollama model exceeds the conservative memory headroom limit. "
             "Choose a smaller installed model or another provider. "
-            "Model download size does not include all generation memory."
+            "Model download size does not include all generation memory.",
+            reason_code=LocalReadinessReason.MODEL_TOO_LARGE,
+            memory={
+                "model_bytes": size,
+                "required_bytes": size + overhead,
+                "capacity_bytes": physical - reserve,
+                "runner_reusable": resident,
+            },
         )
     # Sample after bounded metadata reads, never cache available/resident state.
-    headroom = _headroom_snapshot(physical)
-    if type(headroom) is not int or not 0 <= headroom <= physical:
-        raise ResourceAdmissionError("Could not verify local memory headroom.")
+    headroom = _checked_headroom(physical)
     if _checked_physical_memory() != physical:
         raise ResourceAdmissionError("System memory changed during admission.")
     required = overhead if resident else size + overhead
     if required > min(physical - reserve, headroom):
         raise ResourceAdmissionError(
             "Local Ollama has insufficient estimated memory headroom. "
-            "Generation was not started."
+            "The model request was not sent.",
+            reason_code=LocalReadinessReason.HEADROOM_LOW,
+            memory={
+                "model_bytes": size,
+                "required_bytes": required,
+                "headroom_bytes": min(physical - reserve, headroom),
+                "runner_reusable": resident,
+            },
         )
 
 
@@ -132,9 +184,7 @@ def require_local_mlx_capacity(weight_bytes: int, *, workers: int = 1) -> None:
             "This Apple MLX model exceeds the estimated memory headroom limit. "
             "Choose a smaller model or lower parallel generation."
         )
-    headroom = _headroom_snapshot(physical)
-    if type(headroom) is not int or not 0 <= headroom <= physical:
-        raise ResourceAdmissionError("Could not verify local memory headroom.")
+    headroom = _checked_headroom(physical)
     if _checked_physical_memory("Apple MLX") != physical:
         raise ResourceAdmissionError("System memory changed during admission.")
     if required > headroom:
@@ -148,16 +198,38 @@ def _checked_physical_memory(provider: str = "Ollama") -> int:
     physical, pressure = _memory_snapshot()
     if type(physical) is not int or physical <= 0:
         raise ResourceAdmissionError(
-            f"Could not verify physical memory for local {provider}."
+            f"Could not verify physical memory for local {provider}. "
+            "Restart this Mac and try again, or choose another provider.",
+            reason_code=LocalReadinessReason.MEMORY_SENSOR_UNAVAILABLE,
         )
     # Linux has no equivalent categorical macOS pressure sensor. Its physical
     # memory bound still applies; do not invent a pressure level from free pages.
-    if platform.system() != "Linux" and (type(pressure) is not int or pressure != 1):
-        raise ResourceAdmissionError(
-            f"Local {provider} requires normal system memory pressure. "
-            "Close memory-heavy apps and try again."
-        )
+    if platform.system() != "Linux":
+        if type(pressure) is not int or pressure not in {1, 2, 4}:
+            raise ResourceAdmissionError(
+                f"Could not verify memory pressure for local {provider}. "
+                "Restart this Mac and try again, or choose another provider.",
+                reason_code=LocalReadinessReason.MEMORY_SENSOR_UNAVAILABLE,
+            )
+        if pressure != 1:
+            raise ResourceAdmissionError(
+                f"Local {provider} requires normal system memory pressure. "
+                "Close memory-heavy apps and try again.",
+                reason_code=LocalReadinessReason.MEMORY_PRESSURE_HIGH,
+                memory={"pressure_level": pressure},
+            )
     return physical
+
+
+def _checked_headroom(physical: int) -> int:
+    headroom = _headroom_snapshot(physical)
+    if type(headroom) is not int or not 0 <= headroom <= physical:
+        raise ResourceAdmissionError(
+            "Could not verify current memory headroom. "
+            "Try again or choose another provider.",
+            reason_code=LocalReadinessReason.HEADROOM_UNAVAILABLE,
+        )
+    return headroom
 
 
 def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -191,7 +263,8 @@ def _model_metadata(base_url: str, route: str) -> list[object]:
         if interruption is not None:
             raise interruption from error
         raise ResourceAdmissionError(
-            "Could not verify local Ollama model metadata."
+            "Could not verify local Ollama model metadata.",
+            reason_code=LocalReadinessReason.MODEL_METADATA_UNAVAILABLE,
         ) from error
 
 
@@ -292,7 +365,8 @@ def _installed_model_state(
         return size, reusable
     except (ValueError, TypeError) as error:
         raise ResourceAdmissionError(
-            "Could not verify installed model size/residency."
+            "Could not verify installed model size/residency.",
+            reason_code=LocalReadinessReason.MODEL_METADATA_UNAVAILABLE,
         ) from error
 
 
@@ -355,7 +429,9 @@ def _read_headroom_snapshot(physical: int) -> int:
         raise
     except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
         raise ResourceAdmissionError(
-            "Could not verify current memory headroom."
+            "Could not verify current memory headroom. "
+            "Try again or choose another provider.",
+            reason_code=LocalReadinessReason.HEADROOM_UNAVAILABLE,
         ) from error
 
 
@@ -377,7 +453,9 @@ def _read_memory_snapshot() -> tuple[int, int | None]:
         raise
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         raise ResourceAdmissionError(
-            "Could not verify system memory. Local generation was not started."
+            "Could not verify system memory. Local generation was not started. "
+            "Try again or choose another provider.",
+            reason_code=LocalReadinessReason.MEMORY_SENSOR_UNAVAILABLE,
         ) from error
 
 

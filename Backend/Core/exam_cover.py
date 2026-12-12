@@ -36,6 +36,7 @@ class CoverProfile:
     subject_label: str | None = None
     title_font_size: float = 27.0
     mark_scheme_series: str | None = None
+    materials_intro: str | None = None
 
     def __post_init__(self) -> None:
         if self.mark_rows and (
@@ -113,9 +114,8 @@ class QuestionPaperCover(Flowable):
             pdf.setLineWidth(0.96)
             pdf.line(-5.4, top - 65.52, 499.2, top - 65.52)
 
-        y = top - 59.5
         if self.profile.candidate_fields:
-            self._candidate_box(y)
+            self._candidate_box(top)
         y = top - ((311.16 if self.profile.candidate_fields else 150.0) - 54.0)
         pdf.setFont("ExamCover-Medium", self.profile.title_font_size)
         pdf.drawString(0, y, "A-level")
@@ -154,6 +154,28 @@ class QuestionPaperCover(Flowable):
             pdf.drawRightString(499.2, top + 54 - 823.2, self.profile.code)
             pdf.setFont(self.font, 6.96)
             pdf.drawString(8.88, top + 54 - 825.36, "Independent unofficial practice")
+        elif self.profile.candidate_fields:
+            # Keep the document identifier apart from candidate instructions.
+            page_top = self.height + 54.0
+            pdf.setStrokeColor(colors.HexColor("#aaaaaa"))
+            pdf.setLineWidth(0.5)
+            pdf.line(0, page_top - 773.9, self.width, page_top - 773.9)
+            _draw_cover_barcode(
+                pdf,
+                self.profile.code,
+                x=7,
+                y=23 - frame_bottom,
+                target_width=176.7,
+                bar_height=28.0,
+            )
+            # Keep even the 20pt identifier's glyph box inside the 5mm margin.
+            footer_baseline = 20 - frame_bottom
+            pdf.setFont(self.font, 7)
+            pdf.drawString(
+                self.width - 206, footer_baseline, "Unofficial independent practice"
+            )
+            pdf.setFont(self.bold_font, 20)
+            pdf.drawRightString(self.width, footer_baseline, self.profile.code)
         else:
             self._barcode(17 - frame_bottom)
             pdf.setFont(self.font, 5.8)
@@ -255,50 +277,58 @@ class QuestionPaperCover(Flowable):
         pdf.setFont(self.bold_font, 16)
         pdf.drawString(x, y - 5 * mm, preview_copy(second))
 
-    def _candidate_box(self, y: float) -> float:
+    def _candidate_box(self, top: float) -> None:
         pdf = self.canv
-        box_height = 57 * mm
+        y = top - 55
+        box_height = 164
         pdf.setLineWidth(0.45)
-        pdf.rect(0, y - box_height, self.width, box_height, stroke=1, fill=0)
+        pdf.roundRect(0, y - box_height, self.width, box_height, 11, stroke=1, fill=0)
         pdf.setFont(self.font, 11)
-        pdf.drawString(3 * mm, y - 5 * mm, "Please write clearly in block capitals.")
-        row_y = y - 15 * mm
-        pdf.drawString(3 * mm, row_y, "Centre number")
-        self._digit_boxes(42 * mm, row_y - 3 * mm, 5)
-        pdf.drawString(90 * mm, row_y, "Candidate number")
-        self._digit_boxes(130 * mm, row_y - 3 * mm, 4)
-        pdf.drawString(3 * mm, row_y - 12 * mm, "Surname")
-        pdf.line(29 * mm, row_y - 13 * mm, self.width - 3 * mm, row_y - 13 * mm)
-        pdf.drawString(3 * mm, row_y - 22 * mm, "Forename(s)")
-        pdf.line(34 * mm, row_y - 23 * mm, self.width - 3 * mm, row_y - 23 * mm)
-        pdf.drawString(3 * mm, row_y - 32 * mm, "Candidate signature")
-        pdf.line(40 * mm, row_y - 33 * mm, 91 * mm, row_y - 33 * mm)
+        label_x = 15.6
+        pdf.drawString(label_x, y - 21, "Please write clearly in block capitals.")
+        row_y = y - 54
+        pdf.drawString(label_x, row_y, "Centre number")
+        self._digit_boxes(98, row_y - 7, 5)
+        pdf.drawString(271, row_y, "Candidate number")
+        self._digit_boxes(373, row_y - 7, 4)
+        writing_left = 125.8
+        for label, offset in (
+            ("Surname", 38),
+            ("Forename(s)", 63.5),
+            ("Candidate signature", 89),
+        ):
+            baseline = row_y - offset
+            pdf.drawString(label_x, baseline, label)
+            pdf.line(writing_left, baseline - 2.5, self.width - 17.2, baseline - 2.5)
         pdf.setFont(self.font, 10)
-        pdf.drawString(96 * mm, row_y - 32 * mm, "I declare this is my own work.")
-        return y - box_height
+        pdf.drawString(writing_left, row_y - 102, "I declare this is my own work.")
 
     def _digit_boxes(self, x: float, y: float, count: int) -> None:
-        for index in range(count):
-            self.canv.rect(x + index * 7 * mm, y, 6.5 * mm, 8 * mm, stroke=1, fill=0)
+        cell = 28.35
+        self.canv.rect(x, y, count * cell, cell, stroke=1, fill=0)
+        for index in range(1, count):
+            edge = x + index * cell
+            self.canv.line(edge, y, edge, y + cell)
 
     def _examiner_table(self, y: float) -> None:
         pdf = self.canv
         rows = (*self.profile.mark_rows, ("TOTAL", self.profile.total_marks))
         width = 35 * mm
-        row_height = 7 * mm
+        row_height = 17.1
         x = self.width - width
         top = y + 1 * mm
-        height = (len(rows) + 1) * row_height
+        height = (len(rows) + 2) * row_height
         pdf.setLineWidth(0.45)
         pdf.rect(x, top - height, width, height, stroke=1, fill=0)
-        pdf.line(x + 21 * mm, top, x + 21 * mm, top - height)
-        for index in range(1, len(rows) + 1):
+        pdf.line(x + 21 * mm, top - row_height, x + 21 * mm, top - height)
+        for index in range(1, len(rows) + 2):
             row_y = top - index * row_height
             pdf.line(x, row_y, x + width, row_y)
-        pdf.setFont(self.font, 8)
-        pdf.drawCentredString(x + width / 2, top - 5 * mm, "For Examiner’s Use")
         pdf.setFont(self.font, 9)
-        for index, (label, marks) in enumerate(rows, start=1):
+        pdf.drawCentredString(x + width / 2, top - 12, "Marks available")
+        pdf.drawCentredString(x + 10.5 * mm, top - row_height - 12, "Section")
+        pdf.drawCentredString(x + 28 * mm, top - row_height - 12, "Marks")
+        for index, (label, marks) in enumerate(rows, start=2):
             baseline = top - (index + 0.72) * row_height
             pdf.drawCentredString(x + 10.5 * mm, baseline, str(label))
             pdf.drawCentredString(x + 28 * mm, baseline, str(marks))
@@ -314,14 +344,21 @@ class QuestionPaperCover(Flowable):
                     *self.profile.information,
                 ),
             ),
-            (
-                "Advice",
-                (
-                    "Read each question carefully before you start your answer.",
-                    "Check your answers if you have time at the end.",
-                ),
-            ),
         )
+        # Economics Paper 3 needs the extra space for its source-insert instructions.
+        if (
+            self.profile.subject.lower() != "economics"
+            or not self.profile.candidate_fields
+        ):
+            section_data += (
+                (
+                    "Advice",
+                    (
+                        "Read each question carefully before you start your answer.",
+                        "Check your answers if you have time at the end.",
+                    ),
+                ),
+            )
         for heading, lines in section_data:
             if not lines:
                 continue
@@ -329,18 +366,29 @@ class QuestionPaperCover(Flowable):
             self.canv.drawString(0, y, heading)
             y -= 5 * mm
             self.canv.setFont(self.font, 11)
+            if heading == "Materials" and self.profile.materials_intro:
+                self.canv.drawString(0, y, self.profile.materials_intro)
+                y -= 4.7 * mm
             for line in lines:
                 available_width = (
                     self.width - 44 * mm
                     if self.profile.mark_rows
                     else self.width - 5 * mm
                 )
+                text_x = 11.4 if self.profile.candidate_fields else 3 * mm
+                if self.profile.candidate_fields:
+                    available_width -= text_x
                 for line_index, wrapped in enumerate(
                     _wrap(line, self.font, 11, available_width)
                 ):
-                    self.canv.drawString(
-                        3 * mm, y, f"{'• ' if line_index == 0 else '  '}{wrapped}"
-                    )
+                    if self.profile.candidate_fields:
+                        if line_index == 0:
+                            self.canv.drawString(0, y, "•")
+                        self.canv.drawString(text_x, y, wrapped)
+                    else:
+                        self.canv.drawString(
+                            text_x, y, f"{'• ' if line_index == 0 else '  '}{wrapped}"
+                        )
                     y -= 4.7 * mm
             y -= 3 * mm
         return y

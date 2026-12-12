@@ -24,8 +24,8 @@ them as PDFs. The app covers:
   and answer space can be checked before spending compute.
 - Documents and History views for generated files, and a Mac Benchmark for hardware
   speed. Benchmark results describe the Mac, not paper quality.
-- A provider choice per run: two local routes, three hosted ones, and one on-device
-  model, listed below.
+- Four live generation routes, subject to setup: Ollama and MLX locally, or
+  OpenAI and Anthropic with a hosted account.
 
 Subjects and boards come from `Resources/generator-registry.json`. The catalogue also
 lists wider subjects that are not finished; the app shows only families marked
@@ -42,7 +42,14 @@ lists wider subjects that are not finished; the app shows only families marked
 | Apple Intelligence | On-device | Live paper generation is temporarily unavailable because the system model did not pass the current paper checks. Layout previews need no model. |
 
 The macOS app asks for consent before sending paper content to a hosted
-provider. See [Privacy](#privacy) for what each provider receives.
+provider. See [Privacy](#privacy) for what each provider receives. DeepSeek is
+limited to archived French NSI development workflows, not UK paper generation.
+
+Live generation uses the selected model to write questions in authoring slots.
+Paper blueprints set the marks, coverage, and response format. Some slots fix
+the printed task because its wording and source determine the answer or marking.
+The app validates both kinds of slot before export. When a slot requires model
+authorship and the retries fail, generation reports the error.
 
 ## Requirements
 
@@ -70,6 +77,7 @@ Active development, not an examiner-qualified or App Store-approved release.
 Build and automated checks do not establish identical appearance, originality
 across every generated paper, or empirically matched difficulty. Preview papers
 are not live AI qualification evidence. See the
+[release verification steps](docs/ASSESSMENT_QUALITY.md), the
 [teacher-feedback review](docs/quality/teacher-feedback-review-2026-09-27.md) and
 [open release gates](https://github.com/james8464/Keldin/issues/8).
 
@@ -121,6 +129,12 @@ does not copy credentials into the checkout. `SIGNING_STYLE=Manual` is available
 for a manually provisioned identity. Release uploads still require the appropriate
 distribution identity, provisioning, runtime testing and App Store review.
 
+For automated checks on a restricted worker, use
+`make build CONFIGURATION=Release HEADLESS_BUILD=YES` and
+`make preflight-app-store HEADLESS_BUILD=YES`. This mode builds into separate
+directories with the checked-in bitmap icon and ad-hoc signing. It checks the
+bundle and the Store sandbox configuration without producing a distributable artifact.
+
 ## Choosing an Ollama model
 
 In Settings, choose **Check this Mac** before downloading a model. Keldin
@@ -128,6 +142,17 @@ estimates fit using current memory pressure, available memory, and disk space.
 The estimate is not a guarantee, so generation checks memory again before it
 contacts the local model. Closing memory-heavy apps can help with available
 memory, but it cannot raise the Mac's physical memory limit.
+Single-worker Ollama authoring handles one question per request and saves
+accepted work before advancing. Leave parallel generation off when memory is
+tight. Status and model-guide checks do not load the PDF generation stack.
+With the compact `qwen3.5:2b-q4_K_M` model, single-worker UK generation uses
+an 8,192-token context, or a smaller limit declared by the model. It does not
+permit silent prompt truncation. If local memory runs low, Keldin briefly waits
+and rechecks. If it has to stop, create the same paper again with unchanged
+settings to reuse any accepted work. Keldin does not switch to a hosted model.
+After relaunching, restore the paused run's configuration from History first.
+The compact profile asks Ollama to release the model after 30 seconds idle
+so a paused or completed job does not keep memory occupied for minutes.
 
 The bundled guide offers five local choices, from the compact
 `qwen3.5:2b-q4_K_M` through `qwen3.5:4b-q4_K_M`, `qwen2.5:7b`,
@@ -189,9 +214,15 @@ provider. Apple Intelligence is currently blocked for live generation on every
 UK route, so a report with no failed jobs and no runs is not a pass.
 
 Use `--dry-run` for an offline layout preview that does not exercise the model.
+Every fresh matrix attempt saves its artifacts in a separate attempt folder.
+For a fidelity audit of those exact PDFs, pass
+`--matrix-report PATH/matrix-report.json` to `tools.paper_fidelity_audit`.
 French NSI has a separate assessment route and is not covered by this matrix.
 
 ## CLI
+
+The CLI saves the package directly in the requested folder. It does not replace
+existing artifacts. Use a new folder to create another version of the same paper.
 
 ```bash
 python bridge.py generate --subject economics --paper 1 --output ~/Downloads --dry-run

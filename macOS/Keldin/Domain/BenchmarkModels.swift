@@ -7,27 +7,54 @@ import Foundation
 struct BenchmarkSample: Identifiable, Equatable {
     let id = UUID()
     let elapsed: Double
-    let cpuLoad: Double
-    let cpuThroughputMBs: Double
-    let memoryAvailableGB: Double
-    let memoryPressurePercent: Double
-    let swapUsedGB: Double
-    let diskWriteMBs: Double
-    let diskReadMBs: Double
-    let diskFreeGB: Double
-    let smallFileMS: Double
+    let cpuLoad: Double?
+    let cpuThroughputMBs: Double?
+    let memoryAvailableGB: Double?
+    let memoryPressurePercent: Double?
+    let swapUsedGB: Double?
+    let diskWriteMBs: Double?
+    let diskReadMBs: Double?
+    let diskFreeGB: Double?
+    let smallFileMS: Double?
     let networkLatencyMS: Double?
     let networkDownloadMBs: Double?
     let ollamaLatencyMS: Double?
     let thermalSpeedLimitPercent: Double?
-    let pdfPagesPerSecond: Double
+    let pdfPagesPerSecond: Double?
+}
 
-    var networkLatencyDisplayMS: Double {
-        networkLatencyMS ?? 0
+struct BenchmarkChartSeries {
+    struct Sample {
+        let elapsed: Double
+        let value: Double?
     }
 
-    var thermalSpeedLimitDisplayPercent: Double {
-        thermalSpeedLimitPercent ?? 100
+    struct Point: Identifiable {
+        let id: Int
+        let segmentID: Int
+        let elapsed: Double
+        let value: Double
+    }
+
+    let samples: [Sample]
+    let points: [Point]
+
+    init(_ samples: [Sample]) {
+        self.samples = samples
+        var points: [Point] = []
+        var segmentID = 0
+        for (index, sample) in samples.enumerated() {
+            guard let value = sample.value, value.isFinite else {
+                segmentID = index + 1
+                continue
+            }
+            points.append(Point(id: index, segmentID: segmentID, elapsed: sample.elapsed, value: value))
+        }
+        self.points = points
+    }
+
+    init(samples: [BenchmarkSample], reading: KeyPath<BenchmarkSample, Double?>) {
+        self.init(samples.map { Sample(elapsed: $0.elapsed, value: $0[keyPath: reading]) })
     }
 }
 
@@ -38,6 +65,16 @@ struct BenchmarkMetric: Identifiable, Equatable {
     let unit: String?
     let detail: String?
     let score: Double?
+    let usedFallback: Bool
+
+    init(name: String, value: Double?, unit: String?, detail: String?, score: Double?, usedFallback: Bool = false) {
+        self.name = name
+        self.value = value
+        self.unit = unit
+        self.detail = detail
+        self.score = score
+        self.usedFallback = usedFallback
+    }
 
     var displayValue: String {
         displayValue(locale: .current)
@@ -50,6 +87,9 @@ struct BenchmarkMetric: Identifiable, Equatable {
                 return "\(formatted) \(NativeInterfaceCopy.benchmarkUnit(unit, locale: locale))"
             }
             return formatted
+        }
+        if usedFallback, unit != nil {
+            return String(localized: InterfaceText.localizedResource("Not measured", locale: locale))
         }
         if let detail { return NativeInterfaceCopy.benchmarkText(detail, locale: locale) }
         return String(localized: InterfaceText.localizedResource("Unknown", locale: locale))

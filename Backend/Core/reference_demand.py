@@ -459,6 +459,16 @@ def build_item_demand_target(
         if ceiling is not None:
             maximum_steps = max(maximum_steps, ceiling)
     expected_minutes = float(raw.get("expected_minutes") or max(1.0, marks * 1.2))
+    software_classification = (
+        profile.family_id == "aqa/computer-science"
+        and kind == "software_classification"
+        and task_operation == "transform"
+        and command == "complete"
+    )
+    if software_classification:
+        # Candidates map printed examples to named categories in written blanks.
+        response_mode = "constructed-response"
+        requires_context = True
     policy_fingerprint = objective_policy.fingerprint(objectives, command, kind)
     if objective_policy.computational:
         # Time and task operation are review obligations even if the demand band
@@ -466,7 +476,14 @@ def build_item_demand_target(
         import hashlib
 
         policy_fingerprint = hashlib.sha256(
-            f"{policy_fingerprint}|{task_operation}|{expected_minutes}".encode()
+            (
+                f"{policy_fingerprint}|{task_operation}|{expected_minutes}"
+                + (
+                    "|classification-from-printed-figure"
+                    if software_classification
+                    else ""
+                )
+            ).encode()
         ).hexdigest()
     return ItemDemandTarget(
         demand_band=demand,

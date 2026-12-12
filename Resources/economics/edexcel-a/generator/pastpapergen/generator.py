@@ -6,6 +6,11 @@ import math
 import random
 import re
 
+from Backend.Core.subjects.edexcel_source_reasoning import (
+    PED_CHOICE_ANSWER,
+    PED_CHOICE_STEM,
+    STERLING_STEM,
+)
 from pastpapergen.assessment_contracts import bind_question
 from pastpapergen.models import (
     MultipleChoiceOption,
@@ -1180,7 +1185,7 @@ _STIMULUS_PART_PROMPTS = {
 
 
 _STIMULUS_MCQ_PROMPTS = {
-    "ped_data_table": "Which one of the following statements is correct? Refer to the table above.",
+    "ped_data_table": PED_CHOICE_STEM,
     "pes_data_table": "Using the rural market PES, which one of the following is the percentage increase in price if quantity supplied rises by 3.6%?",
     "market_share_bar_chart": "Which one of the following is the value of the largest firm's market share?",
     "marginal_utility_table": "Which one of the following is most likely to be correct? Refer to the table above.",
@@ -1206,7 +1211,7 @@ _STIMULUS_MCQ_PROMPTS = {
     "shutdown_cost_table": "Which one of the following is most likely to be correct? Refer to the table above.",
     "wage_rate_table": "Which one of the following is the percentage change in hourly wages? Refer to the table above.",
     "contestability_barrier_table": "Which one of the following is most likely to increase contestability? Refer to the table above.",
-    "exchange_rate_index_chart": "With reference to the chart above, which one of the following is most likely after an appreciation of sterling?",
+    "exchange_rate_index_chart": STERLING_STEM,
     "income_tax_schedule_table": "Which one of the following describes a progressive tax system? Refer to the table above.",
     "public_spending_pie_table": "Which one of the following is an opportunity cost of increased health spending? Refer to the table above.",
     "unemployment_rate_bar_chart": "With reference to the chart above, which one of the following is a likely effect of rising unemployment?",
@@ -1215,8 +1220,11 @@ _STIMULUS_MCQ_PROMPTS = {
 
 _STIMULUS_MCQ_OPTIONS = {
     "ped_data_table": [
-        ("A", "The 16–18 group has more price elastic demand because |−0.7| > |−0.4|"),
-        ("B", "Both age groups have unit price elasticity of demand"),
+        ("A", PED_CHOICE_ANSWER),
+        (
+            "B",
+            "Both age groups have a price elasticity of demand with absolute value 1",
+        ),
         ("C", "Both age groups have perfectly price-inelastic demand"),
         (
             "D",
@@ -2465,6 +2473,23 @@ def _mcq_options(
             MultipleChoiceOption(label=label, text=text)
             for label, text in stimulus_options
         ]
+    if (
+        stimulus_kind == "ad_as_diagram"
+        and topic_title.casefold() == "macroeconomic objectives and policies"
+    ):
+        return [
+            MultipleChoiceOption(label=label, text=text)
+            for label, text in zip(
+                "ABCD",
+                [
+                    "Fund vocational training to raise worker productivity",
+                    "Increase the central bank's policy interest rate",
+                    "Reduce public investment in transport infrastructure",
+                    "Increase unemployment benefits to support current household spending",
+                ],
+                strict=True,
+            )
+        ]
     topic = _topic_phrase(topic_title)
     topic_key = topic_title.lower()
     topic_options = _TOPIC_MCQ_OPTIONS.get(topic_key)
@@ -2494,6 +2519,13 @@ def _mcq_options(
 
 
 def _mcq_prompt(topic_title: str, stimulus_kind: str = "") -> str:
+    if (
+        stimulus_kind == "ad_as_diagram"
+        and topic_title.casefold() == "macroeconomic objectives and policies"
+    ):
+        return (
+            "Which policy is most directly aimed at raising long-run aggregate supply?"
+        )
     stimulus_prompt = _STIMULUS_MCQ_PROMPTS.get(stimulus_kind)
     if stimulus_prompt:
         return stimulus_prompt
@@ -3093,7 +3125,7 @@ def _section_a_context(
         "shutdown_cost_table": "A firm compares price, average revenue and average variable cost when deciding whether to continue production in the short run.",
         "wage_rate_table": "Average hourly pay changed in an occupation where vacancies and training requirements affected labour supply.",
         "contestability_barrier_table": "A regulator is examining sunk costs, brand loyalty and switching costs in a concentrated market.",
-        "exchange_rate_index_chart": "Sterling appreciated against a basket of currencies, changing export prices and import costs.",
+        "exchange_rate_index_chart": "The chart tracks sterling's exchange rate against a basket of currencies. A higher index means a stronger pound.",
         "income_tax_schedule_table": "The income tax schedule shows how marginal rates rise as taxable income increases.",
         "public_spending_pie_table": "Government spending priorities changed, creating trade-offs between health, education and debt interest.",
         "unemployment_rate_bar_chart": "Unemployment rates differ between economies due to changes in growth, skills and labour mobility.",

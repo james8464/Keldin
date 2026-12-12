@@ -130,7 +130,7 @@ STYLE_CHAINS = {
     ),
     "financial_market_context": (
         "Market participants may manipulate prices or information for private gain.",
-        "Distorted price signals misallocate finance and can reduce trust; merely describing legitimate credit provision does not explain market rigging.",
+        "Sharing information to manipulate foreign exchange prices makes those prices unreliable. Investors acting on the distorted signals can send finance to less productive uses and lose trust in the market.",
     ),
     "imperfect_information_context": (
         "Buyers lack relevant information about a product's costs or benefits.",
@@ -371,6 +371,14 @@ def short_credit(question, part, source) -> list[str]:
         return [f"AO1 (1 mark): {points[0]}", f"AO3 (1 mark): {points[1]}"]
     if not generic and part.marks == 4:
         points = clean_points(existing)
+        if source.kind == "ped_data_table":
+            return [
+                f"AO1 (1 mark): {points[0]}",
+                "AO1 (1 mark): Identifies a relevant determinant of price elasticity and states what it means, such as close substitutes being alternatives to the product.",
+                f"AO2 (1 mark): {points[1]}",
+                f"AO3 (1 mark): {' '.join(points[2:])}",
+                "Accept one equivalent determinant with source application and a developed causal link.",
+            ]
         # Retain the source-specific theory, application and mechanism,
         # but count the analysis chain within one budget to avoid duplicate marks.
         return [
@@ -389,6 +397,14 @@ def short_credit(question, part, source) -> list[str]:
         )
     elif source.values:
         evidence = f"{source.labels[0]}: {source.values[0]} {source.y_label}; {source.labels[-1]}: {source.values[-1]} {source.y_label}"
+    if source.kind == "financial_market_context":
+        return [
+            "AO1 (1 mark): Market rigging means deliberately manipulating a market price or the information used to set it.",
+            "AO1 (1 mark): The conduct aims to give the participants an unfair advantage at the expense of fair competition.",
+            f"AO2 (1 mark): Applies the printed foreign exchange example: {evidence}",
+            f"AO3 (1 mark): {mechanism}",
+            "Accept an equivalent consequence explained through the distortion in the source.",
+        ]
     return [
         f"AO1 (2 marks): {cause} Identify the relevant economic concept and explain its meaning.",
         f"AO2 (1 mark): Apply a relevant detail from this source: {evidence}",

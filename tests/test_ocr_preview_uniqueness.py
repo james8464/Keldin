@@ -22,6 +22,12 @@ SYLLABUS = load_syllabus(
 
 
 def _digest(value: dict) -> str:
+    # This digest predates the live author's selected-syllabus-point field.
+    # Keep every other blueprint field in the historical comparison.
+    for section in value["sections"]:
+        for option in section["options"]:
+            for question in option["questions"]:
+                question["authoring_context"].pop("authoring_syllabus_point", None)
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -44,6 +50,10 @@ def test_known_seed_replaces_the_colliding_knowledge_not_its_label() -> None:
     assert first.marks == second.marks == 2
     assert "functions, procedures and recursion" in first.prompt
     assert "object-oriented programming" in second.prompt
+    assert (
+        second.authoring_context["authoring_syllabus_point"]
+        == "object-oriented programming"
+    )
     assert "object-oriented programming" in second.mark_scheme[0]
     assert "functions, procedures and recursion" not in second.mark_scheme[0]
     validate_cross_paper_quality(_items(paper))

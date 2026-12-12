@@ -145,7 +145,19 @@ def render_mark_scheme(
     for section in paper.sections:
         for option in section.options:
             for question in option.questions:
-                story.extend(_scheme_block(question))
+                macro_essay = paper.paper_id == "paper_2" and question.kind == "essay"
+                if macro_essay:
+                    story.extend(
+                        [
+                            PageBreak(),
+                            Paragraph(
+                                f"Section {section.id} · Question {question.number}",
+                                STYLES["heading"],
+                            ),
+                            Spacer(1, 8),
+                        ]
+                    )
+                story.extend(_scheme_block(question, macro_essay=macro_essay))
     # A trailing spacer must not overflow onto an otherwise empty page before
     # the forced appendix break. All assessed tables remain in the story.
     if story and isinstance(story[-1], Spacer):
@@ -1379,6 +1391,7 @@ def _extra_answer_page(
             ),
             font=FONT,
             bold_font=FONT_BOLD,
+            paint_background=False,
         )
     ]
 
@@ -1402,6 +1415,7 @@ def _section_transition_page(
                 ),
                 font=FONT,
                 bold_font=FONT_BOLD,
+                paint_background=False,
             )
         ]
     return [
@@ -1431,6 +1445,7 @@ def _blank_question_page(paper_code: str) -> list[Flowable]:
             ),
             font=FONT,
             bold_font=FONT_BOLD,
+            paint_background=False,
         )
     ]
 
@@ -1449,6 +1464,7 @@ def _continuation_page(
             ),
             font=FONT,
             bold_font=FONT_BOLD,
+            paint_background=False,
         )
     ]
 
@@ -1670,7 +1686,8 @@ def _paper_three_figure(
     low -= padding
     high += padding
     span = max(1.0, high - low)
-    for grid_index in range(5):
+    # Emit the tick labels in the order they appear on the printed page.
+    for grid_index in reversed(range(5)):
         y = y0 + grid_index * height / 4
         drawing.add(
             Line(
@@ -1877,7 +1894,9 @@ class _CreditTable(Table):
         return pieces
 
 
-def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
+def _scheme_block(
+    question: GeneratedQuestion, *, macro_essay: bool = False
+) -> list[Flowable]:
     # One visible labelled row per complete marking statement. The paginator
     # can continue rows; no point budgets, clipping or target-page padding.
     style = STYLES["scheme"]
@@ -1885,15 +1904,13 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
     def cell(text: str) -> Paragraph:
         return Paragraph(escape(text), style)
 
-    rows = [[cell(label) for label in ("Question", "Answer", "Mark", "Guidance")]]
-    rows.append(
-        [
-            cell(question.number),
-            cell(question.prompt),
-            cell(str(question.marks)),
-            cell(""),
-        ]
-    )
+    header = [cell(label) for label in ("Question", "Answer", "Mark", "Guidance")]
+    opening = [
+        cell(question.number),
+        cell(question.prompt),
+        cell(str(question.marks)),
+        cell(""),
+    ]
     seen: set[str] = set()
     seen_labelled_guidance: set[tuple[str, str]] = set()
     answers: list[str] = []
@@ -1945,6 +1962,7 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
             ("Allow", point.allow),
             ("Do not accept", point.do_not_accept),
             ("Ignore", point.ignore),
+            ("Depends on", point.depends_on),
         ):
             for value in values:
                 identity = (prefix, value)
@@ -1952,14 +1970,42 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
                     continue
                 seen_labelled_guidance.add(identity)
                 guidance.append(f"{prefix}: {value}")
-    guidance.extend(_question_guidance(question))
-    for answer, note in zip_longest(answers, guidance, fillvalue=""):
-        rows.append([cell(question.number), cell(answer), cell(""), cell(note)])
-    descriptor_spans: list[tuple] = []
-    # The question's authored/structured level statements above are authoritative;
-    # do not append a second tariff-derived grading scale.
-    for row in rows[2:]:
-        row[0] = cell("")
+    if not (macro_essay and case_evaluation):
+        guidance.extend(_question_guidance(question))
+    rows = [
+        [cell(""), cell(answer), cell(""), cell(note)]
+        for answer, note in zip_longest(answers, guidance, fillvalue="")
+    ]
+    if macro_essay and case_evaluation:
+        # Application, analysis and the counter-effect precede the judgement.
+        # Keep the second page useful by breaking at that boundary, before the
+        # remaining level descriptors and question-specific evaluation credit.
+        analysis_rows, evaluation_rows = rows[:3], rows[3:]
+        evaluation_rows[0][0] = cell(question.number)
+        return [
+            _credit_table([header, opening, *analysis_rows]),
+            PageBreak(),
+            Paragraph(
+                f"Question {question.number} · Marking guidance continued",
+                STYLES["heading"],
+            ),
+            Spacer(1, 8),
+            _credit_table([header, *evaluation_rows]),
+        ]
+    result: list[Flowable] = [_credit_table([header, opening, *rows]), Spacer(1, 12)]
+    if question.kind == "diagram_analysis":
+        diagram = [
+            Paragraph(
+                f"Question {escape(question.number)} diagram guidance",
+                STYLES["heading"],
+            ),
+            _compact_economics_diagram_pair([question, question]),
+        ]
+        result.extend([KeepTogether(diagram), Spacer(1, 12)])
+    return result
+
+
+def _credit_table(rows: list[list[Paragraph]]) -> _CreditTable:
     table = _CreditTable(
         rows,
         colWidths=[72.0, 302.44, 49.62, 302.90],
@@ -1974,20 +2020,8 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
                 ("BOX", (0, 0), (-1, -1), 0.48, colors.black),
                 ("LINEBELOW", (0, 0), (-1, 0), 0.48, colors.black),
                 ("LINEBEFORE", (1, 0), (1, -1), 0.48, colors.black),
-                (
-                    "LINEBEFORE",
-                    (2, 0),
-                    (2, descriptor_spans[0][1][1] - 1 if descriptor_spans else -1),
-                    0.48,
-                    colors.black,
-                ),
-                (
-                    "LINEBEFORE",
-                    (3, 0),
-                    (3, descriptor_spans[0][1][1] - 1 if descriptor_spans else -1),
-                    0.48,
-                    colors.black,
-                ),
+                ("LINEBEFORE", (2, 0), (2, -1), 0.48, colors.black),
+                ("LINEBEFORE", (3, 0), (3, -1), 0.48, colors.black),
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#d9d9d9")),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 5),
@@ -1995,21 +2029,10 @@ def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
                 ("TOPPADDING", (0, 0), (-1, -1), 3),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
                 ("NOSPLIT", (0, 0), (-1, 2)),
-                *descriptor_spans,
             ]
         )
     )
-    result: list[Flowable] = [table, Spacer(1, 12)]
-    if question.kind == "diagram_analysis":
-        diagram = [
-            Paragraph(
-                f"Question {escape(question.number)} diagram guidance",
-                STYLES["heading"],
-            ),
-            _compact_economics_diagram_pair([question, question]),
-        ]
-        result.extend([KeepTogether(diagram), Spacer(1, 12)])
-    return result
+    return table
 
 
 def _question_guidance(question: GeneratedQuestion) -> list[str]:
@@ -2046,18 +2069,24 @@ def _chart(option: GeneratedOption) -> Drawing:
     low, high = min(option.chart_values), max(option.chart_values)
     span = max(1.0, high - low)
     points: list[float] = []
-    for index, value in enumerate(option.chart_values):
+    value_labels = []
+    year_labels = []
+    for index, (year, value) in enumerate(
+        zip(option.chart_labels, option.chart_values, strict=True)
+    ):
         x = x0 + index * width / 4
         y = y0 + 7 + (value - low) / span * (height - 14)
         points.extend([x, y])
         drawing.add(Rect(x - 2, y - 2, 4, 4, fillColor=INK))
-        drawing.add(
-            String(
-                x - 8, y0 - 13, option.chart_labels[index], fontName=FONT, fontSize=7
-            )
+        value_labels.append(
+            String(x + 4, y + 2, f"{value:.1f}", fontName=FONT, fontSize=7)
         )
-        drawing.add(String(x + 4, y + 2, f"{value:.1f}", fontName=FONT, fontSize=7))
+        year_labels.append(String(x - 8, y0 - 13, year, fontName=FONT, fontSize=7))
     drawing.add(PolyLine(points, strokeColor=INK, strokeWidth=1.2))
+    for label in (
+        sorted(value_labels, key=lambda label: (-label.y, label.x)) + year_labels
+    ):
+        drawing.add(label)
     return drawing
 
 
@@ -2114,14 +2143,13 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
 
         doc.afterFlowable = record_question_end
 
-    def draw_chrome(canvas, value) -> None:
-        _chrome(canvas, value, paper.paper_code, kind)
+    def draw_header(canvas, value) -> None:
+        _page_header(canvas, value, paper.paper_code, kind)
 
-    chrome_callbacks = (
-        {"onPageEnd": draw_chrome}
-        if kind == "Question paper"
-        else {"onPage": draw_chrome}
-    )
+    def draw_footer(canvas, value) -> None:
+        _page_footer(canvas, value, paper.paper_code, kind)
+
+    chrome_callbacks = {"onPage": draw_header, "onPageEnd": draw_footer}
     templates = [
         PageTemplate(
             id="ocr-practice",
@@ -2143,9 +2171,7 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
                 id="ocr-mark-scheme-landscape",
                 frames=[landscape_frame],
                 pagesize=OCR_MARK_SCHEME_LANDSCAPE_SIZE,
-                onPage=lambda canvas, value: _chrome(
-                    canvas, value, paper.paper_code, kind
-                ),
+                **chrome_callbacks,
             )
         )
         templates.append(
@@ -2165,9 +2191,7 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
                     )
                 ],
                 pagesize=OCR_MARK_SCHEME_LANDSCAPE_SIZE,
-                onPage=lambda canvas, value: _chrome(
-                    canvas, value, paper.paper_code, kind
-                ),
+                **chrome_callbacks,
             )
         )
         final_width, final_height = OCR_MARK_SCHEME_FINAL_SIZE
@@ -2183,25 +2207,43 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
                 id="ocr-mark-scheme-final",
                 frames=[final_frame],
                 pagesize=OCR_MARK_SCHEME_FINAL_SIZE,
-                onPage=lambda canvas, value: _chrome(
-                    canvas, value, paper.paper_code, kind
-                ),
+                **chrome_callbacks,
             )
         )
     doc.addPageTemplates(templates)
     return doc
 
 
-def _chrome(canvas, doc, code: str, kind: str) -> None:
+def _page_header(canvas, doc, code: str, kind: str) -> None:
+    if doc.page == 1:
+        return
     canvas.saveState()
     page_width, page_height = canvas._pagesize
-    if doc.page == 1:
-        canvas.restoreState()
-        return
-    if kind == "Question paper" and doc.page > 1:
+    if kind == "Question paper":
         canvas.setFillColor(INK)
         canvas.setFont(FONT, 11)
         canvas.drawCentredString(page_width / 2, page_height - 18.8 * mm, str(doc.page))
+    else:
+        canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
+        canvas.line(
+            18 * mm,
+            page_height - 13 * mm,
+            page_width - 17 * mm,
+            page_height - 13 * mm,
+        )
+        canvas.setFont(FONT, 7.5)
+        canvas.setFillColor(colors.HexColor("#666666"))
+        canvas.drawString(18 * mm, page_height - 10 * mm, f"{code} · {kind}")
+    canvas.restoreState()
+
+
+def _page_footer(canvas, doc, code: str, kind: str) -> None:
+    if doc.page == 1:
+        return
+    canvas.saveState()
+    page_width, _ = canvas._pagesize
+    if kind == "Question paper":
+        canvas.setFillColor(INK)
         canvas.setFont(FONT, 6)
         canvas.drawString(21.5 * mm, 20.2 * mm, code)
         if (
@@ -2210,19 +2252,10 @@ def _chrome(canvas, doc, code: str, kind: str) -> None:
         ):
             canvas.setFont(FONT_BOLD, 10)
             canvas.drawRightString(page_width - 23 * mm, 21.2 * mm, "Turn over")
-        canvas.restoreState()
-        return
-    canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
-    canvas.line(
-        18 * mm,
-        page_height - 13 * mm,
-        page_width - 17 * mm,
-        page_height - 13 * mm,
-    )
-    canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(colors.HexColor("#666666"))
-    canvas.drawString(18 * mm, page_height - 10 * mm, f"{code} · {kind}")
-    canvas.drawRightString(page_width - 17 * mm, 9 * mm, f"Page {doc.page}")
+    else:
+        canvas.setFont(FONT, 7.5)
+        canvas.setFillColor(colors.HexColor("#666666"))
+        canvas.drawRightString(page_width - 17 * mm, 9 * mm, f"Page {doc.page}")
     canvas.restoreState()
 
 
@@ -2282,7 +2315,7 @@ STYLES = {
         "marks",
         parent=_base["BodyText"],
         fontName=FONT_BOLD,
-        fontSize=10.5,
+        fontSize=11,
         leading=14,
         alignment=TA_RIGHT,
     ),

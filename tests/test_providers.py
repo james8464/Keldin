@@ -10,6 +10,11 @@ from types import ModuleType, SimpleNamespace
 import pytest
 
 from Backend.Core.generation_requests import GenerationRequest
+from Backend.Core.mlx_setup import (
+    MLXModelSetupRequired,
+    MLXRuntimeError,
+    MLXRuntimeStatus,
+)
 from Backend.Core.ollama_thinking import structured_thinking_policy
 from Backend.Core.providers import (
     HostedLLMClient,
@@ -17,6 +22,7 @@ from Backend.Core.providers import (
     _ollama_json_schema,
     _ollama_output_budget,
     _ollama_temperature,
+    hosted_client,
     urllib_request,
 )
 
@@ -162,6 +168,9 @@ def test_hosted_providers_reject_incomplete_generation(provider, reply, monkeypa
 )
 def test_completed_provider_response_is_accepted(provider, reply, monkeypatch):
     monkeypatch.setattr(
+        "Backend.Core.providers.probe_mlx_runtime", lambda: pytest.fail("probe started")
+    )
+    monkeypatch.setattr(
         "Backend.Core.providers.urllib_request",
         lambda *args, **kwargs: io.BytesIO(json.dumps(reply).encode()),
     )
@@ -171,7 +180,7 @@ def test_completed_provider_response_is_accepted(provider, reply, monkeypatch):
 
 
 def test_apple_provider_loads_model_once(monkeypatch, mlx_snapshot) -> None:
-    calls = {"load": 0, "generate": 0}
+    calls = {"load": 0, "generate": 0, "probe": 0}
     module = ModuleType("mlx_lm")
 
     def load(model_name: str, *, tokenizer_config) -> tuple[object, object]:
@@ -199,6 +208,12 @@ def test_apple_provider_loads_model_once(monkeypatch, mlx_snapshot) -> None:
     module.load = load
     module.generate = generate
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
+
+    def probe():
+        calls["probe"] += 1
+        return MLXRuntimeStatus.READY
+
+    monkeypatch.setattr("Backend.Core.providers.probe_mlx_runtime", probe)
     monkeypatch.setattr(
         "Backend.Core.providers.resolve_local_mlx_model",
         lambda _: str(mlx_snapshot),
@@ -211,7 +226,10 @@ def test_apple_provider_loads_model_once(monkeypatch, mlx_snapshot) -> None:
 
     assert client.generate_json("first") == {"prompt": "first"}
     assert client.generate_json("second") == {"prompt": "second"}
-    assert calls == {"load": 1, "generate": 2}
+    assert calls == {"load": 1, "generate": 2, "probe": 1}
+    next_job = HostedLLMClient(provider="apple", model="test-model", api_key="")
+    assert next_job.generate_json("next job") == {"prompt": "next job"}
+    assert calls == {"load": 2, "generate": 3, "probe": 2}
     assert client.supports_parallel_generation is False
 
 
@@ -278,25 +296,95 @@ def test_apple_provider_applies_the_models_chat_template(
     ]
 
 
-def test_apple_provider_missing_runtime_uses_human_recovery_message(
-    monkeypatch,
+@pytest.mark.parametrize(
+    "status",
+    [
+        MLXRuntimeStatus.MISSING,
+        MLXRuntimeStatus.UNAVAILABLE,
+        MLXRuntimeStatus.TIMEOUT,
+        MLXRuntimeStatus.CRASHED,
+    ],
+)
+def test_apple_provider_failed_probe_does_not_import_or_retry(
+    monkeypatch, mlx_snapshot, status
 ) -> None:
     real_import = builtins.__import__
 
-    def import_without_mlx(name, *args, **kwargs):
-        if name == "mlx_lm":
-            raise ImportError("simulated missing runtime")
+    def import_trap(name, *args, **kwargs):
+        if name == "mlx_lm" or name.startswith("mlx."):
+            pytest.fail("MLX imported after a failed startup probe")
         return real_import(name, *args, **kwargs)
 
-    monkeypatch.setattr(builtins, "__import__", import_without_mlx)
-    client = HostedLLMClient(provider="apple", model="test-model", api_key="")
+    probes = []
+    monkeypatch.setattr(builtins, "__import__", import_trap)
+    monkeypatch.setattr(
+        "Backend.Core.providers.probe_mlx_runtime",
+        lambda: probes.append(status) or status,
+    )
+    client = HostedLLMClient(provider="apple", model=str(mlx_snapshot), api_key="")
 
-    with pytest.raises(RuntimeError) as error:
-        client.generate_json("question")
+    with pytest.raises(MLXRuntimeError) as error:
+        client.generate_json("question", retries=3)
 
     message = str(error.value)
+    assert error.value.code == status.value
+    assert probes == [status]
     assert "Settings" in message
     assert "pip" not in message.lower()
+
+
+@pytest.mark.parametrize(
+    "defect", ["missing", "no-config", "no-weights", "partial-shards"]
+)
+def test_apple_provider_checks_local_model_before_any_runtime_import(
+    monkeypatch, mlx_snapshot, defect
+):
+    real_import = builtins.__import__
+
+    def import_trap(name, *args, **kwargs):
+        if name == "mlx_lm" or name.startswith("mlx."):
+            pytest.fail("MLX imported before model completeness was verified")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_trap)
+    monkeypatch.setattr(
+        "Backend.Core.providers.probe_mlx_runtime", lambda: pytest.fail("probe started")
+    )
+    if defect == "missing":
+        from Backend.Core.mlx_setup import resolve_local_mlx_model
+
+        def absent(**kwargs):
+            assert kwargs["local_files_only"] is True
+            raise FileNotFoundError("missing fixture")
+
+        monkeypatch.setattr(
+            "Backend.Core.providers.resolve_local_mlx_model",
+            lambda name: resolve_local_mlx_model(name, snapshot_resolver=absent),
+        )
+        model = "fixture/missing"
+    else:
+        model = str(mlx_snapshot)
+        if defect == "no-config":
+            (mlx_snapshot / "config.json").unlink()
+        if defect == "no-weights":
+            (mlx_snapshot / "model.safetensors").unlink()
+        if defect == "partial-shards":
+            (mlx_snapshot / "model.safetensors").rename(
+                mlx_snapshot / "model-00001-of-00002.safetensors"
+            )
+    client = HostedLLMClient(provider="apple", model=model, api_key="")
+    with pytest.raises(MLXModelSetupRequired) as error:
+        client.generate_json("question")
+    assert error.value.code == "mlx_setup_required"
+
+
+def test_preview_never_constructs_mlx_client_or_probes(monkeypatch):
+    monkeypatch.setattr(
+        "Backend.Core.providers.probe_mlx_runtime", lambda: pytest.fail("probe started")
+    )
+    assert (
+        hosted_client(provider="apple", dry_run=True, model="test", api_key="") is None
+    )
 
 
 def test_apple_batch_format_and_identifier_repair(monkeypatch, mlx_snapshot):
@@ -518,6 +606,12 @@ def test_mlx_decoder_schema_preserves_property_names_and_original_contract():
 
 
 def test_apple_structured_decoder_missing_dependency_is_actionable(monkeypatch):
+    mlx = ModuleType("mlx")
+    core = ModuleType("mlx.core")
+    mlx.core = core
+    monkeypatch.setitem(sys.modules, "mlx", mlx)
+    monkeypatch.setitem(sys.modules, "mlx.core", core)
+    monkeypatch.setitem(sys.modules, "llguidance", ModuleType("llguidance"))
     monkeypatch.setitem(sys.modules, "outlines", None)
     client = HostedLLMClient(provider="apple", model="test", api_key="")
     with pytest.raises(RuntimeError, match="guided setup"):
@@ -705,6 +799,7 @@ def test_ollama_schema_constrains_the_separate_difficulty_judge() -> None:
                 "judge",
                 "design",
                 "program",
+                "represent",
                 "trace",
             ],
         },

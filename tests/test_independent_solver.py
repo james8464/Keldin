@@ -143,6 +143,50 @@ def test_model_solver_prompt_excludes_nested_answer_key_and_marking_guidance() -
     assert '"x": 6' in prompts[0]
 
 
+@pytest.mark.parametrize(
+    ("answer", "extra", "valid"),
+    [
+        (
+            "Test count, save the front item, advance front and decrement count.",
+            {},
+            True,
+        ),
+        ('[\n"Check whether front is null."]', {}, False),
+        ("Check whether front is null.", {"alternatives": ["", ""]}, False),
+        ("Check whether front is null.", {"mark_points": [""]}, False),
+    ],
+)
+def test_compact_written_solver_uses_public_task_and_rejects_nested_output(
+    answer, extra, valid
+):
+    class Client:
+        def generate_json(self, prompt):
+            assert "A circular queue uses a count." in prompt
+            assert "SECRET_SCHEME" not in prompt
+            assert len(prompt) < 1100
+            return {
+                "answer": answer,
+                "steps": ["Test count for zero.", "Update front and count."],
+                "mark_points": ["Test count for zero."],
+                "evidence_ids": [],
+                **extra,
+            }
+
+    solver = IndependentSolver(Client(), compact_written=True)
+    item = {
+        "id": "q1",
+        "marks": 4,
+        "prompt": "Describe a safe dequeue operation.",
+        "context": "A circular queue uses a count.",
+        "mark_scheme": ["SECRET_SCHEME"],
+    }
+    if valid:
+        assert solver.solve(item, []).answer == answer
+    else:
+        with pytest.raises(ValueError, match="invalid written solution evidence"):
+            solver.solve(item, [])
+
+
 def test_reconciliation_rejects_missing_alternative_and_partial_credit_boundary() -> (
     None
 ):

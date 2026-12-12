@@ -26,7 +26,7 @@ from Backend.Core.document_dsl import (
     renderer_contract,
 )
 from Backend.Core.exam_cover import CoverProfile, draw_mark_scheme_cover
-from Backend.Core.exam_pages import ExamPageProfile, draw_exam_page
+from Backend.Core.exam_pages import ExamPageProfile, draw_aqa_turn_over, draw_exam_page
 from Backend.Core.fonts import register_fonts as _rf
 from Backend.Core.generation_date import (
     formatted_generation_date,
@@ -40,7 +40,13 @@ from Backend.Core.subjects.computer_science_contracts import (
     aqa_recursive_trace,
 )
 from Backend.Core.subjects.sql_contracts import render_sql_schema
-from cspapergen.models import PaperBlueprint, Question, QuestionPart, Stimulus
+from cspapergen.models import (
+    PaperBlueprint,
+    Question,
+    QuestionPart,
+    Stimulus,
+    candidate_stimulus_data,
+)
 
 FONT = "AQAArial"
 FONT_BOLD = "AQAArial-Bold"
@@ -114,6 +120,7 @@ def render_question_paper(blueprint: PaperBlueprint, output_path: Path) -> None:
     _draw_question_page_header(pdf, state.page, blueprint)
     if blueprint.paper_number == "1" and blueprint.delivery_mode == "on-screen":
         state = _render_paper1_question_pages(pdf, blueprint, state)
+        _finish_question_page(pdf, state)
         pdf.save()
         return
     if blueprint.paper_number == "2":
@@ -140,6 +147,7 @@ def render_question_paper(blueprint: PaperBlueprint, output_path: Path) -> None:
         state = _ensure_space(pdf, state, marker_space)
         pdf.setFont(FONT_BOLD, marker_size)
         pdf.drawCentredString(282, state.y - marker_gap, "END OF QUESTIONS")
+    _finish_question_page(pdf, state)
     extra_pages = EXTRA_ANSWER_PAGES if blueprint.delivery_mode == "written" else 0
     for index in range(extra_pages):
         _draw_extra_answer_page(
@@ -181,9 +189,11 @@ def _render_paper2_question_pages(
         if question.number == PAPER2_ASSEMBLY_QUESTION and state.page == last_page:
             raise ValueError("No space left for the assembly instruction reference")
         while state.page < last_page:
-            state = _new_question_page(pdf, state)
+            state = _new_question_page(pdf, state, standalone=question.number == 5)
             if question.number == 5:
-                _draw_intentionally_blank_page(pdf, state)
+                _draw_intentionally_blank_page(
+                    pdf, state, do_not_write=True, turn_over=True
+                )
             elif question.number == PAPER2_ASSEMBLY_QUESTION:
                 _draw_assembly_support_page(
                     pdf,
@@ -196,8 +206,9 @@ def _render_paper2_question_pages(
     state = _ensure_space(pdf, state, 54)
     pdf.setFont(FONT_BOLD, 10)
     pdf.drawCentredString(282, state.y - 18, "END OF QUESTIONS")
-    state = _new_question_page(pdf, state)
+    state = _new_question_page(pdf, state, standalone=True)
     _draw_intentionally_blank_page(pdf, state, do_not_write=True)
+    _finish_question_page(pdf, state)
     for index in range(EXTRA_ANSWER_PAGES):
         _draw_extra_answer_page(
             pdf,
@@ -307,6 +318,7 @@ def _draw_assembly_support_page(
         "Use this independently written instruction summary when answering "
         f"Question {PAPER2_ASSEMBLY_QUESTION}.",
     )
+    state.y -= 24
 
 
 def _draw_question_continuation(
@@ -373,14 +385,13 @@ def _draw_intentionally_blank_page(
     state: _QuestionRenderState,
     *,
     do_not_write: bool = False,
+    turn_over: bool = False,
 ) -> None:
+    state.is_blank = True
     if state.blueprint.delivery_mode == "on-screen":
-        # The on-screen header already contains its folio and footer. Unlike
-        # the written-paper shell, this leaf has no candidate border to repaint.
         pdf.setFont(FONT, 11.04)
         pdf.drawCentredString(291.5, 430, "There are no questions printed on this page")
         state.y = 380
-        state.is_blank = True
         return
     draw_exam_page(
         pdf,
@@ -390,12 +401,14 @@ def _draw_intentionally_blank_page(
             heading="There are no questions printed on this page",
             variant="blank",
             do_not_write=do_not_write,
+            turn_over=turn_over,
         ),
         width=AQA_A4[0],
         height=AQA_A4[1],
         font=FONT,
         bold_font=FONT_BOLD,
-        page_number=0,
+        page_number=state.page,
+        paint_background=False,
     )
     state.y = 380
 
@@ -406,43 +419,36 @@ def render_mark_scheme(blueprint: PaperBlueprint, output_path: Path) -> None:
     _set_document_metadata(pdf, blueprint, "Mark scheme")
     _mark_scheme_cover(pdf, blueprint)
     pdf.showPage()
-    _mark_scheme_intro(pdf, 2, blueprint)
-    pdf.showPage()
-    _mark_scheme_levels(pdf, 3, blueprint)
-    pdf.showPage()
+    _mark_scheme_intro(pdf, blueprint)
+    _finish_mark_scheme_page(pdf)
+    _mark_scheme_levels(pdf, blueprint)
+    _finish_mark_scheme_page(pdf)
     if blueprint.assessment_kind == "question-bank":
-        _render_generic_mark_scheme_pages(pdf, blueprint, first_page=4)
-        pdf.save()
-        return
-    _mark_scheme_annotations(pdf, 4, blueprint)
-    pdf.showPage()
-    _mark_scheme_examiner_notes(pdf, 5, blueprint)
-    pdf.showPage()
-    if blueprint.paper_number == "1":
-        _render_paper1_mark_scheme_pages(pdf, blueprint)
-        pdf.save()
-        return
-    if blueprint.paper_number == "2":
-        _render_paper2_mark_scheme_pages(pdf, blueprint)
-        pdf.save()
-        return
-    _render_generic_mark_scheme_pages(pdf, blueprint, first_page=6)
+        _render_generic_mark_scheme_pages(pdf, blueprint)
+    else:
+        _mark_scheme_annotations(pdf, blueprint)
+        _finish_mark_scheme_page(pdf)
+        _mark_scheme_examiner_notes(pdf, blueprint)
+        _finish_mark_scheme_page(pdf)
+        if blueprint.paper_number == "1":
+            _render_paper1_mark_scheme_pages(pdf, blueprint)
+        elif blueprint.paper_number == "2":
+            _render_paper2_mark_scheme_pages(pdf, blueprint)
+        else:
+            _render_generic_mark_scheme_pages(pdf, blueprint)
+    _finish_mark_scheme_page(pdf)
     pdf.save()
 
 
 def _render_generic_mark_scheme_pages(
     pdf: canvas.Canvas,
     blueprint: PaperBlueprint,
-    *,
-    first_page: int,
 ) -> None:
-    page = first_page
-    y = _mark_scheme_table_header(pdf, page, blueprint)
+    y = _mark_scheme_table_header(pdf, blueprint)
     for question_index, question in enumerate(blueprint.questions):
         if question_index:
-            pdf.showPage()
-            page += 1
-            y = _mark_scheme_table_header(pdf, page, blueprint)
+            _finish_mark_scheme_page(pdf)
+            y = _mark_scheme_table_header(pdf, blueprint)
         for part in question.parts:
             needed = 56 + 15 * (
                 len(part.marking.points)
@@ -451,9 +457,8 @@ def _render_generic_mark_scheme_pages(
                 + len(part.marking.levels)
             )
             if y - needed < 70:
-                pdf.showPage()
-                page += 1
-                y = _mark_scheme_table_header(pdf, page, blueprint)
+                _finish_mark_scheme_page(pdf)
+                y = _mark_scheme_table_header(pdf, blueprint)
             y = _render_mark_scheme_part(pdf, question, part, y)
 
 
@@ -475,17 +480,15 @@ def _render_paper1_mark_scheme_pages(
     if [question.number for question in blueprint.questions] != list(range(1, 13)):
         raise ValueError("Paper 1 mark scheme requires Questions 1 to 12")
 
-    page = 6
-    y = _mark_scheme_table_header(pdf, page, blueprint)
+    y = _mark_scheme_table_header(pdf, blueprint)
     for question in blueprint.questions:
         for part in question.parts:
             needed = _mark_scheme_part_height(part) + _mark_scheme_artifact_height(
                 question, part
             )
             if y - needed < 70:
-                pdf.showPage()
-                page += 1
-                y = _mark_scheme_table_header(pdf, page, blueprint)
+                _finish_mark_scheme_page(pdf)
+                y = _mark_scheme_table_header(pdf, blueprint)
             if y - needed < 70:
                 raise ValueError(
                     f"Question {question.number}.{part.label} marking guidance exceeds a page"
@@ -494,13 +497,11 @@ def _render_paper1_mark_scheme_pages(
 
     question_by_number = {question.number: question for question in blueprint.questions}
     for question_number in (4, 9, 10, 11, 12):
-        pdf.showPage()
-        page += 1
+        _finish_mark_scheme_page(pdf)
         _draw_paper1_reference_solution_page(
             pdf,
             blueprint,
             question_by_number[question_number],
-            page,
         )
 
 
@@ -518,9 +519,8 @@ def _draw_paper1_reference_solution_page(
     pdf: canvas.Canvas,
     blueprint: PaperBlueprint,
     question: Question,
-    page: int,
 ) -> None:
-    _ms_header(pdf, page, blueprint)
+    _ms_header(pdf, blueprint)
     pdf.setFont(FONT_BOLD, 13)
     pdf.drawString(
         43, 745, f"Question {question.number:02d}: Example Python 3 solution"
@@ -547,8 +547,7 @@ def _render_paper2_mark_scheme_pages(
     if [question.number for question in blueprint.questions] != list(range(1, 15)):
         raise ValueError("Paper 2 mark scheme requires Questions 1 to 14")
 
-    page = 6
-    y = _mark_scheme_table_header(pdf, page, blueprint)
+    y = _mark_scheme_table_header(pdf, blueprint)
     for question in blueprint.questions:
         # Match the board's typography and table geometry, not an unrelated
         # paper's page count. Padding that count repeats already awarded points.
@@ -578,9 +577,8 @@ def _render_paper2_mark_scheme_pages(
                         and 672 - _mark_scheme_part_height(levels_only) >= 70
                     ):
                         y = _render_mark_scheme_part(pdf, question, points_only, y)
-                        pdf.showPage()
-                        page += 1
-                        y = _mark_scheme_table_header(pdf, page, blueprint)
+                        _finish_mark_scheme_page(pdf)
+                        y = _mark_scheme_table_header(pdf, blueprint)
                         y = _render_mark_scheme_part(
                             pdf,
                             question,
@@ -590,9 +588,8 @@ def _render_paper2_mark_scheme_pages(
                             heading="Extended response levels",
                         )
                         continue
-                pdf.showPage()
-                page += 1
-                y = _mark_scheme_table_header(pdf, page, blueprint)
+                _finish_mark_scheme_page(pdf)
+                y = _mark_scheme_table_header(pdf, blueprint)
             if y - needed < 70:
                 raise ValueError(
                     f"Question {question.number}.{part.label} marking guidance "
@@ -711,6 +708,8 @@ def _cover_page(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
             else "\u2022 Do all rough work in this book. Cross through any work you do not want to be marked.",
         ],
     )
+    if not on_screen:
+        _examiner_table(pdf, len(blueprint.questions), y_top=390)
     y = _cover_section(
         pdf,
         y - 8,
@@ -735,9 +734,7 @@ def _cover_page(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     )
     _cover_section(pdf, y - 8, "Advice", advice)
 
-    if not on_screen:
-        _examiner_table(pdf, len(blueprint.questions), y_top=390)
-    else:
+    if on_screen:
         pdf.setStrokeColor(colors.HexColor("#cccccc"))
         pdf.setLineWidth(0.35)
         pdf.line(38.6, AQA_A4[1] - 773.95, 541.4, AQA_A4[1] - 773.95)
@@ -830,7 +827,6 @@ def _draw_question_page_header(
         pdf.setLineWidth(0.5)
         pdf.line(44.75, AQA_A4[1] - 53.25, 538, AQA_A4[1] - 53.25)
         pdf.setStrokeColor(colors.black)
-        _draw_on_screen_footer(pdf, blueprint)
         return
     pdf.setFont(FONT, 10)
     pdf.drawCentredString(297, 805, str(page))
@@ -838,20 +834,23 @@ def _draw_question_page_header(
     warning_centre = (frame_right + AQA_A4[0] - 5 * mm) / 2
     pdf.setFont(FONT, 7)
     pdf.drawCentredString(warning_centre, 780, "Do not write")
+    if page == 2:
+        pdf.setFont(FONT, 11)
+        pdf.drawCentredString(289, 768, "Answer all questions.")
+        pdf.setFont(FONT, 7)
     pdf.drawCentredString(warning_centre, 769, "outside the")
     pdf.drawCentredString(warning_centre, 758, "box")
     pdf.setLineWidth(0.7)
     pdf.rect(39, 76, 500, 713, stroke=1, fill=0)
     pdf.line(39, 751, frame_right, 751)
-    if page == 2:
-        pdf.setFont(FONT, 11)
-        instruction = (
-            "Use the Electronic Answer Document and development environment."
-            if blueprint.delivery_mode == "on-screen"
-            else "Answer all questions."
-        )
-        pdf.drawCentredString(289, 768, instruction)
-    pdf.setFont(FONT, 7)
+
+
+def _draw_question_page_footer(
+    pdf: canvas.Canvas, page: int, blueprint: PaperBlueprint
+) -> None:
+    if blueprint.delivery_mode == "on-screen":
+        _draw_on_screen_footer(pdf, blueprint)
+        return
     draw_barcode(
         pdf,
         x=52,
@@ -885,7 +884,7 @@ def _render_question(
         # Keep the owner with its initial source and first response prompt.
         # Match the existing emitters' actual advances; written slots stay unchanged.
         start_height = 14 * len(_wrap(question.stem, 78)) + 8
-        if question.stimulus:
+        if question.stimulus and question.stimulus.kind != "external-skeleton":
             stimulus = question.stimulus
             if stimulus.kind == "code":
                 start_height += 54 + 14 * len(
@@ -1023,62 +1022,11 @@ def _render_part(
 
 
 # Describe visible figure content for text-only independent solvers.
-def candidate_stimulus_data(stimulus: Stimulus | None) -> dict[str, object]:
-    if stimulus is None:
-        return {}
-    data = stimulus.model_dump(mode="json")
-    if stimulus.sql_contract is not None:
-        data["source_id"] = stimulus.sql_contract.source_id
-        data["code"] = render_sql_schema(stimulus.sql_contract)
-    if stimulus.kind == "classification":
-        if not stimulus.lines:
-            raise ValueError(
-                "classification figure lacks candidate-visible maintenance examples"
-            )
-        first, second, *_ = stimulus.diagram.split("|")
-        data.pop("diagram", None)
-        data["links"] = [
-            {"parent": parent, "child": child}
-            for parent, child in [
-                ("Software", "1"),
-                ("Software", "System software"),
-                ("1", first),
-                ("1", second),
-                ("System software", "2"),
-                ("System software", "Translators"),
-            ]
-        ]
-    elif stimulus.kind == "network":
-        data.pop("diagram", None)
-        data["links"] = [
-            ["Client", "Switch"],
-            ["Laptop", "Switch"],
-            ["Switch", "Router"],
-            ["Router", "Server"],
-        ]
-    elif stimulus.kind == "fsm":
-        data.pop("diagram", None)
-        data.update(
-            {
-                "start_state": "S0",
-                "accepting_states": ["S1"],
-                "transitions": [
-                    ["S0", "1", "S1"],
-                    ["S1", "0", "S2"],
-                    ["S2", "0", "S1"],
-                    ["S1", "1", "S1"],
-                    ["S2", "1", "S2"],
-                ],
-            }
-        )
-    elif stimulus.kind == "optical":
-        data["visible_labels"] = ["laser", "spiral track", "pits and lands"]
-    return data
-
-
 def _render_stimulus(
     pdf: canvas.Canvas, stimulus: Stimulus, state: _QuestionRenderState
 ) -> _QuestionRenderState:
+    if stimulus.kind == "external-skeleton":
+        return state
     needed = 110
     if stimulus.kind in {"table", "bitgrid", "packet", "truth_table", "fsm"}:
         _, heights, _ = _table_layout(stimulus)
@@ -1381,13 +1329,14 @@ def _draw_classification_diagram(
         data["links"][2]["child"],
         data["links"][3]["child"],
     )
+    # Draw box labels from top to bottom to match the printed layout.
     boxes = {
-        "Software": (x, y - 104, 76, 34),
-        "1": (x + 110, y - 55, 112, 34),
-        "System software": (x + 110, y - 155, 112, 34),
         application_one: (x + 258, y - 26, 112, 34),
+        "1": (x + 110, y - 55, 112, 34),
         application_two: (x + 258, y - 70, 112, 34),
+        "Software": (x, y - 104, 76, 34),
         "2": (x + 258, y - 126, 112, 34),
+        "System software": (x + 110, y - 155, 112, 34),
         "Translators": (x + 258, y - 170, 112, 34),
     }
     links = data["links"]
@@ -1477,19 +1426,27 @@ def _ensure_space(
 
 
 def _new_question_page(
-    pdf: canvas.Canvas, state: _QuestionRenderState
+    pdf: canvas.Canvas, state: _QuestionRenderState, *, standalone: bool = False
 ) -> _QuestionRenderState:
-    pdf.setFont(FONT, 9)
-    if state.blueprint.delivery_mode != "on-screen" or (
-        state.page % 2 and not state.is_blank
-    ):
-        pdf.drawRightString(500, 62, "Turn over >")
+    _finish_question_page(pdf, state, turn_over=True)
     pdf.showPage()
     state.page += 1
     state.y = 724
     state.is_blank = False
-    _draw_question_page_header(pdf, state.page, state.blueprint)
+    if not standalone:
+        _draw_question_page_header(pdf, state.page, state.blueprint)
     return state
+
+
+def _finish_question_page(
+    pdf: canvas.Canvas, state: _QuestionRenderState, *, turn_over: bool = False
+) -> None:
+    on_screen = state.blueprint.delivery_mode == "on-screen"
+    if turn_over and not state.is_blank and (not on_screen or state.page % 2):
+        draw_aqa_turn_over(pdf, font=FONT)
+    # Write footer text after the questions, without changing its printed location.
+    if on_screen or not state.is_blank:
+        _draw_question_page_footer(pdf, state.page, state.blueprint)
 
 
 def _draw_question_ref(
@@ -1593,9 +1550,6 @@ def _draw_extra_answer_page(
     end_of_questions: bool = False,
 ) -> None:
     pdf.showPage()
-    written_bank = _is_written_topic_bank(blueprint)
-    if not written_bank:
-        _draw_question_page_header(pdf, page, blueprint)
     draw_exam_page(
         pdf,
         ExamPageProfile(
@@ -1604,17 +1558,16 @@ def _draw_extra_answer_page(
             heading="Additional page, if required",
             variant="additional",
             legal_notice=legal_notice,
+            end_of_questions=end_of_questions,
         ),
         width=AQA_A4[0],
         height=AQA_A4[1],
         font=FONT,
         bold_font=FONT_BOLD,
-        page_number=page if written_bank else 0,
+        page_number=page,
         include_footer=True,
+        paint_background=False,
     )
-    if end_of_questions:
-        pdf.setFont(FONT_BOLD, 10)
-        pdf.drawCentredString(282, AQA_A4[1] - 54, "END OF QUESTIONS")
 
 
 def _mark_scheme_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
@@ -1638,10 +1591,8 @@ def _mark_scheme_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     )
 
 
-def _mark_scheme_intro(
-    pdf: canvas.Canvas, page: int, blueprint: PaperBlueprint
-) -> None:
-    _ms_header(pdf, page, blueprint)
+def _mark_scheme_intro(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
+    _ms_header(pdf, blueprint)
     y = 754
     pdf.setFont(FONT, 10)
     paragraphs = [
@@ -1669,10 +1620,8 @@ def _mark_scheme_intro(
         y -= 10
 
 
-def _mark_scheme_levels(
-    pdf: canvas.Canvas, page: int, blueprint: PaperBlueprint
-) -> None:
-    _ms_header(pdf, page, blueprint)
+def _mark_scheme_levels(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
+    _ms_header(pdf, blueprint)
     y = 754
     pdf.setFont(FONT_BOLD, 13)
     has_levels = any(
@@ -1715,10 +1664,8 @@ def _mark_scheme_levels(
         y -= 10
 
 
-def _mark_scheme_annotations(
-    pdf: canvas.Canvas, page: int, blueprint: PaperBlueprint
-) -> None:
-    _ms_header(pdf, page, blueprint)
+def _mark_scheme_annotations(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
+    _ms_header(pdf, blueprint)
     y = 754
     pdf.setFont(FONT_BOLD, 13)
     pdf.drawString(55, y, "Annotation used in the mark scheme")
@@ -1763,10 +1710,8 @@ def _mark_scheme_annotations(
         y -= 4
 
 
-def _mark_scheme_examiner_notes(
-    pdf: canvas.Canvas, page: int, blueprint: PaperBlueprint
-) -> None:
-    _ms_header(pdf, page, blueprint)
+def _mark_scheme_examiner_notes(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
+    _ms_header(pdf, blueprint)
     y = 754
     pdf.setFont(FONT_BOLD, 12)
     pdf.drawString(55, y, "To Examiners:")
@@ -1789,10 +1734,8 @@ def _mark_scheme_examiner_notes(
         y -= 8
 
 
-def _mark_scheme_table_header(
-    pdf: canvas.Canvas, page: int, blueprint: PaperBlueprint
-) -> float:
-    _ms_header(pdf, page, blueprint)
+def _mark_scheme_table_header(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> float:
+    _ms_header(pdf, blueprint)
     y = AQA_A4[1] - 85
     pdf.setFont(FONT_BOLD, 11)
     pdf.rect(43, y - 29, 513, 29, stroke=1, fill=0)
@@ -2011,7 +1954,7 @@ def _draw_transition_table_answer(pdf: canvas.Canvas, y: float) -> float:
     return y - row_height * 4 - 12
 
 
-def _ms_header(pdf: canvas.Canvas, page: int, blueprint: PaperBlueprint) -> None:
+def _ms_header(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     pdf.setFont(FONT, 11)
     pdf.drawRightString(
         556,
@@ -2022,8 +1965,13 @@ def _ms_header(pdf: canvas.Canvas, page: int, blueprint: PaperBlueprint) -> None
     pdf.setLineWidth(0.6)
     pdf.line(0, 774, 553, 774)
     pdf.line(0, 51, 553, 51)
+
+
+def _finish_mark_scheme_page(pdf: canvas.Canvas) -> None:
+    pdf.setFillColor(colors.black)
     pdf.setFont(FONT, 8)
-    pdf.drawString(43, 35, str(page))
+    pdf.drawString(43, 35, str(pdf.getPageNumber()))
+    pdf.showPage()
 
 
 def _formatted_exam_date(blueprint: PaperBlueprint) -> str:

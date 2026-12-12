@@ -22,6 +22,16 @@ final class FailurePresentationTests: XCTestCase {
         XCTAssertEqual(GenerationPresentation.failureKind(for: raw, code: "local_memory_unavailable"), .generationFailed)
     }
 
+    func testUnavailableMemorySensorDoesNotRecommendADifferentModelSize() {
+        let code = "local_memory_sensor_unavailable"
+        let english = GenerationPresentation.error("PRIVATE_RESOURCE_DETAILS", code: code, language: "en")
+        let french = GenerationPresentation.error("PRIVATE_RESOURCE_DETAILS", code: code, language: "fr")
+        XCTAssertTrue(english.contains("couldn’t read this Mac’s memory status"))
+        XCTAssertTrue(french.contains("n’a pas pu lire l’état de la mémoire"))
+        XCTAssertFalse(english.contains("smaller model"))
+        XCTAssertFalse(french.contains("PRIVATE_RESOURCE_DETAILS"))
+    }
+
     func testSavedFailureDetailsFollowTheInterfaceLanguage() {
         for kind in GenerationFailureKind.allCases {
             for resource in [kind.stageResource, kind.detailResource] {
@@ -77,6 +87,20 @@ final class FailurePresentationTests: XCTestCase {
         XCTAssertEqual(GenerationPresentation.failureKind(for: "Connection failed", code: "french_generation_failed"), .frenchPaperFailed)
         XCTAssertEqual(GenerationPresentation.failureKind(for: "Private details", code: "mlx_setup_required"), .modelSetupRequired)
         XCTAssertEqual(GenerationPresentation.failureKind(for: "Private details", code: nil), .generationFailed)
+    }
+
+    func testMLXStartupFailuresHaveDistinctOwnedCopyWithoutRequestingModelSetup() {
+        let codes = ["mlx_runtime_missing", "mlx_runtime_unavailable", "mlx_runtime_timeout", "mlx_runtime_crashed"]
+        for language in ["en", "fr"] {
+            let messages = codes.map {
+                GenerationPresentation.error("Private native error", code: $0, language: language)
+            }
+            XCTAssertEqual(Set(messages).count, codes.count)
+            XCTAssertFalse(messages.contains("Private native error"))
+        }
+        for code in codes {
+            XCTAssertEqual(GenerationPresentation.failureKind(for: "Startup error", code: code), .generationFailed)
+        }
     }
 
     func testFrenchAuthoredShapeFailureUsesTheLocalizedQualityMessage() {

@@ -48,13 +48,15 @@ def test_live_paper_two_reviews_bounded_evidence_and_resumes(tmp_path, seed):
 
         def generate_request(self, request):
             payload = request.prompt.split("\n", 1)[1]
-            assert len(payload.encode("utf-8")) <= 8_000
+            assert len(payload.encode("utf-8")) <= 5_500
             packet = json.loads(payload)
-            fields = request.schema["properties"]["findings"]["items"].get(
-                "properties", {}
-            )
-            assert fields["target_ref"]["type"] == "integer"
-            kinds = fields["kind"]["enum"]
+            options = request.schema["properties"]["findings"]["items"]["anyOf"]
+            kinds = set()
+            for option in options:
+                fields = option["properties"]
+                kinds.add(fields["kind"]["const"])
+                assert fields["target_ref"]["type"] == "string"
+                assert fields["peer_ref"]["type"] == "string"
             self.packets.append((packet, kinds))
             return {"findings": []}
 
@@ -62,9 +64,16 @@ def test_live_paper_two_reviews_bounded_evidence_and_resumes(tmp_path, seed):
     mode = _LIVE_ADAPTER.staged_paper_review
     assert mode is not None
     assert mode(rule) == BoundedStagedReview(
-        payload_bytes=8_000, numbered_references=True, compact_owner_ids=True
+        payload_bytes=5_500,
+        compact_owner_ids=True,
+        verify_same_item_findings=True,
+        verify_cross_item_findings=True,
     )
-    assert mode(RULES["paper_1"]) is False
+    assert mode(RULES["paper_1"]) == BoundedStagedReview(
+        payload_bytes=12_000,
+        verify_same_item_findings=True,
+        verify_cross_item_findings=True,
+    )
     assert ADAPTER.staged_paper_review is None
 
     blueprint = _LIVE_ADAPTER.build(rule, SYLLABUS, seed)

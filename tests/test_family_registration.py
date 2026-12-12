@@ -165,5 +165,5 @@ def test_data_only_family_runs_through_publication(
             evidence["sha256"] == hashlib.sha256(files[role].read_bytes()).hexdigest()
         )
     assert (
-        manifest["evidence"]["qualification_levels"]["empirically_calibrated"] is False
+        manifest["evidence"]["route_qualification"]["empirically_calibrated"] is False
     )

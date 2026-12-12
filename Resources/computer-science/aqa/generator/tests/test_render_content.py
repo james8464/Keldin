@@ -30,6 +30,25 @@ def test_question_paper_contains_aqa_style_cover_and_rail(tmp_path):
     assert "cs-paper-2-source-booklet" not in data
 
 
+@pytest.mark.parametrize("seed", [1602249284, 26094809])
+def test_paper2_printed_cover_classification_and_blank_page_reading_order(
+    tmp_path, seed
+):
+    import pymupdf
+
+    from Backend.Core.pdf_validation import _reading_order_score
+
+    paper = build_paper2_blueprint(load_syllabus(), seed=seed)
+    output = tmp_path / "paper2.pdf"
+    render_question_paper(paper, output)
+    with pymupdf.open(output) as document:
+        for index in (0, 1, 10):
+            assert _reading_order_score(document[index]) >= 0.95
+        blank = document[10].get_text()
+    assert blank.count("Turn over >") == 1
+    assert blank.index("Turn over >") < blank.index("UNOFFICIAL PRACTICE")
+
+
 def test_mark_scheme_contains_aqa_style_table_headings(tmp_path):
     paths = generate_package(output_dir=tmp_path, seed=3, dry_run=True)
     data = extract_pdf_text(paths["mark_scheme"])
@@ -99,6 +118,12 @@ def test_mark_scheme_uses_reference_header_and_table_insets(
         header = matches[0]
         guidance = page.search_for("Marking guidance")[0]
         question = page.search_for("01")[0]
+        lines = page.get_text(sort=False).splitlines()
+        assert lines[0] == full_header
+        assert lines.index("Marking guidance") < lines.index("6")
+        assert lines[-1] == "6"
+        folio = page.search_for("6", clip=fitz.Rect(0, 795, 60, 820))[0]
+        assert (folio.x0, folio.y0) == pytest.approx((43, 799.7), abs=0.3)
         assert header.x0 == pytest.approx(
             556 - pdfmetrics.stringWidth(full_header, FONT, 11), abs=0.3
         )
@@ -114,6 +139,20 @@ def test_mark_scheme_uses_reference_header_and_table_insets(
             drawing["rect"].x0 <= 44 and drawing["rect"].x1 >= 555
             for drawing in page.get_drawings()
         )
+
+
+def test_paper1_mark_scheme_keeps_final_reference_solution_before_its_folio(tmp_path):
+    import pymupdf as fitz
+
+    blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    output = tmp_path / "scheme.pdf"
+    render_mark_scheme(blueprint, output)
+
+    with fitz.open(output) as document:
+        page = document[-1]
+        lines = page.get_text(sort=False).splitlines()
+        assert lines[1] == "Question 12: Example Python 3 solution"
+        assert lines[-1] == str(page.number + 1)
 
 
 def test_mark_scheme_guidance_uses_available_column_width_without_spilling(tmp_path):
@@ -132,9 +171,12 @@ def test_mark_scheme_guidance_uses_available_column_width_without_spilling(tmp_p
             for line in block["lines"]
         ]
     assert any(
-        "A. Blank 1 must name application software; blank 2 must name utility software."
+        "A. Award one mark independently for each correctly identified blank. For Blank 1,"
         in text
         for _bbox, text in lines
+    )
+    assert any(
+        "If only one blank is correct, award one mark." in text for _, text in lines
     )
     assert all(bbox[2] <= 511 for bbox, text in lines if text.startswith(("A.", "R.")))
 
@@ -157,6 +199,50 @@ def test_question_paper_page_two_has_aqa_answer_all_questions_header(tmp_path):
     text = _pdf_text(output)
 
     assert "Answer all questions." in text
+
+
+def test_paper2_continuation_emits_body_before_footer_in_unchanged_insets(tmp_path):
+    import pymupdf as fitz
+
+    blueprint = build_paper2_blueprint(load_syllabus(), seed=26080109)
+    output = tmp_path / "paper.pdf"
+    render_question_paper(blueprint, output)
+
+    with fitz.open(output) as document:
+        page = document[2]
+        lines = page.get_text(sort=False).splitlines()
+        assert lines[0] == "3"
+        assert lines.index("Question 1 continued") < lines.index("[2 marks]")
+        assert lines.index("[2 marks]") < lines.index("Turn over >")
+        assert lines[-3:] == ["Turn over >", "03", "Keldin / 7517/2"]
+
+        footer = page.search_for("Keldin / 7517/2")[0]
+        caption = page.search_for("03")[0]
+        heading = page.search_for("Question 1 continued")[0]
+        assert (footer.x1, footer.y0) == pytest.approx((539, 806.7), abs=0.3)
+        assert ((caption.x0 + caption.x1) / 2, caption.y0) == pytest.approx(
+            (83, 817.7), abs=0.3
+        )
+        assert ((heading.x0 + heading.x1) / 2, heading.y0) == pytest.approx(
+            (282, 114.9), abs=0.3
+        )
+
+
+def test_paper1_last_question_page_emits_footer_after_end_marker(tmp_path):
+    import pymupdf as fitz
+
+    blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    output = tmp_path / "paper.pdf"
+    render_question_paper(blueprint, output)
+
+    with fitz.open(output) as document:
+        page = document[-1]
+        assert page.get_text(sort=False).splitlines()[-2:] == [
+            "END OF QUESTIONS",
+            "Keldin / 7517/1 / Unofficial practice",
+        ]
+        footer = page.search_for("Keldin / 7517/1 / Unofficial practice")[0]
+        assert (footer.x0, footer.y0) == pytest.approx((50.76, 817.8), abs=0.3)
 
 
 @pytest.mark.parametrize(
@@ -245,6 +331,21 @@ def test_topic_bank_end_marker_shares_a_question_or_additional_answer_page(tmp_p
             or "Additional page, if required" in marker_pages[0]
         )
         assert sum("Additional page, if required" in page for page in pages) == 3
+
+
+def test_topic_bank_additional_page_reads_end_marker_before_instructions(tmp_path):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=26096010)
+    output = tmp_path / "bank.pdf"
+    render_question_paper(bank, output)
+
+    with pymupdf.open(output) as document:
+        text = document[8].get_text(sort=False)
+        marker = text.index("END OF QUESTIONS")
+        instructions = text.index("Additional page, if required")
+        footer = text.index("UNOFFICIAL PRACTICE")
+        assert marker < instructions < footer
 
 
 def test_topic_bank_labels_a_real_answer_continuation(tmp_path):

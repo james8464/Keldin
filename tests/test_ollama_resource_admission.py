@@ -64,6 +64,124 @@ def test_fitting_local_model_admitted(monkeypatch, host):
 
 
 @pytest.mark.parametrize(
+    ("reason", "recover", "expected_attempts"),
+    [
+        (admission.LocalReadinessReason.HEADROOM_LOW, True, 2),
+        (admission.LocalReadinessReason.MEMORY_PRESSURE_HIGH, False, 3),
+        (admission.LocalReadinessReason.MEMORY_SENSOR_UNAVAILABLE, False, 1),
+        (None, False, 1),
+    ],
+)
+def test_provider_resamples_only_transient_memory_refusals(
+    monkeypatch, reason, recover, expected_attempts
+):
+    calls = []
+    waits = []
+
+    def check(url, model, context):
+        calls.append((url, model, context))
+        if not recover or len(calls) == 1:
+            raise admission.ResourceAdmissionError("refused", reason_code=reason)
+
+    monkeypatch.setattr(providers, "require_local_ollama_capacity", check)
+    monkeypatch.setattr(providers.time, "sleep", waits.append)
+    args = ("http://localhost:11434", "fixture", 8_192)
+    if recover:
+        providers._admit_ollama_request(*args)
+    else:
+        with pytest.raises(admission.ResourceAdmissionError, match="refused"):
+            providers._admit_ollama_request(*args)
+    assert calls == [args] * expected_attempts
+    assert waits == [0.25, 0.5][: expected_attempts - 1]
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+def test_compact_wait_can_outlast_the_idle_lease_without_relaxing_admission(
+    monkeypatch,
+    capsys,
+    recovers,
+):
+    elapsed = 0.0
+    checks = []
+
+    def advance(delay):
+        nonlocal elapsed
+        elapsed += delay
+
+    def check(url, model, context):
+        checks.append((url, model, context))
+        if not recovers or elapsed < providers.COMPACT_OLLAMA_IDLE_SECONDS:
+            raise admission.ResourceAdmissionError(
+                "pressure remains high",
+                reason_code=admission.LocalReadinessReason.MEMORY_PRESSURE_HIGH,
+            )
+
+    monkeypatch.setattr(providers, "require_local_ollama_capacity", check)
+    monkeypatch.setattr(providers.time, "sleep", advance)
+    args = ("http://localhost:11434", providers.COMPACT_OLLAMA_MODEL, 8192)
+    if recovers:
+        providers._admit_ollama_request(*args, wait_for_idle_release=True)
+    else:
+        with pytest.raises(
+            admission.ResourceAdmissionError, match="pressure remains high"
+        ):
+            providers._admit_ollama_request(*args, wait_for_idle_release=True)
+    assert 30 <= elapsed < 40
+    assert checks == [args] * 9
+    [notice] = capsys.readouterr().out.splitlines()
+    assert json.loads(notice)["stage"] == "waiting_for_local_memory"
+
+
+def test_compact_serial_authoring_waits_without_sending_or_shortening_the_request(
+    monkeypatch,
+    capsys,
+):
+    checks = []
+    delays = []
+    payloads = []
+    client = providers.OllamaClient(
+        "http://localhost:11434", providers.COMPACT_OLLAMA_MODEL
+    )
+    monkeypatch.setattr(client, "parallel_review_workers", 1)
+    monkeypatch.setattr(
+        client, "_ollama_thinking_policy", lambda _: {"requested": False}
+    )
+
+    def check(url, model, context):
+        checks.append(context)
+        if len(checks) < 5:
+            raise admission.ResourceAdmissionError(
+                "low headroom",
+                reason_code=admission.LocalReadinessReason.HEADROOM_LOW,
+            )
+
+    def request(url, data, headers, **options):
+        assert len(checks) == 5
+        payloads.append(json.loads(data))
+        return io.BytesIO(
+            b'{"done":true,"done_reason":"stop","prompt_eval_count":20,'
+            b'"eval_count":2,"message":{"content":"{}"}}'
+        )
+
+    monkeypatch.setattr(providers, "require_local_ollama_capacity", check)
+    monkeypatch.setattr(providers.time, "sleep", delays.append)
+    monkeypatch.setattr(providers, "urllib_request", request)
+    typed = GenerationRequest(
+        "Preserve this entire prompt.", "review", {"type": "object"}
+    )
+    assert client.generate_request(typed) == {}
+    assert checks == [8192] * 5
+    assert delays == [0.25, 0.5, 1.0, 2.0]
+    [payload] = payloads
+    assert payload["messages"] == [{"role": "user", "content": typed.prompt}]
+    assert payload["options"]["num_predict"] == typed.output_budget
+    assert payload["keep_alive"] == 30
+    assert payload["shift"] is False and payload["truncate"] is False
+    [pause] = capsys.readouterr().out.splitlines()
+    assert json.loads(pause)["operation"] == "review"
+
+
+@pytest.mark.parametrize(
     "name,metadata",
     [
         ("fixture:cloud", {}),
@@ -91,18 +209,32 @@ def test_bare_local_model_name_ending_in_cloud_is_not_a_cloud_tag(monkeypatch):
     admission.require_local_ollama_capacity("http://localhost:11434", "school-cloud")
 
 
-@pytest.mark.parametrize("pressure", [2, 4, 3, 0, None, True, "1"])
-def test_non_normal_or_unknown_pressure_refused(monkeypatch, pressure):
+@pytest.mark.parametrize(
+    "pressure,reason",
+    [
+        (2, "memory_pressure_high"),
+        (4, "memory_pressure_high"),
+        *((value, "memory_sensor_unavailable") for value in (3, 0, None, True, "1")),
+    ],
+)
+def test_non_normal_or_unknown_pressure_refused(monkeypatch, pressure, reason):
     resources(monkeypatch, pressure=pressure)
-    with pytest.raises(admission.ResourceAdmissionError, match="memory pressure"):
+    with pytest.raises(
+        admission.ResourceAdmissionError, match="memory pressure"
+    ) as error:
         admission.require_local_ollama_capacity("http://localhost:11434", "fixture")
+    assert error.value.code == "local_memory_unavailable"
+    assert error.value.reason_code == reason
 
 
 @pytest.mark.parametrize("ram", [0, -1, None, True, "18000000000"])
 def test_unknown_physical_memory_refused(monkeypatch, ram):
     resources(monkeypatch, ram=ram)
-    with pytest.raises(admission.ResourceAdmissionError, match="physical memory"):
+    with pytest.raises(
+        admission.ResourceAdmissionError, match="physical memory"
+    ) as error:
         admission.require_local_ollama_capacity("http://localhost:11434", "fixture")
+    assert error.value.reason_code == "memory_sensor_unavailable"
 
 
 def test_weight_plus_overhead_boundary(monkeypatch):

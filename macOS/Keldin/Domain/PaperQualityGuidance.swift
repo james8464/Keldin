@@ -93,14 +93,18 @@ struct GenerationIssueSummary {
         if report.crossGenerationPolicy == "repeat-practice-v1" {
             warnings.append(.init(id: "repeat-practice", message: "This result may overlap with earlier practice papers."))
         }
-        if report.engineeringValidated != true {
-            notChecked.append(.init(id: "engineering", message: "Engineering qualification is incomplete or not recorded."))
-        }
-        if report.visuallyCalibrated != true {
-            notChecked.append(.init(id: "visual", message: "Visual calibration is incomplete or not recorded."))
-        }
-        if report.empiricallyCalibrated != true {
-            notChecked.append(.init(id: "empirical", message: "Difficulty and timing have not been calibrated with learners."))
+        for check in [ArtifactCheck.assessmentPackage, .pdf, .visual, .expertReview, .studentCalibration] {
+            let state = report.artifactChecks?[check]
+            if state == .failed {
+                issues.append(.init(id: check.rawValue, message: check.title))
+            } else if state == nil || state == .notRun {
+                let id = switch check {
+                case .assessmentPackage: "engineering"
+                case .studentCalibration: "empirical"
+                default: check.rawValue
+                }
+                notChecked.append(.init(id: id, message: check.title))
+            }
         }
         if report.referenceDemandPassed == nil {
             notChecked.append(.init(id: "reference-review", message: "Reference-demand review is not recorded."))

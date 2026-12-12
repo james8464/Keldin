@@ -365,7 +365,6 @@ def test_public_generation_explicitly_uses_repeat_practice(tmp_path, monkeypatch
     manifest = staging / "manifest.json"
     manifest.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(generation, "_write_package_manifest", lambda **k: manifest)
-    monkeypatch.setattr(generation, "_atomic_publish", lambda src, dst: dst)
     generation.finalize_generated_documents(
         args=argparse.Namespace(
             subject="accounting_aqa",

@@ -7,6 +7,14 @@ from dataclasses import dataclass
 from typing import Any
 
 from Backend.Core.assessment_quality import numeric_tokens
+from Backend.Core.subjects.ocr_algorithm_tasks import (
+    OCR_BOUNDARY_CODE_ID,
+    OCR_BOUNDARY_PROMPT,
+)
+from Backend.Core.subjects.ocr_case_discussion import (
+    DISCUSSION_CASE_ID,
+    printed_discussion_case,
+)
 
 _OWNED_SOURCE_KEYS = frozenset(
     {
@@ -169,6 +177,12 @@ def corrected_source_bindings(
     question: dict[str, Any], option: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Only change the replay identity when the old projection differed."""
+    if question.get("prompt") == OCR_BOUNDARY_PROMPT:
+        return {"printed_stimulus_ids": [OCR_BOUNDARY_CODE_ID]}
+    if printed_discussion_case(
+        str(question.get("prompt", "")), option.get("stimulus") or []
+    ):
+        return {"printed_stimulus_ids": [DISCUSSION_CASE_ID]}
     bound = bound_extract_scope(question, option)
     if bound is not None:
         return {
@@ -211,7 +225,11 @@ def uses_shared_option_source(question: dict[str, Any], option: dict[str, Any]) 
     if question.get("source_references") or _uses_option_chart(question, option):
         return True
     prompt = str(question.get("prompt", ""))
-    if _OPTION_SOURCE_CUE.search(prompt):
+    if (
+        prompt == OCR_BOUNDARY_PROMPT
+        or _OPTION_SOURCE_CUE.search(prompt)
+        or printed_discussion_case(prompt, option.get("stimulus") or [])
+    ):
         return True
     title = str(option.get("title", "")).strip()
     return (

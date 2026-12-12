@@ -1,6 +1,24 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "audit_schema_version": 3,
+  "accepted_comparison_profiles": {
+    "ci": {
+      "perceptual_dpi": 300,
+      "print_profile_schema_version": 1,
+      "configuration_sha256": "bfff51ab58acc64b6e89cf6980f50542f9e898135476a6e6ba8846f32e542688",
+      "scoring_schema_version": 3,
+      "extractor_schema_version": 2,
+      "reading_order_basis": "content_block_geometry_v1"
+    },
+    "qualification": {
+      "perceptual_dpi": 600,
+      "print_profile_schema_version": 1,
+      "configuration_sha256": "b30a3dd2ed0ebe2585bf8dafe545436b47663159c486892a5c9ad9d9fd03c9fd",
+      "scoring_schema_version": 3,
+      "extractor_schema_version": 2,
+      "reading_order_basis": "content_block_geometry_v1"
+    }
+  },
   "role_weights": {
     "cover": {"structural": 0.5, "perceptual": 0.3, "print": 0.2},
     "question_content": {"structural": 0.4, "perceptual": 0.3, "print": 0.3},
@@ -156,6 +174,7 @@
     "aqa-computer-science-paper-1": {
       "question_paper": {
         "minimum": 0.677,
+        "optional_roles": ["intentional_blank"],
         "roles": {
           "cover": 0.416,
           "intentional_blank": 0.486,

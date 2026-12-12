@@ -30,7 +30,7 @@ struct ContentView: View {
                     SidebarView(selection: $catalog.sidebarSelection)
                 } detail: {
                     switch catalog.sidebarSelection ?? .board(catalog.selectedBoardID) {
-                    case let .board(id):
+                    case let .board(id), let .boardShortcut(id, _):
                         if let board = ExamCatalog.board(id: id) {
                             GeneratorWorkspace(board: board, layoutMode: layoutMode)
                         } else {
@@ -135,10 +135,11 @@ struct ContentView: View {
     }
 
     private func selectBoard(for selection: SidebarItem?) {
-        guard case let .board(id) = selection, let board = ExamCatalog.board(id: id) else {
+        guard let id = selection?.boardID, let board = ExamCatalog.board(id: id) else {
             return
         }
         Task { @MainActor in
+            guard catalog.sidebarSelection == selection else { return }
             application.selectBoard(board)
         }
     }

@@ -141,6 +141,16 @@
         }
       }
     },
+    "%@. Not measured." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. Non mesuré."
+          }
+        }
+      }
+    },
     "%@: estimated full model data %@. Files already cached may reduce the download. Keldin will check Apple MLX support and prepare the model. Generation stays on this Mac." : {
       "localizations" : {
         "fr" : {
@@ -384,6 +394,16 @@
         }
       }
     },
+    "Accounting" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comptabilité"
+          }
+        }
+      }
+    },
     "Accounts" : {
       "localizations" : {
         "fr" : {
@@ -595,6 +615,36 @@
         }
       }
     },
+    "Apple MLX couldn’t start in this session. Check that Metal is available on a Mac with Apple silicon, update Keldin, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple MLX n’a pas pu démarrer dans cette session. Vérifiez que Metal est disponible sur un Mac avec puce Apple, mettez Keldin à jour ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "Apple MLX stopped during startup. Relaunch Keldin or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple MLX s’est arrêté au démarrage. Relancez Keldin ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "Apple MLX support is missing or out of date. Update or reinstall Keldin, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La prise en charge d’Apple MLX est absente ou obsolète. Mettez à jour ou réinstallez Keldin, ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
     "Apple cloud models (planned)" : {
       "localizations" : {
         "fr" : {
@@ -611,16 +661,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple Intelligence"
-          }
-        }
-      }
-    },
-    "Apple Intelligence does not support French on this Mac." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Intelligence ne prend pas en charge le français sur ce Mac."
           }
         }
       }
@@ -756,6 +796,16 @@
         }
       }
     },
+    "Assessment package validation" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Validation du dossier d’évaluation"
+          }
+        }
+      }
+    },
     "At creation" : {
       "localizations" : {
         "fr" : {
@@ -796,12 +846,32 @@
         }
       }
     },
+    "Available memory could not be estimated. Try checking again, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La mémoire disponible n’a pas pu être estimée. Relancez la vérification ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
     "Available on this Mac" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Disponible sur ce Mac"
+          }
+        }
+      }
+    },
+    "Available space on the Ollama model volume could not be checked. Make sure the volume is mounted and accessible, then try again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’espace disponible sur le volume des modèles Ollama n’a pas pu être vérifié. Assurez-vous que le volume est monté et accessible, puis réessayez."
           }
         }
       }
@@ -904,6 +974,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Score du test de performance"
+          }
+        }
+      }
+    },
+    "Business" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestion"
           }
         }
       }
@@ -1058,13 +1138,12 @@
         }
       }
     },
-    "Changing the interface language does not change the curriculum or the French language of the paper." : {
-      "extractionState" : "stale",
+    "Catalogue qualification" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Changer la langue de l’interface ne modifie ni le programme ni la langue française du sujet."
+            "value" : "Qualification dans le catalogue"
           }
         }
       }
@@ -1095,17 +1174,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vérifier la disponibilité"
-          }
-        }
-      }
-    },
-    "Check every answer, allocation of credit, diagram, code listing and page. Compare difficulty and timing with authentic papers. Automated checks cannot replace a French NSI teacher." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vérifier chaque réponse, attribution de points, figure, extrait de code et page. Comparer la difficulté et la durée aux sujets authentiques. Les contrôles automatiques ne remplacent pas un enseignant de NSI."
           }
         }
       }
@@ -1278,6 +1346,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Contrôles et limites"
+          }
+        }
+      }
+    },
+    "Choose Ollama, local models (MLX), OpenAI, or Anthropic in Settings. Read the model's quality warnings before generating. Apple Intelligence is unavailable for live papers." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans Réglages, choisissez Ollama, les modèles locaux (MLX), OpenAI ou Anthropic. Lisez les avertissements sur la qualité du modèle avant de créer un sujet. Apple Intelligence n’est pas disponible pour la génération de sujets."
           }
         }
       }
@@ -1604,6 +1682,16 @@
         }
       }
     },
+    "Computer Science" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informatique"
+          }
+        }
+      }
+    },
     "Configure parallel requests in Ollama" : {
       "localizations" : {
         "fr" : {
@@ -1680,6 +1768,266 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copier la provenance"
+          }
+        }
+      }
+    },
+    "Duplicate checks within this paper" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détection des doublons dans ce sujet"
+          }
+        }
+      }
+    },
+    "Economics" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Économie"
+          }
+        }
+      }
+    },
+    "Empirical calibration with learners" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calibrage empirique auprès d’élèves"
+          }
+        }
+      }
+    },
+    "Independent expert review" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Évaluation indépendante par des spécialistes"
+          }
+        }
+      }
+    },
+    "Live authoring" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rédaction en mode réel"
+          }
+        }
+      }
+    },
+    "Live reference-demand check" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification du niveau de référence du sujet généré"
+          }
+        }
+      }
+    },
+    "Mac memory readings are unavailable. Restart this Mac and check again, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les relevés de mémoire du Mac sont indisponibles. Redémarrez ce Mac et relancez la vérification, ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "Memory pressure is high. Close memory-heavy apps, then check this Mac again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La pression sur la mémoire est élevée. Fermez les apps gourmandes en mémoire, puis vérifiez de nouveau ce Mac."
+          }
+        }
+      }
+    },
+    "None of the checked models is estimated to fit. Free up memory or disk space and check again, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selon l’estimation, aucun des modèles vérifiés ne peut fonctionner dans les conditions actuelles. Libérez de la mémoire ou de l’espace disque, puis relancez la vérification, ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "Not applicable" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sans objet"
+          }
+        }
+      }
+    },
+    "Not measured" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non mesuré"
+          }
+        }
+      }
+    },
+    "Not qualified" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non qualifié"
+          }
+        }
+      }
+    },
+    "Not recorded" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non renseigné"
+          }
+        }
+      }
+    },
+    "Not run" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non effectué"
+          }
+        }
+      }
+    },
+    "Offline layout preview" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aperçu de mise en page hors ligne"
+          }
+        }
+      }
+    },
+    "Originality against earlier papers" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Originalité par rapport aux sujets précédents"
+          }
+        }
+      }
+    },
+    "PDF validation" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Validation des PDF"
+          }
+        }
+      }
+    },
+    "Preview reference-demand check" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification du niveau de référence de l’aperçu"
+          }
+        }
+      }
+    },
+    "Qualified" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualifié"
+          }
+        }
+      }
+    },
+    "Recent Boards" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Organismes d’examen récents"
+          }
+        }
+      }
+    },
+    "Saved artifact checks" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifications des fichiers enregistrés"
+          }
+        }
+      }
+    },
+    "Score components using fallback estimates" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Composantes du score fondées sur des estimations de remplacement"
+          }
+        }
+      }
+    },
+    "The Apple MLX startup check timed out. Try again or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vérification au démarrage d’Apple MLX a dépassé le délai imparti. Réessayez ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "The benchmark needs a writable output folder. Check the folder and try again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le test de performance nécessite un dossier de sortie accessible en écriture. Vérifiez le dossier et réessayez."
+          }
+        }
+      }
+    },
+    "Visual" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Présentation visuelle"
+          }
+        }
+      }
+    },
+    "Visual qualification of this file" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualification visuelle de ce fichier"
           }
         }
       }
@@ -2963,17 +3311,6 @@
         }
       }
     },
-    "French papers are built locally from a fixed catalogue. No AI model, Ollama installation or cloud service is needed." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les sujets français sont construits localement à partir d’un catalogue fixe. Aucun modèle d’IA, aucune installation d’Ollama ni aucun service cloud n’est nécessaire."
-          }
-        }
-      }
-    },
     "French references deleted" : {
       "localizations" : {
         "fr" : {
@@ -2990,17 +3327,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Les PDF sources français et leur index de recherche restent dans Application Support jusqu’à leur suppression depuis l’espace français."
-          }
-        }
-      }
-    },
-    "French written-paper prototype" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prototype d’épreuve écrite française"
           }
         }
       }
@@ -3810,12 +4136,42 @@
         }
       }
     },
+    "Keldin couldn’t read this Mac’s memory status, so it didn’t start the local model. Try again from the app or choose another provider. No paper was saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keldin n’a pas pu lire l’état de la mémoire de ce Mac et n’a donc pas lancé le modèle local. Réessayez depuis l’app ou choisissez un autre moteur. Aucun sujet n’a été enregistré."
+          }
+        }
+      }
+    },
     "Local generation couldn't start within the memory checks. Choose a smaller model, close memory-heavy apps, or use a remote provider." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "La création locale n’a pas pu démarrer après les vérifications de mémoire. Choisissez un modèle plus petit, fermez les apps gourmandes en mémoire ou utilisez un moteur distant."
+          }
+        }
+      }
+    },
+    "Waiting for enough memory to continue local generation." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de mémoire disponible pour poursuivre la création locale."
+          }
+        }
+      }
+    },
+    "Local generation paused because of memory pressure. When memory is available, create the paper again with the same settings to reuse any accepted work. No paper was saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La création locale a été suspendue par manque de mémoire. Lorsque de la mémoire se libère, relancez la création avec les mêmes réglages pour réutiliser le travail déjà validé. Aucun sujet n’a été enregistré."
           }
         }
       }
@@ -4255,17 +4611,6 @@
         }
       }
     },
-    "No French model is yet qualified. Gemma 4 12B is a comparison baseline, not a recommendation." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun modèle n’est encore qualifié pour la NSI. Gemma 4 12B sert de base de comparaison, pas de recommandation."
-          }
-        }
-      }
-    },
     "No generation history" : {
       "localizations" : {
         "fr" : {
@@ -4536,45 +4881,12 @@
         }
       }
     },
-    "Official sources are downloaded only with your permission. Generation uses Ollama on this Mac; no student answers are collected." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les sources officielles sont téléchargées uniquement avec votre accord. La génération utilise Ollama sur ce Mac ; aucune réponse d’élève n’est collectée."
-          }
-        }
-      }
-    },
-    "Official sources are downloaded with your permission. Papers are built on this Mac without model prompts or cloud generation." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les sources officielles sont téléchargées avec votre accord. Les sujets sont construits sur ce Mac sans requêtes à un modèle ni génération dans le cloud."
-          }
-        }
-      }
-    },
     "Official sources are downloaded with your permission. The chosen provider creates the draft; no official approval or calibrated difficulty is implied." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Les sources officielles sont téléchargées avec votre accord. Le moteur choisi crée le brouillon, sans validation officielle ni difficulté étalonnée."
-          }
-        }
-      }
-    },
-    "Official sources are downloaded with your permission. V34 builds papers on this Mac without model prompts or cloud generation." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les sources officielles sont téléchargées avec votre accord. V34 construit les sujets sur ce Mac, sans requête à un modèle ni génération dans le cloud."
           }
         }
       }
@@ -4938,17 +5250,6 @@
         }
       }
     },
-    "Original practice papers in French. Teacher review is required before classroom assessment." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sujets d’entraînement originaux en français. Une relecture par un enseignant est nécessaire avant toute utilisation évaluative."
-          }
-        }
-      }
-    },
     "Original, non-official practice papers. Review the questions and proposed answers before use." : {
       "localizations" : {
         "fr" : {
@@ -5269,17 +5570,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Préparer les références"
-          }
-        }
-      }
-    },
-    "Prepare the official French references" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Préparer les références officielles françaises"
           }
         }
       }
@@ -7001,28 +7291,6 @@
         }
       }
     },
-    "The French workspace keeps the official context, local references, model warning, accessibility format and human-review gate together." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’espace français réunit le cadre officiel, les références locales, l’avertissement sur le modèle, le format accessible et la validation humaine."
-          }
-        }
-      }
-    },
-    "The French workspace shows the exam context, local references, enlarged-print option and review limits." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’espace français présente le contexte de l’épreuve, les références locales, l’option de caractères agrandis et les limites de la revue."
-          }
-        }
-      }
-    },
     "The generation service returned duplicate document records. No paper was saved." : {
       "localizations" : {
         "fr" : {
@@ -7600,17 +7868,6 @@
         }
       }
     },
-    "Three independent exercises: 18 technical points, plus 2 points for French. The practical component is not included." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trois exercices indépendants : 18 points techniques et 2 points pour la maîtrise de la langue. La partie pratique n’est pas incluse."
-          }
-        }
-      }
-    },
     "Time remaining is not yet known." : {
       "localizations" : {
         "fr" : {
@@ -7947,17 +8204,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Utilise le modèle système local d’Apple. Aucun téléchargement de modèle externe ni clé API n’est nécessaire."
-          }
-        }
-      }
-    },
-    "V34 uses finite app-authored cases, not model-generated questions. No AI model or Ollama installation is needed; papers are built locally without cloud generation." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "V34 utilise un catalogue limité de cas rédigés dans l’application, et non des questions produites par un modèle. Aucun modèle d’IA ni installation d’Ollama n’est nécessaire ; les sujets sont construits localement, sans génération dans le cloud."
           }
         }
       }

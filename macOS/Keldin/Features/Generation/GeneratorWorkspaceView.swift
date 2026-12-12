@@ -208,56 +208,29 @@ private struct QualityReviewView: View {
     var body: some View {
         Form {
             PaperQualitySummarySection(report: application.lastQualityReport, frenchReport: application.lastFrenchDraftQualityReport)
-            Section("Qualification") {
-                qualityRow(
-                    "Engineering",
-                    detail: application.lastQualityReport == nil
-                        ? text("Engineering evidence is created with a saved package.")
-                        : qualificationDetail(
-                        saved: application.lastQualityReport?.engineeringValidated,
-                        current: application.selectedPaper.readiness.engineeringValidated,
-                        passed: "Generation, validation, rendering, and packaging checks pass.",
-                        pending: "Engineering validation is incomplete for this paper."
-                    ),
-                    state: application.lastQualityReport == nil ? .atCreation : qualificationState(
-                        saved: application.lastQualityReport?.engineeringValidated,
-                        current: application.selectedPaper.readiness.engineeringValidated
-                    )
-                )
-                qualityRow(
-                    "Originality",
-                    detail: originalityDetail,
-                    state: originalityState
-                )
-                qualityRow(
-                    "Reference layout",
-                    detail: referenceLayout.detail,
-                    state: referenceLayout.state,
-                    status: referenceLayout.status
-                )
-                qualityRow(
-                    "Reference demand",
-                    detail: referenceDemandDetail,
-                    state: referenceDemandState
-                )
-                qualityRow(
-                    "Empirical demand",
-                    detail: qualificationDetail(
-                        saved: application.lastQualityReport?.empiricallyCalibrated,
-                        current: application.selectedPaper.readiness.empiricallyCalibrated,
-                        passed: "Independent student and marker calibration is complete.",
-                        pending: "The paper targets the board demand profile; equivalent difficulty is not claimed."
-                    ),
-                    state: qualificationState(
-                        saved: application.lastQualityReport?.empiricallyCalibrated,
-                        current: application.selectedPaper.readiness.empiricallyCalibrated
-                    )
-                )
-                qualityRow(
-                    "Candidate paths",
-                    detail: presentation.pathEvidenceDetail,
-                    state: presentation.pathEvidenceState
-                )
+            Section("Saved artifact checks") {
+                if let report = application.lastQualityReport {
+                    ForEach(ArtifactCheck.displayed(forPreview: report.savedMode == .preview), id: \.self) { check in
+                        LabeledContent {
+                            Text(InterfaceText.localizedResource(check.status(in: report.artifactChecks), locale: locale))
+                        } label: {
+                            Text(InterfaceText.localizedResource(check.title, locale: locale))
+                        }
+                    }
+                } else {
+                    Text("No quality record is available for this result.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Catalogue qualification") {
+                ForEach(CatalogueQualificationLevel.allCases, id: \.self) { level in
+                    LabeledContent {
+                        Text(InterfaceText.localizedResource(CatalogueQualificationLevel.status(catalogueValue(for: level)), locale: locale))
+                    } label: {
+                        Text(InterfaceText.localizedResource(level.title, locale: locale))
+                    }
+                }
             }
 
             if let report = application.lastQualityReport {
@@ -283,113 +256,15 @@ private struct QualityReviewView: View {
         .navigationTitle("Quality")
     }
 
-    private func qualityRow(
-        _ title: LocalizedStringResource,
-        detail: String,
-        state: GenerationQualityState,
-        status: String? = nil
-    ) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: state.systemImage)
-                .foregroundStyle(state.color)
-                .frame(width: 16)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(InterfaceText.localizedResource(title, locale: locale))
-                    Spacer()
-                    Text(status ?? text(state.titleResource))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    private func catalogueValue(for level: CatalogueQualificationLevel) -> Bool? {
+        if let report = application.lastQualityReport {
+            return report.routeQualification[level.rawValue]
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var presentation: GenerationQualityPresentation {
-        GenerationQualityPolicy.presentation(for: application.lastQualityReport, locale: locale)
-    }
-
-    private var referenceLayout: ReferenceLayoutPresentation {
-        GenerationPresentation.referenceLayout(
-            savedReviewed: application.lastQualityReport?.visuallyCalibrated,
-            hasSavedReport: application.lastQualityReport != nil,
-            currentReviewed: application.selectedPaper.readiness.visuallyCalibrated,
-            locale: locale
-        )
-    }
-
-    private var originalityState: GenerationQualityState {
-        presentation.originalityState
-    }
-
-    private var originalityDetail: String {
-        presentation.originalityDetail
-    }
-
-    private var referenceDemandState: GenerationQualityState {
-        presentation.referenceDemandState
-    }
-
-    private var referenceDemandDetail: String {
-        presentation.referenceDemandDetail
-    }
-
-    private func fitCount(_ count: Int?, reviewed: Int) -> String {
-        count.map { text("\($0) of \(reviewed)") } ?? text("Unknown")
-    }
-
-    private func qualificationState(
-        saved: Bool?,
-        current: Bool
-    ) -> GenerationQualityState {
-        if application.lastQualityReport != nil {
-            return saved.map { $0 ? .passed : .pending } ?? .unknown
-        }
-        return current ? .passed : .pending
-    }
-
-    private func qualificationDetail(
-        saved: Bool?,
-        current: Bool,
-        passed: LocalizedStringResource,
-        pending: LocalizedStringResource
-    ) -> String {
-        if application.lastQualityReport != nil, saved == nil {
-            return text("This evidence is not recorded in the saved package.")
-        }
-        return text((saved ?? current) ? passed : pending)
-    }
-
-    private func text(_ resource: LocalizedStringResource) -> String {
-        String(localized: InterfaceText.localizedResource(resource, locale: locale))
-    }
-}
-
-private extension GenerationQualityState {
-    var systemImage: String {
-        switch self {
-        case .passed: "checkmark.circle.fill"
-        case .pending: "clock"
-        case .preview: "eye"
-        case .atCreation: "checkmark.shield"
-        case .unknown: "questionmark.circle"
-        case .insufficient: "exclamationmark.circle"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .passed: .green
-        case .pending: .orange
-        case .preview: .secondary
-        case .atCreation: .secondary
-        case .unknown: .secondary
-        case .insufficient: .orange
+        let readiness = application.selectedPaper.readiness
+        switch level {
+        case .engineering: return readiness.engineeringValidated
+        case .visual: return readiness.visuallyCalibrated
+        case .empirical: return readiness.empiricallyCalibrated
         }
     }
 }
@@ -433,13 +308,6 @@ private struct LatestPackageQualitySection: View {
                 )
             }
             LabeledContent("Validated PDFs", value: "\(report.pdfCount)")
-            LabeledContent(
-                "Demand profile",
-                value: text(
-                    GenerationQualityPolicy.presentation(for: report, locale: locale)
-                        .referenceDemandState.titleResource
-                )
-            )
             if let count = report.candidatePathCount {
                 LabeledContent("Legal candidate paths", value: "\(count)")
             }

@@ -81,6 +81,7 @@ def verify_ocr_scheme_content(
                         ("allow", "Allow"),
                         ("do_not_accept", "Do not accept"),
                         ("ignore", "Ignore"),
+                        ("depends_on", "Depends on"),
                     ):
                         for value in point.get(field) or []:
                             points.append((value, prefix))
@@ -90,7 +91,9 @@ def verify_ocr_scheme_content(
     if len(expected) != len(items):
         raise LayoutConformanceError("OCR scheme package omits assessed questions")
 
-    by_question: dict[str, list[str]] = {key: [] for key in expected}
+    by_question: dict[str, tuple[list[str], list[str]]] = {
+        key: ([], []) for key in expected
+    }
     seen_pages: set[str] = set()
     diagram_questions: set[str] = set()
     objectives_seen = False
@@ -128,6 +131,25 @@ def verify_ocr_scheme_content(
                 raise LayoutConformanceError("OCR scheme has duplicate body pages")
             seen_pages.add(fingerprint)
             words = page.get_text("words", sort=False)
+            table_header_y = [
+                word[1]
+                for word in words
+                if 40 <= word[0] < 114
+                and word[4] == "Question"
+                and all(
+                    any(
+                        candidate[4] == label
+                        and abs(candidate[1] - word[1]) < 0.5
+                        and left <= candidate[0] < right
+                        for candidate in words
+                    )
+                    for label, left, right in (
+                        ("Answer", 114, 417),
+                        ("Mark", 417, 467),
+                        ("Guidance", 467, 775),
+                    )
+                )
+            ]
             anchors = sorted(
                 (word for word in words if 40 <= word[0] < 114 and word[4] in expected),
                 key=lambda word: word[1],
@@ -164,27 +186,34 @@ def verify_ocr_scheme_content(
                 )
                 lines: dict[tuple, list[tuple]] = {}
                 for word in words:
-                    if 114 <= word[0] < 775 and anchor[1] - 1 <= word[1] < bottom:
+                    if (
+                        114 <= word[0] < 775
+                        and anchor[1] - 1 <= word[1] < bottom
+                        and not any(abs(word[1] - y) < 0.5 for y in table_header_y)
+                    ):
                         lines.setdefault(word[5:7], []).append(word)
-                # Level descriptors span the answer, tariff and guidance columns.
-                # Preserve those complete lines, but never treat a tariff-only
-                # line as a numeric answer credit.
-                credit_lines = [
-                    " ".join(word[4] for word in line)
-                    for line in lines.values()
-                    if any(word[0] < 417 or word[0] >= 467 for word in line)
-                ]
-                by_question[anchor[4]].append("\n".join(credit_lines))
+                answer, guidance = by_question[anchor[4]]
+                # Read each column separately across pages. A spanning level
+                # descriptor starts in the answer column; retain its full line.
+                for line in lines.values():
+                    first_x = min(word[0] for word in line)
+                    if first_x < 417 or first_x >= 467:
+                        column = answer if first_x < 417 else guidance
+                        column.append(" ".join(word[4] for word in line))
     for identifier, points in expected.items():
-        text = "\n".join(by_question[identifier])
+        answer, guidance = map("\n".join, by_question[identifier])
         # The first answer-column row repeats the prompt for examiner context.
         # Remove that occurrence, preserving an independently printed answer even
         # when it happens to use exactly the same words as the question.
         prompt = _normalise(prompts[identifier])
         if prompt:
             pattern = r"\s*".join(map(re.escape, prompt))
-            text = re.sub(pattern, "", unicodedata.normalize("NFKC", text), count=1)
-        if any(not _contains_credit(text, point, prefix) for point, prefix in points):
+            answer = re.sub(pattern, "", unicodedata.normalize("NFKC", answer), count=1)
+        if any(
+            not _contains_credit(answer, point, prefix)
+            and not _contains_credit(guidance, point, prefix)
+            for point, prefix in points
+        ):
             raise LayoutConformanceError(
                 f"OCR scheme omits or truncates marking guidance for {identifier}"
             )

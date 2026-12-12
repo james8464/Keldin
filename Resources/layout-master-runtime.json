@@ -17764,9 +17764,7 @@
       "mark-scheme": {
         "page_count": 36,
         "page_count_policy": {
-          "kind": "exact",
-          "minimum": 36,
-          "maximum": 36
+          "kind": "generated-ocr-cs-mark-scheme-content-v1"
         },
         "page_boxes": [
           {
@@ -19963,9 +19961,7 @@
       "mark-scheme": {
         "page_count": 27,
         "page_count_policy": {
-          "kind": "exact",
-          "minimum": 27,
-          "maximum": 27
+          "kind": "generated-ocr-cs-mark-scheme-content-v1"
         },
         "page_boxes": [
           {

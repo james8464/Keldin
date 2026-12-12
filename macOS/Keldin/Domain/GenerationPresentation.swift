@@ -64,6 +64,8 @@ enum GenerationPresentation {
             return localized("Formatting and checking the document", language: language)
         case "Checking documents before saving":
             return localized("Checking documents before saving", language: language)
+        case "Waiting for enough memory to continue local generation.":
+            return localized("Waiting for enough memory to continue local generation.", language: language)
         case "Apple MLX is decoding two tasks together.":
             return localized("Apple MLX is working on two tasks.", language: language)
         case "Apple MLX is using serial decoding for this model or prompt pair.":
@@ -125,8 +127,26 @@ enum GenerationPresentation {
         if code == "apple_intelligence_unavailable" {
             return localized("Apple Intelligence isn’t ready. Check System Settings or choose another provider. No paper was saved.", language: language)
         }
+        switch code {
+        case "mlx_runtime_missing":
+            return localized("Apple MLX support is missing or out of date. Update or reinstall Keldin, or choose another provider in Settings.", language: language)
+        case "mlx_runtime_unavailable":
+            return localized("Apple MLX couldn’t start in this session. Check that Metal is available on a Mac with Apple silicon, update Keldin, or choose another provider in Settings.", language: language)
+        case "mlx_runtime_timeout":
+            return localized("The Apple MLX startup check timed out. Try again or choose another provider in Settings.", language: language)
+        case "mlx_runtime_crashed":
+            return localized("Apple MLX stopped during startup. Relaunch Keldin or choose another provider in Settings.", language: language)
+        default:
+            break
+        }
+        if code == "local_memory_sensor_unavailable" {
+            return localized("Keldin couldn’t read this Mac’s memory status, so it didn’t start the local model. Try again from the app or choose another provider. No paper was saved.", language: language)
+        }
         if code == "local_memory_unavailable" {
             return localized("Local generation couldn't start within the memory checks. Choose a smaller model, close memory-heavy apps, or use a remote provider.", language: language)
+        }
+        if code == "local_memory_paused" {
+            return localized("Local generation paused because of memory pressure. When memory is available, create the paper again with the same settings to reuse any accepted work. No paper was saved.", language: language)
         }
         if code == "local_ollama_cloud_route" {
             return localized("This Ollama model runs in the cloud. Choose an installed local model or a hosted provider in Settings. No paper was saved.", language: language)

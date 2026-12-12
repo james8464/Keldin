@@ -222,8 +222,19 @@ def test_headroom_sensor_timeout_is_typed(machine, monkeypatch):
         raise subprocess.TimeoutExpired("vm_stat", 2)
 
     monkeypatch.setattr(admission.subprocess, "run", fail)
-    with pytest.raises(admission.ResourceAdmissionError):
+    with pytest.raises(admission.ResourceAdmissionError) as error:
         require()
+    assert error.value.reason_code == "headroom_unavailable"
+
+
+@pytest.mark.parametrize("headroom", [None, "123", -1, True, 19 * GIB])
+def test_invalid_headroom_is_not_treated_as_a_low_but_verified_reading(
+    machine, monkeypatch, headroom
+):
+    monkeypatch.setattr(admission, "_headroom_snapshot", lambda _: headroom)
+    with pytest.raises(admission.ResourceAdmissionError) as error:
+        require()
+    assert error.value.reason_code == "headroom_unavailable"
 
 
 @pytest.mark.parametrize("warm", [False, True])

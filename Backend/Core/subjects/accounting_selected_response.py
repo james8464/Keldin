@@ -11,6 +11,46 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 ACCOUNTING_SELECTED_RESPONSE_VERSION = "accounting-selected-response-v1"
+ACCOUNTING_PRIME_ENTRY_SCOPE = "accounting-prime-entry-v1"
+ACCOUNTING_GROSS_MARGIN_SCOPE = "accounting-gross-profit-margin-v1"
+ACCOUNTING_ACCRUALS_SCOPE = "accounting-accruals-recall-v1"
+ACCOUNTING_LIQUIDITY_SCOPE = "accounting-liquidity-definition-v1"
+ACCOUNTING_CASH_BUDGET_SCOPE = "accounting-cash-budget-choice-v1"
+ACCOUNTING_CONTRIBUTION_SCOPE = "accounting-unit-contribution-choice-v1"
+ACCOUNTING_GEARING_SCOPE = "accounting-gearing-recall-v1"
+ACCOUNTING_PAPER_TWO_RECALL_SCOPE = "accounting-paper-two-recall-v1"
+ACCOUNTING_INTEGRITY_SCOPE = "accounting-integrity-principle-v1"
+ACCOUNTING_CARRIAGE_SCOPE = "accounting-carriage-gross-profit-v1"
+ACCOUNTING_SALE_OR_RETURN_SCOPE = "accounting-sale-or-return-v1"
+ACCOUNTING_CREDIT_CORRECTION_SCOPE = "accounting-credit-sale-correction-v1"
+ACCOUNTING_SHARE_PREMIUM_SCOPE = "accounting-share-premium-v1"
+ACCOUNTING_PLANNED_UNIT_COST_SCOPE = "accounting-planned-unit-cost-v1"
+ACCOUNTING_WORKED_CHOICE_SCOPES = frozenset(
+    {
+        ACCOUNTING_CASH_BUDGET_SCOPE,
+        ACCOUNTING_CONTRIBUTION_SCOPE,
+        ACCOUNTING_CARRIAGE_SCOPE,
+        ACCOUNTING_SALE_OR_RETURN_SCOPE,
+        ACCOUNTING_CREDIT_CORRECTION_SCOPE,
+        ACCOUNTING_SHARE_PREMIUM_SCOPE,
+        ACCOUNTING_PLANNED_UNIT_COST_SCOPE,
+    }
+)
+ACCOUNTING_CHOICE_WORKLOAD_SCOPES = {
+    "prime_entry_book": ACCOUNTING_PRIME_ENTRY_SCOPE,
+    "gross_profit_margin_formula": ACCOUNTING_GROSS_MARGIN_SCOPE,
+    "paper_two_recall": ACCOUNTING_PAPER_TWO_RECALL_SCOPE,
+    "accruals_concept": ACCOUNTING_ACCRUALS_SCOPE,
+    "liquidity_ratio_definition": ACCOUNTING_LIQUIDITY_SCOPE,
+    "cash_budget_balance": ACCOUNTING_CASH_BUDGET_SCOPE,
+    "contribution_per_unit": ACCOUNTING_CONTRIBUTION_SCOPE,
+    "gearing_finance": ACCOUNTING_GEARING_SCOPE,
+    "professional_integrity": ACCOUNTING_INTEGRITY_SCOPE,
+    "carriage_gross_profit": ACCOUNTING_CARRIAGE_SCOPE,
+    "sale_or_return_gross_profit": ACCOUNTING_SALE_OR_RETURN_SCOPE,
+    "credit_sale_correction": ACCOUNTING_CREDIT_CORRECTION_SCOPE,
+    "net_share_premium": ACCOUNTING_SHARE_PREMIUM_SCOPE,
+}
 AccountingOperation = Literal[
     "carriage_gross_profit",
     "sale_or_return_gross_profit",
@@ -23,8 +63,14 @@ AccountingOperation = Literal[
     "planned_standard_production_cost",
     "prime_entry_book",
     "liquidity_ratio_definition",
+    "gross_profit_margin_formula",
+    "paper_two_recall",
+    "accruals_concept",
+    "gearing_finance",
+    "professional_integrity",
 ]
 AccountingUnit = Literal["GBP", "entry_pair", "classification"]
+AccountingStandaloneTransaction = Literal["credit_sale_correction", "net_share_premium"]
 _DECIMAL = re.compile(r"[0-9]{1,12}(?:\.[0-9]{1,4})?\Z")
 _WHOLE_POUNDS = re.compile(r"(?:£0|-?£[1-9][0-9]{0,2}(?:,[0-9]{3})*)\Z")
 
@@ -251,6 +297,22 @@ def _share_premium(
     )
 
 
+def _cash_budget_text(values: dict[str, Decimal]) -> str:
+    return (
+        f"A cash budget has an opening balance of {pounds(values['opening_balance'])}, "
+        f"receipts of {pounds(values['receipts'])} and payments of {pounds(values['payments'])}. "
+        "What is the closing cash balance?"
+    )
+
+
+def _contribution_text(values: dict[str, Decimal]) -> str:
+    return (
+        f"Selling price is {pounds(values['selling_price'])} per unit, variable cost is "
+        f"{pounds(values['variable_cost'])} per unit and allocated fixed cost is "
+        f"{pounds(values['allocated_fixed_cost'])} per unit. What is contribution per unit?"
+    )
+
+
 def _cash_budget(
     contract: AccountingSelectedResponseContract,
 ) -> AccountingChoiceWorking:
@@ -374,6 +436,151 @@ _LIQUIDITY_RATIO_CHOICES = (
     "Gross profit margin",
     "Capital gearing",
 )
+
+
+def _accruals_concept(
+    contract: AccountingSelectedResponseContract,
+) -> AccountingChoiceWorking:
+    if contract.inputs != {"recognition_basis": "income_earned"}:
+        raise ValueError(
+            "The accruals choice requires recognition when income is earned"
+        )
+    return AccountingChoiceWorking(
+        "Accruals",
+        ("Recall that accruals recognise income when earned, independent of receipt.",),
+        {},
+        classification_choices=(
+            "Accruals",
+            "Prudence",
+            "Materiality",
+            "Business entity",
+        ),
+        paper_one_prompt="Which concept records income when it is earned?",
+        maximum_reasoning_stages=1,
+    )
+
+
+def _gearing_finance(
+    contract: AccountingSelectedResponseContract,
+) -> AccountingChoiceWorking:
+    if contract.inputs != {"measure": "gearing"}:
+        raise ValueError("The financing choice requires the gearing measure")
+    answer = "A long-term loan"
+    return AccountingChoiceWorking(
+        answer,
+        (
+            "Gearing compares debt with capital. A long-term loan adds debt; the other sources add equity.",
+        ),
+        {},
+        classification_choices=(
+            answer,
+            "A rights issue",
+            "Retained earnings",
+            "Ordinary share capital",
+        ),
+        paper_one_prompt="Which source of finance normally increases gearing?",
+        maximum_reasoning_stages=1,
+    )
+
+
+def _professional_integrity(
+    contract: AccountingSelectedResponseContract,
+) -> AccountingChoiceWorking:
+    if contract.inputs != {"ethical_requirement": "professional_honesty"}:
+        raise ValueError(
+            "The ethics choice requires the principle of professional honesty"
+        )
+    return AccountingChoiceWorking(
+        "Integrity",
+        (
+            "Recall that integrity requires being straightforward and honest in professional relationships.",
+        ),
+        {},
+        classification_choices=("Integrity", "Consistency", "Realisation", "Duality"),
+        paper_one_prompt="Which principle requires professional honesty?",
+        maximum_reasoning_stages=1,
+    )
+
+
+_PAPER_TWO_RECALL = {
+    "credit_sale": (
+        "What is the double entry for a credit sale?",
+        "Debit receivables, credit sales",
+        (
+            "Debit purchases, credit payables",
+            "Debit bank, credit sales",
+            "Debit sales, credit receivables",
+        ),
+        "A sale on credit increases trade receivables and sales revenue.",
+    ),
+    "short_term_liquidity": (
+        "Which ratio measures short-term liquidity?",
+        "Current ratio",
+        ("Return on capital employed", "Gearing", "Asset turnover"),
+        "The current ratio compares current assets with current liabilities.",
+    ),
+    "blanket_absorption": (
+        "Which description identifies a blanket production overhead absorption rate?",
+        "A single rate used for all production cost centres",
+        (
+            "A separate rate for each production cost centre",
+            "A separate rate for each support activity",
+            "A fixed overhead charge for every product line regardless of activity",
+        ),
+        "A blanket rate applies a single production overhead rate across the production cost centres.",
+    ),
+    "discounted_cash_flows": (
+        "Which method discounts future cash flows?",
+        "Net present value",
+        ("Payback", "Contribution per unit", "Inventory turnover"),
+        "Net present value discounts future cash flows to their present values.",
+    ),
+    "ordinary_share_issuer": (
+        "Which form of business can issue ordinary shares?",
+        "Limited company",
+        ("Unincorporated partnership", "Unincorporated charity", "Sole trader"),
+        "A limited company can raise ordinary share capital.",
+    ),
+}
+
+
+def _paper_two_recall(
+    contract: AccountingSelectedResponseContract,
+) -> AccountingChoiceWorking:
+    fact = contract.inputs.get("fact")
+    if set(contract.inputs) != {"fact"} or fact not in _PAPER_TWO_RECALL:
+        raise ValueError("Accounting recall choice requires a supported public fact")
+    assert fact is not None
+    prompt, answer, distractors, reason = _PAPER_TWO_RECALL[fact]
+    return AccountingChoiceWorking(
+        answer,
+        (reason,),
+        {},
+        classification_choices=(answer, *distractors),
+        paper_one_prompt=prompt,
+        maximum_reasoning_stages=1,
+    )
+
+
+def _gross_profit_margin_formula(
+    contract: AccountingSelectedResponseContract,
+) -> AccountingChoiceWorking:
+    if contract.inputs != {"measure": "gross_profit_margin"}:
+        raise ValueError("The formula choice requires the gross profit margin measure")
+    answer = "Gross profit ÷ revenue × 100"
+    return AccountingChoiceWorking(
+        answer,
+        ("Recall gross profit as a percentage of revenue.",),
+        {},
+        classification_choices=(
+            answer,
+            "Profit for the year ÷ capital × 100",
+            "Current assets ÷ current liabilities",
+            "Revenue ÷ gross profit × 100",
+        ),
+        paper_one_prompt="Which formula calculates gross profit margin?",
+        maximum_reasoning_stages=1,
+    )
 
 
 def _liquidity_ratio(
@@ -587,6 +794,11 @@ _OPERATIONS: dict[
     "planned_standard_production_cost": ("GBP", _planned_standard_production_cost),
     "prime_entry_book": ("classification", _prime_entry),
     "liquidity_ratio_definition": ("classification", _liquidity_ratio),
+    "gross_profit_margin_formula": ("classification", _gross_profit_margin_formula),
+    "paper_two_recall": ("classification", _paper_two_recall),
+    "accruals_concept": ("classification", _accruals_concept),
+    "gearing_finance": ("classification", _gearing_finance),
+    "professional_integrity": ("classification", _professional_integrity),
 }
 
 
@@ -610,6 +822,21 @@ def derive_accounting_choice(raw: dict[str, Any]) -> AccountingChoiceWorking:
     if contract.unit != unit:
         raise ValueError("Accounting selected-response output unit is inconsistent")
     return operation(contract)
+
+
+def accounting_standalone_transaction(
+    raw: object, prompt: str
+) -> AccountingStandaloneTransaction | None:
+    if not isinstance(raw, dict):
+        return None
+    operation = raw.get("operation")
+    if operation not in ("credit_sale_correction", "net_share_premium"):
+        return None
+    try:
+        printed = derive_accounting_choice(raw).paper_one_prompt
+    except ValueError:
+        return None
+    return operation if printed == prompt else None
 
 
 def _checked_accounting_working(item: dict[str, Any]) -> AccountingChoiceWorking:
@@ -702,8 +929,48 @@ def verified_paper_one_choice_ceiling(item: dict[str, Any]) -> int | None:
     )
 
 
+def _bound_monetary_choice_prompt(raw: dict[str, Any]) -> str | None:
+    operation = raw.get("operation")
+    if raw.get("version") != ACCOUNTING_SELECTED_RESPONSE_VERSION or operation not in (
+        "cash_budget_balance",
+        "contribution_per_unit",
+    ):
+        return None
+    contract = AccountingSelectedResponseContract.model_validate(raw)
+    if operation == "cash_budget_balance":
+        return _cash_budget_text(
+            _values(contract, {"opening_balance", "receipts", "payments"})
+        )
+    return _contribution_text(
+        _values(contract, {"selling_price", "variable_cost", "allocated_fixed_cost"})
+    )
+
+
+def verify_accounting_choice_printed_inputs(raw: object, prompt: str) -> None:
+    if isinstance(raw, dict):
+        printed = _bound_monetary_choice_prompt(raw)
+        if printed is not None and prompt != printed:
+            raise ValueError(
+                "Accounting choice visible wording differs from its public facts"
+            )
+
+
+def accounting_choice_workload_scope(raw: dict[str, Any], prompt: object) -> str | None:
+    if accounting_choice_requires_unit_cost_calculation(raw):
+        return ACCOUNTING_PLANNED_UNIT_COST_SCOPE
+    operation = raw.get("operation")
+    if not isinstance(operation, str):
+        return None
+    printed = _bound_monetary_choice_prompt(raw)
+    if printed is not None and prompt != printed:
+        return None
+    return ACCOUNTING_CHOICE_WORKLOAD_SCOPES.get(operation)
+
+
 def solve_accounting_selected_response(item: dict[str, Any]) -> dict[str, Any]:
     working = _checked_accounting_working(item)
+    raw = item["authoring_context"]["selected_response_contract"]
+    scope = accounting_choice_workload_scope(raw, item.get("prompt"))
     return {
         "answer": working.answer,
         "steps": list(working.steps),
@@ -713,4 +980,5 @@ def solve_accounting_selected_response(item: dict[str, Any]) -> dict[str, Any]:
         "partial_credit_boundaries": [],
         "follow_through_rules": [],
         "numeric_results": working.numeric_results,
+        **({"verified_scope": scope} if scope else {}),
     }

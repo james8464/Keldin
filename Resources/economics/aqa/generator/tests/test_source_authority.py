@@ -14,14 +14,516 @@ from aqaecongen.syllabus import load_syllabus
 from aqaecongen.written_tasks import PROFILES
 from reportlab.graphics.shapes import Line, PolyLine, String
 
+from Backend.Core.ai_assessment import (
+    _checkpointed_review,
+    _difficulty_candidate,
+    _independently_validate_candidate,
+    _tasks,
+)
+from Backend.Core.answer_projection import without_private_answer_keys
+from Backend.Core.assessment_contracts import EvidenceRecord
 from Backend.Core.assessment_package import _extract_items, write_assessment_package
+from Backend.Core.assessment_prompts import demand_item
+from Backend.Core.assessment_quality import content_similarity
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.layout_conformance import conform_generated_documents
 from Backend.Core.layout_master import LayoutConformanceError
+from Backend.Core.model_review import (
+    require_difficulty_review,
+    validate_saved_difficulty_evidence,
+)
+from Backend.Core.pdf_validation import _reading_order_score
 from Backend.Core.preview_presentation import preview_presentation
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from Backend.Core.solver_prompts import build_solver_prompt
 
 SYLLABUS_PATH = Path(__file__).parents[1] / "data/syllabus.json"
 SYLLABUS = load_syllabus(SYLLABUS_PATH)
+
+
+def test_paper_one_emits_chart_labels_and_mark_tariffs_in_reading_order(tmp_path):
+    paper = generator.build_paper(RULES["paper_1"], SYLLABUS, 26091802)
+    for role, render in (
+        ("questions", render_pdf.render_question_paper),
+        ("scheme", render_pdf.render_mark_scheme),
+    ):
+        output = tmp_path / f"{role}.pdf"
+        render(paper, output)
+        with fitz.open(output) as document:
+            assert all(_reading_order_score(page) >= 0.95 for page in document)
+
+
+def test_opportunity_cost_review_binds_the_two_steps_to_printed_output():
+    blueprint = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    question = task.question
+
+    class Reviewer:
+        compact_local_ollama = True
+
+        def generate_json(self, prompt):
+            assert question.prompt in prompt
+            if "Audit this one-mark" in prompt:
+                assert "Identify product Y" in prompt
+                assert "Subtract the later quantity" in prompt
+                return {"verdict": "pass", "failed_checks": []}
+            assert "Verified answer: 12 units of product Y" in prompt
+            return {"verdict": "sound", "issue": ""}
+
+    reviewer = Reviewer()
+    solution = _independently_validate_candidate(task, question, client=reviewer)
+    assert solution.answer == "12 units of product Y"
+    assert len(solution.steps) == 2
+    assert _checkpointed_review(
+        task, question, reviewer, "AQA A-level Economics", solution, None
+    ).approved
+    target = build_item_demand_target(
+        demand_item(task), profile_for("aqa/economics", "3")
+    )
+    candidate = _difficulty_candidate(task, question)
+    result = require_difficulty_review(
+        reviewer,
+        item_id=task.id,
+        subject="AQA A-level Economics",
+        target=target,
+        candidate=candidate,
+        specification={},
+        canonical_solution=solution,
+    )
+    assert result.reasoning_steps == 2
+    assert result.estimated_minutes == 1.5
+    receipt = result.model_dump(mode="json")
+    validate_saved_difficulty_evidence(
+        receipt, target, item_id=task.id, candidate=candidate
+    )
+    changed = question.model_copy(
+        update={"prompt": question.prompt.replace("68 units", "67 units")}
+    )
+    with pytest.raises(ValueError):
+        validate_saved_difficulty_evidence(
+            receipt,
+            target,
+            item_id=task.id,
+            candidate=_difficulty_candidate(task, changed),
+        )
+
+
+@pytest.mark.parametrize(
+    ("index", "answer"),
+    [
+        (7, "Using a simple rule of thumb because information is costly"),
+        (11, "Total expenditure on the product rises"),
+        (15, "Marginal cost crosses average cost at the minimum of average cost"),
+        (17, "Low sunk costs for firms entering and leaving"),
+        (20, "A powerful employer can hold wages below the competitive level"),
+        (21, "The curve moves closer to the line of equality"),
+        (22, "The output where social marginal cost equals social marginal benefit"),
+        (25, "Real GDP per head"),
+        (26, "It becomes larger"),
+        (27, "Actual output exceeds the economy's sustainable trend"),
+        (28, "Credit-financed consumption and investment weaken"),
+    ],
+)
+def test_paper_three_concept_solution_uses_options_without_the_key(index, answer):
+    blueprint = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
+    question = blueprint.sections[0].options[index].questions[0]
+    public = without_private_answer_keys(question.model_dump(mode="json"))
+    public["choices"].reverse()
+    solution = IndependentSolver().solve_if_deterministic(
+        {**public, "subject": "economics_aqa"}, []
+    )
+    assert solution is not None
+    assert solution.answer == answer
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed", "option", "premise"),
+    [
+        ("1", 26091802, 0, "raises output per worker and lowers unit costs"),
+        ("1", 26091802, 1, "offers better value than buyers previously believed"),
+        ("2", 26091803, 1, "Autonomous investment has increased"),
+    ],
+)
+def test_extract_explanation_derives_causal_steps_only_with_the_printed_premise(
+    paper, seed, option, premise
+):
+    blueprint = generator.build_paper(RULES[f"paper_{paper}"], SYLLABUS, seed)
+    group = blueprint.sections[0].options[option]
+    question = group.questions[1]
+    public = question.model_dump(include={"number", "prompt", "kind", "marks"})
+    public["subject"] = "economics_aqa"
+    source = EvidenceRecord(id="Extract A", text=group.stimulus[0])
+    assert premise in source.text
+
+    solver = IndependentSolver()
+    solution = solver.solve_if_deterministic(public, [source])
+    assert solution is not None
+    assert solution.evidence_ids == ["Extract A"]
+    assert len(solution.steps) == 3
+    altered = source.model_copy(
+        update={"text": source.text.replace(premise, "has changed")}
+    )
+    assert solver.solve_if_deterministic(public, [altered]) is None
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed", "option", "proposal"),
+    [
+        ("1", 26091802, 0, "a time-limited investment allowance"),
+        ("1", 26091802, 1, "a verified comparison service"),
+        ("2", 26091803, 1, "a temporary programme of high-return public investment"),
+    ],
+)
+def test_discussion_solution_depends_on_the_printed_policy_proposal(
+    paper, seed, option, proposal
+):
+    blueprint = generator.build_paper(RULES[f"paper_{paper}"], SYLLABUS, seed)
+    tasks = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(item for item in tasks if item.key == (0, option, 3))
+
+    class CompactLocal:
+        compact_local_ollama = True
+
+    solution = _independently_validate_candidate(
+        task, task.question, client=CompactLocal()
+    )
+    assert solution.evidence_ids == ["Extract A", "Extract C"]
+    assert len(solution.steps) == 6
+    _, _, extract = task.option.stimulus[:3]
+    assert proposal in extract
+    sources = [
+        EvidenceRecord(id="Extract A", text=task.option.stimulus[0]),
+        EvidenceRecord(
+            id="Extract C", text=extract.replace(proposal, "an unspecified policy")
+        ),
+    ]
+    public = without_private_answer_keys(task.question.model_dump(mode="json"))
+    assert (
+        IndependentSolver().solve_if_deterministic(
+            {**public, "subject": "economics_aqa"}, sources
+        )
+        is None
+    )
+
+
+def test_multiplier_investigation_uses_changes_in_both_printed_series():
+    blueprint = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[30]
+
+    class CompactLocal:
+        compact_local_ollama = True
+
+    solution = _independently_validate_candidate(
+        task, task.question, client=CompactLocal()
+    )
+    assert solution.evidence_ids == ["Extract A", "Extract B"]
+    assert "£48 million per year" in solution.steps[1]
+    assert "£72 million per year" in solution.steps[2]
+    assert "ratio of 1.50" in solution.steps[2]
+    assert "cannot identify the causal multiplier" in solution.steps[-1]
+
+
+def test_trade_investigation_uses_signed_changes_from_the_insert():
+    blueprint = generator.build_paper(RULES["paper_3"], SYLLABUS, 26091804)
+    tasks = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})
+
+    class CompactLocal:
+        compact_local_ollama = True
+
+    investigation, explanation, recommendation = [
+        _independently_validate_candidate(task, task.question, client=CompactLocal())
+        for task in tasks[-3:]
+    ]
+    assert (
+        investigation.evidence_ids
+        == explanation.evidence_ids
+        == ["Extract A", "Extract B"]
+    )
+    assert recommendation.evidence_ids == [
+        "Extract A",
+        "Extract B",
+        "Extract C",
+        "Extract D",
+    ]
+    assert "changes by -10 points" in investigation.steps[1]
+    assert "+28 million pounds per year" in investigation.steps[2]
+    assert "cannot establish that depreciation caused them" in investigation.steps[-1]
+    assert "elasticities must exceed one" in explanation.steps[1]
+    assert "no causal exchange-rate effect" in recommendation.steps[3]
+
+
+def test_paper_three_multiplier_explanation_and_recommendation_keep_the_case():
+    blueprint = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
+    tasks = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})
+
+    class CompactLocal:
+        compact_local_ollama = True
+
+    explanation, recommendation = [
+        _independently_validate_candidate(task, task.question, client=CompactLocal())
+        for task in tasks[-2:]
+    ]
+    assert explanation.evidence_ids == ["Extract A", "Extract B"]
+    assert "Use evidence from the source insert" in tasks[-2].question.prompt
+    assert recommendation.evidence_ids == [
+        "Extract A",
+        "Extract B",
+        "Extract C",
+        "Extract D",
+    ]
+    assert any(
+        "£48 million" in step and "£72 million" in step for step in recommendation.steps
+    )
+    assert any("Lower interest rates" in step for step in recommendation.steps)
+    assert "Delay or choose" in recommendation.steps[-1]
+
+
+def test_alternative_index_questions_use_distinct_cases_without_changing_seeded_data():
+    blueprint = generator.build_paper(RULES["paper_2"], SYLLABUS, 26080103)
+    first, second = blueprint.sections[0].options
+    assert first.chart_title != second.chart_title
+    assert first.chart_values == [82.0, 78.7, 85.0, 80.8, 82.4]
+    assert second.chart_values == [88.0, 91.5, 97.0, 102.8, 106.9]
+    first_prompt, second_prompt = first.questions[0].prompt, second.questions[0].prompt
+    assert content_similarity(first_prompt, second_prompt) < 0.84
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed"), [("paper_1", 26080102), ("paper_2", 26080103)]
+)
+@pytest.mark.parametrize(
+    ("index", "steps", "minutes"), [(8, 5, "22.5"), (9, 6, "37.5")]
+)
+def test_theory_essay_has_verified_reasoning_without_a_case(
+    paper, seed, index, steps, minutes
+):
+    blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[index]
+    question = task.question
+
+    class Reviewer:
+        compact_local_ollama = True
+        credit = "reasoning"
+        quote = next(
+            point.text
+            for point in question.structured_mark_scheme
+            if point.marks
+            and (
+                point.assessment_objective == "AO3"
+                if index == 8
+                else "judgement" in point.text
+            )
+        )
+
+        def generate_json(self, prompt):
+            if prompt.startswith("Audit"):
+                assert question.prompt in prompt
+                assert minutes in prompt
+                return {"verdict": "pass", "failed_checks": []}
+            if "Classify judging" in prompt:
+                return {"judging": "open"}
+            if "Classify this mark criterion" in prompt:
+                assert self.quote in prompt
+                assert all(
+                    point.text not in prompt
+                    for point in question.structured_mark_scheme
+                    if point.assessment_objective == "AO1"
+                )
+                return {"credit": self.credit}
+            return {"credit_quote": self.quote}
+
+    reviewer = Reviewer()
+    solution = _independently_validate_candidate(task, question, client=reviewer)
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert not solution.evidence_ids
+    assert len(solution.steps) == steps
+    assert _checkpointed_review(
+        task, question, reviewer, "AQA A-level Economics", solution, None
+    ).approved
+    reviewer.credit = "recall"
+    if index == 9:
+        reviewer.quote = "An invented criterion"
+    assert not _checkpointed_review(
+        task, question, reviewer, "AQA A-level Economics", solution, None
+    ).approved
+    target = build_item_demand_target(
+        demand_item(task), profile_for("aqa/economics", paper[-1])
+    )
+    result = require_difficulty_review(
+        reviewer,
+        item_id=task.id,
+        subject="AQA A-level Economics",
+        target=target,
+        candidate=_difficulty_candidate(task, question),
+        specification={},
+        canonical_solution=solution,
+    )
+    assert result.reasoning_steps == steps
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed", "index", "condition"),
+    [
+        ("paper_1", 26080102, 3, "a monopsony"),
+        ("paper_1", 26080102, 7, "entry is credible and customers can switch"),
+        ("paper_2", 26080103, 3, "a supply disruption"),
+        ("paper_2", 26080103, 7, "near capacity"),
+        ("paper_2", 26080104, 7, "existing contracts delay the response"),
+    ],
+)
+def test_discussion_preserves_proposition_and_reviews_independent_case_reasoning(
+    paper, seed, index, condition
+):
+    blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[index]
+    question = task.question
+
+    class Reviewer:
+        compact_local_ollama = True
+        judgement = "open"
+
+        def generate_json(self, prompt):
+            if "Audit this printed 25-mark task" in prompt:
+                assert question.prompt in prompt
+                assert "37.5 minutes" in prompt
+                return {"verdict": "pass", "failed_checks": []}
+            if "credit_quote" in prompt:
+                return {"credit_quote": question.mark_scheme[3]}
+            return {"judging": self.judgement}
+
+    reviewer = Reviewer()
+    solution = _independently_validate_candidate(task, question, client=reviewer)
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.evidence_ids == ["Extract A", "Extract C"]
+    assert len(solution.steps) == 6
+    assert condition in solution.answer
+    changed = question.model_copy(update={"prompt": "Discuss a different policy."})
+    with pytest.raises(ValueError, match="changed the printed proposition"):
+        _independently_validate_candidate(task, changed, client=reviewer)
+
+    assert _checkpointed_review(
+        task, question, reviewer, "AQA A-level Economics", solution, None
+    ).approved
+    reviewer.judgement = "fixed"
+    assert not _checkpointed_review(
+        task, question, reviewer, "AQA A-level Economics", solution, None
+    ).approved
+    target = build_item_demand_target(
+        demand_item(task), profile_for("aqa/economics", paper[-1])
+    )
+    projection = _difficulty_candidate(task, question)
+    result = require_difficulty_review(
+        reviewer,
+        item_id=task.id,
+        subject="AQA A-level Economics",
+        target=target,
+        candidate=projection,
+        specification={},
+        canonical_solution=solution,
+    )
+    assert result.reasoning_steps == 6
+    validate_saved_difficulty_evidence(
+        result.model_dump(mode="json"), target, item_id=task.id, candidate=projection
+    )
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed"), [("paper_1", 26080102), ("paper_2", 26080103)]
+)
+def test_examiner_diagram_is_only_available_to_the_mark_scheme(paper, seed):
+    blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
+    question = blueprint.sections[0].options[0].questions[2]
+    effect = question.authoring_context["written_diagram_contract"]["effect"]
+    blind_item = without_private_answer_keys(question.model_dump(mode="json"))
+    prompt = build_solver_prompt(blind_item, [], [])
+    assert question.prompt in prompt
+    assert "written_diagram_contract" not in prompt
+    assert effect not in prompt
+    assert question.authoring_context["written_diagram_contract"]["effect"] == effect
+
+
+def test_depreciation_explanation_derives_adjustment_timing_from_the_extract():
+    blueprint = generator.build_paper(RULES["paper_2"], SYLLABUS, 26080104)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[5]
+
+    class CompactLocal:
+        compact_local_ollama = True
+
+    solution = _independently_validate_candidate(
+        task, task.question, client=CompactLocal()
+    )
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.evidence_ids == ["Extract A"]
+    assert len(solution.steps) == 3
+    assert "Before renewal" in solution.steps[1]
+    assert "If export supply can grow" in solution.steps[2]
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed", "direction", "assumption"),
+    [
+        ("paper_1", 26080102, "right", "unchanged upward-sloping labour supply"),
+        (
+            "paper_2",
+            26080103,
+            "left",
+            "unchanged upward-sloping short-run aggregate supply",
+        ),
+    ],
+)
+def test_diagram_review_derives_the_shift_from_the_printed_case(
+    paper, seed, direction, assumption
+):
+    blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[2]
+    question = task.question
+    solution = _independently_validate_candidate(task, question, client=None)
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.evidence_ids == ["Extract A"]
+    assert direction in solution.answer
+    assert assumption in solution.answer
+
+    class Reviewer:
+        compact_local_ollama = True
+        outcome = "rise" if direction == "right" else "fall"
+
+        def generate_json(self, prompt):
+            if "Audit the workload" in prompt:
+                assert question.prompt in prompt
+                assert assumption in prompt
+                return {"verdict": "pass", "failed_checks": []}
+            assert question.mark_scheme[1] in prompt
+            return {"direction": self.outcome}
+
+    reviewer = Reviewer()
+    assert _checkpointed_review(
+        task, question, reviewer, "AQA A-level Economics", solution, None
+    ).approved
+    reviewer.outcome = "fall" if direction == "right" else "rise"
+    assert not _checkpointed_review(
+        task, question, reviewer, "AQA A-level Economics", solution, None
+    ).approved
+    target = build_item_demand_target(
+        demand_item(task), profile_for("aqa/economics", paper[-1])
+    )
+    projection = _difficulty_candidate(task, question)
+    result = require_difficulty_review(
+        reviewer,
+        item_id=task.id,
+        subject="AQA A-level Economics",
+        target=target,
+        candidate=projection,
+        specification={},
+        canonical_solution=solution,
+    )
+    assert result.reasoning_steps == 3
+    validate_saved_difficulty_evidence(
+        result.model_dump(mode="json"), target, item_id=task.id, candidate=projection
+    )
+
+    question.authoring_context["written_diagram_contract"]["direction"] = "outward"
+    with pytest.raises(ValueError, match="diagram credit disagrees"):
+        _independently_validate_candidate(task, question, client=None)
 
 
 @pytest.mark.parametrize(
@@ -124,6 +626,20 @@ def test_marker_instructions_on_structured_credit_are_printed(tmp_path):
         "Depends on: A causal explanation grounded in the extract.",
     ):
         assert instruction in text
+
+
+def test_paper_two_mark_scheme_reads_footer_after_guidance(tmp_path):
+    paths = generate_package(
+        paper="2", output_dir=tmp_path, syllabus_path=SYLLABUS_PATH, seed=26080103
+    )
+    with fitz.open(paths["mark_scheme"]) as document:
+        assert "Page 1" not in document[0].get_text().splitlines()
+        page = document[1]
+        lines = page.get_text().splitlines()
+        assert lines[-1] == "Page 2"
+        footer = page.search_for("Page 2")[0]
+        assert footer.y0 > page.rect.height - 35
+        assert lines.index("Marking guidance") < lines.index("Page 2")
 
 
 def test_income_inequality_investigation_has_two_relevant_comparisons():
@@ -274,6 +790,150 @@ def test_seeded_public_calculation_agrees_with_its_output_contract():
     stale = question.model_copy(update={"mark_scheme": ["Correct answer: 26.2%."]})
     assert not reconcile_solution(solution, stale).passed
     assert paper.model_dump(mode="json") == before
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed"), [("paper_1", 26080102), ("paper_2", 26080103)]
+)
+def test_offline_index_editor_checks_printed_endpoints_and_signed_credit(paper, seed):
+    blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    question = task.question
+    solution = _independently_validate_candidate(task, question, client=None)
+
+    class Editor:
+        compact_local_ollama = True
+        issue = ""
+
+        def generate_json(self, prompt):
+            assert question.prompt in prompt
+            assert f"2024 = {task.option.chart_values[0]}" in prompt
+            assert f"2028 = {task.option.chart_values[-1]}" in prompt
+            assert solution.answer_slots["percentage_change"] in prompt
+            assert "direction in words" in prompt
+            assert "declared-numeric-outputs-only" not in prompt
+            return {"verdict": "defect" if self.issue else "sound", "issue": self.issue}
+
+    editor = Editor()
+
+    def review():
+        return _checkpointed_review(
+            task, question, editor, "AQA A-level Economics", solution, None
+        )
+
+    assert review().approved
+    editor.issue = "The marking does not credit a valid method."
+    assert review().issues == [editor.issue]
+
+    class DemandReviewer:
+        compact_local_ollama = True
+
+        def generate_json(self, prompt):
+            assert "reading the dated figures" in prompt
+            assert "three-minute allocation" in prompt
+            assert "Select the printed 2024 index" in prompt
+            assert solution.answer_slots["percentage_change"] not in prompt
+            return {"verdict": "pass", "failed_checks": []}
+
+    projection = _difficulty_candidate(task, question)
+    target = build_item_demand_target(
+        demand_item(task), profile_for("aqa/economics", paper[-1])
+    )
+    result = require_difficulty_review(
+        DemandReviewer(),
+        item_id=task.id,
+        subject="AQA A-level Economics",
+        target=target,
+        candidate=projection,
+        specification={},
+        canonical_solution=solution,
+    )
+    assert result.reasoning_steps == 2
+    assert result.independent_solution_steps == 1
+    assert result.public_task_operation_evidence.verified_operations == [
+        "transform",
+        "contextualise",
+    ]
+    evidence = result.model_dump(mode="json")
+    validate_saved_difficulty_evidence(
+        evidence, target, item_id=task.id, candidate=projection
+    )
+    with pytest.raises(ValueError, match="disagrees with verified workload"):
+        validate_saved_difficulty_evidence(
+            {**evidence, "reasoning_steps": 1},
+            target,
+            item_id=task.id,
+            candidate=projection,
+        )
+    task.option.chart_values[-1] += 1
+    with pytest.raises(ValueError, match="differs from the printed index"):
+        _independently_validate_candidate(task, question, client=None)
+
+
+def test_offline_economics_solver_sees_only_printed_case_facts():
+    blueprint = generator.build_paper(RULES["paper_2"], SYLLABUS, seed=3)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[1]
+    question = task.question
+    credit = question.structured_mark_scheme[0].text
+    quote = "Real GDP has risen faster than population"
+    mechanism = "Aggregate output has grown faster than the number of people, so real output per person has risen."
+    consequence = "This suggests higher average material living standards. Unpaid work and the distribution of income remain unmeasured."
+
+    class Solver:
+        compact_local_ollama = True
+
+        def generate_json(self, prompt):
+            assert question.prompt in prompt
+            assert quote in prompt
+            assert "the activity index" not in prompt.casefold()
+            assert "Extract B" not in prompt
+            assert credit not in prompt
+            return {
+                "extract_quote": quote,
+                "mechanism": mechanism,
+                "consequence": consequence,
+            }
+
+    solution = _independently_validate_candidate(task, question, client=Solver())
+    assert solution.answer == " ".join((quote, mechanism, consequence))
+    assert solution.evidence_ids == ["Extract A"]
+    assert reconcile_solution(solution, question).passed
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed"), [("paper_1", 26080102), ("paper_2", 26080103)]
+)
+def test_offline_case_trace_is_independently_derived_from_extract_a(paper, seed):
+    blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[1]
+
+    class NoModel:
+        compact_local_ollama = True
+
+        def generate_json(self, prompt):
+            pytest.fail("The supported public causal trace should be derived in code")
+
+    solution = _independently_validate_candidate(task, task.question, client=NoModel())
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.evidence_ids == ["Extract A"]
+    assert len(solution.steps) == 3
+
+    class Editor:
+        compact_local_ollama = True
+        outcome = ""
+
+        def generate_json(self, prompt):
+            assert task.question.structured_mark_scheme[0].text in prompt
+            return {"outcome": self.outcome}
+
+    editor = Editor()
+    expected = "increase" if paper == "paper_1" else "decrease"
+    for outcome in (expected, "unclear"):
+        editor.outcome = outcome
+        review = _checkpointed_review(
+            task, task.question, editor, "AQA A-level Economics", solution, None
+        )
+        assert review.approved is (outcome == expected)
 
 
 @pytest.mark.parametrize(

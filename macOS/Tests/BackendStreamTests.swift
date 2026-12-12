@@ -4,6 +4,40 @@ import XCTest
 @testable import Keldin
 
 final class BackendStreamTests: XCTestCase {
+    func testV2LocalModelGuidanceDecodesSpecificReasonsAndActions() throws {
+        var actions: Set<String> = []
+        for reason in LocalModelGuidance.ReasonCode.allCases {
+            let verified = reason == .noModelFits
+            let line = """
+            {"protocol":2,"event_id":1,"timestamp":"2026-12-02T10:00:00Z","job_id":"","type":"model_guidance","conditions_verified":\(verified),"reason_code":"\(reason.rawValue)","recommendations":[]}
+            """
+            guard case let .localModelGuidance(guidance) = try BackendEvent(jsonLine: line) else {
+                return XCTFail("Expected model guidance")
+            }
+            XCTAssertEqual(guidance.reasonCode, reason)
+            XCTAssertEqual(guidance.conditionsVerified, verified)
+            XCTAssertTrue(guidance.fittingModels.isEmpty)
+            actions.insert(guidance.unavailableResource.key)
+
+            let french = InterfaceText.localizedResource(guidance.unavailableResource, locale: Locale(identifier: "fr"))
+            XCTAssertNotEqual(String(localized: french), guidance.unavailableResource.key)
+        }
+        XCTAssertEqual(actions.count, LocalModelGuidance.ReasonCode.allCases.count)
+    }
+
+    func testLegacyAndUnknownModelGuidanceReasonsUseGenericCopy() throws {
+        let legacy = #"{"protocol":2,"type":"model_guidance","conditions_verified":false,"recommendations":[]}"#
+        let unknown = #"{"protocol":2,"type":"model_guidance","conditions_verified":true,"reason_code":"unrecognised_future_reason","recommendations":[{"model":"fixture:latest","estimated_fit_now":true}]}"#
+        for line in [legacy, unknown] {
+            guard case let .localModelGuidance(guidance) = try BackendEvent(jsonLine: line) else {
+                return XCTFail("Expected model guidance")
+            }
+            XCTAssertNil(guidance.reasonCode)
+            XCTAssertEqual(guidance.unavailableResource.key, "Current memory and disk space could not be verified.")
+            XCTAssertTrue(guidance.fittingModels.isEmpty)
+        }
+    }
+
     private func layoutEvent(page: Int = 2, model: String = "fixture:latest") throws -> BackendEvent {
         let digest = String(repeating: "a", count: 64)
         return try BackendEvent(jsonLine: """

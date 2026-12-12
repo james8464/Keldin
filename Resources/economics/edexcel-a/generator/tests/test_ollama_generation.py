@@ -32,6 +32,172 @@ GUIDANCE = [
 ]
 
 
+@pytest.mark.parametrize(
+    ("paper", "seed", "number", "source"),
+    [
+        ("paper_1", 26094618, "6(a)", "Extract A"),
+        ("paper_2", 26094619, "6(a)", "Extract A"),
+        ("paper_3", 26094620, "1(c)", "Extract B"),
+        ("paper_1", 26094618, "6(c)", ""),
+        ("paper_2", 26094619, "6(c)", ""),
+        ("paper_3", 26094620, "1(d)", "Extract C"),
+        ("paper_3", 26094620, "1(e)", "Extract C"),
+        ("paper_1", 26094618, "6(d)", "Extract C"),
+        ("paper_1", 26094618, "6(e)", "Extract D"),
+        ("paper_1", 26094618, "7", ""),
+        ("paper_2", 26094619, "6(d)", "Extract C"),
+        ("paper_2", 26094619, "6(e)", "Extract D"),
+        ("paper_3", 26094620, "2(a)", "Figure 3 and Extract D"),
+        ("paper_3", 26094620, "2(b)", "Extract E"),
+        ("paper_3", 26094620, "2(c)", "Extract E"),
+        ("paper_3", 26094620, "2(d)", "Extract E"),
+        ("paper_3", 26094620, "2(e)", "Extract F"),
+    ],
+)
+def test_compact_source_wording_keeps_the_printed_reference(
+    paper, seed, number, source
+):
+    from pastpapergen.ollama_client import _bound_source_stem
+
+    syllabus = load_syllabus(Path(__file__).parents[1] / "data" / "syllabus_seed.json")
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config(paper), syllabus, seed=seed
+    )
+    question = next(
+        question for question in blueprint.questions if question.number == number
+    )
+    bound = _bound_source_stem(question)
+    assert bound is not None and question.source_reference == source
+    for focus in bound.choices:
+        wording = bound.frame.format(focus=focus)
+        stem = (
+            f"With reference to {source}, {wording}"
+            if source
+            else wording[0].upper() + wording[1:]
+        )
+        _validate_ai_question(question, question.model_copy(update={"prompt": stem}))
+        assert stem != question.prompt
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed", "number", "part_index", "expected_steps"),
+    [
+        ("paper_1", 26094618, "1", 0, 3),
+        ("paper_1", 26094618, "1", 1, 1),
+        ("paper_1", 26094618, "2", 0, 3),
+        ("paper_1", 26094618, "2", 1, 1),
+        ("paper_2", 26094619, "1", 0, 1),
+        ("paper_2", 26094619, "1", 1, 1),
+        ("paper_3", 26094620, "1(a)", 0, 3),
+        ("paper_3", 26094620, "1(b)", 0, 4),
+    ],
+)
+def test_verified_workload_follows_the_printed_edexcel_source(
+    paper, seed, number, part_index, expected_steps
+):
+    from pastpapergen.ollama_client import (
+        _difficulty_candidate,
+        _question_solver_projection,
+    )
+
+    from Backend.Core.independent_solver import (
+        IndependentSolver,
+        require_solution_matches_scheme,
+    )
+    from Backend.Core.model_review import _verified_source_workload
+
+    syllabus = load_syllabus(Path(__file__).parents[1] / "data" / "syllabus_seed.json")
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config(paper), syllabus, seed=seed
+    )
+    question = next(
+        question for question in blueprint.questions if question.number == number
+    )
+    part = question.parts[part_index] if question.parts else question
+    generated_stems = {
+        "1(a)": "With reference to Figure 1 and Extract A, explain how a negative production externality "
+        "from discharging untreated chemical waste affects market output and economic welfare.",
+        "1(b)": "With reference to Figure 2 and Extract A, examine two labour-market factors "
+        "that could affect capacity and costs in healthcare and pharmaceuticals.",
+    }
+    if number in generated_stems:
+        part = part.model_copy(update={"prompt": generated_stems[number]})
+    projection = _question_solver_projection(question, part)
+    workload = _verified_source_workload(
+        _difficulty_candidate(question, part, solver_item=projection.item)
+    )
+    solution = IndependentSolver().solve_if_deterministic(
+        projection.item, projection.evidence
+    )
+    assert workload is not None and solution is not None
+    assert len(solution.steps) == expected_steps
+    assert solution.steps == workload.steps
+    require_solution_matches_scheme(
+        solution, projection.item, expected_choice=projection.expected_choice
+    )
+    if number == "1(a)":
+        assert "an excess of 17 million" in solution.answer
+        assert "£6 per dose" in solution.answer
+
+
+def test_edexcel_export_reconstructs_the_verified_source_workload():
+    from pastpapergen.ollama_client import (
+        _difficulty_candidate,
+        _question_demand_items,
+        _question_solver_projection,
+    )
+
+    from Backend.Core.assessment_package import _export_difficulty_candidate_projection
+    from Backend.Core.independent_solver import IndependentSolver
+    from Backend.Core.model_review import (
+        require_difficulty_review,
+        validate_saved_difficulty_evidence,
+    )
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+
+    class Editor:
+        compact_local_ollama = True
+
+        def generate_json(self, _prompt):
+            return {"verdict": "pass", "failed_checks": []}
+
+    syllabus = load_syllabus(Path(__file__).parents[1] / "data" / "syllabus_seed.json")
+    paper = build_paper_blueprint(
+        load_builtin_paper_config("paper_1"), syllabus, seed=26094618
+    )
+    question = paper.questions[0]
+    part = question.parts[0]
+    projection = _question_solver_projection(question, part)
+    solution = IndependentSolver().solve_if_deterministic(
+        projection.item, projection.evidence
+    )
+    assert solution is not None
+    target = build_item_demand_target(
+        _question_demand_items(question)[0],
+        profile_for("pearson-edexcel/economics-a-2015", "1"),
+    )
+    receipt = require_difficulty_review(
+        Editor(),
+        item_id="1(a)",
+        subject="Edexcel A-level Economics A",
+        target=target,
+        candidate=_difficulty_candidate(question, part, solver_item=projection.item),
+        specification={},
+        canonical_solution=solution,
+    ).model_dump(mode="json")
+    exported = _export_difficulty_candidate_projection(
+        raw=part.model_dump(mode="json"),
+        parent=question.model_dump(mode="json"),
+        item={"difficulty_evidence": receipt},
+        subject="economics",
+        paper_number="1",
+        path="questions.0.parts.0",
+    )
+    validate_saved_difficulty_evidence(
+        receipt, target, item_id="1(a)", candidate=exported
+    )
+
+
 @pytest.mark.parametrize("workers", [1, 2])
 def test_blueprint_receives_a_separate_reference_demand_review(workers) -> None:
     syllabus = load_syllabus(Path(__file__).parents[1] / "data" / "syllabus_seed.json")
@@ -513,15 +679,44 @@ def test_generated_stem_repairs_singular_possessive_article() -> None:
     assert merged.endswith("on a firm's average costs and consumers.")
 
 
-def test_generation_rejects_unchanged_template_fallback() -> None:
+@pytest.mark.parametrize("supports_parallel", [False, True])
+def test_generation_rejects_unchanged_template_fallback(supports_parallel) -> None:
     syllabus, full_blueprint = _paper()
     question = next(
         question for question in full_blueprint.questions if not question.parts
     )
     blueprint = full_blueprint.model_copy(update={"questions": [question]})
 
+    client = EmptyClient()
+    client.supports_parallel_generation = supports_parallel
     with pytest.raises(ValueError, match="only a paraphrase"):
-        generate_questions_with_ollama(EmptyClient(), blueprint, syllabus)
+        generate_questions_with_ollama(client, blueprint, syllabus)
+
+
+def test_generation_rejects_old_fallback_checkpoint(tmp_path: Path) -> None:
+    syllabus, full_blueprint = _paper()
+    question = next(
+        question for question in full_blueprint.questions if not question.parts
+    )
+    blueprint = full_blueprint.model_copy(update={"questions": [question]})
+    identity = identity_for_blueprint(
+        blueprint.model_dump(mode="json"),
+        provider="ollama",
+        model="test",
+        prompt_version="test",
+    )
+    store = AssessmentCheckpointStore(tmp_path / "job.json", identity)
+    key = f"question-{question.number}"
+    stale = question.model_copy(
+        update={"provenance": "reviewed-deterministic-contract"}
+    )
+    store.save_payload(key, stale.model_dump(mode="json"))
+    client = EmptyClient()
+    client.supports_parallel_generation = False
+    with pytest.raises(ValueError, match="only a paraphrase"):
+        generate_questions_with_ollama(
+            client, blueprint, syllabus, checkpoint_store=store
+        )
 
 
 def test_generation_rejects_failed_second_pass_review() -> None:
@@ -600,7 +795,7 @@ def test_local_generation_stops_before_queued_question_after_failure() -> None:
     assert client.authoring_calls == 3
 
 
-def test_local_paper_three_uses_reviewed_seeded_fallback_after_paraphrases() -> None:
+def test_local_paper_three_refuses_seeded_fallback_after_paraphrases() -> None:
     syllabus = load_syllabus(Path("data/syllabus_seed.json"))
     full_blueprint = build_paper_blueprint(
         load_builtin_paper_config("paper_3"), syllabus, seed=26080124
@@ -621,17 +816,12 @@ def test_local_paper_three_uses_reviewed_seeded_fallback_after_paraphrases() -> 
             return {"question_text": question.prompt, "parts": []}
 
     client = ParaphrasingLocalClient()
-    generated = generate_questions_with_ollama(client, blueprint, syllabus)
-
+    with pytest.raises(ValueError, match="only a paraphrase"):
+        generate_questions_with_ollama(client, blueprint, syllabus)
     assert client.authoring_calls == 3
-    assert generated.questions == [
-        question.model_copy(update={"provenance": "reviewed-deterministic-contract"})
-    ]
 
 
-def test_local_paper_one_uses_reviewed_source_bound_fallback_after_paraphrases() -> (
-    None
-):
+def test_local_paper_one_refuses_source_bound_fallback_after_paraphrases() -> None:
     syllabus, full_blueprint = _paper(seed=26080122)
     question = full_blueprint.questions[5]
     blueprint = full_blueprint.model_copy(update={"questions": [question]})
@@ -649,15 +839,12 @@ def test_local_paper_one_uses_reviewed_source_bound_fallback_after_paraphrases()
             return {"question_text": question.prompt}
 
     client = ParaphrasingLocalClient()
-    generated = generate_questions_with_ollama(client, blueprint, syllabus)
-
+    with pytest.raises(ValueError, match="only a paraphrase"):
+        generate_questions_with_ollama(client, blueprint, syllabus)
     assert client.authoring_calls == 3
-    assert generated.questions == [
-        question.model_copy(update={"provenance": "reviewed-deterministic-contract"})
-    ]
 
 
-def test_local_generation_uses_reviewed_fallback_after_scope_drift() -> None:
+def test_local_generation_refuses_seeded_fallback_after_scope_drift() -> None:
     syllabus, full_blueprint = _paper(seed=26080122)
     question = full_blueprint.questions[6]
     blueprint = full_blueprint.model_copy(update={"questions": [question]})
@@ -677,12 +864,9 @@ def test_local_generation_uses_reviewed_fallback_after_scope_drift() -> None:
             }
 
     client = ScopeDriftClient()
-    generated = generate_questions_with_ollama(client, blueprint, syllabus)
-
+    with pytest.raises(ValueError, match="changed required scope term"):
+        generate_questions_with_ollama(client, blueprint, syllabus)
     assert client.authoring_calls == 3
-    assert generated.questions == [
-        question.model_copy(update={"provenance": "reviewed-deterministic-contract"})
-    ]
 
 
 def test_multipart_question_keeps_verified_stem_and_source_separate() -> None:

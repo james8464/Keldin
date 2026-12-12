@@ -7,6 +7,7 @@ from reportlab.platypus import SimpleDocTemplate
 
 from Backend.Core.exam_cover import CoverProfile, MarkSchemeCover, QuestionPaperCover
 from Backend.Core.fonts import register_fonts
+from Backend.Core.pdf_validation import extract_pdf_evidence
 
 FONT = "AQAArial"
 FONT_BOLD = "AQAArial-Bold"
@@ -225,6 +226,58 @@ def test_aqa_question_cover_anchors_to_paper_not_story_margins(
             assert bars and all(bar.y0 > 775 for bar in bars)
         else:
             assert not bars
+
+
+def test_aqa_candidate_cover_has_room_to_write_and_a_separate_footer(tmp_path):
+    path = tmp_path / "candidate-cover.pdf"
+    profile = CoverProfile(
+        "aqa",
+        "Accounting",
+        "7127/1",
+        "Paper 1  Financial Accounting",
+        "3 hours",
+        120,
+        materials=("A calculator.",),
+        materials_intro="You will need:",
+        mark_rows=(("A", 30), ("B", 40), ("C", 50)),
+    )
+    SimpleDocTemplate(str(path), pagesize=A4).build(
+        [QuestionPaperCover(profile, font=FONT, bold_font=FONT_BOLD)]
+    )
+    with fitz.open(path) as document:
+        page = document[0]
+        drawings = [d["rect"] for d in page.get_drawings() if d["type"] == "s"]
+        number_grids = [
+            d
+            for d in drawings
+            if 135 < d.y0 < 150 and 25 < d.height < 30 and d.width > 100
+        ]
+        assert [d.width / d.height for d in number_grids] == pytest.approx(
+            [5, 4], abs=0.01
+        )
+
+        writing_rules = [
+            d for d in drawings if 195 < d.y0 < 258 and d.height < 0.1 and d.width > 350
+        ]
+        assert len(writing_rules) == 3
+        signature = _bbox(page, "Candidate signature")
+        declaration = _bbox(page, "I declare this is my own work.")
+        assert signature.x1 < writing_rules[-1].x0
+        assert declaration.y1 > writing_rules[-1].y1 + 10
+        assert declaration.x0 == pytest.approx(writing_rules[-1].x0, abs=0.5)
+
+        marks = _bbox(page, "Marks available")
+        assert marks.x0 > 440
+        assert _bbox(page, "You will need:").x1 < marks.x0
+        advice = _bbox(page, "Check your answers if you have time at the end.")
+        footer_rule = next(d for d in drawings if d.y0 > 770 and d.width > 450)
+        assert advice.y1 < footer_rule.y0
+        code = _bbox(page, "7127/1")
+        assert code.y0 > footer_rule.y1
+        assert _bbox(page, "Unofficial independent practice").x1 < code.x0
+    assert extract_pdf_evidence(path, non_printable_margin_mm=5)["pages"][0][
+        "safe_print"
+    ]
 
 
 @pytest.mark.parametrize("paper_number", [1, 2])
@@ -451,8 +504,10 @@ def test_ocr_cover_template_does_not_overlay_body_page_furniture(tmp_path, modul
     renderer = importlib.import_module(module_name)
     path = tmp_path / "chrome.pdf"
     pdf = Canvas(str(path), pagesize=A4)
+    cover = SimpleNamespace(page=1)
+    renderer._page_header(pdf, cover, "H446/02", "Question paper")
     pdf.drawString(95, 761, "KELDIN")
-    renderer._chrome(pdf, SimpleNamespace(page=1), "H446/02", "Question paper")
+    renderer._page_footer(pdf, cover, "H446/02", "Question paper")
     pdf.save()
     with fitz.open(path) as document:
         assert document[0].get_text().strip() == "KELDIN"

@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from Backend.Core.exam_blueprints import MarkSchemePoint
+from Backend.Core.subjects.economics_contracts import (
+    OCR_ECONOMICS_FIGURE_RELATIONSHIP_PROMPT,
+    OCR_ECONOMICS_TABLE_RELATIONSHIP_PROMPT,
+)
 
 OUTPUT = "Real output per head"
 CONSUMPTION = "Real household consumption per head"
@@ -70,9 +74,7 @@ class MacroRelationships:
             else "At least one index ends unchanged, so the endpoints do not demonstrate the expected positive relationship."
         )
         return (
-            f"Explain whether Figure 1 shows the expected relationship between real output per head "
-            f"and real household consumption per head from {first} to {last}. "
-            "Use the figures.",
+            OCR_ECONOMICS_FIGURE_RELATIONSHIP_PROMPT.format(first=first, last=last),
             [
                 _point(judgement, "AO1"),
                 _point(
@@ -94,8 +96,7 @@ class MacroRelationships:
         exception_index = 2 + self.case % 2
         previous, exception = table["rows"][exception_index - 1 : exception_index + 1]
         return (
-            "Using Table 1, explain the relationship between capital per worker and "
-            "output per hour. Use figures to support the overall pattern and identify an exception.",
+            OCR_ECONOMICS_TABLE_RELATIONSHIP_PROMPT,
             [
                 _point("The overall relationship is positive, but not uniform.", "AO1"),
                 _point(

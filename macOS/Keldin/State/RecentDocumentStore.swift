@@ -45,6 +45,14 @@ struct QualificationSnapshot: Codable, Equatable {
     let engineeringValidated: Bool
     let visuallyCalibrated: Bool
     let empiricallyCalibrated: Bool
+
+    subscript(level: CatalogueQualificationLevel) -> Bool {
+        switch level {
+        case .engineering: engineeringValidated
+        case .visual: visuallyCalibrated
+        case .empirical: empiricallyCalibrated
+        }
+    }
 }
 
 // Saved failure details contain only app-owned categories, never backend text.
@@ -82,7 +90,7 @@ enum GenerationFailureKind: String, Codable, CaseIterable, Hashable {
 }
 
 struct GenerationJobRecord: Codable, Equatable, Identifiable {
-    static let currentSchemaVersion = 1
+    static let currentSchemaVersion = 2
 
     let schemaVersion: Int
     let id: UUID
@@ -90,7 +98,9 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
     let provenance: GenerationProvenance
     var state: GenerationJobState
     var artifacts: [GeneratedFile]
+    // Keep the historical coding key. These flags have always described the catalogue.
     let qualification: QualificationSnapshot
+    var artifactChecks: ArtifactChecks?
     let createdAt: Date
     var updatedAt: Date
     var failureKind: GenerationFailureKind?
@@ -105,7 +115,8 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         qualification: QualificationSnapshot,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
-        failureKind: GenerationFailureKind? = nil
+        failureKind: GenerationFailureKind? = nil,
+        artifactChecks: ArtifactChecks? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -117,6 +128,7 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.failureKind = failureKind
+        self.artifactChecks = artifactChecks
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -130,6 +142,7 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         case createdAt
         case updatedAt
         case failureKind
+        case artifactChecks
     }
 
     init(from decoder: Decoder) throws {
@@ -144,6 +157,12 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         createdAt = try values.decode(Date.self, forKey: .createdAt)
         updatedAt = try values.decode(Date.self, forKey: .updatedAt)
         failureKind = try values.decodeIfPresent(GenerationFailureKind.self, forKey: .failureKind)
+        if schemaVersion >= 2 {
+            artifactChecks = try values.decodeIfPresent([String: String].self, forKey: .artifactChecks)?
+                .compactMapValues(ArtifactCheckState.init(rawValue:))
+        } else {
+            artifactChecks = nil
+        }
     }
 
     var failureDetailResource: LocalizedStringResource? {
@@ -155,20 +174,40 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         artifacts.lazy.filter { !$0.exists }.count
     }
 
-    var provenanceSummary: String {
+    var savedArtifactChecks: ArtifactChecks? {
+        switch state {
+        case .completed, .missingArtifacts: artifactChecks
+        default: nil
+        }
+    }
+
+    var provenanceSummary: String { provenanceSummary(locale: .current) }
+
+    func provenanceSummary(locale: Locale) -> String {
+        func text(_ resource: LocalizedStringResource) -> String {
+            String(localized: InterfaceText.localizedResource(resource, locale: locale))
+        }
         let provider = AIProvider(backendID: configuration.provider)?.title
             ?? configuration.provider
-        let seed = configuration.seed.map(String.init) ?? "Not recorded"
+        let seed = configuration.seed.map(String.init) ?? text("Not recorded")
         let source = configuration.dryRun
-            ? "Offline layout preview" : "\(provider) · \(configuration.model)"
+            ? text("Offline layout preview") : "\(provider) · \(configuration.model)"
+        // Labels and states are shared with History and Quality Review.
+        let artifactLines = ArtifactCheck.displayed(forPreview: configuration.dryRun).map { check in
+            "\(text(check.title)): \(text(check.status(in: savedArtifactChecks)))"
+        }
+        let catalogueLines = CatalogueQualificationLevel.allCases.map { level in
+            "\(text(level.title)): \(text(CatalogueQualificationLevel.status(qualification[level])))"
+        }
         return [
             "\(configuration.boardID) · Paper \(configuration.paperID)",
             "\(source) · Seed \(seed)",
             "App version: \(provenance.appVersion)",
-            "Engineering: \(qualification.engineeringValidated ? "passed" : "pending")",
-            "Visual: \(qualification.visuallyCalibrated ? "passed" : "pending")",
-            "Empirical: \(qualification.empiricallyCalibrated ? "passed" : "pending")",
+            text("Saved artifact checks"),
         ].joined(separator: "\n")
+            + "\n" + artifactLines.joined(separator: "\n")
+            + "\n" + text("Catalogue qualification")
+            + "\n" + catalogueLines.joined(separator: "\n")
     }
 }
 
@@ -238,8 +277,7 @@ final class RecentDocumentStore {
             var record: GenerationJobRecord
             do {
                 record = try JSONDecoder.keldin.decode(GenerationJobRecord.self, from: data)
-                if record.schemaVersion != 0,
-                   record.schemaVersion != GenerationJobRecord.currentSchemaVersion {
+                if !(0 ... GenerationJobRecord.currentSchemaVersion).contains(record.schemaVersion) {
                     throw RecentDocumentStoreError.unsupportedSchema(record.schemaVersion)
                 }
             } catch is DecodingError {

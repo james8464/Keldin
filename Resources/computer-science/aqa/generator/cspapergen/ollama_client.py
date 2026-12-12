@@ -23,6 +23,7 @@ from Backend.Core.computer_science_authoring import (
     reviewed_question_metadata,
     validate_question_review,
 )
+from Backend.Core.credit_policy import CREDIT_POLICY_VERSION
 from Backend.Core.events import GenerationUpdate
 from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.generation_requests import OutputContract, make_request, request_json
@@ -35,10 +36,13 @@ from Backend.Core.independent_solver import (
 from Backend.Core.item_stage_checkpoints import checkpoint_stage
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_review import (
+    ReviewResult,
     assert_materially_new,
     require_difficulty_review,
     require_independent_review,
+    review_partial_application,
 )
+from Backend.Core.numeric_integrity import NUMERIC_INTEGRITY_VERSION
 from Backend.Core.open_credit import review_open_credit
 from Backend.Core.providers import OllamaClient
 from Backend.Core.reference_demand import (
@@ -51,8 +55,14 @@ from Backend.Core.review_workers import (
     map_hosted_jobs,
     map_reviews,
 )
+from Backend.Core.subjects.aqa_cpu_derivation import (
+    AQA_STORED_PROGRAM_SCOPE,
+    stored_program_steps,
+)
+from Backend.Core.subjects.aqa_sql_derivation import derive_sql_statement
 from Backend.Core.subjects.computer_science_contracts import (
     AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
+    aqa_partial_application_points,
 )
 from Backend.Core.subjects.sql_contracts import (
     SQL_VALIDATION_VERSION,
@@ -75,9 +85,185 @@ from cspapergen.models import (
     Question,
     QuestionPart,
     Syllabus,
+    candidate_stimulus_data,
 )
 from cspapergen.notes import note_context_for_topic
-from cspapergen.render_pdf import candidate_stimulus_data
+
+
+def _compact_editor_view(question: Question) -> dict:
+    """Keep the printed task and marking, without empty internal credit data."""
+    view = question.model_dump(mode="json")
+    for field in (
+        "provenance",
+        "content_review",
+        "reviewed_content_sha256",
+        "reviewed_blueprint_sha256",
+    ):
+        view.pop(field, None)
+    if question.stimulus is not None:
+        view["stimulus"] = candidate_stimulus_data(question.stimulus)
+    for part in view["parts"]:
+        for field in ("difficulty_evidence", "open_credit_review"):
+            part.pop(field, None)
+        if not part["open_credit_contract"]:
+            part.pop("open_credit_contract")
+        marking = part["marking"]
+        if not marking["credit_allocations"]:
+            marking.pop("credit_allocations")
+        part["answer_format"] = (
+            "provided options"
+            if part["options"]
+            else "numbered blanks"
+            if part["response_slots"]
+            else "written response"
+        )
+    return view
+
+
+_PART_REFERENCE = re.compile(
+    r"\b(?:part|question|section)\s*\(?([1-9][0-9]*|[a-z])\)?(?=$|[^\w])",
+    re.IGNORECASE,
+)
+_INDIRECT_REFERENCE = re.compile(
+    r"\b(?:previous|earlier|preceding|following part|next part|"
+    r"(?:use|using|from|refer to|based on|build on|compare (?:with|to))\s+your "
+    r"(?:answer|result|working|solution|calculation|matrix)|"
+    r"(?:answer|result|working|solution|calculation|matrix|values?)\s+"
+    r"(?:(?:given|shown|calculated|obtained)\s+)?(?:above|below)|"
+    r"(?:answer|result|working|solution|calculation)\s+(?:obtained\s+)?from\s+"
+    r"(?:the|a|an|your|part|question|section))\b",
+    re.IGNORECASE,
+)
+
+
+def _printed_review_part(part: QuestionPart) -> dict:
+    if part.options:
+        format_name = "provided options"
+    elif part.answer_unit and re.search(
+        r"\b(?:calculate|convert|show your working)\b", part.prompt, re.IGNORECASE
+    ):
+        format_name = "calculation"
+    elif part.response_slots and all(slot.isdecimal() for slot in part.response_slots):
+        format_name = "numbered blanks"
+    elif len(part.response_slots) > 1:
+        format_name = "named responses"
+    else:
+        format_name = "written response"
+    wire = {
+        "label": part.label,
+        "prompt": part.prompt,
+        "marks": part.marks,
+        "answer_format": format_name,
+    }
+    if part.options:
+        wire["options"] = [option.model_dump(mode="json") for option in part.options]
+        wire["correct_option"] = part.correct_option
+    if part.response_slots:
+        wire["response_slots"] = part.response_slots
+    if part.answer_unit:
+        wire["printed_answer_unit"] = part.answer_unit
+    return wire
+
+
+def _fixed_review_packet(question: Question, index: int, view: dict) -> dict:
+    part = question.parts[index]
+    focused = _printed_review_part(part)
+    focused["marking"] = {
+        name: value for name, value in view["parts"][index]["marking"].items() if value
+    }
+    if part.open_credit_contract:
+        focused["open_credit_contract"] = part.open_credit_contract
+    packet = {"stem": question.stem, "parts": [focused]}
+    if source := view.get("stimulus"):
+        # Keep the entire figure/program/table if present. Empty wire fields
+        # are not printed evidence. SQL candidate code already renders its
+        # public schema, without the internal source-binding contract.
+        packet["stimulus"] = {
+            key: value
+            for key, value in source.items()
+            if value and key not in {"source_id", "sql_contract"}
+        }
+    # Include named parts. For an indirect reference, retain the surrounding
+    # printed parts rather than guessing which text the candidate needs.
+    references = {
+        match.casefold()
+        for match in _PART_REFERENCE.findall(f"{question.stem}\n{part.prompt}")
+    }
+    indirect = _INDIRECT_REFERENCE.search(f"{question.stem}\n{part.prompt}")
+    known = references.intersection(peer.label.casefold() for peer in question.parts)
+    if references or indirect:
+        peers = [
+            _printed_review_part(peer)
+            for position, peer in enumerate(question.parts)
+            if position != index
+            and (peer.label.casefold() in references or indirect or not known)
+        ]
+        if peers:
+            packet["other_printed_parts"] = peers
+    return packet
+
+
+def _review_fixed_parts(
+    client: JSONGenerationClient,
+    question: Question,
+    view: dict,
+    topic: object,
+    store: AssessmentCheckpointStore | None,
+) -> ReviewResult:
+    reviewed: list[ReviewResult] = []
+    scope = (
+        "classification"
+        if question.stimulus is not None and question.stimulus.kind == "classification"
+        else "part"
+    )
+    for index, part in enumerate(question.parts):
+        packet = _fixed_review_packet(question, index, view)
+        item_id = f"question-{question.number}-{part.label}"
+        application = (
+            aqa_partial_application_points(part.prompt)
+            if question.style_id == "functional_extended"
+            else None
+        )
+        if application is not None:
+            if part.marking.points != application or part.marks != 2:
+                raise ValueError(f"{item_id}: partial application credit changed")
+            verdict = checkpoint_stage(
+                store,
+                f"aqa-cs-fixed-{scope}:{item_id}",
+                "review",
+                partial(
+                    review_partial_application,
+                    client,
+                    prompt=part.prompt,
+                ),
+            )
+            if not verdict.approved or verdict.issues:
+                raise ValueError(
+                    f"{item_id} failed second-pass assessment review: {verdict.issues}"
+                )
+            reviewed.append(verdict)
+            continue
+        reviewed.append(
+            checkpoint_stage(
+                store,
+                f"aqa-cs-fixed-{scope}:{item_id}",
+                "review",
+                partial(
+                    require_independent_review,
+                    client,
+                    item_id=item_id,
+                    subject="AQA A-level Computer Science",
+                    blueprint=packet,
+                    candidate=packet,
+                    specification={"topic": topic.title},
+                    candidate_stem_only=True,
+                    focused_part=True,
+                ),
+            )
+        )
+    # Every part must have an approval with no issues. A later refusal aborts
+    # before the caller records the whole question as reviewed.
+    return reviewed[-1]
 
 
 def improve_questions_with_ollama(
@@ -100,6 +286,12 @@ def improve_questions_with_ollama(
     max_workers = max(1, min(total, 4)) if supports_parallel else 1
     local_workers = local_generation_workers(client)
     compact_local_review = getattr(client, "provider", None) == "ollama"
+    compact_fixed_review = (
+        getattr(client, "compact_local_ollama", False) is True
+        and local_workers == 1
+        and not supports_parallel
+    )
+    serial_review_store = checkpoint_store if compact_fixed_review else None
 
     def _improve(
         index: int, question: Question, checkpoint_store=checkpoint_store
@@ -132,15 +324,34 @@ def improve_questions_with_ollama(
             emit(
                 f"Reviewing fixed question {display_index}/{total}: 0 {question.number:02d} ({topic.title})"
             )
-            review = require_independent_review(
-                client,
-                item_id=f"question-{question.number}",
-                subject="AQA A-level Computer Science",
-                blueprint=question,
-                candidate=question,
-                specification=topic,
-                candidate_stem_only=True,
-            )
+            review_view = question.model_dump(mode="json")
+            if (
+                question.stimulus is not None
+                and question.stimulus.kind == "classification"
+            ):
+                # The editor needs the printed branches and numbered blanks, not
+                # the renderer's compact string containing a missing label.
+                review_view["stimulus"] = candidate_stimulus_data(question.stimulus)
+            elif compact_fixed_review:
+                review_view = _compact_editor_view(question)
+            if compact_fixed_review:
+                review = _review_fixed_parts(
+                    client,
+                    question,
+                    review_view,
+                    topic,
+                    serial_review_store,
+                )
+            else:
+                review = require_independent_review(
+                    client,
+                    item_id=f"question-{question.number}",
+                    subject="AQA A-level Computer Science",
+                    blueprint=review_view,
+                    candidate=review_view,
+                    specification=topic,
+                    candidate_stem_only=True,
+                )
             candidate = question.model_copy(
                 update=reviewed_question_metadata(
                     question.model_dump(mode="json"),
@@ -169,11 +380,15 @@ def improve_questions_with_ollama(
             emit(
                 f"Generating question {display_index}/{total}: 0 {question.number:02d} ({topic.title})"
             )
-        base_prompt = _prompt(
-            question,
-            topic.title,
-            note_context_for_topic(topic.id, topic.title),
-            blueprint,
+        base_prompt = (
+            _compact_authoring_prompt(question, topic.title)
+            if compact_fixed_review
+            else _prompt(
+                question,
+                topic.title,
+                note_context_for_topic(topic.id, topic.title),
+                blueprint,
+            )
         )
         failure = repair_feedback
         for attempt in range(1, 4):
@@ -183,18 +398,16 @@ def improve_questions_with_ollama(
                 else f"{base_prompt}\nPrevious attempt rejected: {failure}\nCorrect every issue in the next response."
             )
             scenario_only = _uses_scenario_only_generation(question)
-            payload = request_json(
-                client,
-                make_request(
-                    retry_prompt,
-                    OutputContract(
-                        "aqa_cs",
-                        immutable_marking=not scenario_only,
-                        scenario_only=scenario_only,
-                        part_count=0 if scenario_only else min(8, len(question.parts)),
-                    ),
+            request = make_request(
+                retry_prompt,
+                OutputContract(
+                    "aqa_cs",
+                    immutable_marking=not scenario_only,
+                    scenario_only=scenario_only,
+                    part_count=0 if scenario_only else min(8, len(question.parts)),
                 ),
             )
+            payload = request_json(client, request)
             try:
                 candidate = _merge_question(question, payload)
                 _validate_ai_question(question, candidate)
@@ -202,8 +415,12 @@ def improve_questions_with_ollama(
                     client,
                     item_id=f"question-{question.number}",
                     subject="AQA A-level Computer Science",
-                    blueprint=question,
-                    candidate=candidate,
+                    blueprint=_compact_editor_view(question)
+                    if compact_fixed_review
+                    else question,
+                    candidate=_compact_editor_view(candidate)
+                    if compact_fixed_review
+                    else candidate,
                     specification=topic,
                     candidate_stem_only=scenario_only and compact_local_review,
                 )
@@ -459,7 +676,33 @@ def _solve_and_reconcile_part(
     client: JSONGenerationClient, part: QuestionPart, projection: _SolverProjection
 ) -> tuple[CanonicalSolution, dict[str, object]]:
     solver_item = projection.item
-    solution = _solve_part_with_sql_validation(client, projection)
+    cpu_steps = (
+        stored_program_steps(solver_item)
+        if getattr(client, "compact_local_ollama", False) is True
+        else None
+    )
+    if cpu_steps is not None:
+        solution = CanonicalSolution(
+            item_id=str(solver_item["id"]),
+            answer=" ".join(cpu_steps),
+            steps=cpu_steps,
+            mark_points=cpu_steps,
+            mark_points_exhaustive=False,
+            integrity_version=NUMERIC_INTEGRITY_VERSION,
+            credit_policy_version=CREDIT_POLICY_VERSION,
+            open_credit_contract=part.open_credit_contract,
+            solution_source="deterministic-candidate-inputs",
+            verified_scope=AQA_STORED_PROGRAM_SCOPE,
+        )
+    else:
+        solution = _solve_part_with_sql_validation(client, projection)
+    contract = projection.sql_contract
+    if (
+        contract is not None
+        and contract.source_id == "aqa-7517-fitness-centre-paper2-source-v1"
+        and solution.solution_source == "deterministic-candidate-inputs"
+    ):
+        _check_paper2_sql_marking(part, contract, projection.sql_intent_id)
     credit_review = (
         review_open_credit(client, solver_item, solution)
         if part.open_credit_contract
@@ -492,6 +735,38 @@ def _solve_and_reconcile_part(
     return solution, credit_review
 
 
+def _check_paper2_sql_marking(
+    part: QuestionPart, contract: SQLSourceContract, intent_id: str
+) -> None:
+    if intent_id == "2":
+        label = "Worked exemplar (non-additive): "
+        statements = [
+            guidance.removeprefix(label)
+            for guidance in part.marking.accept
+            if guidance.startswith(label)
+        ]
+        if len(statements) != 1:
+            raise ValueError("printed SQL marking requires one worked SELECT exemplar")
+        statement = statements[0]
+    else:
+        suffixes = (" used;", " used in matching order;")
+        points = part.marking.points
+        if len(points) != len(suffixes) or not all(
+            point.endswith(suffix)
+            for point, suffix in zip(points, suffixes, strict=True)
+        ):
+            raise ValueError("printed SQL marking must specify the INSERT and values")
+        statement = " ".join(
+            point.removesuffix(suffix)
+            for point, suffix in zip(points, suffixes, strict=True)
+        )
+    result = validate_sql_response(statement, [], contract, intent_id)
+    if not result.passed:
+        raise ValueError(
+            f"printed SQL marking disagrees with the source: {result.findings}"
+        )
+
+
 def _difficulty_candidate(question: Question, part: QuestionPart) -> object:
     return aqa_cs_difficulty_candidate(
         question.model_dump(mode="json"),
@@ -514,6 +789,43 @@ def _difficulty_solution(solution: CanonicalSolution) -> dict[str, object]:
         ),
         "answer_slot_encoding": "complete-answer-slots-v1",
     }
+
+
+def _compact_authoring_prompt(question: Question, topic_title: str) -> str:
+    scenario_only = _uses_scenario_only_generation(question)
+    if scenario_only:
+        instructions = (
+            'Return {"stem":"new scenario","parts":[]}. '
+            "The original part prompts will be printed unchanged. Preserve every "
+            "required stem term and stem number. Do not copy the draft stem."
+        )
+    else:
+        instructions = (
+            'Return {"stem":"new scenario","parts":[{"label":"part label","prompt":"new task"}]}. '
+            "Return each part once with its original label. Preserve each command word, "
+            "technical meaning, marks and required answer. Keep any required stem term "
+            "in the new stem and in every part where it appears in the draft. "
+            "Change the sentence structure and do not repeat any draft sentence."
+        )
+    draft = {
+        "topic": topic_title,
+        "focus": question.title,
+        "draft_stem": question.stem,
+        "required_stem_terms": _required_scenario_terms(question),
+        "draft_parts": [
+            {"label": part.label, "marks": part.marks, "task": part.prompt}
+            for part in question.parts
+        ],
+    }
+    return (
+        "You are writing an unofficial A-level Computer Science item. "
+        "Use a different fictional setting for the same technical problem. "
+        "Do not introduce a new syllabus concept, numbers, answer or mark scheme. "
+        "Only preserve the numeric tokens already printed. No exam-board branding. "
+        + instructions
+        + "\n"
+        + json.dumps(draft, ensure_ascii=False, separators=(",", ":"))
+    )
 
 
 def _prompt(
@@ -701,7 +1013,36 @@ def _validate_sql_solver_projection(
 def _solve_part_with_sql_validation(
     client: JSONGenerationClient, projection: _SolverProjection
 ):
-    solver = IndependentSolver(client)
+    if (
+        projection.sql_contract is not None
+        and getattr(client, "compact_local_ollama", False) is True
+    ):
+        _, statement, steps = derive_sql_statement(
+            projection.sql_contract, projection.sql_intent_id
+        )
+        solution = CanonicalSolution(
+            item_id=str(projection.item["id"]),
+            answer=statement,
+            steps=steps,
+            mark_points=steps,
+            mark_points_exhaustive=False,
+            evidence_ids=[source.id for source in projection.evidence],
+            integrity_version=NUMERIC_INTEGRITY_VERSION,
+            solution_source="deterministic-candidate-inputs",
+        )
+        validation = _sql_solution_validation(solution, projection)
+        if not validation.passed:
+            raise ValueError(
+                f"public SQL derivation failed verification: {validation.findings}"
+            )
+        return _verified_sql_solution(solution, projection, None)
+    solver = IndependentSolver(
+        client,
+        compact_written=(
+            projection.sql_contract is None
+            and getattr(client, "compact_local_ollama", False) is True
+        ),
+    )
     first = solver.solve(projection.item, projection.evidence)
     if projection.sql_contract is None:
         return first
@@ -970,15 +1311,6 @@ def _required_scenario_terms(question: Question) -> list[str]:
             "WorkshopID",
             "Places",
         ]
-    if question.style_id == "compression_short" and len(question.parts) >= 2:
-        prefix = "Explain why lossless compression may be required for "
-        prompt = question.parts[1].prompt
-        if not prompt.startswith(prefix):
-            raise ValueError("compression question has no marking-coupled data type")
-        term = prompt.removeprefix(prefix).rstrip(". ")
-        if not term:
-            raise ValueError("compression question has an empty data type")
-        return [term]
     return []
 
 

@@ -15,12 +15,43 @@ from Backend.Core.subjects.accounting_selected_response import (
     solve_accounting_selected_response,
 )
 from Backend.Core.subjects.ocr_economics_choices import (
+    CALCULATION_INPUT_WORK,
     CALCULATION_PLACES,
     OCRCalculation,
     ocr_calculation_case,
 )
 
 SELECTED_RESPONSE_VERSION = "selected-response-v1"
+AQA_ECONOMIC_SHIFT_SCOPE = "aqa-economics-figure-shift-v1"
+AQA_ECONOMICS_STEM_TRANSFORM_SCOPE = "aqa-economics-choice-transform-v1"
+AQA_ECONOMICS_STEM_ANALYSE_SCOPE = "aqa-economics-choice-analyse-v1"
+AQA_ECONOMICS_STEM_TRANSFORMS = frozenset(
+    {
+        "opportunity_cost_change",
+        "elastic_revenue_change",
+        "trade_elasticity_effect",
+        "index_percentage_increase",
+        "index_percentage_decrease",
+        "index_percentage_change",
+    }
+)
+AQA_ECONOMICS_STEM_ANALYSES = frozenset(
+    {
+        "income_distribution_change",
+        "interest_rate_demand_change",
+    }
+)
+AQA_BUSINESS_CHOICE_TRANSFORM_SCOPE = "aqa-business-choice-transform-v1"
+AQA_BUSINESS_CHOICE_ANALYSE_SCOPE = "aqa-business-choice-analyse-v1"
+AQA_BUSINESS_CONCEPT_CHOICE_SCOPE = "aqa-business-concept-choice-v1"
+AQA_BUSINESS_CHOICE_MODES = {
+    "gross_profit": ("transform", "stem"),
+    "after_tax_profit": ("transform", "figure"),
+    "highest_productivity": ("transform", "figure"),
+    "break_even_change": ("analyse", "figure"),
+    "strategic_drift": ("analyse", "figure"),
+    "performance_statements": ("analyse", "figure"),
+}
 _NUMBER = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$")
 
 SelectedOperation = Literal[
@@ -129,6 +160,55 @@ def business_selected_response_printed_table(
     return []
 
 
+def business_choice_printed_source(
+    number: int, contract: SelectedResponseContract
+) -> str:
+    if number == 6 and contract.operation == "break_even_change":
+        return (
+            "Figure 1 shows break-even point N left of M, a steeper new revenue line, "
+            "and a flatter new total cost line with the same fixed-cost intercept."
+        )
+    return "\n".join(
+        " | ".join(row)
+        for row in business_selected_response_printed_table(number, contract)
+    )
+
+
+def solve_business_concept_choice(item: dict[str, Any]) -> dict[str, Any] | None:
+    if item.get("kind") != "multiple_choice" or item.get("marks") != 1:
+        return None
+    premise = re.fullmatch(
+        r"Which Ansoff option combines (new|existing) products with (new|existing) markets\?",
+        item["prompt"],
+    )
+    if premise is None:
+        return None
+    products, markets = premise.groups()
+    expected = {
+        ("existing", "existing"): "Market penetration",
+        ("existing", "new"): "Market development",
+        ("new", "existing"): "Product development",
+        ("new", "new"): "Diversification",
+    }[(products, markets)]
+    options = [
+        choice for choice in item["choices"] if choice.casefold() == expected.casefold()
+    ]
+    if len(options) != 1:
+        raise ValueError(
+            "the printed Ansoff question requires one correct strategy option"
+        )
+    return {
+        "answer": options[0],
+        "steps": [
+            f"Identify the product and market as {products} and {markets}, respectively.",
+            "Match the pair to its quadrant in the Ansoff matrix.",
+        ],
+        "mark_points": options,
+        "evidence_ids": [],
+        "verified_scope": AQA_BUSINESS_CONCEPT_CHOICE_SCOPE,
+    }
+
+
 # Build a contract from the one operation-owned output format policy.
 def selected_response_contract(
     operation: SelectedOperation,
@@ -233,7 +313,8 @@ def _solve_index_percentage_increase(
     )
     expected_text = _numeric_choice(choices, expected, contract.decimal_places)
     steps = [
-        "Multiply the candidate-visible base index by one plus the percentage rate."
+        "Read the initial index and the percentage rise from the question.",
+        "Multiply the candidate-visible base index by one plus the percentage rate.",
     ]
     numeric_results = {"selected_value": float(expected)}
     return _SelectedResult(expected_text, steps, numeric_results)
@@ -254,7 +335,8 @@ def _solve_index_percentage_decrease(
     )
     expected_text = _numeric_choice(choices, expected, contract.decimal_places)
     steps = [
-        "Multiply the candidate-visible base index by one minus the percentage rate."
+        "Read the initial index and the percentage fall from the question.",
+        "Multiply the candidate-visible base index by one minus the percentage rate.",
     ]
     numeric_results = {"selected_value": float(expected)}
     return _SelectedResult(expected_text, steps, numeric_results)
@@ -274,7 +356,10 @@ def _solve_index_percentage_change(
         (final - initial) / initial * Decimal(100), contract.decimal_places
     )
     expected_text = _percent_choice(choices, expected, contract.decimal_places)
-    steps = ["Divide the change in the candidate-visible index by its initial value."]
+    steps = [
+        "Subtract the initial index from the final index.",
+        "Divide the change by the initial index and express it as a percentage.",
+    ]
     numeric_results = {"selected_value": float(expected)}
     return _SelectedResult(expected_text, steps, numeric_results)
 
@@ -346,7 +431,10 @@ def _solve_economic_shift(
         }[(curve, direction, scope)]
     except KeyError as error:
         raise ValueError("economic shift has invalid public inputs") from error
-    steps = ["Infer the new equilibrium from the candidate-visible curve shift."]
+    steps = [
+        "Identify which curve shifts and in which direction in the figure.",
+        "Compare the two equilibrium intersections on both labelled axes.",
+    ]
     return _SelectedResult(expected_text, steps)
 
 
@@ -368,7 +456,10 @@ def _solve_opportunity_cost_change(
     secondary_loss = values["secondary_before"] - values["secondary_after"]
     _validate_opportunity_cost_stem(prompt, values)
     expected_text = _quantity_choice(choices, secondary_loss, contract.decimal_places)
-    steps = ["Read the candidate-visible fall in product Y as the opportunity cost."]
+    steps = [
+        "Identify product Y, whose production falls, as the output forgone to make more product X.",
+        "Subtract the later quantity of product Y from its earlier quantity.",
+    ]
     numeric_results = {"opportunity_cost": float(secondary_loss)}
     return _SelectedResult(expected_text, steps, numeric_results)
 
@@ -594,7 +685,10 @@ def _solve_elastic_revenue_change(
         if after < before
         else "Total expenditure is unchanged"
     )
-    steps = ["Compare price multiplied by quantity before and after the change."]
+    steps = [
+        "Multiply price by quantity to find expenditure before and after the change.",
+        "Compare the expenditure totals to decide how spending changed.",
+    ]
     numeric_results = {
         "expenditure_before": float(before),
         "expenditure_after": float(after),
@@ -632,7 +726,8 @@ def _solve_income_distribution_change(
         else "Income inequality is unchanged"
     )
     steps = [
-        "Compare the candidate-visible gap between the richest and poorest shares."
+        "Identify the poorest and richest groups' shares at each point in time.",
+        "Compare the gap between the two shares before and after the change.",
     ]
     return _SelectedResult(expected_text, steps)
 
@@ -658,7 +753,10 @@ def _solve_interest_rate_demand_change(
         if after < before
         else "Credit-financed consumption and investment are unchanged"
     )
-    steps = ["Relate the candidate-visible interest-rate movement to borrowing costs."]
+    steps = [
+        "Relate the candidate-visible interest-rate movement to borrowing costs.",
+        "Apply the change in borrowing costs to credit-financed consumption and investment.",
+    ]
     return _SelectedResult(expected_text, steps)
 
 
@@ -687,7 +785,8 @@ def _solve_trade_elasticity_effect(
         else "The trade balance is unlikely to change from the elasticity condition alone"
     )
     steps = [
-        "Add the candidate-visible export and import elasticities and compare with one."
+        "Add the absolute demand elasticities for exports and imports.",
+        "Compare their sum with one to infer the likely trade-balance effect of depreciation.",
     ]
     return _SelectedResult(expected_text, steps)
 
@@ -712,7 +811,8 @@ def _solve_profit(
     expected_text = _money_choice(choices, expected, contract.decimal_places)
     numeric_results = {"selected_value": float(expected)}
     steps = [
-        "Subtract the candidate-visible costs from revenue in the requested order."
+        "Identify revenue and the relevant deductions in the stated financial data.",
+        "Subtract the costs covered by the requested profit measure.",
     ]
     return _SelectedResult(expected_text, steps, numeric_results)
 
@@ -743,7 +843,10 @@ def _solve_highest_productivity(
         raise ValueError("productivity selected response must have one highest row")
     expected_text = winners[0]
     numeric_results = {label: float(value) for label, value in ratios.items()}
-    steps = ["Divide each candidate-visible output by its employee count and compare."]
+    steps = [
+        "Divide each factory's output by its employee count.",
+        "Compare the outputs per employee to identify the highest productivity.",
+    ]
     return _SelectedResult(expected_text, steps, numeric_results)
 
 
@@ -783,7 +886,8 @@ def _solve_performance_statements(
         (False, False): "Both statements are false",
     }[(first, second)]
     steps = [
-        "Compare each actual value with its target using the declared desirable direction."
+        "Compare actual labour turnover with its target. A higher figure is worse.",
+        "Compare actual capacity utilisation with its target and combine the two conclusions.",
     ]
     return _SelectedResult(expected_text, steps)
 
@@ -827,7 +931,10 @@ def _solve_break_even_change(
         raise ValueError("break-even inputs contradict the declared movement")
     expected_text = "A rise in selling price and a fall in variable cost per unit"
     numeric_results = {"before_output": float(before), "after_output": float(after)}
-    steps = ["Compute fixed cost divided by contribution before and after the changes."]
+    steps = [
+        "Compare the revenue and total cost slopes and locate both break-even intersections.",
+        "Use the steeper revenue line and shallower cost line to explain the earlier intersection.",
+    ]
     return _SelectedResult(expected_text, steps, numeric_results)
 
 
@@ -847,7 +954,8 @@ def _solve_strategic_drift(
     else:
         raise ValueError("unsupported strategic-change classification")
     steps = [
-        "Identify the concept where strategy changes more slowly than the environment."
+        "Compare the observed rates of environmental change and strategic change.",
+        "Identify the concept that describes the relationship between the two rates.",
     ]
     return _SelectedResult(expected_text, steps)
 
@@ -903,7 +1011,7 @@ def _solve_ocr_calculation(
     expected = Decimal(case.choices[0])
     return _SelectedResult(
         _numeric_choice(choices, expected, contract.decimal_places),
-        [case.step],
+        [CALCULATION_INPUT_WORK[operation], case.step],
         {"selected_value": float(expected)},
     )
 

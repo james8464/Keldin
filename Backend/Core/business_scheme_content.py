@@ -10,8 +10,10 @@ import unicodedata
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 
-import pymupdf as fitz
+if TYPE_CHECKING:
+    import pymupdf as fitz
 
 from Backend.Core.exam_blueprints import GeneratedPaper, GeneratedQuestion
 from Backend.Core.json_io import read_json
@@ -23,12 +25,30 @@ BUSINESS_SCHEME_PAGINATION = "generated-aqa-business-paper2-mark-scheme-content-
 BUSINESS_CASE_SOURCE_REVISION = "business_case_source_revision"
 BUSINESS_PAPER_TWO_CASE_ANALYSIS = "business-paper2-case-analysis-v2"
 BUSINESS_PAPER_TWO_CASE_EVALUATION = "business-paper2-case-evaluation-v3"
+BUSINESS_PAPER_TWO_CASE_EXPLANATION = "business-paper2-case-explanation-v4"
+BUSINESS_PAPER_TWO_CASE_MARKING = "business-paper2-case-marking-v5"
+BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS = (
+    BUSINESS_PAPER_TWO_CASE_EXPLANATION,
+    BUSINESS_PAPER_TWO_CASE_MARKING,
+)
 BUSINESS_PAPER_TWO_CASE_REVISIONS = (
     BUSINESS_PAPER_TWO_CASE_ANALYSIS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
+    *BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
 )
 BUSINESS_PAPER_THREE_SCHEME_PAGINATION = (
     "generated-aqa-business-paper3-mark-scheme-content-v1"
+)
+BUSINESS_PAPER_THREE_CASE_SOURCE = "business-paper3-synoptic-case-v1"
+BUSINESS_PAPER_THREE_CASE_MARKING = "business-paper3-synoptic-marking-v2"
+BUSINESS_PAPER_THREE_REGISTERED_MARKING = "business-paper3-synoptic-marking-v3"
+BUSINESS_PAPER_THREE_FULL_MARKING = (
+    BUSINESS_PAPER_THREE_CASE_MARKING,
+    BUSINESS_PAPER_THREE_REGISTERED_MARKING,
+)
+BUSINESS_PAPER_THREE_CASE_REVISIONS = (
+    BUSINESS_PAPER_THREE_CASE_SOURCE,
+    *BUSINESS_PAPER_THREE_FULL_MARKING,
 )
 BUSINESS_SCHEME_POLICIES = {
     "paper_2": BUSINESS_SCHEME_PAGINATION,
@@ -40,6 +60,37 @@ _MAX_PACKAGE_BYTES = 8 * 1024 * 1024
 _MAX_PDF_BYTES = 32 * 1024 * 1024
 _MAX_RENDERED_CHARACTERS = 100_000
 _MAX_PAGES = 128
+
+
+def business_printed_credit_lines(question: GeneratedQuestion) -> list[str]:
+    """Keep the rubric text plus explicitly authored marking conditions."""
+    lines = list(question.mark_scheme)
+    if (
+        question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+        in BUSINESS_PAPER_THREE_FULL_MARKING
+    ):
+        bands = [line for line in lines if is_business_level_line(line)]
+        lines = bands + [line for line in lines if not is_business_level_line(line)]
+    existing = {_compact(line) for line in lines}
+    for point in question.structured_mark_scheme:
+        for label, entries in (
+            ("Accept", point.alternatives),
+            ("Allow", point.allow),
+            ("Do not accept", point.do_not_accept),
+            ("Ignore", point.ignore),
+            ("Depends on", point.depends_on),
+        ):
+            for entry in entries:
+                line = f"{label}: {entry}"
+                key = _compact(line)
+                if key not in existing:
+                    lines.append(line)
+                    existing.add(key)
+    return lines
+
+
+def is_business_level_line(line: str) -> bool:
+    return line == "Levels-based marking" or line.startswith("Level ")
 
 
 def registered_business_level_rows(question: GeneratedQuestion) -> list[str]:
@@ -88,6 +139,16 @@ def uses_business_scheme_policy(paper: GeneratedPaper) -> bool:
     )
 
 
+def uses_business_paper_two_case_marking(paper: GeneratedPaper) -> bool:
+    return paper.paper_id == "paper_2" and all(
+        question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+        == BUSINESS_PAPER_TWO_CASE_MARKING
+        for section in paper.sections
+        for option in section.options
+        for question in option.questions
+    )
+
+
 def business_scheme_generation_series(paper: GeneratedPaper) -> str | None:
     if not uses_business_scheme_policy(paper):
         return None
@@ -117,6 +178,8 @@ def _compact(value: str) -> str:
 
 
 def _body(page: fitz.Page) -> fitz.Rect:
+    import pymupdf as fitz
+
     # Renderer-owned frame limits. Exclude only chrome above/below the body;
     # the cover and every guidance/appendix page still undergo comparison.
     return fitz.Rect(
@@ -125,6 +188,8 @@ def _body(page: fitz.Page) -> fitz.Rect:
 
 
 def _fingerprints(path: Path) -> list[tuple[float, float, bytes]]:
+    import pymupdf as fitz
+
     with fitz.open(path) as document:
         if not 1 <= len(document) <= _MAX_PAGES:
             raise LayoutConformanceError("Business scheme exceeds its render budget")
@@ -156,6 +221,8 @@ def _printed_credit(
     pdf_path: Path, questions: list[GeneratedQuestion], *, number_pattern: str
 ) -> int:
     """Independently read table owners/credit, not the canonical PDF's text."""
+    import pymupdf as fitz
+
     expected = {question.number: question for question in questions}
     by_question: dict[str, list[str]] = {number: [] for number in expected}
     owners: list[str] = []
@@ -228,10 +295,12 @@ def _printed_credit(
         raise LayoutConformanceError(
             "Business scheme has missing, duplicated or reordered question tables"
         )
+    checked = 0
     for number, question in expected.items():
         text = "".join(by_question[number])
         cursor = 0
-        for point in question.mark_scheme:
+        expected_lines = business_printed_credit_lines(question)
+        for point in expected_lines:
             value = _compact(point)
             found = text.find(value, cursor)
             if not value or found < 0:
@@ -240,12 +309,13 @@ def _printed_credit(
                 )
             cursor = found + len(value)
         if text.replace("•", "") != "".join(
-            _compact(point) for point in question.mark_scheme
+            _compact(point) for point in expected_lines
         ):
             raise LayoutConformanceError(
                 f"Business scheme has extra or duplicate credit for {number}"
             )
-    return sum(len(question.mark_scheme) for question in questions)
+        checked += len(expected_lines)
+    return checked
 
 
 def verify_business_paper_two_scheme(
@@ -294,7 +364,12 @@ def _verify_business_scheme(
         raise LayoutConformanceError("Business scheme exceeds its input budget")
     from aqabizgen.configs import load_rule
     from aqabizgen.generator import build_paper, validate_paper
-    from aqabizgen.paper_two_cases import CASE_ANALYSES, CASE_EVALUATIONS
+    from aqabizgen.paper_three_cases import SYNOPTIC_QUESTIONS
+    from aqabizgen.paper_two_cases import (
+        CASE_ANALYSES,
+        CASE_EVALUATIONS,
+        CASE_EXPLANATIONS,
+    )
     from aqabizgen.render_pdf import render_mark_scheme
     from aqabizgen.syllabus import load_syllabus
 
@@ -319,9 +394,13 @@ def _verify_business_scheme(
         ]
         legacy_case = all(revision is None for revision in revisions)
         case_revision = None if legacy_case else revisions[0]
+        allowed_revisions = (
+            BUSINESS_PAPER_TWO_CASE_REVISIONS
+            if paper_number == "2"
+            else BUSINESS_PAPER_THREE_CASE_REVISIONS
+        )
         if not legacy_case and (
-            paper_number != "2"
-            or case_revision not in BUSINESS_PAPER_TWO_CASE_REVISIONS
+            case_revision not in allowed_revisions
             or any(revision != case_revision for revision in revisions)
         ):
             raise ValueError("partial or unknown Business case source revision")
@@ -356,11 +435,21 @@ def _verify_business_scheme(
             syllabus,
             paper.seed,
             legacy_paper_two=legacy_case,
+            legacy_paper_three=legacy_case,
             case_revision=case_revision,
         )
-        owned_slots = set() if legacy_case else set(CASE_ANALYSES)
-        if case_revision == BUSINESS_PAPER_TWO_CASE_EVALUATION:
+        owned_slots = set()
+        if not legacy_case:
+            owned_slots.update(
+                CASE_ANALYSES if paper_number == "2" else SYNOPTIC_QUESTIONS
+            )
+        if case_revision in (
+            BUSINESS_PAPER_TWO_CASE_EVALUATION,
+            *BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
+        ):
             owned_slots.update(CASE_EVALUATIONS)
+        if case_revision in BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS:
+            owned_slots.update(CASE_EXPLANATIONS)
         questions = []
         for section, baseline_section in zip(
             paper.sections, owned.sections, strict=True
@@ -389,8 +478,12 @@ def _verify_business_scheme(
                         question
                     ) != _owned_case_content(original):
                         raise ValueError(
-                            "Business case analysis differs from the owned case"
+                            "Business synoptic question differs from the owned case"
+                            if paper_number == "3"
+                            else "Business case analysis differs from the owned case"
                             if original.number in CASE_ANALYSES
+                            else "Business case explanation differs from the owned case"
+                            if original.number in CASE_EXPLANATIONS
                             else "Business case evaluation differs from the owned case"
                         )
                     if question.kind == "calculation":

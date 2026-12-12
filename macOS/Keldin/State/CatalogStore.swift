@@ -102,7 +102,9 @@ final class CatalogStore {
         guard selectedBoardID != board.id || !currentPaperIsValid else { return false }
         selectedBoardID = board.id
         selectedPaperID = board.papers.first?.id ?? "unknown"
-        sidebarSelection = .board(board.id)
+        if sidebarSelection?.boardID != board.id {
+            sidebarSelection = .board(board.id)
+        }
         persistSelection()
         return true
     }
@@ -128,7 +130,7 @@ final class CatalogStore {
     private func persistNavigation() {
         let value: String
         switch sidebarSelection {
-        case let .board(id): value = "board:\(id)"
+        case let .board(id), let .boardShortcut(id, _): value = "board:\(id)"
         case .benchmark: value = "benchmark"
         case .documents: value = "documents"
         case .history: value = "history"
@@ -165,6 +167,9 @@ final class CatalogStore {
     func toggleFavourite(_ boardID: String) {
         if !favoriteIDs.insert(boardID).inserted {
             favoriteIDs.remove(boardID)
+            if sidebarSelection == .boardShortcut(boardID, .favourite) {
+                sidebarSelection = .board(boardID)
+            }
         }
         defaults.set(favoriteIDs.sorted(), forKey: AppStorageKey.favoriteBoardIDs)
     }
@@ -174,6 +179,10 @@ final class CatalogStore {
         recentConfigurationIDs.removeAll { $0 == id }
         recentConfigurationIDs.insert(id, at: 0)
         recentConfigurationIDs = Array(recentConfigurationIDs.prefix(maximumRecents))
+        if case let .boardShortcut(selectedID, .recent) = sidebarSelection,
+           !recentConfigurationIDs.contains(where: { $0.hasPrefix("\(selectedID)::") }) {
+            sidebarSelection = .board(selectedID)
+        }
         defaults.set(
             recentConfigurationIDs,
             forKey: AppStorageKey.recentConfigurationIDs

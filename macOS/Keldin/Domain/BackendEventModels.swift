@@ -98,27 +98,28 @@ enum BackendEvent: Equatable {
                     value: payload.value,
                     unit: payload.unit,
                     detail: payload.detail ?? payload.message,
-                    score: payload.score
+                    score: payload.score,
+                    usedFallback: payload.usedFallback ?? false
                 )
             )
         case "benchmark_sample":
             self = .benchmarkSample(
                 BenchmarkSample(
                     elapsed: payload.elapsed ?? 0,
-                    cpuLoad: payload.cpuLoad ?? 0,
-                    cpuThroughputMBs: payload.cpuMBs ?? 0,
-                    memoryAvailableGB: payload.memoryAvailableGB ?? 0,
-                    memoryPressurePercent: payload.memoryPressurePercent ?? 0,
-                    swapUsedGB: payload.swapUsedGB ?? 0,
-                    diskWriteMBs: payload.diskWriteMBs ?? 0,
-                    diskReadMBs: payload.diskReadMBs ?? 0,
-                    diskFreeGB: payload.diskFreeGB ?? 0,
-                    smallFileMS: payload.smallFileMS ?? 0,
+                    cpuLoad: payload.cpuLoad,
+                    cpuThroughputMBs: payload.cpuMBs,
+                    memoryAvailableGB: payload.memoryAvailableGB,
+                    memoryPressurePercent: payload.memoryPressurePercent,
+                    swapUsedGB: payload.swapUsedGB,
+                    diskWriteMBs: payload.diskWriteMBs,
+                    diskReadMBs: payload.diskReadMBs,
+                    diskFreeGB: payload.diskFreeGB,
+                    smallFileMS: payload.smallFileMS,
                     networkLatencyMS: payload.networkLatencyMS,
                     networkDownloadMBs: payload.networkDownloadMBs,
                     ollamaLatencyMS: payload.ollamaLatencyMS,
                     thermalSpeedLimitPercent: payload.thermalSpeedLimitPercent,
-                    pdfPagesPerSecond: payload.pdfPagesPerSecond ?? 0
+                    pdfPagesPerSecond: payload.pdfPagesPerSecond
                 )
             )
         case "benchmark_done":
@@ -173,6 +174,7 @@ private struct BackendEventPayload: Decodable {
     let unit: String?
     let detail: String?
     let score: Double?
+    let usedFallback: Bool?
     let elapsed: Double?
     let cpuLoad: Double?
     let cpuMBs: Double?
@@ -220,6 +222,7 @@ private struct BackendEventPayload: Decodable {
         case unit
         case detail
         case score
+        case usedFallback = "used_fallback"
         case elapsed
         case cpuLoad = "cpu_load"
         case cpuMBs = "cpu_mb_s"

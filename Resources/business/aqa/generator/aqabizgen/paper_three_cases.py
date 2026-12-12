@@ -1,0 +1,75 @@
+"""Indicative credit for the six decisions in the synoptic source booklet."""
+
+from aqabizgen.paper_two_cases import CaseAnalysis, CaseEvaluation
+
+SYNOPTIC_ANALYSES = {
+    "01": CaseAnalysis(
+        1,
+        "business-3",
+        "entry of lower-priced rivals",
+        "customer retention",
+        "Customers value reliability and transparent prices. Two new entrants offer lower prices, and the forecast relies on a small market research sample.",
+        "Competitive pricing can influence switching, while a distinct service proposition can support customer loyalty.",
+        "Price-sensitive buyers may try the new entrants, reducing repeat orders and retention. If existing buyers value reliability more than a saving, dependable service and clear pricing can give them reasons to stay.",
+        "The small sample may overrepresent buyers who value reliability. Monitor repeat orders by segment before deciding how much custom is likely to be lost.",
+    ),
+    "02": CaseAnalysis(
+        2,
+        "business-6",
+        "training required by the process redesign",
+        "productivity",
+        "Absence and turnover have risen at the busiest site. The proposed redesign needs six weeks of training, and employee representatives are concerned about workload and timing.",
+        "Labour productivity measures output per unit of labour input. Training can reduce errors by improving how consistently staff perform tasks.",
+        "Staff who understand the redesigned process can make fewer mistakes and waste less material, raising usable output per hour. This gain matters when rising absence leaves fewer staff available.",
+        "Training initially takes staff away from operations. If managers cannot provide cover, extra workload may increase absence and curtail the productivity gain.",
+    ),
+}
+
+SYNOPTIC_EVALUATIONS = {
+    "03": CaseEvaluation(
+        3,
+        "business-9",
+        "partnership with a larger rival",
+        "be a better route to growth than organic expansion",
+        "The partner can open new regional markets but would share control of investment. Organic growth would be slower and funded from retained profit.",
+        "A strategic partnership can share resources and distribution. Organic expansion relies on capabilities developed within the business.",
+        "The partner's existing market access could bring orders sooner. Earlier sales can spread fixed costs over more units if additional demand is sufficient.",
+        "Joint approval of investments can slow or block decisions on market entry. Organic expansion is likely to take longer, yet management retains control and avoids depending on the rival's future prices.",
+        "Prefer the partnership if its demand forecast is credible and the venture agreement protects crucial pricing and investment decisions. Prefer organic expansion if margins depend on retaining that control.",
+    ),
+    "04": CaseEvaluation(
+        4,
+        "business-3",
+        "rival's cheaper digital service",
+        "justify reducing prices",
+        "A rival has launched a cheaper digital service. Regulation could raise costs, and the available evidence covers one quarter.",
+        "The effect of a price cut depends on demand response and contribution per sale. Differentiation can make customers less sensitive to price.",
+        "A price cut could reduce switching and protect demand while customers are still forming preferences for the rival service. Additional sales would have to offset the lower contribution per sale.",
+        "A possible regulatory cost increase reduces room to cut prices. Interest in repairability offers a way to differentiate, while a single quarter provides weak evidence that the shift in demand will last.",
+        "Target a limited price response if lost volume would otherwise outweigh the margin sacrificed. Preserve prices where customers will pay for repairability, especially if compliance costs rise.",
+    ),
+    "05": CaseEvaluation(
+        5,
+        "business-1",
+        "prioritisation of investor returns",
+        "be the best guide to long-term strategy",
+        "Investors want a return within a stated period. Staff favour training and predictable hours, residents want fewer emissions, and the finance director prioritises liquidity.",
+        "Stakeholder objectives can conflict. A short payback can reduce financial exposure but excludes later benefits if it is the only decision rule.",
+        "Prioritising a return can retain investors' support and discipline spending. Screening proposals for cash needs can protect liquidity and keep viable investments affordable.",
+        "Giving too little weight to training can worsen service and raise labour costs later. Ignoring local concerns about traffic and emissions can also delay implementation. A low survey response limits confidence in apparent customer satisfaction.",
+        "Give liquidity priority where short-term funding is genuinely at risk. Assess credible longer-term gains from training and lower emissions before rejecting projects solely for a slower return, using milestones to protect investor confidence.",
+    ),
+    "06": CaseEvaluation(
+        6,
+        "business-1",
+        "central sales forecast",
+        "justify committing to extra capacity now",
+        "The central scenario forecasts growth, the downside predicts falling sales, and the upside would constrain capacity. Forecasts omit a major supply interruption and an unexpected competitor acquisition.",
+        "Scenario analysis compares plausible outcomes without assigning certainty. Committing to capacity has an opportunity cost and can be hard to reverse.",
+        "Investing now can prevent a bottleneck if the upside materialises. Providing for peak demand can preserve otherwise lost orders and give the business time to prepare capacity before it becomes scarce.",
+        "If the downside materialises, unused capacity raises fixed costs per unit and commits cash that could address a supply shock. The central sales forecast alone neither proves a bottleneck nor shows that additional capacity would pay for itself.",
+        "Use a staged or reversible commitment until orders approach the measured capacity limit. Commit earlier only if lead times make delay costly and the business can carry the extra costs under the downside scenario.",
+    ),
+}
+
+SYNOPTIC_QUESTIONS = {**SYNOPTIC_ANALYSES, **SYNOPTIC_EVALUATIONS}

@@ -15,6 +15,8 @@
         "error",
         "models",
         "ollama_status",
+        "mlx_status",
+        "model_guidance",
         "benchmark_metric",
         "benchmark_sample",
         "benchmark_done"
@@ -31,6 +33,7 @@
     "code": {"type": "string"},
     "backend_version": {"type": "string"},
     "capabilities": {"type": "array", "items": {"type": "string"}},
+    "used_fallback": {"type": "boolean"},
     "qualification_levels": {
       "type": "object",
       "required": [
@@ -58,6 +61,42 @@
     {
       "if": {"properties": {"type": {"const": "hello"}}},
       "then": {"required": ["backend_version", "capabilities"]}
+    },
+    {
+      "if": {"properties": {"type": {"const": "model_guidance"}}},
+      "then": {
+        "required": ["conditions_verified", "recommendations"],
+        "properties": {
+          "conditions_verified": {"type": "boolean"},
+          "prefer_cloud": {"type": "boolean"},
+          "reason_code": {
+            "enum": [
+              "memory_sensor_unavailable",
+              "memory_pressure_high",
+              "headroom_unavailable",
+              "storage_unavailable",
+              "no_model_fits"
+            ]
+          },
+          "physical_memory_bytes": {"type": "integer", "minimum": 1},
+          "available_memory_bytes": {"type": "integer", "minimum": 0},
+          "free_disk_bytes": {"type": "integer", "minimum": 0},
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["model", "estimated_fit_now"],
+              "properties": {
+                "model": {"type": "string"},
+                "estimated_fit_now": {"type": "boolean"},
+                "estimated_download_bytes": {"type": "integer", "minimum": 0},
+                "estimated_required_memory_bytes": {"type": "integer", "minimum": 1},
+                "quality_verified": {"type": "boolean"}
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "additionalProperties": true

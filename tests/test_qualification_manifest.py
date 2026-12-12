@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from argparse import Namespace
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -10,6 +11,8 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
+from Backend.Core.generation import _write_package_manifest
+from Backend.Core.generator_registry import generator_capability
 from Backend.Core.qualification.manifest import (
     ArtifactEvidence,
     EvidenceRecord,
@@ -21,6 +24,66 @@ from Backend.Core.qualification.manifest import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize(
+    ("comparison", "comparisons", "expected"),
+    [
+        (True, 20, "passed"),
+        (False, 20, "failed"),
+        (None, 0, "not_run"),
+        (True, 0, "not_run"),
+    ],
+)
+def test_live_package_separates_catalogue_from_observed_checks(
+    tmp_path: Path, comparison: bool | None, comparisons: int, expected: str
+) -> None:
+    capability = generator_capability("economics_aqa")
+    assert capability is not None
+    question_paper = tmp_path / "paper.pdf"
+    question_paper.write_bytes(b"fixture")
+    novelty = {
+        "passed": comparison,
+        "historic_comparisons": comparisons,
+        "within_paper_passed": True,
+    }
+    path = _write_package_manifest(
+        args=Namespace(
+            subject="economics_aqa",
+            paper="1",
+            seed=3,
+            dry_run=False,
+            provider="ollama",
+            model="pinned-fixture",
+        ),
+        capability=capability,
+        paper=capability.paper_for("1"),
+        staging_dir=tmp_path,
+        paths={"question_paper": question_paper},
+        pdf_validation={"question_paper": {"pages": 1}},
+        assessment_validation={
+            "fingerprints_verified": True,
+            "authoring_provenance": {"ai_authored_stem_items": 2},
+            "reference_demand": {"passed": True},
+        },
+        novelty_validation=novelty,
+    )
+    saved = json.loads(path.read_bytes())
+    evidence = saved["evidence"]
+    assert evidence["route_qualification"]["visually_calibrated"] is True
+    assert evidence["novelty_validation"] == novelty
+    assert evidence["artifact_checks"] == {
+        "assessment_package": "passed",
+        "pdf": "passed",
+        "live_authoring": "passed",
+        "within_paper_duplicates": "passed",
+        "originality_against_history": expected,
+        "fixture_reference_demand": "not_run",
+        "reference_demand": "passed",
+        "visual": "not_run",
+        "expert_review": "not_run",
+        "student_calibration": "not_run",
+    }
 
 
 def manifest() -> QualificationManifest:

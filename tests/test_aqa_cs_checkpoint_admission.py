@@ -27,6 +27,7 @@ from Backend.Core.whole_paper_review import PaperFinding
 
 COMMON = "Explain the technical and legal considerations relevant to the organisation."
 STEM = "An organisation is planning changes to its services."
+FIRST, SECOND, LATE = 5, 8, 10
 
 
 def test_paper1_locked_review_finding_retains_evidence_for_the_user():
@@ -81,7 +82,7 @@ def test_whole_paper_repair_rechecks_only_the_flagged_aqa_question(monkeypatch):
     assert repaired.questions == [replacement, paper.questions[1]]
 
 
-def fixture(numbers=(4, 5)):
+def fixture(numbers=(FIRST, SECOND)):
     assert (
         Path(subject.__file__)
         .resolve()
@@ -89,7 +90,19 @@ def fixture(numbers=(4, 5)):
     )
     syllabus = load_syllabus()
     full = build_paper2_blueprint(syllabus, seed=270100)
-    selected = [q for q in full.questions if q.number in numbers]
+    selected = [
+        q.model_copy(
+            update={"parts": q.parts[:1], "style_id": "fixture_late_authoring"}
+        )
+        if q.number == LATE
+        else q.model_copy(update={"style_id": "fixture_first_authoring"})
+        if q.number == FIRST
+        else q.model_copy(update={"style_id": "fixture_network_authoring"})
+        if q.number == SECOND
+        else q
+        for q in full.questions
+        if q.number in numbers
+    ]
     assert len(selected) == len(numbers)
     assert all(not subject._uses_review_only_generation(q) for q in selected)
     return full, full.model_copy(update={"questions": selected}), syllabus
@@ -117,9 +130,9 @@ class Client:
             else next(
                 number
                 for style, number in {
-                    "legal_issues_short": 4,
-                    "client_server_short": 5,
-                    "ipv4_extended": 8,
+                    "fixture_first_authoring": FIRST,
+                    "fixture_network_authoring": SECOND,
+                    "fixture_late_authoring": LATE,
                 }.items()
                 if f"({style})" in request.prompt
             )
@@ -129,7 +142,7 @@ class Client:
         if request.operation == "aqa_cs":
             if self.before is not None:
                 self.before(number)
-            if self.failure is not None and number == 5:
+            if self.failure is not None and number == SECOND:
                 if self.admitted is not None:
                     assert self.admitted.wait(5)
                 raise self.failure
@@ -173,7 +186,7 @@ def test_colliding_questions_are_not_both_durable_or_reported_accepted(
     tmp_path, mode, variant
 ):
     _, paper, syllabus = fixture()
-    client = Client(mode, prompts={5: variant})
+    client = Client(mode, prompts={SECOND: variant})
     store = store_for(tmp_path / "job.json", paper, client)
     store.save_payload("unrelated", {"retained": True})
     events = []
@@ -240,11 +253,11 @@ def test_legacy_conflict_is_evicted_and_only_refused_question_is_reauthored(
         if store.load_payload(f"question-{q.number}") is not None
     }
     assert len(survivors) == 1
-    missing = ({4, 5} - survivors.keys()).pop()
+    missing = ({FIRST, SECOND} - survivors.keys()).pop()
     prompt = (
-        "Explain why uncertain legal definitions complicate regulation of automated decisions."
-        if missing == 4
-        else "Explain how centralised authentication and shared storage benefit a growing business network."
+        "Explain how centralised authentication and shared storage benefit a growing business network."
+        if missing == FIRST
+        else "Explain how an address and subnet mask identify a network."
     )
     repaired = Client(mode, prompts={missing: prompt})
     result = subject.improve_questions_with_ollama(
@@ -275,13 +288,13 @@ def test_earlier_question_survives_later_failure_or_cancellation(tmp_path, mode,
         subject.improve_questions_with_ollama(
             client, paper, syllabus, checkpoint_store=store, progress=progress
         )
-    assert store.load_payload("question-4") is not None
-    assert store.load_payload("question-5") is None
+    assert store.load_payload(f"question-{FIRST}") is not None
+    assert store.load_payload(f"question-{SECOND}") is None
 
 
 def test_nearby_but_unequal_part_prompts_keep_existing_exact_predicate(tmp_path):
     _, paper, syllabus = fixture()
-    client = Client("serial", prompts={5: COMMON.removesuffix(".") + " clearly."})
+    client = Client("serial", prompts={SECOND: COMMON.removesuffix(".") + " clearly."})
     store = store_for(tmp_path / "job.json", paper, client)
     result = subject.improve_questions_with_ollama(
         client, paper, syllabus, checkpoint_store=store
@@ -298,7 +311,7 @@ def test_actual_complete_blueprint_rejects_case_and_space_only_duplicates():
                     q.parts[0].model_copy(
                         update={
                             "prompt": COMMON
-                            if q.number == 4
+                            if q.number == FIRST
                             else "  " + COMMON.upper() + "  "
                         }
                     )
@@ -317,7 +330,7 @@ def test_actual_complete_blueprint_rejects_case_and_space_only_duplicates():
 def test_late_hosted_question_stays_deferred_after_another_question_fails(
     tmp_path, monkeypatch
 ):
-    _, paper, syllabus = fixture((4, 5, 8))
+    _, paper, syllabus = fixture((FIRST, SECOND, LATE))
     late_started, release_late, late_staged = (
         threading.Event(),
         threading.Event(),
@@ -327,10 +340,10 @@ def test_late_hosted_question_stays_deferred_after_another_question_fails(
     caller = threading.get_ident()
 
     def before(number):
-        if number == 8:
+        if number == LATE:
             late_started.set()
             assert release_late.wait(5)
-        elif number == 4:
+        elif number == FIRST:
             assert late_started.wait(5)
 
     client = Client(
@@ -350,7 +363,7 @@ def test_late_hosted_question_stays_deferred_after_another_question_fails(
 
     def observe_stage(deferred, key, payload):
         original_stage(deferred, key, payload)
-        if key == "question-8":
+        if key == f"question-{LATE}":
             late_staged.set()
 
     monkeypatch.setattr(store, "save_payload", record_write)
@@ -372,7 +385,7 @@ def test_late_hosted_question_stays_deferred_after_another_question_fails(
         release_late.set()
         assert late_staged.wait(5)
     assert hashlib.sha256(store.path.read_bytes()).hexdigest() == before_release
-    assert store.load_payload("question-4") is not None
-    assert store.load_payload("question-5") is None
-    assert store.load_payload("question-8") is None
+    assert store.load_payload(f"question-{FIRST}") is not None
+    assert store.load_payload(f"question-{SECOND}") is None
+    assert store.load_payload(f"question-{LATE}") is None
     assert writes == [caller]

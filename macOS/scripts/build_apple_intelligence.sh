@@ -8,6 +8,9 @@ SCRATCH_DIR="$PACKAGE_DIR/.build"
 DESTINATION_DIR="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
 DESTINATION="$DESTINATION_DIR/KeldinAppleIntelligence"
 SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+if [[ "${KELDIN_HEADLESS_BUILD:-NO}" == "YES" ]]; then
+  SCRATCH_DIR="$DERIVED_FILE_DIR/KeldinAppleIntelligence"
+fi
 
 if [[ "${ARCHS:-arm64}" != "arm64" ]]; then
   echo "error: The Apple Intelligence helper currently supports the app's arm64 architecture only." >&2
@@ -24,6 +27,11 @@ BUILD_ARGS=(
   --arch arm64
   --sdk "$SDK_PATH"
 )
+if [[ "${KELDIN_HEADLESS_BUILD:-NO}" == "YES" ]]; then
+  # In restricted runners SwiftPM cannot start a second sandbox or write dSYMs.
+  # This package has no external dependencies. Normal release builds keep both.
+  BUILD_ARGS+=(--disable-sandbox -debug-info-format none)
+fi
 # A framework can exist in an older SDK without the 26.4 token-counting APIs.
 # Probe those members at compile time; runtime availability alone cannot guard
 # symbols the compiler has never seen. The probe does not load a model.

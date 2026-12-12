@@ -196,7 +196,7 @@ def test_native_icon_has_seven_editable_glass_layers():
         assert fills and fills <= palette
 
 
-def test_fallback_icons_and_design_master_match_current_composer_export():
+def test_fallback_icons_match_current_composer_export():
     manifest = json.loads((ROOT / "macOS/Branding/icon-export.json").read_text())
     assert manifest["schema_version"] == 1
     assert manifest["source"] == "macOS/Keldin/AppIcon.icon"
@@ -222,7 +222,12 @@ def test_fallback_icons_and_design_master_match_current_composer_export():
         * int(item["scale"].removesuffix("x"))
         for item in images
     }
-    expected["Design/AppIcon/Keldin-AppIcon-Master.png"] = 1024
+    assert {(item["size"], item["scale"]) for item in images} == {
+        (f"{size}x{size}", f"{scale}x")
+        for size in (16, 32, 128, 256, 512)
+        for scale in (1, 2)
+    }
+    assert len(expected) == len(set(expected.values()))
     assert set(manifest["outputs"]) == set(expected)
     for relative, pixels in expected.items():
         data = (ROOT / relative).read_bytes()
@@ -232,12 +237,9 @@ def test_fallback_icons_and_design_master_match_current_composer_export():
             "pixels": pixels,
             "sha256": hashlib.sha256(data).hexdigest(),
         }
-    master = "Design/AppIcon/Keldin-AppIcon-Master.png"
     largest = "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/AppIcon-512x512@2x.png"
-    assert (
-        manifest["outputs"][master]["sha256"] == manifest["outputs"][largest]["sha256"]
-    )
-    assert manifest["outputs"][master]["sha256"] not in {
+    assert manifest["outputs"][largest]["pixels"] == 1024
+    assert manifest["outputs"][largest]["sha256"] not in {
         "731f3eccd049e015ffa4d925b6845be7b3e75ad5da5c111ea1522a84c1625f7e",
         "4c5dbf3721c98200c5eb61cb9d543454dc81bbc01639c12f700f608ad7d41b3f",
     }
@@ -280,7 +282,6 @@ def test_native_controls_use_the_requested_warm_scene_accent():
         plistlib.loads((APP / "Info.plist").read_bytes())["NSAccentColorName"]
         == "ControlAccent"
     )
-    assert _color_variants("AccentColor") == _color_variants("ForegroundAccent")
     for name in ("project.yml", "Keldin.xcodeproj/project.pbxproj"):
         assert (
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ControlAccent"
@@ -288,15 +289,22 @@ def test_native_controls_use_the_requested_warm_scene_accent():
             else "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = ControlAccent;"
         ) in (ROOT / "macOS" / name).read_text()
     source = (APP / "Application/KeldinApp.swift").read_text()
-    assert source.count('.tint(Color("AccentColor"))') == 2
-    for appearance, rgb in _color_variants("AccentColor").items():
+    assert source.count('.tint(Color("ForegroundAccent"))') == 2
+    for appearance, rgb in _color_variants("ForegroundAccent").items():
         if ("luminosity", "dark") not in appearance:
             assert _contrast(rgb, (255, 255, 255)) >= 4.5
 
 
 def test_warm_links_keep_text_contrast_on_light_and_dark_surfaces():
     variants = _color_variants("ForegroundAccent")
-    assert variants.keys() == _color_variants("BrandAccent").keys()
+    high = ("contrast", "high")
+    dark = ("luminosity", "dark")
+    assert set(variants) == {
+        frozenset(),
+        frozenset({high}),
+        frozenset({dark}),
+        frozenset({high, dark}),
+    }
     for appearance, rgb in variants.items():
         backdrops = (
             ((30, 30, 30), (44, 44, 44))
@@ -354,11 +362,13 @@ def test_external_links_use_the_text_tint_without_retinting_native_controls():
 
 def test_benchmark_data_stroke_uses_the_foreground_role_not_the_control_fill():
     source = (APP / "Features/Benchmark/BenchmarkView.swift").read_text()
+    chart = source.split("private func chart(", 1)[1]
+    assert "LineMark(x: x, y: y, series: segment)" in chart
+    assert ".foregroundStyle(.tint)" in chart
+    assert '.tint(Color("ForegroundAccent"))' in chart
     assert (
-        '.tint(Color("ForegroundAccent"))\n                    .chartXAxisLabel'
-        in source
+        "ControlAccent" not in chart.split("private struct BenchmarkMetricGrid", 1)[0]
     )
-    assert ".foregroundStyle(.tint)" in source
     for appearance, rgb in _color_variants("ForegroundAccent").items():
         backdrop = (
             (30, 30, 30) if ("luminosity", "dark") in appearance else (255, 255, 255)

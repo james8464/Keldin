@@ -9,8 +9,6 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-import pymupdf
-
 from Backend.Core.legacy_migration import LEGACY_APP_FOLDER, copy_missing_tree
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -133,6 +131,8 @@ def _extract_text(pdf: Path, text_path: Path) -> None:
         raise
     except (OSError, subprocess.CalledProcessError):
         # Poppler is optional on end-user Macs; PyMuPDF ships with the app.
+        import pymupdf
+
         try:
             with (
                 pymupdf.open(pdf) as document,

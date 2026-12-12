@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -12,12 +13,14 @@ from tools.paper_fidelity_audit import (
     PageRoleMatcher,
     PrintProfile,
     _compact_profile,
+    _comparison_identity,
     _document_page_roles,
     _document_result,
     _font_family,
     _generated_document,
     _geometry_scores,
     _grid_dimensions,
+    _matrix_documents,
     _metric_callout,
     _print_policy_failures,
     _reference_peers,
@@ -25,13 +28,18 @@ from tools.paper_fidelity_audit import (
     _render_page_pixmap,
     _role_matches,
     _role_scores,
+    _supplementary_print_evidence,
+    audit,
     classify_page_role,
+    load_print_profile,
     main,
     profile,
     validate_thresholds,
     write_contact_sheets,
     write_worst_page_sheets,
 )
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_open_metric_compatible_fonts_match_reference_families() -> None:
@@ -60,6 +68,61 @@ def test_fidelity_summary_retains_order_evidence_provenance(tmp_path: Path) -> N
     assert summary["reading_order_basis"] == "content_block_geometry_v1"
     assert summary["semantic_order"] == "not_assessed"
     assert path.read_bytes() == original
+
+
+def test_covered_content_does_not_change_visual_score_or_role(tmp_path: Path) -> None:
+    paths = [tmp_path / "clean.pdf", tmp_path / "covered.pdf"]
+    for path in paths:
+        with fitz.open() as document:
+            document.new_page().insert_text((60, 60), "Cover page")
+            page = document.new_page()
+            if path == paths[1]:
+                page.insert_text(
+                    (60, 160), "There are no questions printed on this page"
+                )
+                page.draw_line((60, 190), (480, 190), color=(0, 0, 0), width=1)
+                pixels = fitz.Pixmap(fitz.csRGB, 2, 2, bytes(12), False)
+                page.insert_image(fitz.Rect(65, 170, 140, 180), pixmap=pixels)
+                page.draw_rect(fitz.Rect(48, 120, 500, 220), fill=(1, 1, 1), color=None)
+            page.insert_text((60, 85), "Explain the change in output.")
+            document.save(path)
+
+    clean, covered = map(profile, paths)
+    assert clean == covered
+    assert [_document_page_roles(path, "question_paper") for path in paths] == [
+        ["cover", "question_content"],
+        ["cover", "question_content"],
+    ]
+    with fitz.open(paths[0]) as a, fitz.open(paths[1]) as b:
+        assert "There are no questions" in b[1].get_text()
+        result = _registered_page_comparison(a[1], b[1], dpi=72)
+    assert result["registered_masked_render"] == 1
+    assert result["registered_text_layout"] == 1
+
+
+@pytest.mark.parametrize("cover", ["partial", "translucent", "nonrectangular"])
+def test_visual_audit_keeps_content_without_proven_opaque_coverage(
+    tmp_path: Path, cover: str
+) -> None:
+    path = tmp_path / "visible.pdf"
+    with fitz.open() as document:
+        document.new_page().insert_text((60, 60), "Cover page")
+        page = document.new_page()
+        page.insert_text((60, 160), "BLANK PAGE")
+        if cover == "nonrectangular":
+            shape = page.new_shape()
+            shape.draw_circle(fitz.Point(95, 155), 40)
+            shape.finish(fill=(1, 1, 1), color=None)
+            shape.commit()
+        else:
+            page.draw_rect(
+                fitz.Rect(95 if cover == "partial" else 48, 120, 500, 220),
+                fill=(1, 1, 1),
+                color=None,
+                fill_opacity=0.3 if cover == "translucent" else 1,
+            )
+        document.save(path)
+    assert profile(path)["word_count"] > 2
 
 
 @pytest.mark.parametrize(
@@ -131,7 +194,11 @@ def test_print_policy_cli_preserves_explicit_qualification_gate(
     arguments = ["paper_fidelity_audit", "--generated-root", str(tmp_path)]
     if use_policy:
         arguments.extend(["--print-profile", "ci"])
-    report = {"schema_version": 3, "print_failures": failures}
+    report = (
+        _threshold_report(print_failures=failures)
+        if use_policy
+        else {"schema_version": 3, "print_failures": failures}
+    )
     with (
         patch("sys.argv", arguments),
         patch("tools.paper_fidelity_audit.audit", return_value=report) as run_audit,
@@ -150,13 +217,28 @@ def _threshold_report(
     *,
     overall: float = 0.700,
     cover: float = 0.600,
+    name: str = "ci",
+    print_failures: list[str] | None = None,
 ) -> dict:
+    config = load_print_profile(ROOT / "Resources" / "print-profiles.json", name)
     document = {
         "comparison": {"overall": overall},
         "role_scores": {"cover": {"overall": cover}},
+        "print_evidence": {
+            "extractor_schema_version": 2,
+            "reading_order_basis": "content_block_geometry_v1",
+            "status": "failed" if print_failures else "passed",
+        },
     }
     return {
         "schema_version": 3,
+        "overall": overall,
+        "perceptual_dpi": config.dpi,
+        "print_profile": {"name": name, **config.__dict__},
+        "comparison_profile": _comparison_identity(
+            name, config, perceptual_dpi=config.dpi
+        ),
+        "print_failures": [] if print_failures is None else print_failures,
         "families": {
             "example-family": {
                 "question_paper": document,
@@ -171,16 +253,13 @@ def _thresholds() -> dict:
         "minimum": 0.700,
         "roles": {"cover": 0.600},
     }
-    return {
-        "schema_version": 1,
-        "audit_schema_version": 3,
-        "families": {
-            "example-family": {
-                "question_paper": document,
-                "mark_scheme": document,
-            }
-        },
+    configured = json.loads(
+        (ROOT / "Resources" / "fidelity-thresholds.json").read_text(encoding="utf-8")
+    )
+    configured["families"] = {
+        "example-family": {"question_paper": document, "mark_scheme": document}
     }
+    return configured
 
 
 def test_threshold_gate_reports_missing_family() -> None:
@@ -212,8 +291,46 @@ def test_threshold_gate_reports_failed_page_role() -> None:
     ]
 
 
-def test_threshold_gate_accepts_report_at_minimums() -> None:
-    assert validate_thresholds(_threshold_report(), _thresholds()) == []
+def test_optional_blank_role_preserves_floor_when_present() -> None:
+    thresholds = _thresholds()
+    question = thresholds["families"]["example-family"]["question_paper"]
+    thresholds["families"]["example-family"]["question_paper"] = {
+        **question,
+        "roles": {**question["roles"], "intentional_blank": 0.486},
+        "optional_roles": ["intentional_blank"],
+    }
+    report = _threshold_report()
+    assert validate_thresholds(report, thresholds) == []
+
+    document = report["families"]["example-family"]["question_paper"]
+    document["role_scores"] = {
+        **document["role_scores"],
+        "intentional_blank": {"overall": 0.480},
+    }
+    assert validate_thresholds(report, thresholds) == [
+        "example-family/question_paper/intentional_blank: expected >= 0.486; observed 0.480"
+    ]
+    document["role_scores"]["intentional_blank"] = None
+    assert validate_thresholds(report, thresholds) == [
+        "example-family/question_paper/intentional_blank: expected >= 0.486; observed missing"
+    ]
+
+
+def test_thresholds_cannot_make_core_page_roles_optional() -> None:
+    thresholds = _thresholds()
+    question = thresholds["families"]["example-family"]["question_paper"]
+    thresholds["families"]["example-family"]["question_paper"] = {
+        **question,
+        "optional_roles": ["cover"],
+    }
+    assert validate_thresholds(_threshold_report(), thresholds) == [
+        "example-family/question_paper: invalid threshold floors"
+    ]
+
+
+@pytest.mark.parametrize("name", ["ci", "qualification"])
+def test_threshold_gate_accepts_report_at_minimums(name: str) -> None:
+    assert validate_thresholds(_threshold_report(name=name), _thresholds()) == []
 
 
 def test_threshold_gate_rejects_unqualified_report_family() -> None:
@@ -224,6 +341,346 @@ def test_threshold_gate_rejects_unqualified_report_family() -> None:
         "example-family/question_paper/document: "
         "expected configured minimum; observed unqualified"
     ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "match"),
+    [
+        ("schema_version", 2, "expected schema version 3"),
+        ("perceptual_dpi", 0, "observed 0 DPI"),
+        ("perceptual_dpi", 600, "observed 600 DPI"),
+        ("comparison_profile", None, "explicit accepted print profile"),
+    ],
+)
+def test_incomparable_report_cannot_pass_thresholds(
+    field: str, value: object, match: str
+) -> None:
+    report = _threshold_report()
+    report[field] = value
+    result = validate_thresholds(report, _thresholds())
+    assert len(result) == 1
+    assert match in result[0]
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "configuration_sha256",
+        "scoring_schema_version",
+        "extractor_schema_version",
+        "reading_order_basis",
+    ],
+)
+def test_threshold_gate_rejects_incompatible_comparison_identity(field: str) -> None:
+    report = _threshold_report()
+    report["comparison_profile"][field] = "unknown"
+    assert field in validate_thresholds(report, _thresholds())[0]
+
+
+def test_threshold_gate_checks_actual_settings_and_extractor() -> None:
+    report = _threshold_report()
+    report["print_profile"]["require_tags"] = False
+    assert "configuration_sha256" in validate_thresholds(report, _thresholds())[0]
+    report = _threshold_report()
+    first = report["families"]["example-family"]["question_paper"]
+    first["print_evidence"]["extractor_schema_version"] = 1
+    assert "incompatible or unassessed" in validate_thresholds(report, _thresholds())[0]
+
+
+def test_threshold_gate_rejects_an_unaccepted_profile_name() -> None:
+    report = _threshold_report()
+    report["comparison_profile"]["name"] = report["print_profile"]["name"] = "custom"
+    assert (
+        "unaccepted comparison profile 'custom'"
+        in validate_thresholds(report, _thresholds())[0]
+    )
+
+
+@pytest.mark.parametrize("nonfinite", [float("nan"), float("inf"), float("-inf")])
+def test_threshold_gate_rejects_nonfinite_nested_scores(nonfinite: float) -> None:
+    first = _threshold_report(cover=nonfinite)
+    assert "observed nonfinite" in validate_thresholds(first, _thresholds())[0]
+    threshold = _thresholds()
+    threshold["families"]["example-family"]["question_paper"]["minimum"] = nonfinite
+    assert (
+        "invalid threshold floors"
+        in validate_thresholds(_threshold_report(), threshold)[0]
+    )
+
+
+def test_cli_reports_both_threshold_and_print_failures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    threshold_path = tmp_path / "thresholds.json"
+    threshold_path.write_text(json.dumps(_thresholds()), encoding="utf-8")
+    arguments = [
+        "paper_fidelity_audit",
+        "--generated-root",
+        str(tmp_path),
+        "--thresholds",
+        str(threshold_path),
+        "--print-profile",
+        "ci",
+    ]
+    report = _threshold_report(overall=0.68, print_failures=["page 1 print error"])
+    with (
+        patch("sys.argv", arguments),
+        patch("tools.paper_fidelity_audit.audit", return_value=report),
+    ):
+        assert main() == 1
+    output = capsys.readouterr()
+    assert "fidelity threshold failed:" in output.err
+    assert "print qualification failed: page 1 print error" in output.err
+    payload = json.loads(output.out)
+    assert payload["comparison_gate"]["status"] == "failed"
+    assert payload["release_gate"]["status"] == "not_assessed"
+
+
+@pytest.mark.parametrize(
+    ("dpi", "score", "reason"),
+    [(0, 0.72, "observed 0 DPI"), (300, float("nan"), "observed nonfinite")],
+)
+def test_cli_keeps_diagnostics_without_a_release_verdict(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    dpi: int,
+    score: float,
+    reason: str,
+) -> None:
+    threshold_path = tmp_path / "thresholds.json"
+    threshold_path.write_text(json.dumps(_thresholds()), encoding="utf-8")
+    arguments = [
+        "paper_fidelity_audit",
+        "--generated-root",
+        str(tmp_path),
+        "--thresholds",
+        str(threshold_path),
+        "--print-profile",
+        "ci",
+        "--perceptual-dpi",
+        str(dpi),
+    ]
+    report = _threshold_report(overall=score)
+    report["comparison_profile"]["perceptual_dpi"] = report["perceptual_dpi"] = dpi
+    with (
+        patch("sys.argv", arguments),
+        patch("tools.paper_fidelity_audit.audit", return_value=report) as run_audit,
+    ):
+        assert main() == 1
+    assert run_audit.call_args.kwargs["perceptual_dpi"] == dpi
+    output = capsys.readouterr()
+    gate = json.loads(output.out)["comparison_gate"]
+    assert gate["status"] == "not_assessed"
+    assert reason in gate["threshold_failures"][0]
+
+
+def test_passing_diagnostic_comparison_cannot_award_release(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    thresholds = tmp_path / "thresholds.json"
+    thresholds.write_text(json.dumps(_thresholds()))
+    with (
+        patch(
+            "sys.argv",
+            [
+                "audit",
+                "--generated-root",
+                str(tmp_path),
+                "--thresholds",
+                str(thresholds),
+                "--print-profile",
+                "ci",
+            ],
+        ),
+        patch("tools.paper_fidelity_audit.audit", return_value=_threshold_report()),
+    ):
+        assert main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["comparison_gate"]["status"] == "passed"
+    assert result["release_gate"]["status"] == "not_assessed"
+
+
+@pytest.mark.parametrize(
+    "changed, supplementary_failure", [(False, False), (True, False), (False, True)]
+)
+def test_release_requires_live_receipt_before_and_after_scoring(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    changed: bool,
+    supplementary_failure: bool,
+) -> None:
+    matrix = tmp_path / "matrix-report.json"
+    digest = "a" * 64
+    report = _threshold_report(name="qualification")
+    report["matrix_input"] = {"sha256": digest}
+    supplementary = (
+        [
+            "computer_science:bank-4.2/question_paper: page 1 crosses the safe-print boundary"
+        ]
+        if supplementary_failure
+        else []
+    )
+    with (
+        patch(
+            "sys.argv",
+            [
+                "audit",
+                "--release",
+                "--matrix-report",
+                str(matrix),
+                "--thresholds",
+                str(ROOT / "Resources" / "fidelity-thresholds.json"),
+                "--print-profile",
+                "qualification",
+            ],
+        ),
+        patch("tools.paper_fidelity_audit.audit", return_value=report) as score,
+        patch("tools.paper_fidelity_audit._threshold_score_errors", return_value=[]),
+        patch(
+            "tools.paper_fidelity_audit._supplementary_print_evidence",
+            return_value={"pdfs": 13, "failures": supplementary},
+        ) as check_supplementary,
+        patch(
+            "tools.live_generation_matrix.verify_release_matrix",
+            side_effect=[digest, "b" * 64 if changed else digest],
+        ) as verify,
+    ):
+        if changed:
+            with pytest.raises(SystemExit) as failure:
+                main()
+            assert failure.value.code == 2
+        else:
+            assert main() == int(supplementary_failure)
+    assert verify.call_count == 2
+    assert verify.call_args.args == (matrix.resolve(),)
+    assert score.call_args.kwargs["perceptual_dpi"] == 600
+    assert check_supplementary.call_args.args[2].non_printable_margin_mm == 5
+    capture = capsys.readouterr()
+    if changed:
+        assert "live evidence changed during qualification" in capture.err
+    else:
+        result = json.loads(capture.out)
+        assert result["release_gate"]["status"] == (
+            "failed" if supplementary_failure else "passed"
+        )
+        assert result["print_failures"] == supplementary
+
+
+def _matrix_fixture(root: Path) -> tuple[Path, dict, dict[str, Path]]:
+    route = root / "accounting_aqa" / "paper-1"
+    first = route / "attempt-first"
+    second = route / "attempt-second"
+    first.mkdir(parents=True)
+    second.mkdir()
+    names = {
+        "question_paper": "aqa-accounting-paper-1-question-paper.pdf",
+        "mark_scheme": "aqa-accounting-paper-1-mark-scheme.pdf",
+    }
+    files = {role: second / name for role, name in names.items()}
+    for role, path in files.items():
+        path.write_bytes(role.encode())
+        (first / path.name).write_bytes(b"earlier attempt")
+    report = {
+        "schema_version": 1,
+        "preview": True,
+        "results": [
+            {
+                "id": "accounting_aqa:1",
+                "backend_subject": "accounting_aqa",
+                "paper": "1",
+                "seed": 42,
+                "preview": True,
+                "status": "completed",
+                "passed": True,
+                "generation_passed": True,
+                "request_identity": {
+                    "job": "accounting_aqa:1",
+                    "seed": 42,
+                    "preview": True,
+                },
+                "generation_attempt": second.name,
+                "files": {role: str(path) for role, path in files.items()},
+                "artifact_sha256": {
+                    role: hashlib.sha256(path.read_bytes()).hexdigest()
+                    for role, path in files.items()
+                },
+            }
+        ],
+    }
+    report_path = root / "matrix-report.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    return report_path, report, files
+
+
+def test_supplementary_print_covers_inserts_and_banks(tmp_path: Path) -> None:
+    matrix, report, _ = _matrix_fixture(tmp_path)
+    insert = tmp_path / "insert.pdf"
+    bank = tmp_path / "bank.pdf"
+    for path in (insert, bank):
+        with fitz.open() as pdf:
+            pdf.new_page().insert_text((72, 72), "Untagged example")
+            pdf.save(path)
+    report["results"][0]["files"]["source_booklet"] = str(insert)
+    report["results"].append(
+        {"id": "computer_science:bank-4.2", "files": {"question_paper": str(bank)}}
+    )
+    matrix.write_text(json.dumps(report), encoding="utf-8")
+    digest = hashlib.sha256(matrix.read_bytes()).hexdigest()
+    configuration = load_print_profile(
+        ROOT / "Resources" / "print-profiles.json", "qualification"
+    )
+    evidence = _supplementary_print_evidence(matrix, digest, configuration)
+    assert evidence["pdfs"] == 2
+    assert (
+        "accounting_aqa:1/source_booklet: document has no PDF structure tree"
+        in evidence["failures"]
+    )
+    assert (
+        "computer_science:bank-4.2/question_paper: document has no PDF structure tree"
+        in evidence["failures"]
+    )
+
+
+def test_matrix_selects_the_hash_bound_attempt(tmp_path: Path) -> None:
+    report_path, record, files = _matrix_fixture(tmp_path)
+    metadata, bindings = _matrix_documents(report_path, tmp_path)
+    assert bindings == {"aqa-accounting-paper-1": files}
+    assert metadata["preview"] is True
+    assert (
+        metadata["artifact_sha256"]["aqa-accounting-paper-1"]
+        == record["results"][0]["artifact_sha256"]
+    )
+
+    files["question_paper"].write_bytes(b"edited")
+    with pytest.raises(
+        ValueError, match="question_paper: unverifiable matrix artifact"
+    ):
+        _matrix_documents(report_path, tmp_path)
+
+
+def test_matrix_rejects_same_hash_bound_to_wrong_attempt(tmp_path: Path) -> None:
+    report_path, record, files = _matrix_fixture(tmp_path)
+    file = files["question_paper"]
+    wrong_attempt = file.parents[1] / "attempt-first" / file.name
+    wrong_attempt.write_bytes(file.read_bytes())
+    record["results"][0]["files"]["question_paper"] = str(wrong_attempt)
+    report_path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(
+        ValueError, match="question_paper: unverifiable matrix artifact"
+    ):
+        _matrix_documents(report_path, tmp_path)
+
+
+def test_fidelity_does_not_discover_unbound_matrix_artifacts(tmp_path: Path) -> None:
+    report_path, record, _ = _matrix_fixture(tmp_path)
+    record["results"][0]["passed"] = False
+    report_path.write_text(json.dumps(record), encoding="utf-8")
+    with patch("tools.paper_fidelity_audit._generated_document") as discovery:
+        report = audit(tmp_path, matrix_report=report_path)
+    discovery.assert_not_called()
+    assert report["families"]["aqa-accounting-paper-1"] == {
+        "missing": ["completed matrix route"]
+    }
 
 
 @pytest.mark.parametrize(

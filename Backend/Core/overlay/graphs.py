@@ -834,29 +834,6 @@ def consumer_producer_surplus(
     return _save()
 
 
-def circular_flow_diagram(
-    title: str = "Circular flow of income",
-) -> str:
-    ax = _ax()
-    ax.set_xlim(0, 10)
-    ax.set_ylim(0, 10)
-    ax.axis("off")
-    _label(ax, "Firms", 5, 8, fontsize=11)
-    _label(ax, "Households", 5, 2, fontsize=11)
-    ax.annotate(
-        "", xy=(5, 6.5), xytext=(5, 3.5), arrowprops=dict(arrowstyle="->", lw=1.2)
-    )
-    ax.annotate(
-        "", xy=(5, 3.5), xytext=(5, 6.5), arrowprops=dict(arrowstyle="->", lw=1.2)
-    )
-    _label(ax, "Goods & services", 7.5, 5.5, fontsize=8)
-    _label(ax, "Factor payments", 2.5, 5, fontsize=8)
-    _label(ax, "Spending (G+S)", 5, 6.2, fontsize=8)
-    _label(ax, "Factor incomes", 5, 3.8, fontsize=8)
-    ax.set_title(title, fontsize=10, pad=8)
-    return _save()
-
-
 def keynesian_ad_as_diagram(
     title: str = "Keynesian AS",
     eq_price: float = 110,
@@ -881,14 +858,3 @@ def keynesian_ad_as_diagram(
     _arrow_axes(ax, q_max, y_max)
     ax.legend(fontsize=7.5, loc="lower center", bbox_to_anchor=(0.5, 1.08), ncol=2)
     return _save()
-
-
-def subsidy_diagram(
-    title: str = "Subsidy diagram",
-    subsidy_amount: float = 12,
-    params: dict[str, object] | None = None,
-) -> str:
-    subsidy_amount = _gp(params, "subsidy_amount", subsidy_amount)
-    return tax_subsidy_diagram(
-        title=title, kind="subsidy", tax_amount=subsidy_amount, params=params
-    )

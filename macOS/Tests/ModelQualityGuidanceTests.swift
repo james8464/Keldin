@@ -92,6 +92,22 @@ final class ModelQualityGuidanceTests: XCTestCase {
         XCTAssertTrue(summary.notChecked.map(\.id).contains("engineering"))
     }
 
+    func testPreviewUsesTheRecordedCheckStateRatherThanRouteQualification() throws {
+        let report = try report(preview: true, checks: [
+            "assessment_package": "passed", "pdf": "passed", "visual": "not_run",
+            "expert_review": "not_run", "student_calibration": "not_run",
+        ])
+        let summary = GenerationIssueSummary(report: report)
+        XCTAssertEqual(report.routeQualification["visually_calibrated"], true)
+        XCTAssertFalse(summary.notChecked.map(\.id).contains("pdf"))
+        XCTAssertFalse(summary.notChecked.map(\.id).contains("engineering"))
+        XCTAssertTrue(summary.notChecked.map(\.id).contains("visual"))
+        XCTAssertTrue(summary.notChecked.map(\.id).contains("expert_review"))
+        XCTAssertTrue(summary.notChecked.map(\.id).contains("empirical"))
+        XCTAssertEqual(InterfaceText.resolve(ArtifactCheck.visual.status(in: report.artifactChecks), language: "en"), "Not run")
+        XCTAssertEqual(InterfaceText.resolve(ArtifactCheck.visual.status(in: report.artifactChecks), language: "fr"), "Non effectué")
+    }
+
     func testExplicitReportFailuresAndGapsStaySeparateFromNotCheckedFields() throws {
         let summary = GenerationIssueSummary(report: try report(
             reference: ["passed": false, "failed_checks": ["q02 check failed", "q02 check failed"], "topic_evidence": ["gaps": ["Missing topic context", "Missing topic context"]]],
@@ -103,14 +119,19 @@ final class ModelQualityGuidanceTests: XCTestCase {
         XCTAssertTrue(summary.notChecked.map(\.id).contains("empirical"))
     }
 
-    private func report(preview: Bool = false, reference: [String: Any] = [:], novelty: [String: Any] = [:]) throws -> GenerationQualityReport {
-        let payload: [String: Any] = [
-            "request": ["preview_mode": preview],
-            "evidence": [
-                "assessment_validation": ["item_count": 1, "reference_demand": reference],
-                "novelty_validation": novelty,
-                "qualification_levels": ["engineering_validated": false, "visually_calibrated": false, "empirically_calibrated": false],
+    private func report(preview: Bool = false, reference: [String: Any] = [:], novelty: [String: Any] = [:], checks: [String: String]? = nil) throws -> GenerationQualityReport {
+        var evidence: [String: Any] = [
+            "assessment_validation": ["item_count": 1, "reference_demand": reference],
+            "novelty_validation": novelty,
+            checks == nil ? "qualification_levels" : "route_qualification": [
+                "engineering_validated": true, "visually_calibrated": true, "empirically_calibrated": false,
             ],
+        ]
+        evidence["artifact_checks"] = checks
+        let payload: [String: Any] = [
+            "schema_version": checks == nil ? 2 : 3,
+            "request": ["preview_mode": preview],
+            "evidence": evidence,
             "outputs": [:],
         ]
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("KeldinQualityGuidance-\(UUID().uuidString).json")

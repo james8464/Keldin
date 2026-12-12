@@ -8,10 +8,6 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
-import pymupdf as fitz
-
-from Backend.Core.pdf_validation import text_trace_is_occluded
-
 PREVIEW_PRESENTATION = "uk-layout-preview-v2-raster-order"
 PREVIEW_NOTICE = "LAYOUT PREVIEW · Unreviewed sample content · Unofficial"
 _preview: ContextVar[bool] = ContextVar("uk_layout_preview", default=False)
@@ -48,6 +44,8 @@ def preview_paragraph(original: str) -> str:
 
 
 def _notice_is_occluded(span: dict[str, Any], drawings: list[dict[str, Any]]) -> bool:
+    from Backend.Core.pdf_validation import text_trace_is_occluded
+
     text = "".join(chr(char[0]) for char in span["chars"])
     start = text.index(PREVIEW_NOTICE)
     return any(
@@ -58,6 +56,8 @@ def _notice_is_occluded(span: dict[str, Any], drawings: list[dict[str, Any]]) ->
 
 
 def _notice_raster_order_unverifiable(span: dict[str, Any], artwork: list[Any]) -> bool:
+    import pymupdf as fitz
+
     try:
         sequence = span.get("seqno")
         known_sequence = (
@@ -96,6 +96,8 @@ def _notice_raster_order_unverifiable(span: dict[str, Any], artwork: list[Any]) 
 
 def validate_preview_pdf(path: Path) -> dict[str, object]:
     """Require an actually printed, legible first-page notice before publication."""
+    import pymupdf as fitz
+
     with fitz.open(path) as document:
         page = document[0]
         boxes = [

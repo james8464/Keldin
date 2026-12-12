@@ -1,6 +1,7 @@
 // Edit generation preferences, provider settings and output-folder access.
 
 import AppKit
+import OSLog
 import SwiftUI
 
 struct SettingsPane: View {
@@ -275,6 +276,11 @@ private struct AISettingsTab: View {
         else { return }
         localGuidance = result
         checkedLocalGuidance = true
+        if let reason = result?.reasonCode {
+            let environment = application.distributionMode.rawValue
+            Logger(subsystem: "com.jamesdurup.Keldin", category: "LocalModelReadiness")
+                .notice("reason=\(reason.rawValue, privacy: .public) environment=\(environment, privacy: .public)")
+        }
         if let model = check.downloadModel, guideOption.model == model,
            result?.fittingModels.contains(model) == true {
             downloadPresentation.present(application.requestPullModel(model: model))
@@ -300,18 +306,18 @@ private struct AISettingsTab: View {
                 if checkingLocalGuidance {
                     ProgressView("Checking memory and disk space…")
                 } else if checkedLocalGuidance {
-                    if let localGuidance, localGuidance.conditionsVerified {
-                        if localGuidance.fittingModels.contains(guideOption.model) {
-                            LabeledContent("Estimated to fit now", value: guideOption.model)
-                            Text("This is a memory and disk estimate, not a paper-quality check.")
-                        } else if let model = localGuidance.fittingModels.first {
-                            Text("The selected guide model does not fit the current estimate.")
-                            LabeledContent("Estimated to fit now", value: model)
-                        } else {
-                            Text("None of the checked local models is estimated to fit right now.")
-                        }
+                    if localGuidance?.fittingModels.contains(guideOption.model) == true {
+                        LabeledContent("Estimated to fit now", value: guideOption.model)
+                        Text("This is a memory and disk estimate, not a paper-quality check.")
+                    } else if let model = localGuidance?.fittingModels.first {
+                        Text("The selected guide model does not fit the current estimate.")
+                        LabeledContent("Estimated to fit now", value: model)
                     } else {
-                        Text("Current memory and disk space could not be verified.")
+                        Text(InterfaceText.localizedResource(
+                            localGuidance?.unavailableResource ?? LocalModelGuidance.unverifiedResource,
+                            locale: locale
+                        ))
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     Text("We recommend a cloud model for full papers. Check the provider’s usage limits and pricing before generating.")
                         .foregroundStyle(.secondary)

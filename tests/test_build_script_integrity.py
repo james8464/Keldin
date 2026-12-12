@@ -90,14 +90,14 @@ def fingerprint_environment(tmp_path: Path) -> dict[str, str]:
 
 def _fingerprint(environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
     source = (SCRIPTS / "build_backend.sh").read_text(encoding="utf-8")
-    function = source.split("build_fingerprint() {", 1)[1].split(
+    function = source.split("font_asset_paths() {", 1)[1].split(
         '\nCURRENT_FINGERPRINT="$(build_fingerprint)"', 1
     )[0]
     return subprocess.run(
         [
             "/bin/bash",
             "-c",
-            "set -euo pipefail\nbuild_fingerprint() {"
+            "set -euo pipefail\nfont_asset_paths() {"
             + function
             + '\nCURRENT_FINGERPRINT="$(build_fingerprint)"\n'
             + 'printf "%s\\n" "$CURRENT_FINGERPRINT"',
@@ -127,6 +127,28 @@ def test_backend_fingerprint_changes_when_installed_dependency_changes(
     assert previous.stdout != upgraded.stdout
 
 
+def test_backend_fingerprint_tracks_generator_code_but_not_tests(
+    fingerprint_environment,
+):
+    root = Path(fingerprint_environment["ROOT_DIR"])
+    generator = root / "Resources/fixture/generator"
+    original = _fingerprint(fingerprint_environment)
+    test = generator / "tests/test_fixture.py"
+    test.parent.mkdir()
+    test.write_text("assert True\n", encoding="utf-8")
+    test_changed = _fingerprint(fingerprint_environment)
+    (generator / "module.py").write_text("new_behavior = True\n", encoding="utf-8")
+    runtime_changed = _fingerprint(fingerprint_environment)
+    assert (
+        original.returncode
+        == test_changed.returncode
+        == runtime_changed.returncode
+        == 0
+    )
+    assert original.stdout == test_changed.stdout
+    assert original.stdout != runtime_changed.stdout
+
+
 def test_backend_fingerprint_is_stable_across_metadata_enumeration_order(
     fingerprint_environment: dict[str, str],
 ) -> None:
@@ -150,6 +172,56 @@ def test_backend_fingerprint_cannot_succeed_without_distribution_metadata(
     result = _fingerprint({**fingerprint_environment, "DISTRIBUTIONS_ERROR": "1"})
     assert result.returncode != 0
     assert "distribution metadata unavailable" in result.stderr
+
+
+def test_backend_mlx_collection_enumerates_files_without_importing_packages(tmp_path):
+    packages = ("mlx", "mlx_lm", "outlines", "outlines_core", "llguidance")
+    for package in packages:
+        root = tmp_path / package
+        root.mkdir()
+        if package != "mlx":  # mlx is a namespace package.
+            (root / "__init__.py").write_text(
+                "raise SystemExit(99)\n", encoding="utf-8"
+            )
+    models = tmp_path / "mlx_lm" / "models"
+    models.mkdir()
+    (models / "__init__.py").write_text("raise SystemExit(99)\n", encoding="utf-8")
+    (models / "qwen3.py").write_text("", encoding="utf-8")
+    (tmp_path / "mlx" / "core.abi3.so").touch()
+    implementation = tmp_path / "mlx" / "include"
+    implementation.mkdir()
+    (implementation / "build_header.py").touch()
+    script = (SCRIPTS / "build_backend.sh").read_text(encoding="utf-8")
+    collection = script.split("mlx_collection_args() {", 1)[1].split(
+        "\nbuild_fingerprint() {", 1
+    )[0]
+    result = subprocess.run(
+        [
+            "/bin/bash",
+            "-c",
+            "set -euo pipefail\nmlx_collection_args() {"
+            + collection
+            + "\nmlx_collection_args",
+        ],
+        env={**os.environ, "PYTHON": sys.executable, "PYTHONPATH": str(tmp_path)},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    args = result.stdout.splitlines()
+    pairs = set(zip(args[::2], args[1::2], strict=True))
+    for package in packages:
+        assert ("--collect-data", package) in pairs
+        assert ("--collect-binaries", package) in pairs
+    assert ("--hidden-import", "mlx.core") in pairs
+    assert ("--hidden-import", "mlx_lm.models.qwen3") in pairs
+    assert ("--add-data", f"{models / 'qwen3.py'}:mlx_lm/models") in pairs
+    assert ("--add-data", f"{implementation / 'build_header.py'}:mlx/include") in pairs
+    assert ("--hidden-import", "mlx.include.build_header") not in pairs
+    assert "--collect-all mlx" not in script
 
 
 def test_backend_fingerprint_tracks_packaged_font_bytes(fingerprint_environment):
@@ -218,6 +290,21 @@ def test_backend_fingerprint_refuses_file_enumeration_failure(
     assert result.returncode != 0, result.stdout + result.stderr
 
 
+def test_backend_fingerprint_ignores_unbundled_font_sources(fingerprint_environment):
+    folder = Path(fingerprint_environment["ROOT_DIR"]) / "Backend/Core/fonts"
+    before = _fingerprint(fingerprint_environment)
+    cache = folder / "__pycache__"
+    cache.mkdir()
+    (cache / "__init__.pyc").write_bytes(b"fixture bytecode")
+    (folder / "README.md").write_text("Fixture provenance", encoding="utf-8")
+    after = _fingerprint(fingerprint_environment)
+    (folder / "OFL.txt").write_text("Fixture font license", encoding="utf-8")
+    license_added = _fingerprint(fingerprint_environment)
+    assert before.returncode == after.returncode == license_added.returncode == 0
+    assert before.stdout == after.stdout
+    assert license_added.stdout != after.stdout
+
+
 @pytest.mark.parametrize(
     ("build_status", "log_status", "filter_status", "expected_status"),
     [(0, 0, 0, 0), (0, 74, 0, 74), (65, 74, 0, 65), (0, 0, 9, 0)],
@@ -270,3 +357,65 @@ def test_build_wrapper_preserves_build_failure_and_rejects_log_capture_failure(
         ) == "fixture build output\n"
     else:
         assert "xcodebuild succeeded" not in result.stdout
+
+
+def _dry_run_make(*args: str) -> subprocess.CompletedProcess[str]:
+    # Keep release-operator variables from changing the fixture.
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("HEADLESS_BUILD", "SIGNING_", "MAKE"))
+    }
+    return subprocess.run(
+        ["make", "-n", "AGENT_NAME=fixture", *args],
+        cwd=ROOT / "macOS",
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+
+
+def test_default_build_keeps_normal_icon_and_release_signing() -> None:
+    result = _dry_run_make("build", "SIGNING_IDENTITY=Example Distribution Identity")
+    assert result.returncode == 0, result.stderr
+    assert 'CODE_SIGN_IDENTITY="Example Distribution Identity"' in result.stdout
+    assert "-derivedDataPath build/DerivedData/fixture " in result.stdout
+    assert "KELDIN_HEADLESS_BUILD" not in result.stdout
+    assert "EXCLUDED_SOURCE_FILE_NAMES" not in result.stdout
+
+
+@pytest.mark.parametrize("action", ["build", "test", "preflight-app-store"])
+def test_headless_build_uses_isolated_paths_and_ad_hoc_signing(action: str) -> None:
+    result = _dry_run_make(action, "HEADLESS_BUILD=YES")
+    assert result.returncode == 0, result.stderr
+    output = result.stdout
+    assert "CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual" in output
+    assert "KELDIN_HEADLESS_BUILD=YES" in output
+    assert "EXCLUDED_SOURCE_FILE_NAMES='$(inherited) AppIcon.icon'" in output
+    assert "DEBUG_INFORMATION_FORMAT=dwarf" in output
+    if action == "preflight-app-store":
+        label = "fixture-headless-app-store"
+        assert "APP_SANDBOX_ENABLED=YES" in output
+        assert f"{label}/Build/Products/Release/Keldin.app" in output
+    else:
+        label = "fixture-headless-direct"
+        assert "APP_SANDBOX_ENABLED=NO" in output
+    assert f"-derivedDataPath build/DerivedData/{label}" in output
+    assert f'LOG_DIR="build/logs/{label}"' in output
+
+
+@pytest.mark.parametrize(
+    "signing_setting",
+    [
+        "SIGNING_IDENTITY=Example Distribution Identity",
+        "SIGNING_STYLE=Automatic",
+        "SIGNING_TEAM=EXAMPLE",
+        "SIGNING_BUILD_SETTINGS=CODE_SIGN_IDENTITY=other",
+    ],
+)
+def test_headless_build_refuses_distribution_signing(signing_setting: str) -> None:
+    result = _dry_run_make("build", "HEADLESS_BUILD=YES", signing_setting)
+    assert result.returncode != 0
+    assert "ad-hoc verification only" in result.stderr

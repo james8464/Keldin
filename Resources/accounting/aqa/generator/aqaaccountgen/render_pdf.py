@@ -69,7 +69,12 @@ from Backend.Core.exam_cover import (
     aqa_question_cover,
     mark_scheme_cover,
 )
-from Backend.Core.exam_pages import ExamPage, ExamPageProfile, draw_aqa_gutter_warning
+from Backend.Core.exam_pages import (
+    ExamPage,
+    ExamPageProfile,
+    draw_aqa_gutter_warning,
+    use_standalone_exam_page_template,
+)
 from Backend.Core.fonts import register_fonts
 from Backend.Core.mark_scheme_front_matter import aqa_front_matter_pages
 from Backend.Core.reportlab_theme import AQAAnswerLines as AnswerLines
@@ -99,7 +104,11 @@ def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
     for page in pages:
         story.append(PageBreak())
         story.extend(page)
-    doc.build(story)
+    doc.build(
+        use_standalone_exam_page_template(
+            story, template="aqa-accounting-practice-leaf"
+        )
+    )
 
 
 def render_mark_scheme(
@@ -1833,6 +1842,7 @@ def _no_questions_page(
             ),
             font=FONT,
             bold_font=FONT_BOLD,
+            paint_background=False,
         )
     ]
 
@@ -1853,6 +1863,7 @@ def _additional_answer_page(
             ),
             font=FONT,
             bold_font=FONT_BOLD,
+            paint_background=False,
         )
     ]
 
@@ -2527,7 +2538,8 @@ def _cover_profile(paper: GeneratedPaper) -> CoverProfile:
         paper_title=f"Paper {paper.paper_id[-1]}  {paper.title}",
         duration="3 hours",
         total_marks=paper.total_marks,
-        materials=("For this paper you must have a calculator.",),
+        materials_intro="You will need:",
+        materials=("A calculator.",),
         instructions=(
             "Use black ink or black ball-point pen.",
             "Fill in the boxes at the top of this page.",
@@ -2560,26 +2572,72 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
         subject="Independent A-level Accounting practice material",
     )
     frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="body")
+
+    def record_exam_page(flowable) -> None:
+        # Standalone answer leaves paint and own their own footer.
+        if isinstance(flowable, ExamPage):
+            doc._standalone_exam_page = doc.page
+
+    doc.afterFlowable = record_exam_page
     doc.addPageTemplates(
         PageTemplate(
             id="aqa-accounting-practice",
             frames=[frame],
             onPage=lambda canvas, value: _chrome(canvas, value, paper.paper_code, kind),
+            onPageEnd=lambda canvas, value: _page_footer(
+                canvas, value, paper.paper_code, kind
+            ),
         )
     )
+    if kind == "Question paper":
+        doc.addPageTemplates(
+            PageTemplate(
+                id="aqa-accounting-practice-leaf",
+                frames=[frame],
+                autoNextPageTemplate="aqa-accounting-practice",
+                onPage=lambda canvas, value: _chrome(
+                    canvas, value, paper.paper_code, kind, standalone=True
+                ),
+            )
+        )
     return doc
 
 
-def _chrome(canvas, doc, code: str, kind: str) -> None:
+def _chrome(canvas, doc, code: str, kind: str, *, standalone: bool = False) -> None:
+    if kind == "Question paper" and doc.page == 1:
+        # The cover owns its own identifier and does not inherit body page chrome.
+        return
     canvas.saveState()
     if kind == "Question paper" and doc.page > 1:
-        canvas.setStrokeColor(colors.HexColor("#666666"))
-        canvas.setLineWidth(0.45)
-        canvas.rect(14 * mm, 15 * mm, 184 * mm, 267 * mm, stroke=1, fill=0)
+        if not standalone:
+            canvas.setStrokeColor(colors.HexColor("#666666"))
+            canvas.setLineWidth(0.45)
+            canvas.rect(14 * mm, 15 * mm, 184 * mm, 267 * mm, stroke=1, fill=0)
         canvas.setFillColor(INK)
         canvas.setFont(FONT, 9)
         canvas.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 10 * mm, str(doc.page))
-        draw_aqa_gutter_warning(canvas, width=PAGE_WIDTH, height=PAGE_HEIGHT, font=FONT)
+        if not standalone:
+            draw_aqa_gutter_warning(
+                canvas, width=PAGE_WIDTH, height=PAGE_HEIGHT, font=FONT
+            )
+        canvas.restoreState()
+        return
+    canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
+    canvas.line(
+        18 * mm, PAGE_HEIGHT - 13 * mm, PAGE_WIDTH - 17 * mm, PAGE_HEIGHT - 13 * mm
+    )
+    canvas.setFont(FONT, 7.5)
+    canvas.setFillColor(colors.HexColor("#666666"))
+    canvas.drawString(18 * mm, PAGE_HEIGHT - 10 * mm, f"{code} · {kind}")
+    canvas.restoreState()
+
+
+def _page_footer(canvas, doc, code: str, kind: str) -> None:
+    if kind == "Question paper":
+        if doc.page == 1 or getattr(doc, "_standalone_exam_page", None) == doc.page:
+            return
+        canvas.saveState()
+        canvas.setFillColor(INK)
         canvas.setFont(FONT_BOLD, 9)
         if (code, doc.page) in {("7127/1", 32), ("7127/2", 30)}:
             canvas.drawCentredString(PAGE_WIDTH / 2, 17 * mm, "END OF QUESTIONS")
@@ -2591,13 +2649,10 @@ def _chrome(canvas, doc, code: str, kind: str) -> None:
         canvas.drawString(14 * mm, 9 * mm, f"PRACTICE/{code}")
         canvas.restoreState()
         return
-    canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
-    canvas.line(
-        18 * mm, PAGE_HEIGHT - 13 * mm, PAGE_WIDTH - 17 * mm, PAGE_HEIGHT - 13 * mm
-    )
+    # Do not place the footer ahead of candidate or marking instructions.
+    canvas.saveState()
     canvas.setFont(FONT, 7.5)
     canvas.setFillColor(colors.HexColor("#666666"))
-    canvas.drawString(18 * mm, PAGE_HEIGHT - 10 * mm, f"{code} · {kind}")
     canvas.drawRightString(PAGE_WIDTH - 17 * mm, 9 * mm, f"Page {doc.page}")
     canvas.restoreState()
 

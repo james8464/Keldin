@@ -18,6 +18,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from Backend.Core.ollama_admission import (
     ResourceAdmissionError,
     require_local_mlx_capacity,
 )
+from Backend.Core.paths import REPO_ROOT
 
 MLX_PACKAGE_SPECS = (
     "mlx-lm==0.30.2",
@@ -49,6 +51,12 @@ MLX_MODEL_PATTERNS = [
 MINIMUM_MLX_FREE_BYTES = 8 * 1024**3
 SUPPORTED_PYTHON_MIN = (3, 10)
 SUPPORTED_PYTHON_MAX = (3, 13)
+MLX_RUNTIME_PROBE_COMMAND = "mlx-runtime-probe"
+_MLX_PROBE_TIMEOUT_SECONDS = 15
+_MLX_PROBE_MISSING_PACKAGES = 10
+_MLX_PROBE_UNAVAILABLE = 11
+_MLX_WEIGHT_INDEX_LIMIT = 4 * 1024**2
+_MLX_NUMBERED_SHARD = re.compile(r"model-([0-9]{5})-of-([0-9]{5})\.safetensors\Z")
 _APPROVED_REVISION = re.compile(r"[0-9a-f]{40,64}\Z")
 _MODEL_ID = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}\Z"
@@ -67,7 +75,44 @@ class MLXSetupCancelled(MLXSetupError):
 
 # The selected model no longer has a complete local snapshot.
 class MLXModelSetupRequired(MLXSetupError):
-    pass
+    code = "mlx_setup_required"
+
+
+class MLXRuntimeStatus(Enum):
+    READY = "ready"
+    MISSING = "mlx_runtime_missing"
+    UNAVAILABLE = "mlx_runtime_unavailable"
+    TIMEOUT = "mlx_runtime_timeout"
+    CRASHED = "mlx_runtime_crashed"
+
+    @property
+    def message(self) -> str:
+        return {
+            self.READY: "Apple MLX support is available.",
+            self.MISSING: (
+                "Apple MLX support is missing or out of date. Update or reinstall "
+                "Keldin, or choose another provider in Settings."
+            ),
+            self.UNAVAILABLE: (
+                "Apple MLX couldn’t start in this session. Check that Metal is "
+                "available on a Mac with Apple silicon, update Keldin, or choose "
+                "another provider in Settings."
+            ),
+            self.TIMEOUT: (
+                "The Apple MLX startup check timed out. Try again or choose another "
+                "provider in Settings."
+            ),
+            self.CRASHED: (
+                "Apple MLX stopped during startup. Relaunch Keldin or choose another "
+                "provider in Settings."
+            ),
+        }[self]
+
+
+class MLXRuntimeError(MLXSetupError):
+    def __init__(self, status: MLXRuntimeStatus, message: str | None = None):
+        super().__init__(message or status.message)
+        self.code = status.value
 
 
 @dataclass(frozen=True)
@@ -88,9 +133,10 @@ def validate_mlx_setup_environment(
     version = python_version or (sys.version_info.major, sys.version_info.minor)
     architecture = (machine or platform.machine()).lower()
     if architecture not in {"arm64", "aarch64"}:
-        raise MLXSetupError(
+        raise MLXRuntimeError(
+            MLXRuntimeStatus.UNAVAILABLE,
             "Apple MLX requires a Mac with Apple silicon. Choose Ollama or a "
-            "hosted provider on this Mac."
+            "hosted provider on this Mac.",
         )
     if not SUPPORTED_PYTHON_MIN <= version <= SUPPORTED_PYTHON_MAX:
         raise MLXSetupError(
@@ -116,38 +162,72 @@ def _available_cache_bytes() -> int:
     return shutil.disk_usage(probe).free
 
 
-# Exercise the packaged runtime instead of merely checking module metadata.
-def mlx_runtime_available() -> bool:
+def mlx_packages_current() -> bool:
+    """Check all runtime pins without importing MLX or its adapters."""
+    try:
+        return all(
+            importlib.metadata.version(package) == expected
+            for package, _, expected in (
+                spec.partition("==") for spec in MLX_PACKAGE_SPECS
+            )
+        )
+    except importlib.metadata.PackageNotFoundError:
+        return False
 
+
+def handle_mlx_runtime_probe(args: argparse.Namespace) -> int:
+    """Only the disposable CLI child imports MLX to perform this check."""
+    if not mlx_packages_current():
+        return _MLX_PROBE_MISSING_PACKAGES
+    if getattr(args, "metadata_only", False):
+        return 0
     try:
         import mlx.core as mx
         from llguidance import grammar_from
         from mlx_lm import generate, load
         from outlines import from_mlxlm
 
-        expected_versions = {
-            spec.partition("==")[0]: spec.partition("==")[2]
-            for spec in MLX_PACKAGE_SPECS
-        }
-        for package, expected in expected_versions.items():
-            if importlib.metadata.version(package) != expected:
-                return False
         if not all(
             callable(function)
             for function in (load, generate, from_mlxlm, grammar_from)
         ):
-            return False
-        value = mx.array([1])
+            return _MLX_PROBE_UNAVAILABLE
+        if not mx.metal.is_available():
+            return _MLX_PROBE_UNAVAILABLE
+        value = mx.add(mx.array([1]), 1, stream=mx.Device(mx.gpu))
         mx.eval(value)
-        return int(value[0].item()) == 1
-    except (
-        ImportError,
-        OSError,
-        RuntimeError,
-        ValueError,
-        importlib.metadata.PackageNotFoundError,
-    ):
-        return False
+        return 0 if int(value[0].item()) == 2 else _MLX_PROBE_UNAVAILABLE
+    except Exception:
+        # Native signal exits are classified by the parent instead.
+        return _MLX_PROBE_UNAVAILABLE
+
+
+def _mlx_probe_command() -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, MLX_RUNTIME_PROBE_COMMAND]
+    return [sys.executable, str(REPO_ROOT / "bridge.py"), MLX_RUNTIME_PROBE_COMMAND]
+
+
+def probe_mlx_runtime() -> MLXRuntimeStatus:
+    """Bound startup and keep native stderr, including crashes, out of JSONL."""
+    try:
+        probe = subprocess.run(
+            _mlx_probe_command(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=_MLX_PROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return MLXRuntimeStatus.TIMEOUT
+    except OSError:
+        return MLXRuntimeStatus.UNAVAILABLE
+    return {
+        0: MLXRuntimeStatus.READY,
+        _MLX_PROBE_MISSING_PACKAGES: MLXRuntimeStatus.MISSING,
+        _MLX_PROBE_UNAVAILABLE: MLXRuntimeStatus.UNAVAILABLE,
+    }.get(probe.returncode, MLXRuntimeStatus.CRASHED)
 
 
 # Only permit package installation inside the repository-owned virtualenv.
@@ -216,7 +296,7 @@ def install_mlx_runtime(
         signal.signal(signal.SIGTERM, previous_handler)
 
     importlib.invalidate_caches()
-    return return_code == 0 and mlx_runtime_available()
+    return return_code == 0
 
 
 def _validate_setup_binding(revision: str | None, local_only: bool) -> None:
@@ -296,7 +376,8 @@ def _save_approved_revision(model: str, revision: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-# Return a complete local model path without allowing a network download.
+# Resolve the selected model without allowing a network download. The caller
+# checks completeness and capacity before initializing the runtime.
 def resolve_local_mlx_model(
     model: str,
     *,
@@ -329,22 +410,81 @@ def resolve_local_mlx_model(
         ) from error
 
 
+def _regular_size(path: Path) -> int:
+    metadata = path.stat()
+    if not stat.S_ISREG(metadata.st_mode):
+        raise OSError("Invalid MLX model file")
+    return metadata.st_size
+
+
+def _local_mlx_weight_bytes(path: Path) -> int:
+    """Verify local model prerequisites and count the loader's weight shards."""
+    if not _regular_size(path / "config.json"):
+        raise ValueError("Empty MLX configuration")
+    tokenizer_present = any(
+        candidate.is_file() and _regular_size(candidate) > 0
+        for candidate in (
+            *(
+                path / name
+                for name in ("tokenizer.json", "tokenizer.model", "tiktoken.model")
+            ),
+            *path.glob("*.tiktoken"),
+        )
+    )
+    vocab, merges = path / "vocab.json", path / "merges.txt"
+    if not tokenizer_present and not (
+        vocab.is_file() and _regular_size(vocab) > 0 and merges.is_file()
+    ):
+        raise ValueError("Missing MLX tokenizer")
+
+    sizes: dict[str, int] = {}
+    numbered: list[tuple[int, int]] = []
+    for index, shard in enumerate(path.glob("model*.safetensors"), 1):
+        if index > 1024:
+            raise ValueError("Too many MLX weight shards")
+        size = _regular_size(shard)
+        if size <= 0:
+            raise ValueError("Empty MLX weight shard")
+        sizes[shard.name] = size
+        match = _MLX_NUMBERED_SHARD.fullmatch(shard.name)
+        if match:
+            numbered.append((int(match[1]), int(match[2])))
+    if not sizes:
+        raise ValueError("Missing MLX weights")
+    if numbered:
+        total = numbered[0][1]
+        if total != len(numbered) or sorted(numbered) != [
+            (index, total) for index in range(1, total + 1)
+        ]:
+            raise ValueError("Missing or inconsistent numbered MLX weight shards")
+
+    weight_index = path / "model.safetensors.index.json"
+    if weight_index.is_symlink() or weight_index.exists():
+        if not 0 < _regular_size(weight_index) <= _MLX_WEIGHT_INDEX_LIMIT:
+            raise ValueError("Invalid MLX weight index")
+        with weight_index.open("rb") as stream:
+            data = stream.read(_MLX_WEIGHT_INDEX_LIMIT + 1)
+        index_record = json.loads(data)
+        weight_map = (
+            index_record.get("weight_map") if isinstance(index_record, dict) else None
+        )
+        if (
+            len(data) > _MLX_WEIGHT_INDEX_LIMIT
+            or not isinstance(weight_map, dict)
+            or not weight_map
+            or any(
+                not isinstance(name, str) or name not in sizes
+                for name in weight_map.values()
+            )
+        ):
+            raise ValueError("Missing weights declared in the MLX weight index")
+    return sum(sizes.values())
+
+
 def ensure_mlx_memory_capacity(model_path: str | Path, *, workers: int = 1) -> None:
-    """Measure the same local weight shards the packaged MLX loader reads."""
-    weight_bytes = 0
     try:
-        for index, shard in enumerate(Path(model_path).glob("model*.safetensors"), 1):
-            metadata = shard.stat()
-            if (
-                index > 1024
-                or not stat.S_ISREG(metadata.st_mode)
-                or metadata.st_size <= 0
-            ):
-                raise OSError("Invalid MLX weights")
-            weight_bytes += metadata.st_size
-        if not weight_bytes:
-            raise OSError("Missing MLX weights")
-    except OSError as error:
+        weight_bytes = _local_mlx_weight_bytes(Path(model_path))
+    except (OSError, ValueError, RecursionError) as error:
         raise MLXModelSetupRequired(
             "The selected Apple MLX model is incomplete. Check its setup and try again."
         ) from error
@@ -358,6 +498,7 @@ def load_mlx_model(
     revision: str | None = None,
     local_only: bool = False,
 ) -> None:
+    """Prepare model data after the setup job has verified the runtime."""
     _validate_setup_binding(revision, local_only)
     if revision is not None and (
         not _MODEL_ID.fullmatch(model) or ".." in model or "--" in model
@@ -371,8 +512,6 @@ def load_mlx_model(
         progress=0.55,
     )
     try:
-        from mlx_lm import load
-
         path = Path(model).expanduser()
         if path.exists() and revision is not None:
             raise MLXSetupError(
@@ -399,6 +538,10 @@ def load_mlx_model(
                 )
         path = path.resolve()
         ensure_mlx_memory_capacity(path)
+        try:
+            from mlx_lm import load
+        except (ImportError, OSError):
+            raise MLXRuntimeError(MLXRuntimeStatus.UNAVAILABLE) from None
         load(
             str(path),
             tokenizer_config={
@@ -408,7 +551,12 @@ def load_mlx_model(
         )
         if revision is not None:
             _save_approved_revision(model, revision)
-    except (MLXModelSetupRequired, ResourceAdmissionError):
+    except (
+        MLXModelSetupRequired,
+        MLXRuntimeError,
+        MLXSetupCancelled,
+        ResourceAdmissionError,
+    ):
         raise
     except Exception as error:
         if local_only:
@@ -425,7 +573,7 @@ def load_mlx_model(
 def ensure_mlx_ready(
     model: str,
     *,
-    runtime_available: Callable[[], bool],
+    runtime_probe: Callable[[], MLXRuntimeStatus],
     install_runtime: Callable[[], bool],
     load_model: Callable[[str], None],
     frozen: bool,
@@ -437,22 +585,28 @@ def ensure_mlx_ready(
         raise MLXSetupError("Choose an Apple MLX model in Settings, then try again.")
 
     installed_runtime = False
-    if not runtime_available():
+    status = runtime_probe()
+    if status is not MLXRuntimeStatus.READY:
+        # A device or startup failure is not repaired by running pip.
+        if status is not MLXRuntimeStatus.MISSING:
+            raise MLXRuntimeError(status)
         if frozen:
-            raise MLXSetupError(
-                "Apple MLX support is missing from this copy of Keldin. "
-                "Please reinstall or update the app, then try again."
-            )
+            raise MLXRuntimeError(status)
         if not managed_environment():
-            raise MLXSetupError(
+            raise MLXRuntimeError(
+                status,
                 "Keldin’s managed development environment is incomplete. "
-                "Recreate the project environment, then try Setup Again."
+                "Recreate the project environment, then try Setup Again.",
             )
         if not install_runtime():
-            raise MLXSetupError(
+            raise MLXRuntimeError(
+                status,
                 "Apple MLX support could not be installed. Check your internet "
-                "connection and available storage, then try Setup Again."
+                "connection and available storage, then try Setup Again.",
             )
+        status = runtime_probe()
+        if status is not MLXRuntimeStatus.READY:
+            raise MLXRuntimeError(status)
         installed_runtime = True
 
     load_model(model)
@@ -461,23 +615,24 @@ def ensure_mlx_ready(
 
 def handle_setup_mlx(args: argparse.Namespace) -> int:
     emit_progress("Checking Apple MLX support…", stage="mlx-check", progress=0.05)
+    previous_handler = signal.getsignal(signal.SIGTERM)
+
+    def cancel_setup(_signal_number: int, _frame: Any) -> None:
+        raise MLXSetupCancelled("Apple MLX setup was cancelled.")
+
     try:
+        signal.signal(signal.SIGTERM, cancel_setup)
         revision = getattr(args, "revision", None)
         local_only = getattr(args, "local_only", False)
         _validate_setup_binding(revision, local_only)
-        runtime_available = mlx_runtime_available
-        if local_only:
-            validate_mlx_setup_environment(require_download_space=False)
-            runtime_ready = mlx_runtime_available()
+        validate_mlx_setup_environment(require_download_space=not local_only)
 
-            def cached_runtime_available() -> bool:
-                return runtime_ready
-
-            runtime_available = cached_runtime_available
-            if not runtime_ready:
+        def installer() -> bool:
+            if local_only:
+                # Only a development runtime install needs additional space
+                # for cached setup. An unusable Metal session does not.
                 validate_mlx_setup_environment()
-        else:
-            validate_mlx_setup_environment()
+            return install_mlx_runtime()
 
         def loader(model: str) -> None:
             if revision is None and not local_only:
@@ -487,34 +642,34 @@ def handle_setup_mlx(args: argparse.Namespace) -> int:
 
         ensure_mlx_ready(
             args.model,
-            runtime_available=runtime_available,
-            install_runtime=install_mlx_runtime,
+            runtime_probe=probe_mlx_runtime,
+            install_runtime=installer,
             load_model=loader,
             frozen=bool(getattr(sys, "frozen", False)),
         )
     except MLXSetupCancelled:
         emit_progress("Apple MLX setup cancelled", stage="cancel", progress=0.0)
         return 130
-    except ResourceAdmissionError as error:
+    except (MLXModelSetupRequired, MLXRuntimeError, ResourceAdmissionError) as error:
         emit("error", message=str(error), code=error.code)
         return 1
     except MLXSetupError as error:
         emit("error", message=str(error))
         return 1
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
 
     emit("done", message="Apple MLX is ready.")
     return 0
 
 
 def handle_mlx_status(_args: argparse.Namespace) -> int:
-    installed = mlx_runtime_available()
+    status = probe_mlx_runtime()
+    ready = status is MLXRuntimeStatus.READY
     emit(
         "mlx_status",
-        runtime_installed=installed,
-        message=(
-            "Apple MLX support is available."
-            if installed
-            else "Apple MLX setup is required."
-        ),
+        runtime_installed=ready,
+        code=status.value,
+        message=status.message,
     )
-    return 0 if installed else 1
+    return 0 if ready else 1

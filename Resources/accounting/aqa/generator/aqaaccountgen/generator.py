@@ -25,6 +25,7 @@ from aqaaccountgen.marking_policy import (
 from aqaaccountgen.numbering import question_number
 from aqaaccountgen.selected_response import (
     build_accounting_choice,
+    build_accounting_recall_choice,
     build_liquidity_choice,
     build_prime_entry_choice,
 )
@@ -49,9 +50,21 @@ from Backend.Core.shared_source_scope import (
     uses_shared_option_source,
 )
 from Backend.Core.subjects.accounting import (
+    ACCOUNTING_INSPECTION_TASK,
+    ACCOUNTING_STANDARDS_PROMPT,
     BUDGET_PUBLIC_ASSUMPTIONS,
+    accounting_abc_marking,
+    accounting_abc_prompt,
+    accounting_budget_marking,
+    accounting_employee_assessment_prompt,
+    accounting_labour_variance_facts,
+    accounting_scarce_labour_marking,
+    accounting_scarce_labour_prompt,
     invoice_variance_facts,
     management_input_contract,
+)
+from Backend.Core.subjects.accounting import (
+    accounting_budget_prompt as _budget_prompt,
 )
 from Backend.Core.subjects.accounting_selected_response import (
     accounting_selected_response_contract,
@@ -374,7 +387,7 @@ def build_paper(
                     values,
                     rng,
                     prior_questions=questions,
-                    live_paper_two=live_choice_credit,
+                    live_choice_credit=live_choice_credit,
                 )
             question.assessment_objectives = dict(question_rule.assessment_objectives)
             if question.kind != "multiple_choice":
@@ -537,10 +550,6 @@ def _place_answer(question: GeneratedQuestion, position: int) -> None:
     question.choices.insert(position, answer)
     question.correct_choice = position
     question.mark_scheme = [f"Option {'ABCD'[position]}: {answer}."]
-    if question.authoring_context.get("app_owned_choice_credit") is True:
-        # The model names the right answer; the shared coordinator applies
-        # this position before independent review and checkpoint admission.
-        question.authoring_context["app_owned_choice_position"] = True
 
 
 def _mcq(
@@ -554,11 +563,67 @@ def _mcq(
     seed: int,
     live_choice_credit: bool,
 ) -> GeneratedQuestion:
-    prime_entry = live_choice_credit and index == 0
-    liquidity = live_choice_credit and index == 3
-    if paper_id == "paper_1" and (prime_entry or liquidity or index in {5, 6, 7, 8}):
-        _consume_previous_paper_one_choice_draws(index, rng)
-        if prime_entry:
+    paper_one = paper_id == "paper_1"
+    prime_entry = paper_one and live_choice_credit and index == 0
+    liquidity = paper_one and live_choice_credit and index == 3
+    recall = None
+    if live_choice_credit:
+        if index == 9:
+            recall = (
+                "professional_integrity",
+                {"ethical_requirement": "professional_honesty"},
+                "accounting-integrity-v1",
+            )
+        elif paper_one:
+            recall = {
+                1: (
+                    "gross_profit_margin_formula",
+                    {"measure": "gross_profit_margin"},
+                    "accounting-gross-margin-v1",
+                ),
+                2: (
+                    "accruals_concept",
+                    {"recognition_basis": "income_earned"},
+                    "accounting-accruals-v1",
+                ),
+                4: ("gearing_finance", {"measure": "gearing"}, "accounting-gearing-v1"),
+            }.get(index)
+        else:
+            if index == 1:
+                recall = (
+                    "gross_profit_margin_formula",
+                    {"measure": "gross_profit_margin"},
+                    "accounting-paper-two-gross-margin-v1",
+                )
+            else:
+                fact = {
+                    0: "credit_sale",
+                    2: "short_term_liquidity",
+                    6: "blanket_absorption",
+                    7: "discounted_cash_flows",
+                    8: "ordinary_share_issuer",
+                }.get(index)
+                if fact is not None:
+                    recall = (
+                        "paper_two_recall",
+                        {"fact": fact},
+                        f"accounting-paper-two-{fact}-v1",
+                    )
+    if (
+        recall is not None
+        or prime_entry
+        or liquidity
+        or (paper_one and index in {5, 6, 7, 8})
+    ):
+        _consume_previous_choice_draws(index if paper_one else -1, rng)
+        if recall is not None:
+            operation, inputs, seed_namespace = recall
+            scenario = build_accounting_recall_choice(
+                random.Random(f"{seed_namespace}:{seed}"),
+                operation,
+                inputs,
+            )
+        elif prime_entry:
             scenario = build_prime_entry_choice(
                 random.Random(f"accounting-prime-entry-v1:{seed}")
             )
@@ -668,6 +733,8 @@ def _mcq(
             )
             stem = material_variance_prompt(public_contract)
             correct = derive_accounting_choice(public_contract).answer
+    if live_choice_credit and public_contract is None:
+        raise ValueError(f"Accounting question {number} lacks a public choice contract")
     choices = [correct, *distractors]
     rng.shuffle(choices)
     answer = choices.index(correct)
@@ -689,11 +756,11 @@ def _mcq(
             "source_data": public_contract["inputs"],
         }
         if public_contract is not None
-        else ({"app_owned_choice_credit": True} if live_choice_credit else {}),
+        else {},
     )
 
 
-def _consume_previous_paper_one_choice_draws(index: int, rng: random.Random) -> None:
+def _consume_previous_choice_draws(index: int, rng: random.Random) -> None:
     # Keep the already-reviewed non-MCQ case values attached to their seeds.
     # New choice scenarios use their own RNG; this compatibility shim consumes
     # only the former amount and option-order draws, not an old question bank.
@@ -717,7 +784,7 @@ def _written(
     rng: random.Random,
     *,
     prior_questions: list[GeneratedQuestion],
-    live_paper_two: bool = False,
+    live_choice_credit: bool = False,
 ) -> GeneratedQuestion:
     point = rng.choice(topic.points)
     authoring_context: dict[str, object] = {}
@@ -784,6 +851,9 @@ def _written(
                 "job security, cash availability and a supported overall judgement.",
             ]
         }
+        if live_choice_credit:
+            prompt = accounting_employee_assessment_prompt(business)
+            authoring_context.update(preserve_prompt=True, preserve_mark_scheme=True)
         scheme = [
             f"AO2: Use the calculated profit for the year of {_gbp(case.profit_for_year)} when considering the employer's capacity to sustain jobs and pay;",
             "AO2: Apply the unrecorded supplier invoice and irrecoverable debt adjustments to the reliability of the reported result;",
@@ -864,11 +934,10 @@ def _written(
         case = ShareholderCase.from_chart_values(company, values)
         scheme = [*case.mark_scheme_points(), *_decision_levels()]
         authoring_context = case.authoring_context()
+        if live_choice_credit:
+            authoring_context["preserve_prompt"] = True
     elif rule.id == "frc":
-        prompt = (
-            "Explain one benefit to investors of companies preparing financial "
-            "statements in accordance with accounting standards."
-        )
+        prompt = ACCOUNTING_STANDARDS_PROMPT
         scheme = [
             "Accounting standards require consistent recognition, measurement and presentation of transactions;",
             "This makes financial statements more reliable and easier to compare between companies;",
@@ -918,9 +987,12 @@ def _written(
             f"{business} should accept a special order."
         )
         scheme = [
-            "Contribution includes variable costs but does not by itself identify every relevant fixed or opportunity cost;",
-            f"The special order may use capacity that {business} could employ for a more profitable sale, or create an avoidable fixed cost;",
-            "A positive contribution therefore does not necessarily mean that accepting the order will produce the best overall profit.",
+            "Contribution is sales revenue less variable costs. It excludes contribution "
+            "forgone from regular sales and any additional fixed cost of taking the order.",
+            "The order could displace more profitable regular sales. Alternatively, taking it "
+            "could incur a fixed cost that the business would avoid by rejecting it.",
+            "If the lost contribution or additional fixed cost exceeds the special order's "
+            "contribution, accepting the order would reduce total profit despite its positive contribution.",
         ]
         authoring_context = {
             "preserve_prompt": True,
@@ -958,12 +1030,8 @@ def _written(
             "preserve_mark_scheme": True,
         }
     elif rule.id == "costing_2":
-        if live_paper_two:
-            prompt = (
-                f"At {business}, inspectors check the same number of items from two product lines. "
-                "Items from one line take longer to check. Inspectors are paid for their time. "
-                "State one suitable cost driver for allocating inspection costs between the two lines."
-            )
+        if live_choice_credit:
+            prompt = f"At {business}, {ACCOUNTING_INSPECTION_TASK}"
             scheme = [
                 "Total inspection time for each product line. Accept hours or minutes spent inspecting each line."
             ]
@@ -1054,7 +1122,7 @@ def _written(
             rule.id,
             business,
             values,
-            contextual_variance=live_paper_two,
+            contextual_variance=live_choice_credit,
         )
     elif rule.kind == "analysis":
         prompt = (
@@ -1103,17 +1171,6 @@ def _written(
 
 
 # Build a complete, internally solved data contract for each numeric task.
-def _budget_prompt(business: str, source: dict[str, int]) -> str:
-    return (
-        f"Calculate the budgeted profit and closing cash balance for {business}. "
-        f"Sales receipts are {_gbp(source['sales_receipts'])}, variable-cost payments "
-        f"{_gbp(source['variable_cost_payments'])}, fixed-cost payments "
-        f"{_gbp(source['fixed_cost_payments'])}, opening cash "
-        f"{_gbp(source['opening_cash'])} and a capital payment of "
-        f"{_gbp(source['capital_payment'])}. {BUDGET_PUBLIC_ASSUMPTIONS} Show all workings."
-    )
-
-
 def redundant_budget_leakage(
     paper: GeneratedPaper, rule: PaperRule, finding: PaperFinding
 ) -> bool:
@@ -1199,20 +1256,7 @@ def _management_calculation(
             "closing_cash": closing_cash,
         }
         prompt = _budget_prompt(business, source)
-        scheme = [
-            "Method: contribution = sales receipts − variable-cost payments.",
-            f"Contribution: {_gbp(sales)} − {_gbp(variable_cost)} = "
-            f"{_gbp(contribution)}.",
-            "Method: budgeted profit = contribution − fixed-cost payments.",
-            f"Budgeted profit: {_gbp(contribution)} − {_gbp(fixed_cost)} = "
-            f"{_gbp(profit)}.",
-            "Method: net cash flow = budgeted profit − capital payment.",
-            f"Net cash flow: {_gbp(profit)} − {_gbp(capital_payment)} = "
-            f"{_gbp(net_cash_flow)}.",
-            "Method: closing cash = opening cash + net cash flow.",
-            f"Closing cash: {_gbp(opening_cash)} + ({_gbp(net_cash_flow)}) = "
-            f"{_gbp(closing_cash)}.",
-        ]
+        scheme = accounting_budget_marking(source)
     elif rule_id == "variance_1" and contextual_variance:
         standard_price = seeds[0] + 4
         quantity_a = seeds[4] * 25
@@ -1310,11 +1354,8 @@ def _management_calculation(
         }
         prompt = (
             f"Calculate the direct-labour rate and efficiency variances and the fixed-overhead "
-            f"expenditure variance for {business}. The standard labour allowance for the actual "
-            f"output was {standard_hours:,} hours at {_gbp(standard_rate)} per hour; actual labour was "
-            f"{actual_hours:,} hours at {_gbp(actual_rate)} per hour. Budgeted fixed "
-            f"overhead is {_gbp(budgeted_overhead)} and actual fixed overhead is "
-            f"{_gbp(actual_overhead)}. Show all workings and state whether each "
+            f"expenditure variance for {business}. {accounting_labour_variance_facts(source)} "
+            "Show all workings and state whether each "
             "variance is favourable or adverse."
         )
         scheme = [
@@ -1362,37 +1403,8 @@ def _management_calculation(
             "total_overhead": total_overhead,
             "overhead_per_unit": overhead_per_unit,
         }
-        # Preserve historical numeric metadata, but use the published inputs
-        # for display arithmetic so binary floats cannot move a half-cent tie.
-        display_setup_rate = Decimal(setup_cost_pool) / total_setups
-        display_order_rate = Decimal(purchase_order_cost_pool) / total_purchase_orders
-        display_setup = display_setup_rate * product_setups
-        display_orders = display_order_rate * product_purchase_orders
-        display_total = display_setup + display_orders
-        prompt = (
-            f"Calculate the activity-based overhead cost per unit for a product made by {business}. "
-            f"Set-up costs are {_gbp(setup_cost_pool)} for {total_setups:,} set-ups and "
-            f"purchase-order costs are {_gbp(purchase_order_cost_pool)} for "
-            f"{total_purchase_orders:,} orders. The product uses {product_setups:,} set-ups "
-            f"and {product_purchase_orders:,} orders for {product_units:,} units. Show all workings. "
-            "Give your final monetary answer to two decimal places; retain full precision in calculations."
-        )
-        scheme = [
-            "Method: set-up driver rate = set-up cost pool ÷ total set-ups;",
-            f"Set-up driver rate: {_gbp(setup_cost_pool)} ÷ {total_setups:,} = "
-            f"{_gbp_decimal(display_setup_rate)};",
-            "Method: purchase-order driver rate = purchase-order cost pool ÷ total orders;",
-            f"Purchase-order driver rate: {_gbp(purchase_order_cost_pool)} ÷ "
-            f"{total_purchase_orders:,} = {_gbp_decimal(display_order_rate)};",
-            f"Set-up overhead assigned: ({_gbp(setup_cost_pool)} ÷ {total_setups:,}) × "
-            f"{product_setups:,} = {_gbp_decimal(display_setup)};",
-            f"Purchase-order overhead assigned: ({_gbp(purchase_order_cost_pool)} ÷ {total_purchase_orders:,}) × "
-            f"{product_purchase_orders:,} = {_gbp_decimal(display_orders)};",
-            "Total activity-based overhead: unrounded set-up overhead + unrounded "
-            f"purchase-order overhead = {_gbp_decimal(display_total)};",
-            "Overhead cost per unit: unrounded total activity-based overhead ÷ "
-            f"{product_units:,} = {_gbp_decimal(display_total / product_units)}.",
-        ]
+        prompt = accounting_abc_prompt(business, source)
+        scheme = accounting_abc_marking(source)
     elif rule_id == "costing_3":
         contribution_a = seeds[4] + 8
         hours_a = max(2, seeds[0] // 3)
@@ -1418,28 +1430,8 @@ def _management_calculation(
             "product_b_contribution_per_scarce_hour": return_b,
             "ranked_first": ranked_first,
         }
-        prompt = (
-            f"Calculate the contribution per scarce labour hour for both products made by "
-            f"{business}. Product A earns {_gbp(contribution_a)} contribution per unit and uses "
-            f"{hours_a} scarce labour hours per unit. Product B earns {_gbp(contribution_b)} "
-            f"contribution per unit and uses {hours_b} scarce labour hours per unit. "
-            "Show all workings and rank the products. "
-            "Give the monetary answers to two decimal places; use unrounded values to rank the products."
-        )
-        scheme = [
-            "Method for Product A: contribution per unit ÷ scarce hours per unit;",
-            f"Product A: {_gbp(contribution_a)} ÷ {hours_a} = "
-            f"{_gbp_decimal(Decimal(contribution_a) / hours_a)} per scarce hour.",
-            "Method for Product B: contribution per unit ÷ scarce hours per unit;",
-            f"Product B: {_gbp(contribution_b)} ÷ {hours_b} = "
-            f"{_gbp_decimal(Decimal(contribution_b) / hours_b)} per scarce hour.",
-            (
-                "Ranking: Equal priority because both products earn the same contribution "
-                "per scarce hour; this criterion alone does not favour either product."
-                if ranked_first == "Equal priority"
-                else f"Ranking: {ranked_first} should be produced first because it has the higher contribution per scarce hour."
-            ),
-        ]
+        prompt = accounting_scarce_labour_prompt(business, source)
+        scheme = accounting_scarce_labour_marking(source, ranked_first)
     else:
         raise ValueError(f"unsupported accounting calculation rule: {rule_id}")
 

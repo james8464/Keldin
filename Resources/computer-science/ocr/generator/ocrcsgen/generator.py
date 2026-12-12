@@ -10,12 +10,30 @@ from Backend.Core.exam_blueprints import (
     GeneratedPaper,
     GeneratedQuestion,
     GeneratedSection,
+    MarkSchemePoint,
     PaperRule,
     QuestionRule,
     validate_generated_paper,
 )
 from Backend.Core.mark_scheme_enrichment import enrich_paper
-from Backend.Core.subjects.computer_science_contracts import SumTrace
+from Backend.Core.subjects.computer_science_contracts import (
+    SumTrace,
+    ocr_binary_representation_stem,
+    ocr_media_size_stem,
+)
+from Backend.Core.subjects.ocr_analysis_tasks import (
+    ANALYSIS_TASKS,
+    OCR_PROCESSOR_DESIGN_PROMPT,
+    OCR_PROCESSOR_TABLE_PROMPT,
+    OCR_SHORT_CIRCUIT_DRAFT,
+    OCR_SHORT_CIRCUIT_PROMPT,
+    OCR_SOFTWARE_TABLE_PROMPT,
+)
+from Backend.Core.subjects.ocr_case_discussion import (
+    OCR_CONTACT_RECORDS_CASE,
+    OCR_CONTACT_RECORDS_STEM,
+    OCR_CONTACT_RECORDS_WORK,
+)
 from ocrcsgen.configs import SECTION_TOPICS
 from ocrcsgen.syllabus import Syllabus, Topic
 from ocrcsgen.task_calibration import calibrated_task
@@ -123,7 +141,9 @@ def _distinct_short_answer_points(tasks: list[_ShortAnswerTask]) -> None:
                 question.prompt = prompt
                 question.mark_scheme = scheme
                 question.authoring_context.update(
-                    preserve_prompt=verified, preserve_mark_scheme=verified
+                    preserve_prompt=verified,
+                    preserve_mark_scheme=verified,
+                    authoring_syllabus_point=point,
                 )
             seen.add(point)
 
@@ -271,7 +291,7 @@ def _task_operation(prompt: str) -> str:
 
 
 def build_paper(
-    rule: PaperRule, syllabus: Syllabus, seed: int | None = None
+    rule: PaperRule, syllabus: Syllabus, seed: int | None = None, *, live: bool = False
 ) -> GeneratedPaper:
     run_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(run_seed)
@@ -291,7 +311,14 @@ def build_paper(
         values.extend(rng.randint(12, 48) for _ in range(rng.randint(0, 3)))
         rng.shuffle(values)
         trace = SumTrace(
-            values=values, initial_total=rng.randint(2, 9), threshold=threshold
+            values=values,
+            initial_total=rng.randint(2, 9),
+            threshold=threshold,
+            mode=(
+                "add-or-subtract"
+                if live and rule.id == "paper_1" and section_rule.id == "8"
+                else "add-qualifying"
+            ),
         )
         values = [float(value) for value in trace.values]
         option = GeneratedOption(
@@ -311,12 +338,15 @@ def build_paper(
                     case_id,
                     rng,
                     trace,
+                    live=live,
                 )
                 for question_index, question_rule in enumerate(
                     section_rule.questions, start=1
                 )
             ],
         )
+        if live and rule.id == "paper_1" and section_rule.id == "7":
+            option.stimulus[0] = OCR_CONTACT_RECORDS_CASE
         if rule.id == "paper_2":
             for index, (question, question_rule) in enumerate(
                 zip(option.questions, section_rule.questions, strict=True), start=1
@@ -379,6 +409,8 @@ def _question(
     case_id: int,
     rng: random.Random,
     trace: SumTrace,
+    *,
+    live: bool = False,
 ) -> GeneratedQuestion:
     letter = chr(96 + index)
     number = f"{group}({letter})"
@@ -391,6 +423,7 @@ def _question(
         else {}
     )
     authoring_context["objective_subject"] = "computer science"
+    structured_scheme: list[MarkSchemePoint] = []
     authoring_context["max_prompt_words"] = (
         45
         if rule.kind == "programming"
@@ -409,7 +442,9 @@ def _question(
         # A short mark budget does not make an indicative draft a verified key.
         prompt, scheme, verified = _short_answer_content(rule, index, point, evidence)
         authoring_context.update(
-            preserve_prompt=verified, preserve_mark_scheme=verified
+            preserve_prompt=verified,
+            preserve_mark_scheme=verified,
+            authoring_syllabus_point=point,
         )
     elif rule.kind == "analysis":
         prompt = _analysis_prompt(point, evidence, index)
@@ -462,16 +497,13 @@ def _question(
             authoring_context["cs_input_contract"] = source
     elif rule.kind == "trace":
         iterations = len(trace.values)
-        prompt = (
-            f"Trace all {iterations} iterations of the supplied pseudocode. "
-            "Record total after each iteration, then give the single final output. "
-            "Array indices start at zero and the loop's upper bound is inclusive."
-        )
-        total = trace.initial_total
-        scheme = []
-        for position, value in enumerate(trace.values, 1):
-            total += value if value > trace.threshold else 0
-            scheme.append(f"After iteration {position}, total: {total:,}.")
+        prompt = trace.prompt()
+        totals = trace.totals()
+        total = totals[-1]
+        scheme = [
+            f"After iteration {position}, total: {value:,}."
+            for position, value in enumerate(totals, 1)
+        ]
         sequence_groups = rule.marks - 1
         groups = [
             list(range(1, iterations + 1))[
@@ -496,7 +528,10 @@ def _question(
             {
                 "preserve_prompt": True,
                 "preserve_mark_scheme": True,
-                "cs_input_contract": trace.model_dump(mode="json"),
+                "cs_input_contract": trace.model_dump(
+                    mode="json",
+                    exclude={"mode"} if trace.mode == "add-qualifying" else None,
+                ),
             }
         )
     elif rule.kind == "diagram":
@@ -511,6 +546,20 @@ def _question(
             "Connections, direction or Boolean operators are unambiguous.",
             f"The result is applied to the requirements of {evidence}.",
         ]
+    elif live and (group, index, topic.id, rule.kind) in {
+        ("2", 6, "systems-1", "table"),
+        ("3", 1, "systems-2", "table"),
+    }:
+        prompt = (
+            OCR_PROCESSOR_TABLE_PROMPT if group == "2" else OCR_SOFTWARE_TABLE_PROMPT
+        )
+        analysis = ANALYSIS_TASKS[prompt]
+        scheme = list(analysis.points)
+        structured_scheme = [
+            MarkSchemePoint(text=text, marks=1, assessment_objective=objective)
+            for text, objective in zip(scheme, analysis.credit_objectives, strict=True)
+        ]
+        authoring_context.update(preserve_prompt=True, preserve_mark_scheme=True)
     elif rule.kind == "table":
         comparison = topic.points[index % len(topic.points)]
         prompt = (
@@ -528,6 +577,8 @@ def _question(
     elif rule.kind == "programming":
         prompt = _programming_prompt(point, evidence)
         scheme = _programming_scheme(point, evidence)
+        if live and prompt == OCR_PROCESSOR_DESIGN_PROMPT:
+            authoring_context.update(preserve_prompt=True, preserve_mark_scheme=True)
     elif rule.kind == "extended_response":
         prompt = (
             f"Discuss the consequences of using {point} in {evidence}, focusing on {focus}. "
@@ -537,9 +588,24 @@ def _question(
         scheme = _levels(rule.marks, topic, point, evidence)
     else:
         raise ValueError(f"unsupported OCR H446 question kind: {rule.kind}")
+    if (
+        live
+        and topic.id == "systems-6"
+        and group == "7"
+        and rule.kind == "extended_response"
+    ):
+        prompt = OCR_CONTACT_RECORDS_STEM
+        scheme = [
+            "Indicative content: examples of scope, not fixed required answers.",
+            *OCR_CONTACT_RECORDS_WORK,
+            *scheme[2:],
+        ]
+        authoring_context.update(preserve_prompt=True, preserve_mark_scheme=True)
     calibrated = calibrated_task(topic.id, group, index)
     if calibrated:
         prompt, scheme = calibrated
+        if live and prompt == OCR_SHORT_CIRCUIT_DRAFT:
+            prompt = OCR_SHORT_CIRCUIT_PROMPT
         authoring_context.update(
             {"preserve_prompt": True, "preserve_mark_scheme": True}
         )
@@ -560,6 +626,7 @@ def _question(
         topic_id=topic.id,
         prompt=prompt,
         mark_scheme=scheme,
+        structured_mark_scheme=structured_scheme,
         authoring_context=authoring_context,
     )
 
@@ -582,40 +649,54 @@ def _representation_calculation(
         height = rng.choice([32, 64, 128])
         depth = rng.choice([4, 8])
         bits = width * height * depth
+        source = {
+            "kind": "bitmap-bytes",
+            "width": width,
+            "height": height,
+            "depth": depth,
+        }
+        prompt = ocr_media_size_stem(source)
+        assert prompt is not None
         return (
-            f"Calculate the uncompressed size in bytes of a {width} by {height} pixel bitmap with a colour depth of {depth} bits. Show your working.",
+            prompt,
             [
                 f"Method: {width} × {height} × {depth} = {bits} bits.",
                 f"File size: {bits // 8:,} bytes.",
             ],
-            {"kind": "bitmap-bytes", "width": width, "height": height, "depth": depth},
+            source,
         )
     if index == 4:
         sample_rate = rng.choice([8_000, 12_000])
         sample_depth = rng.choice([8, 16])
         duration = rng.choice([2, 3])
         size = sample_rate * sample_depth * duration // 8
+        source = {
+            "kind": "sound-bytes",
+            "sample_rate": sample_rate,
+            "sample_depth": sample_depth,
+            "duration": duration,
+            "channels": 1,
+        }
+        prompt = ocr_media_size_stem(source)
+        assert prompt is not None
         return (
-            f"Calculate the uncompressed size in bytes of a mono sound sampled at {sample_rate} Hz with a {sample_depth}-bit sample depth for {duration} seconds. Show your working.",
+            prompt,
             [
                 f"Method: {sample_rate} × {sample_depth} × {duration} bits.",
                 "Divide the result by 8 to convert bits to bytes.",
                 f"File size: {size:,} bytes.",
             ],
-            {
-                "kind": "sound-bytes",
-                "sample_rate": sample_rate,
-                "sample_depth": sample_depth,
-                "duration": duration,
-                "channels": 1,
-            },
+            source,
         )
     if index == 5:
         left = rng.randint(40, 90)
         right = rng.randint(20, 70)
         total = left + right
+        source = {"kind": "unsigned-sum", "left": left, "right": right}
+        prompt = ocr_binary_representation_stem(source)
+        assert prompt is not None
         return (
-            f"Calculate the sum of the two 8-bit unsigned binary values {left:08b} and {right:08b}. Give the 8-bit result and state whether overflow occurs. Show your working.",
+            prompt,
             [
                 f"Method: align {left:08b} and {right:08b} by place value.",
                 "Add corresponding bits from right to left, carrying where required.",
@@ -623,22 +704,25 @@ def _representation_calculation(
                 "Overflow: no.",
                 "The unsigned result is no greater than 255.",
             ],
-            {"kind": "unsigned-sum", "left": left, "right": right},
+            source,
         )
     if index == 6:
+        source = {
+            "kind": "floating-encode",
+            "value": "6.5",
+            "mantissa_bits": 5,
+            "exponent_bits": 3,
+        }
+        prompt = ocr_binary_representation_stem(source)
+        assert prompt is not None
         return (
-            "Calculate the representation of denary 6.5 in an 8-bit normalised floating-point format using a 5-bit two's complement mantissa followed by a 3-bit two's complement exponent. The binary point is after the mantissa sign bit.",
+            prompt,
             [
                 "6.5 is 110.1 in binary, which normalises to 0.1101 × 2³.",
                 "Mantissa 01101 and exponent 011.",
                 "Floating representation: 01101011.",
             ],
-            {
-                "kind": "floating-encode",
-                "value": "6.5",
-                "mantissa_bits": 5,
-                "exponent_bits": 3,
-            },
+            source,
         )
     raise ValueError(f"unsupported representation calculation {index} ({marks} marks)")
 

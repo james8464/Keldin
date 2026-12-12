@@ -171,8 +171,9 @@ def test_last_result_summary_uses_reported_evidence_without_an_all_clear():
     assert "GenerationIssueSummary" in source
     assert "report.referenceDemandFailedChecks" in source
     assert "report.evidenceGaps" in source
-    assert "report.empiricallyCalibrated != true" in source
-    assert "report.visuallyCalibrated != true" in source
+    assert "report.artifactChecks?[check]" in source
+    assert ".visual, .expertReview, .studentCalibration" in source
+    assert "report.routeQualification" not in source
     for label in ["Reported issues", "Warnings", "Not checked"]:
         assert label in view
     assert "selectedPaper.readiness" not in view

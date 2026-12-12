@@ -45,6 +45,13 @@ final class RunIsolationTests: XCTestCase {
 
         application.generate()
         let secondRequest = try XCTUnwrap(backend.requests.last)
+        func value(_ option: String, _ arguments: [String]) throws -> String {
+            let index = try XCTUnwrap(arguments.firstIndex(of: option))
+            return arguments[index + 1]
+        }
+        XCTAssertEqual(try value("--seed", firstRequest.arguments), try value("--seed", secondRequest.arguments))
+        XCTAssertEqual(try value("--checkpoint-root", firstRequest.arguments), try value("--checkpoint-root", secondRequest.arguments))
+        XCTAssertNotEqual(try value("--output", firstRequest.arguments), try value("--output", secondRequest.arguments))
         XCTAssertEqual(monitor.signals.count, 2)
         signal()
         secondRequest.onEvent(.done(message: "Done"))
@@ -52,6 +59,35 @@ final class RunIsolationTests: XCTestCase {
         XCTAssertEqual(backend.cancelledProcessIDs, [ObjectIdentifier(firstProcess)])
         XCTAssertTrue(application.isRunning)
         secondRequest.onFinish(.success(1))
+    }
+
+    @MainActor
+    func testBackendMemoryPauseReusesSeedOnlyForTheSameSelection() throws {
+        let backend = ControlledRunBackend()
+        let application = application(backend: backend, localPaperMemoryMonitor: ControlledMemoryMonitor())
+        let board = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.usesAI && $0.supports(.ollama) && $0.fullPapers.count > 1 })
+        application.selectBoard(board)
+        application.aiProvider = .ollama
+        application.ollamaState = .init(installed: true, running: true, command: "ollama", message: "Available")
+        application.modelCoordinator.receiveModels([application.selectedModel])
+        application.setDryRun(false)
+        application.generate()
+
+        let request = try XCTUnwrap(backend.requests.last)
+        let original = try XCTUnwrap(application.generationCoordinator.activeJob)
+        request.onEvent(.error(message: "Low headroom", code: "local_memory_paused"))
+        request.onFinish(.success(1))
+        XCTAssertEqual(application.pendingGenerationSeed, original.configuration.seed)
+        XCTAssertTrue(application.errorMessage.contains("reuse any accepted work"))
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
+
+        let replacement = try XCTUnwrap(board.fullPapers.first { $0.id != original.configuration.paperID })
+        application.selectPaperID(replacement.id)
+        application.generate()
+        let newJob = try XCTUnwrap(application.generationCoordinator.activeJob)
+        XCTAssertEqual(newJob.configuration.paperID, replacement.id)
+        XCTAssertNotEqual(newJob.configuration.seed, original.configuration.seed)
+        backend.requests.last?.onFinish(.success(1))
     }
 
     @MainActor
@@ -1825,20 +1861,27 @@ final class RunIsolationTests: XCTestCase {
 
     @MainActor
     func testBenchmarkFailureRetainsItsActionableDetailAndCanRetry() throws {
-        let backend = ControlledRunBackend()
-        let benchmark = BenchmarkCoordinator(backend: backend)
-        benchmark.start(generationIsRunning: false)
-        let failed = try XCTUnwrap(backend.requests.first)
-        failed.onEvent(.error(message: "The diagnostic cannot access its test folder.", code: "benchmark_failed"))
-        failed.onFinish(.success(1))
+        let failure = NSError(domain: "BenchmarkTransportFixture", code: 91)
+        let results: [Result<Int32, Error>] = [.success(1), .failure(failure)]
+        for result in results {
+            let backend = ControlledRunBackend()
+            let benchmark = BenchmarkCoordinator(backend: backend)
+            benchmark.start(generationIsRunning: false)
+            let failed = try XCTUnwrap(backend.requests.first)
+            let message = "The benchmark needs a writable output folder. Check the folder and try again."
+            failed.onEvent(.error(message: message, code: "benchmark_output_unusable"))
+            failed.onFinish(result)
 
-        XCTAssertFalse(benchmark.isRunning)
-        XCTAssertEqual(benchmark.errorMessage, "The diagnostic cannot access its test folder.")
-        benchmark.start(generationIsRunning: false)
-        XCTAssertTrue(benchmark.isRunning)
-        XCTAssertNil(benchmark.errorMessage)
-        XCTAssertEqual(backend.requests.count, 2)
-        benchmark.cancel()
+            XCTAssertFalse(benchmark.isRunning)
+            XCTAssertEqual(benchmark.errorMessage, message)
+            XCTAssertEqual(benchmark.errorCode, "benchmark_output_unusable")
+            benchmark.start(generationIsRunning: false)
+            XCTAssertTrue(benchmark.isRunning)
+            XCTAssertNil(benchmark.errorMessage)
+            XCTAssertNil(benchmark.errorCode)
+            XCTAssertEqual(backend.requests.count, 2)
+            benchmark.cancel()
+        }
     }
 
     @MainActor
@@ -1976,6 +2019,29 @@ final class RunIsolationTests: XCTestCase {
         XCTAssertEqual(second?.fittingModels, [])
         XCTAssertNil(application.requestPullModel(model: model))
         XCTAssertTrue(backend.requests.isEmpty)
+    }
+
+    @MainActor
+    func testGuideReadinessRefusalsCannotReuseOrAuthoriseDownloads() async throws {
+        let backend = ControlledRunBackend()
+        let application = application(backend: backend)
+        let model = "qwen3.5:9b-q4_K_M"
+        let fitting = LocalModelGuidance.Recommendation(model: model, estimatedFitNow: true)
+        for reason in LocalModelGuidance.ReasonCode.allCases {
+            backend.modelGuideResponse = .init(conditionsVerified: true, recommendations: [fitting])
+            let initial = try await application.localModelGuidance()
+            XCTAssertEqual(initial?.fittingModels, [model])
+            let pendingRequest = try XCTUnwrap(application.requestPullModel(model: model))
+
+            // Contradictory fit flags may not turn a refusal into consent.
+            backend.modelGuideResponse = .init(conditionsVerified: true, recommendations: [fitting], reasonCode: reason)
+            let refusal = try await application.localModelGuidance()
+            XCTAssertEqual(refusal?.reasonCode, reason)
+            XCTAssertEqual(refusal?.fittingModels, [])
+            XCTAssertNil(application.requestPullModel(model: model))
+            application.confirmPullModel(pendingRequest)
+            XCTAssertTrue(backend.requests.isEmpty)
+        }
     }
 
     @MainActor
