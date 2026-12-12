@@ -1844,7 +1844,19 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Backend/Core/subjects/aqa_functional_bank.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Backend/Core/subjects/aqa_media_contracts.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/aqa_paper_one_skeleton.py",
       "classification": "maintained-source",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
@@ -1883,6 +1895,12 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Backend/Core/subjects/business_case_explanations.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Backend/Core/subjects/chemistry.py",
       "classification": "maintained-source",
       "status": "reviewed",
@@ -1913,6 +1931,12 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "Backend/Core/subjects/edexcel_source_reasoning.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Backend/Core/subjects/essay.py",
       "classification": "maintained-source",
       "status": "reviewed",
@@ -1931,6 +1955,24 @@
       "review_evidence_sha256": "0d0fe0dd3e01b2739fa5321d40675e60e8cb275c1d56cefe60d462838789e6f1"
     },
     {
+      "path": "Backend/Core/subjects/ocr_algorithm_tasks.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/ocr_analysis_tasks.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/ocr_case_discussion.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "Backend/Core/subjects/ocr_economics_choices.py",
       "classification": "maintained-source",
       "status": "pending",
@@ -1938,6 +1980,18 @@
     },
     {
       "path": "Backend/Core/subjects/ocr_macro_essays.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/ocr_programming_recall.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Backend/Core/subjects/ocr_structure_recall.py",
       "classification": "maintained-source",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
@@ -2181,6 +2235,12 @@
     },
     {
       "path": "Resources/business/aqa/generator/aqabizgen/generator.py",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "Resources/business/aqa/generator/aqabizgen/paper_three_cases.py",
       "classification": "maintained-source",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
