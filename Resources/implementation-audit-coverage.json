@@ -124,11 +124,8 @@
     {
       "path": ".github/workflows/ci.yml",
       "classification": "configuration-or-runtime-data",
-      "status": "reviewed",
-      "reason": "Complete workflow read and scoped install-command delta review; job names and required gates are unchanged.",
-      "source_sha256": "d568366a44929e6701c1275fcb8e3578dcff8a8fe665360db067e97b1d9aefb8",
-      "review_evidence": "docs/quality/generator-development-inventory-review.md",
-      "review_evidence_sha256": "302b1eee3bd00c35602f0a7d1212677a617756c87d706d839489e9d82cf9ce0f"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": ".gitignore",
@@ -7018,11 +7015,8 @@
     {
       "path": "tests/test_ci_signing.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Explicit completed EOF or documented full baseline plus entire delta review; source ownership, retry or required-check preservation and reviewer attribution are bounded in the evidence.",
-      "source_sha256": "395354d13221322775c196392f958ea8fdfd26eb836189096778baf7a0307f57",
-      "review_evidence": "docs/quality/macos-backend-runner-capacity-review-2026-11-02.md",
-      "review_evidence_sha256": "234ce7506ecd1286d4a54e91ed3e2e655c13a931e7dd3fc21ee35a49af98dc1e"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_cli_publication_recovery.py",
