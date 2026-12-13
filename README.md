@@ -3,6 +3,16 @@
 Native macOS app and Python backend for unofficial A-level practice papers,
 with links to official UK admissions test preparation resources.
 
+## Follow a question through marking
+
+| [Generated question, page 2](showcase/question.png) | [Mark scheme, page 6](showcase/mark.png) |
+| --- | --- |
+| ![Software classification diagram with two missing labels](showcase/question.png) | ![Question 01.1 and the accepted answers for each blank](showcase/mark.png) |
+
+In this unofficial Computer Science Paper 2 example, the spreadsheet and image editor point to **application software**. Backup and scanning point to **utility software**. The first marking row awards one mark for each classification and gives alternatives a marker can accept. These are pages from the same December 2026 packaged baseline.
+
+**What improved?** A separate OCR Computer Science preview at seed 270100 repeated a question and its marking points. Keldin now reserves the original syllabus points before selecting alternatives. Eight fixed seeds passed the same duplicate check after the repair. [Reproduction and limits](docs/quality/ocr-computer-science-preview-uniqueness-2026-11-02.md) · [Regression tests](tests/test_ocr_preview_uniqueness.py). This measures preview consistency. Live model output still needs independent review.
+
 The app, build targets, backend helper, bundle identifier and new storage paths
 use Keldin. Earlier settings and local files are imported without replacing newer
 Keldin data. See [migration notes](docs/keldin-migration.md) for sandbox and
