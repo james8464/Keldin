@@ -146,11 +146,14 @@ final class PracticeBuilderTests: XCTestCase {
         let board = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "accounting_aqa" })
         for mode in ["success", "failure", "changed"] {
             let backend = ControlledRunBackend()
-            let app = isolatedApplication(backend: backend)
+            let defaults = isolatedDefaults()
+            defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
+            defaults.set(false, forKey: AppStorageKey.notificationsEnabled)
+            let app = isolatedApplication(defaults: defaults, backend: backend)
             app.outputFolder = try tempFolder()
             app.selectBoard(board)
             app.setDryRun(true)
-            XCTAssertTrue(app.canGenerateSeries)
+            XCTAssertTrue(app.canGenerateSeries, app.generationBlocker ?? "Expected two complete papers")
             app.generateSeries()
             XCTAssertEqual(backend.requests.count, 1)
             for (index, paper) in board.fullPapers.enumerated() {

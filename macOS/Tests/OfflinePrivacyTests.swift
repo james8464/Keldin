@@ -36,9 +36,14 @@ final class OfflinePrivacyTests: XCTestCase {
         let defaults = isolatedDefaults()
         defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
         defaults.set(true, forKey: AppStorageKey.offlineMode)
+        defaults.set(false, forKey: AppStorageKey.notificationsEnabled)
         defaults.set(["example/ready"], forKey: AppStorageKey.preparedMLXModels)
         let backend = ControlledRunBackend()
         let app = isolatedApplication(defaults: defaults, backend: backend, distributionMode: .direct)
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: output) }
+        app.outputFolder = output
         app.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first {
             $0.usesAI && $0.supports(.ollama) && $0.supports(.apple)
         }))
@@ -65,7 +70,7 @@ final class OfflinePrivacyTests: XCTestCase {
         app.setDryRun(true)
         XCTAssertTrue(app.canGenerate)
         app.generate()
-        let request = try XCTUnwrap(backend.requests.last)
+        let request = try XCTUnwrap(backend.requests.last, app.errorMessage)
         XCTAssertEqual(request.environment["KELDIN_OFFLINE"], "1")
         XCTAssertNil(request.environment["KELDIN_API_KEY"])
         XCTAssertTrue(request.arguments.contains("--dry-run"))
