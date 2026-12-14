@@ -65,6 +65,19 @@ def test_public_policy_preserves_measured_reference_and_complete_content(paths):
     assert report["question_paper"]["blank_padding_pages"] == 0
 
 
+def test_section_heading_cannot_move_across_questions(paths, monkeypatch):
+    from cspapergen import render_pdf
+
+    blueprint, _context = build_paper1_blueprint(load_syllabus(), seed=270100)
+    misplaced = dict(render_pdf.PAPER1_SECTIONS)
+    misplaced[7] = misplaced.pop(9)
+    with monkeypatch.context() as patch:
+        patch.setattr(render_pdf, "PAPER1_SECTIONS", misplaced)
+        render_question_paper(blueprint, paths["question_paper"])
+    with pytest.raises(LayoutConformanceError, match="section"):
+        layout_conformance.conform_generated_documents("computer_science", "1", paths)
+
+
 @pytest.mark.parametrize(
     "mutation",
     [
