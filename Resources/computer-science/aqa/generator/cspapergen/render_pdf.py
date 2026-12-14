@@ -37,9 +37,11 @@ from Backend.Core.generation_date import (
 )
 from Backend.Core.open_credit import printed_credit_points
 from Backend.Core.preview_presentation import preview_copy
+from Backend.Core.subjects.aqa_paper_one_skeleton import read_paper_one_skeleton
 from Backend.Core.subjects.computer_science_contracts import (
     AQA_START_ONE_PARITY_TABLE,
     RecursiveTrace,
+    aqa_graph_adjacency,
     aqa_recursive_trace,
 )
 from Backend.Core.subjects.sql_contracts import render_sql_schema
@@ -93,10 +95,10 @@ PAPER2_PART_PAGE_OFFSETS = {
     3: (0, 1),
     4: (0,),
     5: (0,),
-    6: (0, 1, 2, 3, 4),
+    6: (1, 1, 2, 3, 4),
     7: (0, 0, 1, 2),
     8: (0,),
-    9: (0, 1, 2),
+    9: (1, 3, 3),
     10: (0, 1),
     11: (0, 0, 1, 1),
     12: (0, 0, 1, 1, 2, 2),
@@ -238,14 +240,17 @@ def _render_paper2_question(
     _draw_question_ref(pdf, 52, state.y + 1, question.number)
     pdf.setFont(FONT, 11)
     for line in _wrap(question.stem, 78):
-        pdf.drawString(118, state.y, line)
+        _draw_exam_text(pdf, 118, state.y, line)
         state.y -= 14
     if question.number == PAPER2_ASSEMBLY_QUESTION:
         pdf.drawString(118, state.y, f"Instruction reference: see page {last_page}.")
         state.y -= 14
     state.y -= 8
-    if question.stimulus:
-        state = _render_stimulus(pdf, question.stimulus, state)
+    stimulus = question.stimulus
+    if stimulus and stimulus.kind == "truth_table":
+        _draw_truth_source(pdf, question, state, repeated=False)
+    elif stimulus:
+        state = _render_stimulus(pdf, stimulus, state)
         state.y -= 8
 
     for part, page_offset in zip(question.parts, offsets, strict=True):
@@ -253,6 +258,17 @@ def _render_paper2_question(
         while state.page < desired_page:
             state = _new_question_page(pdf, state)
             _draw_question_continuation_heading(pdf, state, question.number)
+            if stimulus and stimulus.kind == "truth_table":
+                if state.page == first_page + 2:
+                    _draw_truth_source(pdf, question, state, repeated=True)
+                elif state.page == first_page + 1:
+                    state = _render_stimulus(pdf, stimulus, state)
+                    state.y -= 22
+            elif stimulus and stimulus.sql_contract:
+                _draw_sql_reference(pdf, state, stimulus, part)
+            elif stimulus and stimulus.kind == "bitgrid":
+                state = _render_stimulus(pdf, stimulus, state)
+                state.y -= 16
         state = _render_part(
             pdf,
             question,
@@ -270,6 +286,79 @@ def _render_paper2_question(
     _mark_total_box(pdf, question.total_marks, state.y)
     state.y -= 42
     return state
+
+
+def _draw_sql_reference(
+    pdf: canvas.Canvas,
+    state: _QuestionRenderState,
+    source: Stimulus,
+    part: QuestionPart,
+) -> None:
+    contract = source.sql_contract
+    if contract is None:
+        return
+    if part.sql_intent_id:
+        schema = render_sql_schema(contract).splitlines()[: 2 * len(contract.tables)]
+        pdf.setFont(FONT_BOLD, 10)
+        pdf.drawString(118, state.y, "Relations and primary keys (repeated)")
+        state.y = _draw_code_box(pdf, "\n".join(schema), 118, state.y - 12) - 12
+    else:
+        for sample in contract.sample_tables:
+            table = Stimulus(
+                kind="table",
+                title=f"{sample.table} rows (repeated)",
+                headers=sample.columns,
+                rows=[
+                    [
+                        str(cell).upper() if isinstance(cell, bool) else str(cell)
+                        for cell in row
+                    ]
+                    for row in sample.rows
+                ],
+            )
+            _render_stimulus(pdf, table, state)
+            state.y -= 22
+
+
+def _draw_truth_source(
+    pdf: canvas.Canvas,
+    question: Question,
+    state: _QuestionRenderState,
+    *,
+    repeated: bool,
+) -> None:
+    source = question.stimulus
+    if not source:
+        raise ValueError("A truth table must have its printed input rows")
+    prompt = question.parts[0].prompt
+    expression = prompt.removeprefix(
+        "Complete Figure 1 for the Boolean expression "
+    ).removesuffix(".")
+    pdf.setFont(FONT_BOLD, 11)
+    pdf.drawCentredString(
+        313, state.y - 22, "Logic circuit" + (" (repeated)" if repeated else "")
+    )
+    state.y = _draw_logic_box(pdf, expression, 122, state.y - 48)
+    pdf.setFont(FONT, 11)
+    if repeated:
+        pdf.drawString(118, state.y, "Use these input rows for Question 09.2.")
+        state.y -= 32
+        _render_stimulus(pdf, source, state)
+    else:
+        pdf.drawString(
+            118,
+            state.y,
+            "Each input can be either 0 or 1. The value of X depends on all three inputs.",
+        )
+        pdf.drawString(
+            118,
+            state.y - 20,
+            "Figure 1 on the opposite page shows four tests of this circuit.",
+        )
+        pdf.drawString(
+            118, state.y - 40, "Use the space below for working if you wish."
+        )
+        state.y -= 65
 
 
 def _draw_question_continuation_heading(
@@ -391,12 +480,120 @@ def _draw_program_instructions(
         state.y -= 21
         pdf.setFont(FONT, 11)
         for line in _wrap(paragraph, 72):
-            pdf.drawString(118, state.y, line)
+            _draw_exam_text(pdf, 118, state.y, line)
             state.y -= 15
         state.y -= 16
     pdf.setFont(FONT_BOLD, 11)
     pdf.drawString(118, state.y, "What you need to do")
     state.y -= 26
+
+
+def _program_examples(
+    pdf: canvas.Canvas, state: _QuestionRenderState, number: int
+) -> None:
+    """Illustrate representative runs, leaving the assessed test cases open."""
+
+    def example(title: str, headers: list[str], rows: list[list[str]]) -> None:
+        table = Stimulus(kind="table", headers=headers, rows=rows)
+        pdf.setFont(FONT_BOLD, 10)
+        pdf.drawString(118, state.y + 6, title)
+        state.y = _draw_table(pdf, table, 118, state.y - 5) - 16
+
+    if number == 4:
+        example(
+            "Example timings for an input size of 1000",
+            ["Trial", "X (seconds)", "Y (seconds)"],
+            [
+                ["1", "0.00012", "0.01210"],
+                ["2", "0.00010", "0.01230"],
+                ["3", "0.00011", "0.01200"],
+                ["4", "0.00013", "0.01220"],
+                ["5", "0.00009", "0.01240"],
+            ],
+        )
+        example(
+            "Example output for these timings",
+            ["Mean for X (seconds)", "Mean for Y (seconds)", "Faster algorithm"],
+            [["0.00011", "0.01220", "X"]],
+        )
+        pdf.setFont(FONT, 10)
+        pdf.drawString(
+            118,
+            state.y,
+            "Your program should use its own timings. These figures are illustrative.",
+        )
+        state.y -= 32
+        return
+
+    source = state.blueprint.questions[10].stimulus
+    if not source or source.kind != "external-skeleton":
+        return  # Historical versions did not supply a machine-readable program.
+    program = read_paper_one_skeleton(candidate_stimulus_data(source))
+    first, second, empty = program.categories
+    threshold, multiplier = program.threshold, program.multiplier
+    if number == 9:
+        example(
+            "Example calls using strings as inputs",
+            ["Category", "Value", "Return value"],
+            [
+                [f'"  {first.lower()}  "', '"48"', "True"],
+                [f'"{second}"', '"4.8"', "False"],
+                ['"?"', '"48"', "False"],
+            ],
+        )
+    elif number == 10:
+        example(
+            f"Examples with THRESHOLD = {threshold} and MULTIPLIER = {multiplier}",
+            ["Input string", "Return value"],
+            [
+                [f'"{threshold - 5}"', str(threshold - 5)],
+                [f'"{threshold + 5}"', str((threshold + 5) * multiplier)],
+                ['"abc"', "None"],
+            ],
+        )
+    elif number == 11:
+        example(
+            "Example ADD commands starting with an empty list",
+            ["Identifier", "Category", "Value", "List length after ADD"],
+            [
+                ["701", f'"  {first.lower()}  "', "23", "1"],
+                ["702", '"?"', "12", "1"],
+                ["703", f'"{second}"', "17", "2"],
+            ],
+        )
+        example(
+            "Records in the list after the three commands",
+            ["Identifier", "Category", "Value"],
+            [["701", first, "23"], ["703", second, "17"]],
+        )
+    elif number == 12:
+        value = threshold + 5
+        example(
+            "Example input records in list order",
+            ["Identifier", "Category", "Value"],
+            [["701", first, "16"], ["702", second, "27"], ["703", first, str(value)]],
+        )
+        example(
+            "Example report for these records",
+            ["Category", "Adjusted total", "Best identifier"],
+            [
+                [first, str(16 + value * multiplier), "703"],
+                [second, "27", "702"],
+                [empty, "0", ""],
+            ],
+        )
+        pdf.setFont(FONT, 10)
+        pdf.drawString(
+            118,
+            state.y,
+            f"The adjusted value of record 703 is {value} × {multiplier} = {value * multiplier}.",
+        )
+        pdf.drawString(
+            118,
+            state.y - 15,
+            f"There is no best identifier for {empty} because it has no records.",
+        )
+        state.y -= 48
 
 
 def _render_paper1_question_pages(
@@ -1003,6 +1200,53 @@ def _draw_on_screen_footer(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> Non
     )
 
 
+def _draw_traversal_graph(pdf: canvas.Canvas, stimulus: Stimulus, y: float) -> float:
+    adjacency = aqa_graph_adjacency(candidate_stimulus_data(stimulus))
+    positions = {
+        vertex: (190 + 123 * ((vertex - 1) % 3), y - 25 - 85 * ((vertex - 1) // 3))
+        for vertex in adjacency
+    }
+    pdf.saveState()
+    pdf.setLineWidth(1.1)
+    for vertex, neighbours in adjacency.items():
+        for other in neighbours:
+            if vertex < other:
+                pdf.line(*positions[vertex], *positions[other])
+    pdf.setFont(FONT, 11)
+    for vertex, (x, cy) in positions.items():
+        pdf.setFillColor(colors.white)
+        pdf.circle(x, cy, 15, fill=1)
+        pdf.setFillColor(colors.black)
+        pdf.drawCentredString(x, cy - 4, str(vertex))
+    pdf.restoreState()
+    return y - 155
+
+
+def _draw_graph_workspace(pdf: canvas.Canvas, part: QuestionPart, y: float) -> float:
+    if part.label == "3" and len(part.response_slots) == 36:
+        # The answer document collects one matrix. Keep its axes in AL order.
+        pdf.setFont(FONT_BOLD, 10)
+        pdf.drawCentredString(313, y + 8, "Adjacency matrix")
+        _draw_indexed_matrix(pdf, 236, y - 3, 22, [[""] * 6 for _ in range(6)])
+        return y - 188
+    if part.label == "5":
+        pdf.setFont(FONT, 10)
+        pdf.drawString(
+            118, y + 8, "Use this space for rough work. You may not need all the rows."
+        )
+        table = Stimulus(
+            kind="table",
+            headers=["Call number", "Current vertex", "Change to visited"],
+            rows=[["", "", ""] for _ in range(6)],
+        )
+        y = _draw_table(pdf, table, 118, y - 3)
+        pdf.setFont(FONT, 10)
+        pdf.drawString(118, y - 11, "Return value of the initial call")
+        pdf.line(260, y - 13, 357, y - 13)
+        return y - 34
+    return y
+
+
 def _render_question(
     pdf: canvas.Canvas,
     question: Question,
@@ -1056,13 +1300,22 @@ def _render_question(
         or question.stimulus
     ):
         for line in _wrap(question.stem, 78):
-            pdf.drawString(118, state.y, line)
+            _draw_exam_text(pdf, 118, state.y, line)
             state.y -= 14
         state.y -= 8
+    on_screen = (
+        not show_answer_space and state.blueprint.assessment_kind == "full-paper"
+    )
+    graph_task = on_screen and question.style_id == "recursive_graph_traversal"
     if question.stimulus:
+        if graph_task:
+            state.y = _draw_traversal_graph(pdf, question.stimulus, state.y)
         state = _render_stimulus(pdf, question.stimulus, state)
         state.y -= 8
     for part in question.parts:
+        if graph_task and part.label == "3":
+            state = _new_question_page(pdf, state)
+            _draw_question_continuation_heading(pdf, state, question.number)
         state = _render_part(
             pdf,
             question,
@@ -1071,6 +1324,13 @@ def _render_question(
             draw_reference=not single_part,
             show_answer_space=show_answer_space,
         )
+        if graph_task:
+            state.y = _draw_graph_workspace(pdf, part, state.y)
+        if on_screen and question.number in _PROGRAM_TASKS and part.label == "1":
+            if question.number in (4, 12):
+                state = _new_question_page(pdf, state)
+                _draw_question_continuation_heading(pdf, state, question.number)
+            _program_examples(pdf, state, question.number)
     written_bank = _is_written_topic_bank(state.blueprint)
     if state.blueprint.delivery_mode == "on-screen":
         # The last part already reserved the end marker. Do not start a
@@ -1095,6 +1355,9 @@ def _render_part(
     show_answer_space: bool = True,
 ) -> _QuestionRenderState:
     line_count = _answer_line_count(part)
+    if part.sql_intent_id:
+        # A statement needs room for its clauses alongside the printed schema.
+        line_count = max(part.answer_lines, 2 * part.marks + 4)
     wrap_width = 58 if draw_reference else 70
     prompt_lines = _wrap(
         part.prompt.replace("{q}", f"{question.number:02d}"), wrap_width
@@ -1126,7 +1389,7 @@ def _render_part(
     pdf.setFont(FONT, 11)
     prompt_y = state.y
     for line in prompt_lines:
-        pdf.drawString(118, prompt_y, line)
+        _draw_exam_text(pdf, 118, prompt_y, line)
         prompt_y -= 14
     pdf.setFont(FONT_BOLD, 10)
     # On-screen marks sit below the prompt, clear of long code identifiers.
@@ -1149,6 +1412,11 @@ def _render_part(
             pdf.setFont(FONT, 10)
             pdf.drawString(160, state.y, option.text)
             state.y -= 20
+    elif question.style_id == "truth_table_completion" and part.label == "1":
+        pdf.setFont(FONT_BOLD, 10)
+        pdf.drawString(118, state.y, "Space for working")
+        state.y -= 24
+        state = _answer_lines_paginated(pdf, state, part.answer_lines)
     elif response_is_in_stimulus:
         state.y -= 8
     elif not show_answer_space:
@@ -1186,7 +1454,9 @@ def _render_stimulus(
     pdf.setFont(FONT_BOLD, 10)
     pdf.drawCentredString(282, state.y, stimulus.title)
     state.y -= 18
-    if stimulus.kind in {"table", "bitgrid", "packet", "truth_table"}:
+    if stimulus.kind == "bitgrid":
+        state.y = _draw_bit_fields(pdf, stimulus, state.y)
+    elif stimulus.kind in {"table", "packet", "truth_table"}:
         state.y = _draw_table(pdf, stimulus, 118, state.y)
     elif stimulus.kind == "code":
         code = (
@@ -1209,7 +1479,7 @@ def _render_stimulus(
         state.y = _draw_fsm_stimulus(pdf, stimulus, 118, state.y)
     else:
         for line in stimulus.lines:
-            pdf.drawString(118, state.y, line)
+            _draw_exam_text(pdf, 118, state.y, line)
             state.y -= 13
     return state
 
@@ -1257,8 +1527,37 @@ def _table_layout(
             for column in range(cols)
         ]
         rows.append(lines)
-        heights.append(20 + 10 * (max(map(len, lines)) - 1))
+        cell_height = 30 if stimulus.kind == "truth_table" else 20
+        heights.append(cell_height + 10 * (max(map(len, lines)) - 1))
     return rows, heights, col_w
+
+
+def _draw_bit_fields(pdf: canvas.Canvas, source: Stimulus, top: float) -> float:
+    if len(source.rows) != 1 or not all(
+        re.fullmatch("[01]+", s) for s in source.rows[0]
+    ):
+        return _draw_table(pdf, source, 118, top)
+    fields = source.rows[0]
+    width = min(32.0, 390 / sum(map(len, fields)))
+    x = 313 - sum(map(len, fields)) * width / 2
+    pdf.saveState()
+    for title, bits in zip(source.headers, fields, strict=True):
+        span = width * len(bits)
+        pdf.setFillColor(colors.HexColor("#eeeeee"))
+        pdf.rect(x, top - 22, span, 22, fill=1)
+        pdf.setFillColor(colors.black)
+        pdf.setFont(FONT_BOLD, 10)
+        pdf.drawCentredString(x + span / 2, top - 15, title)
+        pdf.setFont(FONT_MONO, 12)
+        for i, bit in enumerate(bits):
+            pdf.rect(x + i * width, top - 50, width, 28)
+            pdf.drawCentredString(x + (i + 0.5) * width, top - 40, bit)
+        pdf.setLineWidth(1.4)
+        pdf.rect(x, top - 50, span, 50)
+        pdf.setLineWidth(0.6)
+        x += span
+    pdf.restoreState()
+    return top - 68
 
 
 def _draw_table(pdf: canvas.Canvas, stimulus: Stimulus, x: float, y: float) -> float:
@@ -1274,7 +1573,13 @@ def _draw_table(pdf: canvas.Canvas, stimulus: Stimulus, x: float, y: float) -> f
             pdf.rect(x + c_index * col_w, y - row_h, col_w, row_h, stroke=1, fill=0)
             pdf.setFont(FONT_BOLD if r_index == 0 else FONT, 8)
             for line_index, line in enumerate(lines):
-                pdf.drawString(x + c_index * col_w + 4, y - 14 - line_index * 10, line)
+                if stimulus.kind == "truth_table":
+                    pdf.setFont(FONT_BOLD if r_index == 0 else FONT, 11)
+                    pdf.drawCentredString(x + (c_index + 0.5) * col_w, y - 19, line)
+                else:
+                    pdf.drawString(
+                        x + c_index * col_w + 4, y - 14 - line_index * 10, line
+                    )
         y -= row_h
     return y - 8
 
@@ -1362,54 +1667,95 @@ def _draw_code_box(pdf: canvas.Canvas, code: str, x: float, y: float) -> float:
     cursor = y - 18
     for index, line in enumerate(lines, start=1):
         pdf.drawRightString(x + gutter - 7, cursor, str(index))
-        pdf.drawString(x + gutter + 8, cursor, line[:58])
+        # Do not silently drop the tail of a statement or a Boolean operator.
+        pdf.saveState()
+        pdf.translate(x + gutter + 8, cursor)
+        available = width - gutter - 16
+        text_width = pdfmetrics.stringWidth(line, FONT_MONO, 8.5)
+        if text_width > available:
+            pdf.scale(available / text_width, 1)
+        _draw_exam_text(pdf, 0, 0, line)
+        pdf.restoreState()
         cursor -= 14
     return y - h - 8
 
 
 def _draw_logic_box(pdf: canvas.Canvas, expression: str, x: float, y: float) -> float:
-    pdf.rect(x, y - 112, 360, 112, stroke=1, fill=0)
-    pdf.setFont(FONT, 9)
-    pdf.drawString(x + 18, y - 20, "Inputs")
-    for idx, label in enumerate(["A", "B", "C"]):
-        pdf.line(x + 24, y - 35 - idx * 16, x + 94, y - 35 - idx * 16)
-        pdf.drawString(x + 8, y - 39 - idx * 16, label)
-    gates = _logic_gate_names(expression)
-    first_gate = gates[0] if gates else "AND"
-    second_gate = gates[1] if len(gates) > 1 else first_gate
-    _draw_logic_gate_symbol(pdf, first_gate, x + 102, y - 66)
-    pdf.line(x + 158, y - 48, x + 202, y - 48)
-    _draw_logic_gate_symbol(pdf, second_gate, x + 204, y - 66)
-    pdf.line(x + 260, y - 48, x + 316, y - 48)
-    pdf.drawString(x + 322, y - 52, "X")
-    pdf.setFont(FONT, 8)
-    pdf.drawString(x + 102, y - 92, expression[:44])
-    return y - 122
+    # Each input wire ends on the actual outline of its gate, including XOR.
+    pdf.saveState()
+    pdf.translate(x, y - 100)
+    pdf.setLineWidth(1)
+    pdf.setFont(FONT, 11)
 
+    def wire(start: float, sy: float, end: float, ey: float) -> None:
+        mid = (start + end) / 2
+        pdf.lines([(start, sy, mid, sy), (mid, sy, mid, ey), (mid, ey, end, ey)])
 
-def _draw_logic_gate_symbol(pdf: canvas.Canvas, label: str, x: float, y: float) -> None:
-    top = y + 28
-    bottom = y - 10
-    base_gate = {"NOR": "OR", "NAND": "AND"}.get(label, label)
-    if base_gate == "NOT":
-        pdf.line(x, bottom, x, top)
-        pdf.line(x, top, x + 48, y + 9)
-        pdf.line(x + 48, y + 9, x, bottom)
-        pdf.circle(x + 53, y + 9, 5, stroke=1, fill=0)
-    elif base_gate == "OR":
-        pdf.bezier(x + 2, bottom, x + 20, y + 2, x + 20, y + 16, x + 2, top)
-        pdf.bezier(x + 2, top, x + 44, top, x + 54, y + 18, x + 54, y + 9)
-        pdf.bezier(x + 54, y + 9, x + 44, bottom, x + 2, bottom, x + 2, bottom)
-    elif base_gate == "XOR":
-        pdf.bezier(x - 4, bottom, x + 14, y + 2, x + 14, y + 16, x - 4, top)
-        pdf.bezier(x + 2, bottom, x + 20, y + 2, x + 20, y + 16, x + 2, top)
-        pdf.bezier(x + 2, top, x + 44, top, x + 54, y + 18, x + 54, y + 9)
-        pdf.bezier(x + 54, y + 9, x + 44, bottom, x + 2, bottom, x + 2, bottom)
+    def gate(
+        name: str, gx: float, cy: float, *pins: tuple[float, float]
+    ) -> tuple[float, float]:
+        left = gx
+        right = gx + 54
+        if name == "NOT":
+            pdf.lines(
+                [
+                    (gx, cy - 15, gx, cy + 15),
+                    (gx, cy + 15, right, cy),
+                    (right, cy, gx, cy - 15),
+                ]
+            )
+            wire(*pins[0], left, cy)
+        else:
+            if name in {"AND", "NAND"}:
+                pdf.lines(
+                    [
+                        (gx, cy - 20, gx, cy + 20),
+                        (gx, cy + 20, gx + 34, cy + 20),
+                        (gx, cy - 20, gx + 34, cy - 20),
+                    ]
+                )
+                pdf.arc(gx + 14, cy - 20, right, cy + 20, -90, 180)
+            else:
+                for offset in [0, -6] if name == "XOR" else [0]:
+                    start = gx + offset
+                    pdf.bezier(
+                        start,
+                        cy - 20,
+                        start + 16,
+                        cy - 20 / 3,
+                        start + 16,
+                        cy + 20 / 3,
+                        start,
+                        cy + 20,
+                    )
+                for side in (-1, 1):
+                    edge = cy + 20 * side
+                    pdf.bezier(gx, edge, gx + 28, edge, gx + 42, edge, right, cy)
+                left += 9  # Cubic curve at t = 0.25 and 0.75
+            wire(*pins[0], left, cy + 10)
+            wire(*pins[1], left, cy - 10)
+        if name in {"NOT", "NAND", "NOR"}:
+            pdf.circle(right + 4, cy, 4)
+            right += 8
+        return right, cy
+
+    a, b, c = (24, 64), (24, 0), (24, -64)
+    for label, (_, cy) in zip("ABC", (a, b, c), strict=True):
+        pdf.drawString(6, cy - 4, label)
+    if expression == "A · (B + C̅)":
+        inverted = gate("NOT", 57, -64, c)
+        first = gate("OR", 158, -32, b, inverted)
+        result = gate("AND", 268, 0, a, first)
+    elif re.fullmatch(r"\(A [·⊕⊼⊽] B\) [·+⊕] C", expression):
+        first_name, second_name = _logic_gate_names(expression)
+        first = gate(first_name, 124, 32, a, b)
+        result = gate(second_name, 268, 0, first, c)
     else:
-        pdf.line(x, bottom, x, top)
-        pdf.bezier(x, top, x + 58, top, x + 58, bottom, x, bottom)
-    if label in {"NAND", "NOR"}:
-        pdf.circle(x + 59, y + 9, 5, stroke=1, fill=0)
+        raise ValueError("Unsupported circuit expression")
+    pdf.line(*result, 358, 0)
+    pdf.drawString(365, -4, "X")
+    pdf.restoreState()
+    return y - 224
 
 
 def _logic_gate_names(expression: str) -> list[str]:
@@ -1920,15 +2266,15 @@ def _render_mark_scheme_part(
     pdf.setFont(FONT, 11)
     for point in printed_credit_points(part.marking.model_dump(mode="json")):
         for line in _wrap_scheme_text(point):
-            _draw_scheme_text(pdf, 105, y, line)
+            _draw_exam_text(pdf, 105, y, line)
             y -= 15
     for item in part.marking.accept:
         for line in _wrap_scheme_text(f"A. {item}"):
-            _draw_scheme_text(pdf, 105, y, line)
+            _draw_exam_text(pdf, 105, y, line)
             y -= 15
     for item in part.marking.reject:
         for line in _wrap_scheme_text(f"R. {item}"):
-            _draw_scheme_text(pdf, 105, y, line)
+            _draw_exam_text(pdf, 105, y, line)
             y -= 15
     for item in part.marking.levels:
         for line in _wrap_scheme_text(item):
@@ -1984,6 +2330,25 @@ def _full_cell_matrix(part: QuestionPart) -> list[list[str]] | None:
     ]
 
 
+def _draw_indexed_matrix(
+    pdf: canvas.Canvas, x: float, top: float, cell: int, values: list[list[str]]
+) -> None:
+    labels = [str(i) for i in range(1, 7)]
+    rows = [
+        ["", *labels],
+        *[[label, *row] for label, row in zip(labels, values, strict=True)],
+    ]
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            header = r == 0 or c == 0
+            x0, y0 = x + c * cell, top - (r + 1) * cell
+            pdf.setFillColor(colors.HexColor("#d9d9d9") if header else colors.white)
+            pdf.rect(x0, y0, cell, cell, stroke=1, fill=1)
+            pdf.setFillColor(colors.black)
+            pdf.setFont(FONT_BOLD if header else FONT, 10 if cell > 16 else 8)
+            pdf.drawCentredString(x0 + cell / 2, y0 + cell / 2 - 3, value)
+
+
 def _draw_adjacency_matrix_answers(
     pdf: canvas.Canvas, y: float, *, matrix: list[list[str]] | None = None
 ) -> float:
@@ -2003,36 +2368,21 @@ def _draw_adjacency_matrix_answers(
         pdf.setFont(FONT, 9)
         pdf.drawString(145, cursor, title)
         top = cursor - 9
-        for row in range(7):
-            for column in range(7):
-                x0 = x + column * cell
-                y0 = top - (row + 1) * cell
-                pdf.setFillColor(
-                    colors.HexColor("#d9d9d9")
-                    if row == 0 or column == 0
-                    else colors.white
-                )
-                pdf.rect(x0, y0, cell, cell, stroke=1, fill=1)
-                pdf.setFillColor(colors.black)
-                value = ""
-                if row == 0 and column > 0:
-                    value = str(column)
-                elif column == 0 and row > 0:
-                    value = str(row)
-                elif row > 0 and column > 0:
-                    edge = (min(row, column), max(row, column))
-                    if matrix is not None:
-                        value = matrix[row - 1][column - 1]
-                    elif not lower_triangle_only or row >= column:
-                        is_edge = edge in edges
-                        if matrix_index == 1:
-                            is_edge = (
-                                min(7 - row, 7 - column),
-                                max(7 - row, 7 - column),
-                            ) in edges
-                        value = "1" if is_edge else "0"
-                pdf.setFont(FONT, 8)
-                pdf.drawCentredString(x0 + cell / 2, y0 + 5, value)
+        if matrix is None:
+            # Older tasks also accept the reversed ordering or a lower triangle.
+            order = range(6, 0, -1) if matrix_index == 1 else range(1, 7)
+            values = [
+                [
+                    ""
+                    if lower_triangle_only and row < col
+                    else str(int((min(row, col), max(row, col)) in edges))
+                    for col in order
+                ]
+                for row in order
+            ]
+        else:
+            values = matrix
+        _draw_indexed_matrix(pdf, x, top, cell, values)
         cursor -= size + 24
     if matrix is None:
         pdf.setFont(FONT, 8)
@@ -2174,11 +2524,23 @@ def _wrap_scheme_text(text: str) -> list[str]:
 #
 # Bundled Arial-compatible fonts do not contain these three operators. Keep
 # the symbols and their meaning instead of silently painting .notdef blanks.
-def _draw_scheme_text(pdf: canvas.Canvas, x: float, y: float, text: str) -> None:
-    for chunk in re.split(r"([⊕⊼⊽])", text):
+def _draw_exam_text(pdf: canvas.Canvas, x: float, y: float, text: str) -> None:
+    font, size_pt = pdf._fontname, pdf._fontsize
+    for chunk in re.split(r"([⊕⊼⊽]|[A-Z]̅)", text):
+        if chunk.endswith("̅"):
+            width = pdfmetrics.stringWidth(chunk[0], font, size_pt)
+            pdf.saveState()
+            pdf.addLiteral(f"/Span << /ActualText <FEFF{ord(chunk[0]):04X}0305> >> BDC")
+            pdf.drawString(x, y, chunk[0])
+            pdf.setLineWidth(0.7)
+            pdf.line(x, y + size_pt * 0.84, x + width, y + size_pt * 0.84)
+            pdf.addLiteral("EMC")
+            pdf.restoreState()
+            x += width
+            continue
         if chunk not in {"⊕", "⊼", "⊽"}:
             pdf.drawString(x, y, chunk)
-            x += pdfmetrics.stringWidth(chunk, FONT, 11)
+            x += pdfmetrics.stringWidth(chunk, font, size_pt)
             continue
         width, size = 9.0, 7.0
         pdf.saveState()

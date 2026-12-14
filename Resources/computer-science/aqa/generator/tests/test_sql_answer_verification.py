@@ -54,6 +54,10 @@ def _sql_question(*, bank: bool = False):
     )
 
 
+def _select_part(question):
+    return next(part for part in question.parts if part.sql_intent_id == "2")
+
+
 def _contract_and_intent(label: str):
     question = _sql_question()
     assert question.stimulus is not None and question.stimulus.sql_contract is not None
@@ -115,7 +119,7 @@ def _response(answer: str, source_id: str, *, points: list[str] | None = None):
             {"the use of the equal sign (=) with NULL": 1},
         ),
         (
-            1,
+            3,
             (
                 "SELECT Activity, COUNT(*) FROM SESSION JOIN BOOKING ON "
                 "SESSION.SessionID = BOOKING.SessionID GROUP BY Activity "
@@ -165,7 +169,7 @@ def test_public_sql_contract_is_one_render_solver_export_and_hash_source(tmp_pat
     stimulus = question.stimulus
     assert stimulus is not None and stimulus.sql_contract is not None
     public = candidate_stimulus_data(stimulus)
-    projection = _part_solver_projection(question, question.parts[1])
+    projection = _part_solver_projection(question, _select_part(question))
     contract = stimulus.sql_contract
 
     assert json.loads(projection.evidence[0].text) == public
@@ -205,7 +209,7 @@ def test_public_sql_contract_is_one_render_solver_export_and_hash_source(tmp_pat
         paper.model_dump(mode="json"), subject="computer_science", paper_number="2"
     )
     select_item = next(
-        item for item in items if item["prompt"] == question.parts[1].prompt
+        item for item in items if item["prompt"] == _select_part(question).prompt
     )
     assert select_item["candidate_source_contract"]["source_id"] == contract.source_id
     assert select_item["answer_intent"] == contract.intents["2"].model_dump(mode="json")
@@ -625,7 +629,7 @@ def test_real_solver_projection_rejects_mutated_select_contract_relationships(
     )
 
     with pytest.raises(ValueError, match="public SQL"):
-        _part_solver_projection(changed_question, question.parts[1])
+        _part_solver_projection(changed_question, _select_part(question))
 
 
 def test_raw_select_contract_requires_the_exact_supported_v1_relationship():
@@ -639,7 +643,7 @@ def test_raw_select_contract_requires_the_exact_supported_v1_relationship():
 
 def test_projection_rejects_source_intent_mutation_and_blind_prompt_has_no_private_query():
     question = _sql_question()
-    projection = _part_solver_projection(question, question.parts[1])
+    projection = _part_solver_projection(question, _select_part(question))
     contract = question.stimulus.sql_contract
     changed_intent = contract.intents["2"].model_copy(update={"minimum_count": 6})
     changed_contract = contract.model_copy(
@@ -653,7 +657,7 @@ def test_projection_rejects_source_intent_mutation_and_blind_prompt_has_no_priva
         }
     )
     with pytest.raises(ValueError, match="public SQL"):
-        _part_solver_projection(changed_question, question.parts[1])
+        _part_solver_projection(changed_question, _select_part(question))
 
     valid = "SELECT S.Activity, COUNT(*) FROM SESSION S JOIN BOOKING B ON S.SessionID=B.SessionID GROUP BY S.Activity HAVING COUNT(*)>=5 ORDER BY COUNT(*) DESC"
     client = Replay([_response(valid, projection.evidence[0].id)])
@@ -677,7 +681,7 @@ def test_projection_rejects_source_intent_mutation_and_blind_prompt_has_no_priva
 
 def test_one_structured_solver_correction_preserves_first_failure_and_stops_if_still_wrong():
     question = _sql_question()
-    projection = _part_solver_projection(question, question.parts[1])
+    projection = _part_solver_projection(question, _select_part(question))
     source_id = projection.evidence[0].id
     wrong = "SELECT BOOKING.NoSuchField FROM BOOKING"
     valid = "SELECT S.Activity, COUNT(*) FROM SESSION S JOIN BOOKING B ON S.SessionID=B.SessionID GROUP BY S.Activity HAVING COUNT(*)>=5 ORDER BY COUNT(*) DESC"
@@ -728,7 +732,7 @@ def test_one_structured_solver_correction_preserves_first_failure_and_stops_if_s
 
 def test_actual_captured_count_table_response_is_unsupported_not_silently_accepted():
     question = _sql_question()
-    projection = _part_solver_projection(question, question.parts[1])
+    projection = _part_solver_projection(question, _select_part(question))
     direct = validate_sql_response(
         CAPTURED_COUNT_BOOKING_RESPONSE["answer"],
         CAPTURED_COUNT_BOOKING_RESPONSE["mark_points"],
@@ -756,7 +760,7 @@ def test_real_difficulty_adapter_rejects_sql_failures_before_difficulty(
     monkeypatch, failure
 ):
     question = _sql_question()
-    part = question.parts[1]
+    part = _select_part(question)
     projection = _part_solver_projection(question, part)
     source_id = projection.evidence[0].id
     valid = "SELECT S.Activity, COUNT(*) FROM SESSION S JOIN BOOKING B ON S.SessionID=B.SessionID GROUP BY S.Activity HAVING COUNT(*)>=5 ORDER BY COUNT(*) DESC"
@@ -839,7 +843,7 @@ class TaxonomyLimitedDifficultyClient:
     ("part_index", "statement_kind", "answer"),
     [
         (
-            1,
+            3,
             "SELECT",
             "SELECT S.Activity, COUNT(*) FROM SESSION S JOIN BOOKING B "
             "ON S.SessionID=B.SessionID GROUP BY S.Activity "
@@ -953,7 +957,7 @@ def test_real_pipeline_persists_model_and_public_task_operation_sources(
 
 def test_demand_guidance_balances_declarative_construction_and_supplied_query_analysis():
     question = _sql_question()
-    select_part = question.parts[1]
+    select_part = _select_part(question)
     select_target = build_item_demand_target(
         subject._part_demand_item(question, select_part),
         profile_for("aqa/computer-science", "2"),
@@ -1020,7 +1024,7 @@ def test_compact_offline_sql_solution_is_derived_and_validated():
             assert "Audit this printed" in prompt
             return {"verdict": "pass", "failed_checks": []}
 
-    for part in question.parts[1:3]:
+    for part in question.parts[2:4]:
         projection = _part_solver_projection(question, part)
         solution = _solve_part_with_sql_validation(Offline(), projection)
         assert solution.solution_source == "deterministic-candidate-inputs"
@@ -1054,7 +1058,7 @@ def test_compact_offline_sql_solution_is_derived_and_validated():
         )
         points = list(part.marking.points)
         alternatives = list(part.marking.accept)
-        if part.label == "2":
+        if part.sql_intent_id == "2":
             alternatives[-1] = alternatives[-1].replace(">= 5", ">= 6")
         else:
             points[-1] = points[-1].replace("1900", "1901")
@@ -1077,7 +1081,7 @@ def test_paper2_sql_analysis_uses_the_printed_rows_and_checks_the_scheme():
         def generate_json(self, _prompt):
             pytest.fail("the affected keys can be found from the printed rows")
 
-    for part in question.parts[3:]:
+    for part in (question.parts[1], question.parts[4]):
         projection = _part_solver_projection(question, part)
         solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
         expected = {

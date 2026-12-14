@@ -2383,11 +2383,8 @@
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/objective_calibration.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Attributed prior complete-file EOF semantic review, not a fresh full read. Current 178-line source SHA and count match the explicit positive item nov7-entrypoint-eof-audit-batch2.json/complete_source_eof/1; exact provenance/ranges and limitations in tracked note. Complete selected module only with scoped callers/tests; no dynamic rendering/model execution, transitive dependency or output-quality audit. Follow the row's reachability classification. No execution, broad dependency, official-equivalence or whole-project-quality claim.",
-      "source_sha256": "0a1caa8775649d83d991bf90410f6c09680c9fe8c91b71fe44a4e003f119dfe6",
-      "review_evidence": "docs/quality/attributed-eof-backfill-review-2026-11-07.md",
-      "review_evidence_sha256": "92d4635ed7b71056840a08929f060b7e4f7fa4a1476142c950761a291aff42a0"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Resources/computer-science/aqa/generator/cspapergen/ollama_client.py",
@@ -7171,11 +7168,8 @@
     {
       "path": "tests/test_cs_paper1_on_screen_flow.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Complete new 188-line test EOF independently reviewed, including final three-seed owner/first-prompt regression. Content/order/scaffold/bounds checks have no fixed new page-count golden. Evidence-note amendment records actual old-head frozen public HOLD and narrow resource follow-up; original scope/limits remain. Host regression is not repaired frozen-path qualification.",
-      "source_sha256": "768aeb1126c018f7c7f80938268fff86466189f57ca735d763d96637cbb89060",
-      "review_evidence": "docs/quality/cs1-on-screen-source-flow-review-2026-11-07.md",
-      "review_evidence_sha256": "f94a21c18976dbf3d0de8485886413e405512a674d6ffd21c3109e3a265a5636"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_cs_paper1_question_policy.py",

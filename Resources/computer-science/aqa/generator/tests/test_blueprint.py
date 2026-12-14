@@ -1760,14 +1760,14 @@ def test_paper_two_floating_point_convention_and_marks_are_unambiguous() -> None
     blueprint = build_paper2_blueprint(load_syllabus(), seed=26080116)
     question = blueprint.questions[11]
 
-    assert [part.marks for part in question.parts] == [1, 3, 1, 1, 2, 1]
+    assert [part.marks for part in question.parts] == [1, 1, 1, 2, 3, 1]
     assert "State whether the binary point" in question.parts[0].prompt
     assert "copied" not in " ".join(question.parts[0].marking.points).casefold()
     assert (
         "binary point is immediately after the mantissa sign bit"
-        in question.parts[1].prompt
+        in question.parts[4].prompt
     )
-    conversion = question.parts[1].marking.points
+    conversion = question.parts[4].marking.points
     assert len(conversion) == 3
     assert all(point.startswith("1 mark:") for point in conversion)
     assert any("-1 + 1/4 + 1/16 = -0.6875" in point for point in conversion)
@@ -1775,14 +1775,14 @@ def test_paper_two_floating_point_convention_and_marks_are_unambiguous() -> None
     assert any("-0.6875 × 2² = -2.75" in point for point in conversion)
     assert (
         "starts 01 when positive or 10 when negative"
-        in question.parts[2].marking.points[0]
+        in question.parts[1].marking.points[0]
     )
-    assert len(question.parts[3].marking.points) == 1
-    scoring_points = question.parts[4].marking.points
+    assert len(question.parts[2].marking.points) == 1
+    scoring_points = question.parts[3].marking.points
     assert len(scoring_points) == 2
     assert all(point.startswith("1 mark:") for point in scoring_points)
-    assert "range" in " ".join(question.parts[4].marking.points).casefold()
-    assert "precision" in " ".join(question.parts[4].marking.points).casefold()
+    assert "range" in " ".join(question.parts[3].marking.points).casefold()
+    assert "precision" in " ".join(question.parts[3].marking.points).casefold()
     assert question.parts[5].marking.points[0] == "1 mark: underflow;"
 
 
@@ -2370,7 +2370,7 @@ def test_database_bank_select_retains_verified_five_mark_workload() -> None:
     results = []
     for question, part in (
         (bank_question, bank_question.parts[0]),
-        (paper_question, paper_question.parts[1]),
+        (paper_question, paper_question.parts[3]),
     ):
         candidate = aqa_cs_difficulty_candidate(
             question.model_dump(mode="json"), part.model_dump(mode="json")
@@ -2542,7 +2542,7 @@ def test_database_question_has_exact_command_and_mark_coverage() -> None:
     blueprint = build_paper2_blueprint(load_syllabus(), seed=26080116)
     question = blueprint.questions[5]
 
-    assert [part.marks for part in question.parts] == [1, 6, 2, 2, 1]
+    assert [part.marks for part in question.parts] == [1, 1, 2, 6, 2]
     assert question.stimulus is not None
     assert "fitness centre" in question.stem
     assert all(
@@ -2557,10 +2557,10 @@ def test_database_question_has_exact_command_and_mark_coverage() -> None:
     assert all(part.marking.points for part in question.parts)
     assert [part.assessment_objectives for part in question.parts] == [
         {"AO2": 1},
-        {"AO2": 4, "AO3": 2},
-        {"AO3": 2},
-        {"AO2": 2},
         {"AO2": 1},
+        {"AO3": 2},
+        {"AO2": 4, "AO3": 2},
+        {"AO2": 2},
     ]
 
 

@@ -36,13 +36,13 @@ PAPER2_QUESTION_PLAN = [
     ("bitmap_storage", (6, 2)),
     ("legal_issues_short", (3,)),
     ("client_server_short", (3,)),
-    ("sql_normalisation", (1, 6, 2, 2, 1)),
+    ("sql_normalisation", (1, 1, 2, 6, 2)),
     ("stored_program", (2, 6, 1, 1)),
     ("ipv4_extended", (12,)),
     ("truth_table_completion", (4, 2, 1)),
     ("compression_short", (2, 2)),
     ("fibonacci_recursion", (1, 1, 2, 2)),
-    ("floating_point", (1, 3, 1, 1, 2, 1)),
+    ("floating_point", (1, 1, 1, 2, 3, 1)),
     ("boolean_simplification", (4,)),
     ("assembly_program", (6,)),
 ]
@@ -351,14 +351,6 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
         ),
         (
             (
-                "Award separate marks for the signed mantissa, signed exponent, and correctly scaled denary result. Accept equivalent exact fractions or decimals.",
-            ),
-            (
-                "Do not read either field as unsigned, place the binary point before the sign bit, or award the final-result mark for an unscaled mantissa.",
-            ),
-        ),
-        (
-            (
                 "Accept 'normalised' with the first-two-bits-differ test, namely 01 for a positive fraction or 10 for a negative fraction.",
             ),
             (
@@ -380,6 +372,14 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
             ),
             (
                 "Do not claim that more exponent bits increase precision or that fewer mantissa bits reduce the range.",
+            ),
+        ),
+        (
+            (
+                "Award separate marks for the signed mantissa, signed exponent, and correctly scaled denary result. Accept equivalent exact fractions or decimals.",
+            ),
+            (
+                "Do not read either field as unsigned, place the binary point before the sign bit, or award the final-result mark for an unscaled mantissa.",
             ),
         ),
         (
@@ -505,7 +505,7 @@ def _repartition_paper2_question(
     target_marks: tuple[int, ...],
 ) -> Question:
     if question.style_id == "sql_normalisation":
-        return _paper2_sql_task(question)
+        return _paper2_sql_task(question, target_marks)
     source = question.parts
     desired_count = len(target_marks)
     try:
@@ -551,11 +551,7 @@ def _repartition_paper2_question(
         accept, reject = standardisation[index]
         guidance = part.marking.model_copy(
             update={
-                "ao": (
-                    part.marking.ao
-                    if question.style_id == "sql_normalisation"
-                    else ao_for_marks(marks)
-                ),
+                "ao": ao_for_marks(marks),
                 "points": points,
                 "accept": list(accept),
                 "reject": list(reject),
@@ -612,7 +608,7 @@ def _repartition_paper2_question(
 
 
 # Six marks for the compound query; finite row analysis replaces two writes.
-def _paper2_sql_task(question: Question) -> Question:
+def _paper2_sql_task(question: Question, target_marks: tuple[int, ...]) -> Question:
     assert question.stimulus is not None
     stimulus = question.stimulus.model_copy(deep=True)
     assert stimulus.sql_contract is not None
@@ -641,13 +637,15 @@ def _paper2_sql_task(question: Question) -> Question:
     )
     prompts = [
         "Identify the error in this SQL condition: Email = NULL.",
-        question.parts[1].prompt,
-        question.parts[2].prompt,
-        "Identify both bookings affected by UPDATE BOOKING SET Attended = TRUE WHERE MemberID = 1842. Give each (MemberID, SessionID) pair in ascending SessionID order.",
         "Identify the booking removed by DELETE FROM BOOKING WHERE SessionID = 27 AND Attended = TRUE. Give its (MemberID, SessionID) pair.",
+        question.parts[2].prompt,
+        question.parts[1].prompt,
+        "Identify both bookings affected by UPDATE BOOKING SET Attended = TRUE WHERE MemberID = 1842. Give each (MemberID, SessionID) pair in ascending SessionID order.",
     ]
     points = [
         ["NULL is incorrectly compared using equality; a null test requires IS NULL."],
+        ["Removed booking: (1844, 27)."],
+        [point.replace("1842", "1900") for point in question.parts[2].marking.points],
         [
             "AO2: select Activity and count bookings rather than members.",
             "AO2: join SESSION and BOOKING on their matching SessionID.",
@@ -656,33 +654,31 @@ def _paper2_sql_task(question: Question) -> Question:
             "AO3: express the projection, FROM/JOIN and GROUP BY as a coherent SELECT statement.",
             "AO3: implement the aggregate condition using HAVING COUNT(*) >= 5 and ordering using ORDER BY COUNT(*) DESC.",
         ],
-        [point.replace("1842", "1900") for point in question.parts[2].marking.points],
         ["First affected booking: (1842, 27).", "Second affected booking: (1842, 28)."],
-        ["Removed booking: (1844, 27)."],
     ]
     parts = [
         QuestionPart(
             label=str(i + 1),
             prompt=prompt,
             marks=marks,
-            answer_lines=8 if i == 1 else 4,
+            answer_lines=8 if marks == 6 else 4,
             marking=MarkingGuidance(ao="pending", points=points[i]),
-            sql_intent_id={1: "2", 2: "3"}.get(i, ""),
+            sql_intent_id={3: "2", 2: "3"}.get(i, ""),
         )
-        for i, (prompt, marks) in enumerate(zip(prompts, (1, 6, 2, 2, 1), strict=True))
+        for i, (prompt, marks) in enumerate(zip(prompts, target_marks, strict=True))
     ]
-    parts[1].marking.accept = [
+    parts[3].marking.accept = [
         "Accept an equivalent equi-join, valid aliases and COUNT of a non-null booking field.",
         "Each of the four analysis requirements and two programming requirements is worth one mark.",
         "Worked exemplar (non-additive): SELECT S.Activity, COUNT(*) FROM SESSION AS S JOIN BOOKING AS B ON S.SessionID = B.SessionID GROUP BY S.Activity HAVING COUNT(*) >= 5 ORDER BY COUNT(*) DESC;",
     ]
-    parts[3].set_closed_answers(
+    parts[4].set_closed_answers(
         {
             "first-booking": ["(1842,27)", "1842,27"],
             "second-booking": ["(1842,28)", "1842,28"],
         }
     )
-    parts[4].set_closed_answers({"removed-booking": ["(1844,27)", "1844,27"]})
+    parts[1].set_closed_answers({"removed-booking": ["(1844,27)", "1844,27"]})
     return question.model_copy(
         update={
             "stimulus": stimulus,

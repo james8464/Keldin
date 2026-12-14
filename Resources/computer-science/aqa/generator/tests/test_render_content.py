@@ -428,3 +428,52 @@ def test_logic_renderer_recognises_all_six_aqa_boolean_operations():
 
 def _pdf_text(path):
     return extract_pdf_text(path)
+
+
+def test_truth_variants_print_gates_and_preserve_every_output(tmp_path):
+    import pymupdf
+
+    from Backend.Core.subjects.computer_science import truth_table
+
+    expressions = set()
+    for seed in range(60):
+        blueprint = build_paper2_blueprint(load_syllabus(), seed=seed)
+        question = blueprint.questions[8]
+        part = question.parts[0]
+        expr = part.prompt.removeprefix(
+            "Complete Figure 1 for the Boolean expression "
+        ).removesuffix(".")
+        if expr in expressions:
+            continue
+        expressions.add(expr)
+        rows = question.stimulus.rows
+        assert all({row[i] for row in rows} == {"0", "1"} for i in range(3))
+        full = truth_table(expr, variables=("A", "B", "C"))
+        expected = [str(int(full[int("".join(row[:3]), 2)]["result"])) for row in rows]
+        assert set(expected) == {"0", "1"}
+        assert part.marking.closed_answers == {
+            f"row-{i}": [v] for i, v in enumerate(expected, 1)
+        }
+        assert all(row[3] == "" for row in rows)
+        dest = tmp_path / f"paper-{seed}.pdf"
+        render_question_paper(blueprint, dest)
+        with pymupdf.open(dest) as doc:
+            assert len(doc) == 40
+            for index in (21, 23):
+                page = doc[index]
+                assert "Logic circuit" in page.get_text()
+                assert (
+                    sum(it[0] == "c" for d in page.get_drawings() for it in d["items"])
+                    >= 3
+                )
+            assert expr in " ".join(doc[22].get_text().split())
+            assert "BOOKING rows (repeated)" in doc[12].get_text()
+            assert "BOOKING rows (repeated)" in doc[15].get_text()
+            assert all(
+                "Relations and primary keys" in doc[index].get_text()
+                for index in (13, 14)
+            )
+            assert all("Mantissa" in doc[index].get_text() for index in (29, 30, 31))
+        if len(expressions) == 5:
+            break
+    assert len(expressions) == 5

@@ -154,7 +154,7 @@ def test_authoring_merge_preserves_closed_key_through_final_solver(raw_parts):
         ("truth_table_completion", 0, ["row-1", "row-2", "row-3", "row-4"]),
         ("bitmap_storage", 0, ["result"]),
         ("bitmap_size", 0, ["result"]),
-        ("floating_point", 1, ["result"]),
+        ("floating_point", 4, ["result"]),
         ("sound_sampling", 0, ["result"]),
         ("sound_sampling", 1, ["result"]),
         ("rle_compression", 1, ["before", "after"]),

@@ -18,6 +18,10 @@ AQA_FLOAT_SCOPES = (
     AQA_FLOAT_TRADEOFF_SCOPE,
     AQA_FLOAT_UNDERFLOW_SCOPE,
 )
+_SENSOR_STEM = "A scientific sensor stores readings using the fixed-length floating point format shown."
+SIGNED_SENSOR_STEM = _SENSOR_STEM + (
+    " Both fields use two's complement. The binary point follows the mantissa sign bit."
+)
 _SCOPES = dict(
     zip(
         (
@@ -45,8 +49,7 @@ def solve_floating_task(item: dict[str, Any]) -> dict[str, Any] | None:
         scope is None
         or item.get("kind") != "floating_point"
         or item.get("subject") != "AQA Computer Science"
-        or item.get("context")
-        != "A scientific sensor stores readings using the fixed-length floating point format shown."
+        or item.get("context") not in (_SENSOR_STEM, SIGNED_SENSOR_STEM)
     ):
         return None
     source = item.get("stimulus") or {}
