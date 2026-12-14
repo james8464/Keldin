@@ -1355,7 +1355,7 @@ def _render_part(
     show_answer_space: bool = True,
 ) -> _QuestionRenderState:
     line_count = _answer_line_count(part)
-    if part.sql_intent_id:
+    if part.sql_intent_id and state.blueprint.assessment_kind == "full-paper":
         # A statement needs room for its clauses alongside the printed schema.
         line_count = max(part.answer_lines, 2 * part.marks + 4)
     wrap_width = 58 if draw_reference else 70
