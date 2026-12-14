@@ -22,7 +22,18 @@ from Backend.Core.open_credit import (
     validate_open_credit_contract,
     validate_open_credit_review,
 )
-from Backend.Core.subjects.computer_science_contracts import aqa_adjacency_matrix_rows
+from Backend.Core.subjects.aqa_sql_derivation import AQA_DATABASE_DESIGN_STEM
+from Backend.Core.subjects.aqa_truth_table import bind_truth_table_dependency
+from Backend.Core.subjects.computer_science_contracts import (
+    AQA_LANGUAGE_LEVELS_TASK,
+    AQA_PAPER_ONE_ALGORITHMS_STEM,
+    AQA_PAPER_ONE_INDEX_STEM,
+    aqa_adjacency_matrix_rows,
+    aqa_classification_public_stimulus,
+    aqa_paper_one_fsm_stimulus,
+    aqa_paper_one_record_class,
+    aqa_paper_one_validation_categories,
+)
 from Backend.Core.subjects.sql_contracts import (
     SQL_VALIDATION_VERSION,
     SQLSourceContract,
@@ -39,14 +50,38 @@ REVIEW_FIELDS = {
 }
 AQA_CS_VISIBLE_SOURCE_POLICY = "aqa-cs-visible-source-v2-whole-table"
 
+# These seeded templates bind their scheme to the exact printed technology or
+# data representation. They get independent review, but no model rewrite.
+_ASSUMPTION_BOUND_TEMPLATES = {
+    "client_server_short",
+    "compression_short",
+    "data_structures_hash",
+    "legal_issues_short",
+    "data_structures_stack_queue",
+    "ipv4_extended",
+    "stored_program",
+}
+
 
 def authoring_route(question: dict[str, Any]) -> str:
-    if question.get("stimulus") is not None or question.get("style_id") in {
-        "adapt_program",
-        "complexity",
-        "decomposition",
-        "extend_program",
-    }:
+    if (question.get("style_id"), question.get("stem")) in (
+        ("database_extended", AQA_DATABASE_DESIGN_STEM),
+        ("hash_search_sort", AQA_PAPER_ONE_ALGORITHMS_STEM),
+        ("search_sort", AQA_PAPER_ONE_INDEX_STEM),
+    ):
+        return "reviewed-fixed"
+    if question.get(
+        "style_id"
+    ) == "test_design" and aqa_paper_one_validation_categories(question.get("stem")):
+        return "reviewed-fixed"
+    if question.get("style_id") == "oop_design" and aqa_paper_one_record_class(
+        question.get("stem")
+    ):
+        return "reviewed-fixed"
+    if question.get("stimulus") is not None or question.get("style_id") in (
+        _ASSUMPTION_BOUND_TEMPLATES
+        | {"adapt_program", "complexity", "decomposition", "extend_program"}
+    ):
         return "reviewed-fixed"
     text = " ".join(
         [question.get("stem", ""), *(part["prompt"] for part in question["parts"])]
@@ -85,6 +120,16 @@ def question_content_sha256(question: dict[str, Any]) -> str:
     ).hexdigest()
 
 
+def _is_language_level_comparison(
+    question: dict[str, Any], part: dict[str, Any]
+) -> bool:
+    return (
+        question.get("style_id") == "software_classification"
+        and part.get("prompt") == AQA_LANGUAGE_LEVELS_TASK
+        and not part.get("response_slots")
+    )
+
+
 # Bind one AQA part review to the complete evidence-free parent question.
 def aqa_cs_difficulty_candidate(
     question: dict[str, Any],
@@ -98,11 +143,18 @@ def aqa_cs_difficulty_candidate(
     if isinstance(marking, dict):
         marking.pop("credit_allocations", None)
     public_question = deepcopy(question)
+    self_contained = _is_language_level_comparison(question, part)
+    stimulus = None if self_contained else public_question.get("stimulus")
+    if isinstance(stimulus, dict) and stimulus.get("kind") == "classification":
+        stimulus = aqa_classification_public_stimulus(stimulus)
+    if isinstance(stimulus, dict) and stimulus.get("kind") == "fsm":
+        stimulus = aqa_paper_one_fsm_stimulus(stimulus) or stimulus
+    stimulus = bind_truth_table_dependency(question, part, stimulus)
     return difficulty_candidate_projection(
         route="aqa-computer-science",
         review_content={
-            "stem": public_question.get("stem", ""),
-            "stimulus": public_question.get("stimulus"),
+            "stem": "" if self_contained else public_question.get("stem", ""),
+            "stimulus": stimulus,
             "part": public_part,
         },
         identity_content={
@@ -196,12 +248,15 @@ def aqa_cs_solver_item(
                 ),
             }
         )
+    self_contained = _is_language_level_comparison(question, part)
     item = {
         **part,
         "subject": "AQA Computer Science",
         "id": f"question-{question['number']}-{part['label']}",
-        "context": question["stem"],
-        "stimulus": stimulus,
+        "context": "" if self_contained else question["stem"],
+        "stimulus": {}
+        if self_contained
+        else bind_truth_table_dependency(question, part, stimulus),
         "kind": "multiple_choice" if part.get("options") else question["style_id"],
         "choices": [option["text"] for option in part.get("options", [])],
         "response_slots": ["choice"]

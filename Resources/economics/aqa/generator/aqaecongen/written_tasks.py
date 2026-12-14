@@ -164,7 +164,7 @@ PROFILES: dict[str, WrittenTaskProfile] = {
         "higher productivity lowers average cost and can raise profit at a given price",
         DataExplanation(
             (
-                "Higher labour productivity means the same labour input produces more units, lowering labour cost per unit at a given wage.",
+                "Higher labour productivity spreads the same wage cost over more units, so average cost falls.",
                 "At an unchanged selling price, lower average cost increases profit per unit and can raise total profit.",
             ),
             "Distinguish the initial installation expense from ongoing unit-cost savings: profit may improve only after the savings offset the outlay.",

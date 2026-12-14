@@ -208,8 +208,16 @@ def test_paper_two_model_stages_use_only_the_printed_section_source(number, tmp_
             )
 
     client = Client()
-    IndependentSolver(client).solve(task.question.model_dump(), [])
-    for context in (writer, reviewer, demand, client.prompt):
+    solution = IndependentSolver(client).solve(task.question.model_dump(), [])
+    contexts = [writer, reviewer, demand]
+    if number == "12.2":
+        from Backend.Core.subjects.accounting import ACCOUNTING_SPECIAL_ORDER_SCOPE
+
+        assert solution.verified_scope == ACCOUNTING_SPECIAL_ORDER_SCOPE
+        assert client.prompt == ""
+    else:
+        contexts.append(client.prompt)
+    for context in contexts:
         assert visible_extract in context
         assert hidden_extract not in context
         assert task.option.chart_title not in context

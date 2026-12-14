@@ -11,6 +11,34 @@ from pydantic import BaseModel, ConfigDict, Field
 NUMERIC_INTEGRITY_VERSION = "closed-numeric-v4-variance-signs"
 NUMBER = r"[−+\-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 MONEY = rf"(?P<value>[−+\-]?£{NUMBER})"
+AQA_ECONOMICS_INDEX_SCOPE = "aqa-economics-index-change-v1"
+AQA_BUSINESS_FINANCIAL_SCOPE = "aqa-business-financial-position-v1"
+AQA_BUSINESS_FINANCIAL_WORK = {
+    "current_ratio": (
+        {
+            "current_assets": "inventories + receivables + cash",
+            "current_ratio": "current_assets / current_liabilities",
+        },
+        [
+            "Recall the current ratio formula.",
+            "Identify inventories, receivables and cash as current assets and payables as current liabilities.",
+            "Add the three current asset figures.",
+            "Divide total current assets by payables and express the ratio.",
+        ],
+    ),
+    "roce_calculation": (
+        {
+            "capital_employed": "total_equity + non_current_liabilities",
+            "operating_profit": "capital_employed * roce_percent / 100",
+        },
+        [
+            "Recall the return on capital employed formula.",
+            "Identify total equity and non-current liabilities in the extract.",
+            "Add these amounts to find capital employed.",
+            "Rearrange the formula and multiply capital employed by the given rate.",
+        ],
+    ),
+}
 
 
 class NumericOutput(BaseModel):
@@ -316,3 +344,41 @@ def percentage_change_context(start: float, end: float) -> dict[str, Any]:
             scheme_pattern=rf"^(?:Correct )?Answer:\s*(?P<value>{NUMBER})%",
         ).model_dump(),
     }
+
+
+def aqa_economics_index_endpoints(
+    question: dict[str, Any], source: dict[str, Any]
+) -> tuple[float, float] | None:
+    prompt = question.get("prompt", "")
+    if (
+        (question.get("rule_id"), question.get("source_dependency"))
+        != ("calculation", "external")
+        or not isinstance(prompt, str)
+        or not re.fullmatch(
+            r"Using the index data for .+ in the extracts, calculate the percentage "
+            r"change from 2024 to 2028\. Give your answer to one decimal place\.",
+            prompt,
+        )
+    ):
+        return None
+    labels = source.get("chart_labels")
+    values = source.get("chart_values")
+    if (
+        labels != ["2024", "2025", "2026", "2027", "2028"]
+        or not isinstance(values, list)
+        or len(values) != len(labels)
+        or not all(
+            type(value) in {int, float} and 0 < value <= 10**12 for value in values
+        )
+    ):
+        raise ValueError(
+            "Economics percentage change requires the printed 2024–2028 index"
+        )
+    start, end = values[0], values[-1]
+    context = question.get("authoring_context") or {}
+    if any(
+        context.get(key) != value
+        for key, value in percentage_change_context(start, end).items()
+    ):
+        raise ValueError("Economics percentage change differs from the printed index")
+    return start, end

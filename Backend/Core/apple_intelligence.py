@@ -6,9 +6,13 @@ import hashlib
 import json
 import math
 import os
+import signal
 import subprocess
 import sys
+import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, NoReturn
@@ -332,26 +336,35 @@ def solver_schema_mode(operation: str, schema: dict[str, Any]) -> str:
     )
 
 
-def _stop(process: subprocess.Popen[bytes]) -> None:
-    if process.poll() is None:
-        process.terminate()
-        try:
-            # The app force-stops the owning backend after two seconds. Reap
-            # this exact child well inside that window, even if it ignores TERM.
-            process.wait(timeout=0.25)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=0.25)
+@contextmanager
+def _defer_cancellation() -> Iterator[None]:
+    # The backend cancels by raising from its main-thread SIGTERM handler.
+    # A child may already exist before Popen returns its handle. Defer that
+    # exception until the handle is protected by finally. Blocking SIGTERM
+    # with pthread_sigmask would also block it in the new helper.
+    if threading.current_thread() is not threading.main_thread() or not callable(
+        signal.getsignal(signal.SIGTERM)
+    ):
+        yield
+        return
+
+    pending = False
+
+    def defer(_signum: int, _frame: object) -> None:
+        nonlocal pending
+        pending = True
+
+    previous = signal.signal(signal.SIGTERM, defer)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        if pending:
+            signal.raise_signal(signal.SIGTERM)
 
 
-def roundtrip(payload: dict[str, Any]) -> dict[str, Any]:
-    data = (json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n").encode()
-    if len(data) > 262144:
-        raise GenerationEvidenceError(
-            ERRORS["context_capacity"],
-            details={"kind": "context_capacity", "provider": PROVIDER},
-        )
-    process = subprocess.Popen(
+def _launch_helper() -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
         [str(helper_path())],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -368,7 +381,41 @@ def roundtrip(payload: dict[str, Any]) -> dict[str, Any]:
             }
         },
     )
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            # The app force-stops the owning backend after two seconds. Reap
+            # this exact child well inside that window, even if it ignores TERM.
+            process.wait(timeout=0.25)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=0.25)
+
+
+def _close_helper(process: subprocess.Popen[bytes]) -> None:
     try:
+        _stop(process)
+    finally:
+        for name in ("stdin", "stdout", "stderr"):
+            stream = getattr(process, name, None)
+            if stream is not None:
+                stream.close()
+
+
+def roundtrip(payload: dict[str, Any]) -> dict[str, Any]:
+    data = (json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n").encode()
+    if len(data) > 262144:
+        raise GenerationEvidenceError(
+            ERRORS["context_capacity"],
+            details={"kind": "context_capacity", "provider": PROVIDER},
+        )
+    process = None
+    try:
+        with _defer_cancellation():
+            process = _launch_helper()
         stdout, _ = process.communicate(data, timeout=600)
         if process.returncode != 0:
             raise RuntimeError(
@@ -376,13 +423,9 @@ def roundtrip(payload: dict[str, Any]) -> dict[str, Any]:
             )
         reply = strict_object(stdout.decode("utf-8"))
     finally:
-        try:
-            _stop(process)
-        finally:
-            for name in ("stdin", "stdout", "stderr"):
-                stream = getattr(process, name, None)
-                if stream is not None:
-                    stream.close()
+        if process is not None:
+            with _defer_cancellation():
+                _close_helper(process)
     if (
         type(reply.get("protocol_version")) is not int
         or reply["protocol_version"] != 1

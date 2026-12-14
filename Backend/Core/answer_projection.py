@@ -25,6 +25,7 @@ def without_private_answer_keys(value: Any) -> Any:
         "structured_mark_scheme",
         "marking",
         "mark_breakdown",
+        "written_diagram_contract",
         "indicative_content",
         "correct_choice",
         "correct_option",

@@ -6,6 +6,11 @@ import math
 import random
 import re
 
+from Backend.Core.subjects.edexcel_source_reasoning import (
+    PED_CHOICE_ANSWER,
+    PED_CHOICE_STEM,
+    STERLING_STEM,
+)
 from pastpapergen.assessment_contracts import bind_question
 from pastpapergen.models import (
     MultipleChoiceOption,
@@ -16,6 +21,7 @@ from pastpapergen.models import (
     Syllabus,
     SyllabusTopic,
 )
+from pastpapergen.selection_contracts import DIAGRAM_TASKS
 from pastpapergen.source_cases import data_response_extract, section_c_extract
 
 _SHORT_ANSWER_TOPIC_IDS = frozenset({"1.1", "1.2.1"})
@@ -1180,7 +1186,7 @@ _STIMULUS_PART_PROMPTS = {
 
 
 _STIMULUS_MCQ_PROMPTS = {
-    "ped_data_table": "Which one of the following statements is correct? Refer to the table above.",
+    "ped_data_table": PED_CHOICE_STEM,
     "pes_data_table": "Using the rural market PES, which one of the following is the percentage increase in price if quantity supplied rises by 3.6%?",
     "market_share_bar_chart": "Which one of the following is the value of the largest firm's market share?",
     "marginal_utility_table": "Which one of the following is most likely to be correct? Refer to the table above.",
@@ -1206,7 +1212,7 @@ _STIMULUS_MCQ_PROMPTS = {
     "shutdown_cost_table": "Which one of the following is most likely to be correct? Refer to the table above.",
     "wage_rate_table": "Which one of the following is the percentage change in hourly wages? Refer to the table above.",
     "contestability_barrier_table": "Which one of the following is most likely to increase contestability? Refer to the table above.",
-    "exchange_rate_index_chart": "With reference to the chart above, which one of the following is most likely after an appreciation of sterling?",
+    "exchange_rate_index_chart": STERLING_STEM,
     "income_tax_schedule_table": "Which one of the following describes a progressive tax system? Refer to the table above.",
     "public_spending_pie_table": "Which one of the following is an opportunity cost of increased health spending? Refer to the table above.",
     "unemployment_rate_bar_chart": "With reference to the chart above, which one of the following is a likely effect of rising unemployment?",
@@ -1215,8 +1221,11 @@ _STIMULUS_MCQ_PROMPTS = {
 
 _STIMULUS_MCQ_OPTIONS = {
     "ped_data_table": [
-        ("A", "The 16–18 group has more price elastic demand because |−0.7| > |−0.4|"),
-        ("B", "Both age groups have unit price elasticity of demand"),
+        ("A", PED_CHOICE_ANSWER),
+        (
+            "B",
+            "Both age groups have a price elasticity of demand with absolute value 1",
+        ),
         ("C", "Both age groups have perfectly price-inelastic demand"),
         (
             "D",
@@ -1695,7 +1704,7 @@ def _build_part(
 ) -> QuestionPart:
     topic_title = topic.title
     if command == "mcq":
-        options = _mcq_options(topic_title, stimulus_kind)
+        prompt, options = _mcq_task(topic, stimulus_kind)
         correct_text = options[0].text
         if len(options) >= 2:
             labels = [opt.label for opt in options]
@@ -1709,7 +1718,7 @@ def _build_part(
             label=label,
             marks=marks,
             command_word=command,
-            prompt=_mcq_prompt(topic_title, stimulus_kind),
+            prompt=prompt,
             options=options,
             correct_option=correct_label,
             mark_breakdown="1 mark",
@@ -2456,40 +2465,141 @@ def _part_prompt(
     )
 
 
-def _mcq_options(
-    topic_title: str, stimulus_kind: str = ""
-) -> list[MultipleChoiceOption]:
-    stimulus_options = _STIMULUS_MCQ_OPTIONS.get(stimulus_kind)
-    if stimulus_options:
-        return [
-            MultipleChoiceOption(label=label, text=text)
-            for label, text in stimulus_options
-        ]
-    topic = _topic_phrase(topic_title)
-    topic_key = topic_title.lower()
-    topic_options = _TOPIC_MCQ_OPTIONS.get(topic_key)
-    if topic_options:
-        return [
-            MultipleChoiceOption(label=label, text=text)
-            for label, text in topic_options
-        ]
-    sentence_topic = topic[0].upper() + topic[1:]
-    return [
-        MultipleChoiceOption(
-            label="A",
-            text=f"Changes in {topic} can alter incentives and resource allocation",
+# Follow-ups to the topic scenarios. Existing data-reading tasks replace these
+# with the figures and working from their bound source before publication.
+_CONTEXT_CHOICES = {
+    "1.1": (
+        "The next unit costs £6 and brings a benefit of £8. What is the net marginal benefit?",
+        ("£2", "£6", "£8", "£14"),
+    ),
+    "1.2.4": (
+        "What occurs at the original price immediately after this rise in demand?",
+        (
+            "Excess demand",
+            "Excess supply",
+            "A contraction of demand",
+            "A fall in the quantity supplied",
         ),
-        MultipleChoiceOption(
-            label="B",
-            text=f"{sentence_topic} means economic agents no longer face trade-offs",
+    ),
+    "1.4": (
+        "Which factor would increase the proportion of this tax paid by consumers, other things being equal?",
+        (
+            "Less elastic demand",
+            "More elastic demand",
+            "Less elastic supply",
+            "Perfectly inelastic supply",
         ),
-        MultipleChoiceOption(
-            label="C",
-            text=f"{sentence_topic} only affects consumers and never affects firms",
+    ),
+    "2.1": (
+        "Which type of unemployment is most likely to increase as a direct result of this change?",
+        ("Cyclical", "Frictional", "Seasonal", "Structural"),
+    ),
+    "2.2": (
+        "Which component of aggregate demand includes purchases of new machinery by firms?",
+        ("Investment", "Consumption", "Government expenditure", "Net exports"),
+    ),
+    "2.3": (
+        "If output per worker increases by 10% and wages are unchanged, what happens to unit labour costs?",
+        (
+            "They fall by about 9.1%",
+            "They fall by 10%",
+            "They rise by 10%",
+            "They remain unchanged",
         ),
-        MultipleChoiceOption(
-            label="D", text=f"{sentence_topic} always leaves market price unchanged"
+    ),
+    "2.4": (
+        "Which of the following would reduce the size of the multiplier?",
+        (
+            "A higher marginal propensity to import",
+            "A lower marginal propensity to save",
+            "A lower marginal rate of income tax",
+            "A higher marginal propensity to consume domestic output",
         ),
+    ),
+    "2.5": (
+        "Which of the following best represents the change in productive potential?",
+        (
+            "An outward shift of the production possibility frontier",
+            "A movement along the existing frontier",
+            "A movement from the frontier to a point inside it",
+            "An inward shift of the production possibility frontier",
+        ),
+    ),
+    "2.6": (
+        "Which group is most likely to experience a direct fall in disposable income after mortgage payments?",
+        (
+            "Borrowers on tracker mortgages",
+            "Savers with variable-rate deposits",
+            "Borrowers on fixed-rate loans within the fixed term",
+            "Households with no borrowing or savings",
+        ),
+    ),
+    "3.3": (
+        "Price remains at £12 and average total cost rises from £8 to £10. What is the new profit per unit?",
+        ("£2", "£4", "£10", "£22"),
+    ),
+    "4.1": (
+        "Which change would represent an appreciation of sterling against the US dollar?",
+        (
+            "£1 buys $1.30 instead of $1.20",
+            "£1 buys $1.10 instead of $1.20",
+            "$1 buys £0.90 instead of £0.80",
+            "$1 continues to buy £0.80",
+        ),
+    ),
+    "4.2": (
+        "If these transfers make disposable incomes more equal, which change is most likely?",
+        (
+            "A fall in the Gini coefficient",
+            "A rise in the Gini coefficient",
+            "A Lorenz curve further from the equality line",
+            "A fall in the poorest fifth's share of income",
+        ),
+    ),
+    "4.3": (
+        "Which is a direct example of investment in physical infrastructure?",
+        (
+            "Building a rail freight terminal",
+            "Training new apprentices",
+            "Paying an export subsidy",
+            "Reducing corporation tax",
+        ),
+    ),
+    "4.4": (
+        "When a commercial bank accepts short-term deposits and makes long-term loans, which function is it performing?",
+        (
+            "Maturity transformation",
+            "Quantitative easing",
+            "Fiscal expansion",
+            "Exchange rate targeting",
+        ),
+    ),
+    "4.5": (
+        "Which type of public spending is most likely to increase the stock of human capital?",
+        ("Vocational education", "Debt interest", "State pensions", "Export rebates"),
+    ),
+}
+
+
+def _mcq_task(
+    topic: SyllabusTopic, stimulus_kind: str
+) -> tuple[str, list[MultipleChoiceOption]]:
+    diagram = DIAGRAM_TASKS.get(stimulus_kind)
+    if diagram:
+        prompt, choices = diagram.question, diagram.choices
+    else:
+        options = _STIMULUS_MCQ_OPTIONS.get(stimulus_kind) or _TOPIC_MCQ_OPTIONS.get(
+            topic.title.lower()
+        )
+        if options:
+            prompt = _mcq_prompt(topic.title, stimulus_kind)
+            return prompt, [
+                MultipleChoiceOption(label=label, text=text) for label, text in options
+            ]
+        prompt, choices = _CONTEXT_CHOICES[topic.id]
+    return prompt, [
+        MultipleChoiceOption(label=label, text=text)
+        for label, text in zip("ABCD", choices, strict=True)
     ]
 
 
@@ -3093,7 +3203,7 @@ def _section_a_context(
         "shutdown_cost_table": "A firm compares price, average revenue and average variable cost when deciding whether to continue production in the short run.",
         "wage_rate_table": "Average hourly pay changed in an occupation where vacancies and training requirements affected labour supply.",
         "contestability_barrier_table": "A regulator is examining sunk costs, brand loyalty and switching costs in a concentrated market.",
-        "exchange_rate_index_chart": "Sterling appreciated against a basket of currencies, changing export prices and import costs.",
+        "exchange_rate_index_chart": "The chart tracks sterling's exchange rate against a basket of currencies. A higher index means a stronger pound.",
         "income_tax_schedule_table": "The income tax schedule shows how marginal rates rise as taxable income increases.",
         "public_spending_pie_table": "Government spending priorities changed, creating trade-offs between health, education and debt interest.",
         "unemployment_rate_bar_chart": "Unemployment rates differ between economies due to changes in growth, skills and labour mobility.",

@@ -33,8 +33,6 @@ from cspapergen.ollama_client import (
     repair_aqa_cs_question,
     review_blueprint_difficulty,
 )
-from cspapergen.paper1_assets import write_paper1_supporting_files
-from cspapergen.render_pdf import render_mark_scheme, render_question_paper
 from cspapergen.syllabus import DEFAULT_SYLLABUS_PATH, load_syllabus
 from cspapergen.validation import validate_blueprint
 
@@ -72,6 +70,8 @@ def _improve(blueprint, syllabus, _paper, client, progress, checkpoint_store):
 
 
 def _artifacts(blueprint, _context, _syllabus, paper: str) -> tuple[ArtifactSpec, ...]:
+    from cspapergen.render_pdf import render_mark_scheme, render_question_paper
+
     stem = f"cs-{paper}" if paper.startswith("bank-") else f"cs-paper-{paper}"
     return (
         ArtifactSpec(
@@ -93,6 +93,8 @@ def _supporting(blueprint, context, _syllabus, paper, output, emit):
     if paper != "1" or context is None:
         return {}
     emit("Rendering Paper 1 supporting materials")
+    from cspapergen.paper1_assets import write_paper1_supporting_files
+
     return write_paper1_supporting_files(blueprint, context, output)
 
 
@@ -102,7 +104,7 @@ ADAPTER = FamilyAdapter(
     backend_subject="computer_science",
     load_message="Loading AQA Computer Science specification map",
     build_message="Building AQA 7517 paper blueprint",
-    prompt_version="aqa-computer-science-v16-complete-table-source",
+    prompt_version="aqa-computer-science-v18-part-classification-review",
     load_syllabus=load_syllabus,
     load_rule=_load_rule,
     build=_build,
@@ -115,9 +117,23 @@ ADAPTER = FamilyAdapter(
     ),
     improve=_improve,
     staged_paper_review=lambda paper: (
-        BoundedStagedReview(payload_bytes=8_000, compact_owner_ids=True)
+        BoundedStagedReview(
+            payload_bytes=8_000,
+            compact_owner_ids=True,
+            verify_same_item_findings=True,
+            verify_cross_item_findings=True,
+        )
         if paper == "1"
-        else paper.startswith("bank-")
+        else BoundedStagedReview(
+            9_000,
+            compact_owner_ids=True,
+            verify_same_item_findings=True,
+            verify_cross_item_findings=True,
+        )
+        if paper == "2"
+        else BoundedStagedReview(12_000, verify_same_item_findings=True)
+        if paper.startswith("bank-")
+        else False
     ),
     repair_whole_paper_item=repair_aqa_cs_question,
     check_whole_paper_finding=check_aqa_cs_paper_finding,

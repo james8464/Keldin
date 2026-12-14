@@ -16,7 +16,14 @@ def accounting_paper_and_syllabus():
     syllabus = _LIVE_ADAPTER.load_syllabus(
         Path("Resources/accounting/aqa/generator/data/syllabus.json")
     )
-    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("1"), syllabus, 26080100)
+    paper = _LIVE_ADAPTER.build(_LIVE_ADAPTER.load_rule("2"), syllabus, 26080100)
+    # Keep exercising the shared app-owned authoring path even though the
+    # current Accounting route uses independently verified fixed choices.
+    question = paper.sections[0].options[0].questions[0]
+    question.authoring_context = {
+        "app_owned_choice_credit": True,
+        "app_owned_choice_position": True,
+    }
     return paper, syllabus
 
 
@@ -26,7 +33,7 @@ def selected_response_task(accounting_paper_and_syllabus):
     return next(
         task
         for task in _tasks(paper, {topic.id: topic for topic in syllabus.topics})
-        if task.question.number == "05"
+        if task.question.number == "01"
     )
 
 
@@ -37,12 +44,14 @@ def _candidate(task, prompt):
         "The business cuts its current borrowings substantially",
         "The business returns inventory to its supplier",
     ]
-    awarded = _app_owned_choice_credit_point(task.question, choices[0])
+    index = task.question.correct_choice
+    choices.insert(index, choices.pop(0))
+    awarded = _app_owned_choice_credit_point(task.question, choices[index])
     return task.question.model_copy(
         update={
             "prompt": prompt,
             "choices": choices,
-            "correct_choice": 0,
+            "correct_choice": index,
             "mark_scheme": [awarded.text],
             "structured_mark_scheme": [awarded],
         }
@@ -94,7 +103,7 @@ def test_live_writer_refuses_a_stem_that_discloses_the_key(
             paper,
             path,
             subject="accounting_aqa",
-            paper_number="1",
+            paper_number="2",
             preview=False,
             provider="fixture",
             model="fixture",

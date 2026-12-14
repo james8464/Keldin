@@ -5,12 +5,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os as os
 import shutil
 import signal
 import subprocess
 import tempfile
-import time as time
 import tomllib
 import traceback
 from datetime import UTC, datetime
@@ -27,9 +25,10 @@ from Backend.Core.assessment_checkpoints import (
 from Backend.Core.assessment_package import validate_assessment_package
 from Backend.Core.assessment_quality import validate_package_novelty
 from Backend.Core.document_publication import GenerationCancelled as GenerationCancelled
-from Backend.Core.document_publication import atomic_publish as _atomic_publish
-from Backend.Core.document_publication import publication_lease as _publication_lease
-from Backend.Core.document_publication import publish_document_set_locked
+from Backend.Core.document_publication import (
+    OutputPublicationError,
+    publish_new_document_set,
+)
 from Backend.Core.events import (
     BACKEND_VERSION,
     PROTOCOL_VERSION,
@@ -38,6 +37,7 @@ from Backend.Core.events import (
     progress_emitter,
 )
 from Backend.Core.generation_diagnostics import (
+    GenerationEvidenceError,
     ProviderServiceUnavailable,
     save_failure_diagnostic,
 )
@@ -51,15 +51,34 @@ from Backend.Core.generator_registry import (
     PaperContract,
     generator_capability,
 )
-from Backend.Core.layout_conformance import conform_generated_documents
 from Backend.Core.legacy_migration import environment_value, output_directory
-from Backend.Core.mlx_setup import MLXModelSetupRequired
+from Backend.Core.mlx_setup import MLXModelSetupRequired, MLXRuntimeError
 from Backend.Core.numeric_integrity import NUMERIC_INTEGRITY_VERSION
-from Backend.Core.ollama_admission import ResourceAdmissionError
+from Backend.Core.ollama_admission import LocalReadinessReason, ResourceAdmissionError
 from Backend.Core.paths import REPO_ROOT, absolute_user_path
-from Backend.Core.pdf_validation import validate_pdf_for_release
 from Backend.Core.preview_presentation import validate_preview_pdf
 from Backend.Core.providers import hosted_client
+from Backend.Core.qualification.manifest import GateState
+
+
+def conform_generated_documents(
+    subject: str, paper: str, paths: dict[str, Path]
+) -> dict[str, Any]:
+    from Backend.Core.layout_conformance import conform_generated_documents as conform
+
+    return conform(subject, paper, paths)
+
+
+def validate_pdf_for_release(
+    path: Path,
+    *,
+    subject: str,
+    paper_number: str | None = None,
+    role: str | None = None,
+) -> dict[str, Any]:
+    from Backend.Core.pdf_validation import validate_pdf_for_release as validate
+
+    return validate(path, subject=subject, paper_number=paper_number, role=role)
 
 
 def _cancel_generation(_signal_number: int, _frame: Any) -> None:
@@ -73,7 +92,11 @@ def handle_generate(args: argparse.Namespace) -> int:
         with tempfile.TemporaryFile(dir=output_dir):
             pass
     except OSError as error:
-        emit("error", message=f"Could not use output folder: {error}")
+        emit(
+            "error",
+            message=f"Could not use output folder: {error}",
+            code="output_unusable",
+        )
         return 2
 
     args.api_key = args.api_key.strip()
@@ -85,12 +108,20 @@ def handle_generate(args: argparse.Namespace) -> int:
         return 2
 
     # Keep incomplete artifacts out of the destination until final checks pass.
-    staging_dir = Path(
-        tempfile.mkdtemp(
-            prefix=f".keldin-{args.subject}-{args.paper}-",
-            dir=output_dir,
+    try:
+        staging_dir = Path(
+            tempfile.mkdtemp(
+                prefix=f".keldin-{args.subject}-{args.paper}-",
+                dir=output_dir,
+            )
         )
-    )
+    except OSError as error:
+        emit(
+            "error",
+            message=f"Could not stage files in the output folder: {error}",
+            code="output_unusable",
+        )
+        return 2
     previous_signal_handler = signal.getsignal(signal.SIGTERM)
     signal.signal(signal.SIGTERM, _cancel_generation)
     try:
@@ -152,13 +183,46 @@ def handle_generate(args: argparse.Namespace) -> int:
     except CheckpointBusy as error:
         emit("error", message=str(error), code="checkpoint_busy")
         return 1
+    except OutputPublicationError as error:
+        emit("error", message=str(error), code=error.code)
+        return 1
     except GenerationCancelled:
         emit_progress("Creation cancelled", stage="cancel", progress=0.0)
         return 130
-    except MLXModelSetupRequired as error:
-        emit("error", message=str(error), code="mlx_setup_required")
+    except ResourceAdmissionError as error:
+        code = (
+            "local_memory_sensor_unavailable"
+            if error.reason_code is LocalReadinessReason.MEMORY_SENSOR_UNAVAILABLE
+            else error.code
+        )
+        private_root = getattr(args, "checkpoint_root", None)
+        if error.is_transient and private_root:
+            code = "local_memory_paused"
+        fields = error.diagnostic_fields()
+        if private_root and args.provider == "ollama":
+            # Keep telemetry in app-private storage (not in the exported paper).
+            # This contains no prompt, endpoint, model response or credential.
+            report = save_failure_diagnostic(
+                absolute_user_path(private_root),
+                GenerationEvidenceError(
+                    "Local memory admission blocked a request.",
+                    details={"kind": "local_memory_admission", **fields},
+                ),
+                context={
+                    "subject": args.subject,
+                    "paper": args.paper,
+                    "seed": args.seed,
+                },
+            )
+            if report is not None:
+                fields["diagnostic_path"] = str(report)
+        emit("error", message=str(error), code=code, **fields)
         return 1
-    except (ResourceAdmissionError, ProviderServiceUnavailable) as error:
+    except (
+        MLXModelSetupRequired,
+        MLXRuntimeError,
+        ProviderServiceUnavailable,
+    ) as error:
         emit("error", message=str(error), code=error.code)
         return 1
     except Exception as error:
@@ -214,7 +278,8 @@ def _validate_request(
         and not args.api_key
         and not args.dry_run
     ):
-        return f"Enter a {args.provider.title()} API key or use preview mode."
+        name = "OpenAI" if args.provider == "openai" else "Anthropic"
+        return f"Enter an {name} API key or use preview mode."
     return None
 
 
@@ -287,6 +352,16 @@ def checkpoint_path_for_job(
     }
     if namespace is not None:
         identity[namespace.identity_key] = namespace.version
+    checkpoint_root = getattr(args, "checkpoint_root", None)
+    if checkpoint_root:
+        # A new command has a fresh staging directory. Keep accepted work in
+        # app-private storage, keyed to the same job inputs and Ollama endpoint.
+        output_dir = absolute_user_path(checkpoint_root)
+        identity["ollama_endpoint"] = getattr(args, "ollama_url", "")
+        identity["notes"] = getattr(args, "notes", "")
+        identity["parallel_local_reviews"] = environment_value(
+            "KELDIN_PARALLEL_LOCAL_REVIEWS", ""
+        )
     digest = hashlib.sha256(
         json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()[:20]
@@ -347,7 +422,7 @@ def finalize_generated_documents(
             "threshold": 0.84,
             "historic_comparisons": 0,
             "nearest_match": None,
-            "passed": True,
+            "passed": None,
             "preview_skipped_history": True,
         }
         if args.dry_run
@@ -394,7 +469,7 @@ def finalize_generated_documents(
         assessment_validation=assessment_validation,
         novelty_validation=novelty_validation,
     )
-    return _publish_document_set(
+    return publish_new_document_set(
         paths | {"package_manifest": manifest_path}, output_dir
     )
 
@@ -415,7 +490,7 @@ def _write_package_manifest(
     qualification = paper.qualification
     uses_model = capability.uses_ai and not args.dry_run
     manifest = {
-        "schema_version": 2,
+        "schema_version": 3,
         "created_at": datetime.now(UTC).isoformat(),
         "job_id": environment_value("KELDIN_JOB_ID", ""),
         "protocol_version": PROTOCOL_VERSION,
@@ -448,19 +523,30 @@ def _write_package_manifest(
             "model": args.model if uses_model else None,
         },
         "evidence": {
-            "gates": gate_results,
-            "qualification_levels": {
+            "route_qualification": {
                 "engineering_validated": qualification.engineering_validated,
                 "visually_calibrated": qualification.visually_calibrated,
                 "empirically_calibrated": qualification.empirically_calibrated,
+                "gates": gate_results,
             },
-            "visual_calibration": gate_results.get("visual", False),
-            "difficulty_independently_verified": gate_results.get("difficulty", False),
+            "artifact_checks": _saved_artifact_checks(
+                preview=bool(args.dry_run),
+                uses_model=uses_model,
+                paths=paths,
+                pdf_validation=pdf_validation,
+                assessment_validation=assessment_validation,
+                novelty_validation=novelty_validation,
+            ),
             "reference_demand": assessment_validation.get("reference_demand"),
             "warning": (
-                "Each item and the complete form are checked against aggregate "
-                "reference-paper demand patterns; equivalent difficulty is not "
-                "claimed without student-response calibration."
+                "Reference-demand checks describe this preview fixture, not "
+                "live authoring or student-response validation."
+                if args.dry_run
+                else (
+                    "Each item and the complete form are checked against aggregate "
+                    "reference-paper demand patterns; equivalent difficulty is not "
+                    "claimed without student-response calibration."
+                )
             ),
             "assessment_validation": assessment_validation,
             "novelty_validation": novelty_validation,
@@ -505,18 +591,61 @@ def _write_package_manifest(
     return manifest_path
 
 
-def _publish_document_set(paths: dict[str, Path], output_dir: Path) -> dict[str, Path]:
-    with _publication_lease(output_dir):
-        return _publish_document_set_locked(paths, output_dir)
+def _saved_artifact_checks(
+    *,
+    preview: bool,
+    uses_model: bool,
+    paths: dict[str, Path],
+    pdf_validation: dict[str, dict[str, Any]],
+    assessment_validation: dict[str, Any],
+    novelty_validation: dict[str, Any],
+) -> dict[str, GateState]:
+    def check(value: Any) -> GateState:
+        if value is True:
+            return GateState.PASSED
+        if value is False:
+            return GateState.FAILED
+        return GateState.NOT_RUN
 
-
-def _publish_document_set_locked(
-    paths: dict[str, Path], output_dir: Path
-) -> dict[str, Path]:
-    # Keep the established monkeypatch seam for callers of this private API.
-    return publish_document_set_locked(
-        paths, output_dir, replace_document=_atomic_publish
+    pdf_roles = {
+        role for role, path in paths.items() if path.suffix.casefold() == ".pdf"
+    }
+    authoring = assessment_validation.get("authoring_provenance") or {}
+    has_model_authored_items = uses_model and any(
+        authoring.get(key, 0) > 0
+        for key in ("ai_authored_items", "ai_authored_stem_items")
     )
+    reference_demand = assessment_validation.get("reference_demand") or {}
+    demand_passed = (
+        False
+        if reference_demand.get("evidence_state") == "insufficient"
+        else reference_demand.get("passed")
+    )
+    compared_history = (
+        not preview and novelty_validation.get("historic_comparisons", 0) > 0
+    )
+    return {
+        "assessment_package": check(assessment_validation.get("fingerprints_verified")),
+        "pdf": GateState.PASSED
+        if pdf_roles and pdf_roles <= pdf_validation.keys()
+        else GateState.NOT_RUN,
+        "live_authoring": GateState.PASSED
+        if has_model_authored_items
+        else GateState.NOT_RUN,
+        "within_paper_duplicates": check(novelty_validation.get("within_paper_passed"))
+        if not preview
+        else GateState.NOT_RUN,
+        "originality_against_history": check(novelty_validation.get("passed"))
+        if compared_history
+        else GateState.NOT_RUN,
+        "fixture_reference_demand": check(demand_passed)
+        if preview
+        else GateState.NOT_RUN,
+        "reference_demand": check(demand_passed) if not preview else GateState.NOT_RUN,
+        "visual": GateState.NOT_RUN,
+        "expert_review": GateState.NOT_RUN,
+        "student_calibration": GateState.NOT_RUN,
+    }
 
 
 def _sha256(path: Path) -> str:

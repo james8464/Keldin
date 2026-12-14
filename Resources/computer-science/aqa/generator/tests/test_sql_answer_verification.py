@@ -132,8 +132,13 @@ def _response(answer: str, source_id: str, *, points: list[str] | None = None):
     ],
 )
 def test_actual_object_mark_point_shapes_fail_the_raw_solver_envelope(
-    part_index, answer, mark_points
+    part_index, answer, mark_points, monkeypatch
 ):
+    from Backend.Core import independent_solver
+
+    monkeypatch.setattr(
+        independent_solver, "_deterministic_subject_solution", lambda _: None
+    )
     question = _sql_question()
     projection = _part_solver_projection(question, question.parts[part_index])
     client = Replay(
@@ -989,3 +994,124 @@ def test_demand_guidance_balances_declarative_construction_and_supplied_query_an
     )
     assert supplied_target.required_cognitive_operations == ["analyse"]
     assert "program" not in supplied_target.required_cognitive_operations
+
+
+def test_compact_offline_sql_solution_is_derived_and_validated():
+    from cspapergen.generator import build_paper2_blueprint
+    from cspapergen.ollama_client import (
+        _difficulty_candidate,
+        _difficulty_solution,
+        _part_demand_item,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.model_review import (
+        require_difficulty_review,
+        validate_saved_difficulty_evidence,
+    )
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+
+    question = build_paper2_blueprint(load_syllabus(), seed=1602249284).questions[5]
+
+    class Offline:
+        compact_local_ollama = True
+
+        def generate_json(self, prompt):
+            assert "Audit this printed" in prompt
+            return {"verdict": "pass", "failed_checks": []}
+
+    for part in question.parts[1:3]:
+        projection = _part_solver_projection(question, part)
+        solution = _solve_part_with_sql_validation(Offline(), projection)
+        assert solution.solution_source == "deterministic-candidate-inputs"
+        assert solution.verified_scope == "bounded-declarative-sql"
+        assert solution.evidence_ids == [projection.evidence[0].id]
+        assert validate_sql_response(
+            solution.answer,
+            solution.mark_points,
+            projection.sql_contract,
+            projection.sql_intent_id,
+        ).passed
+        _solve_and_reconcile_part(Offline(), part, projection)
+        target = build_item_demand_target(
+            _part_demand_item(question, part), profile_for("aqa/computer-science", "2")
+        )
+        candidate = _difficulty_candidate(question, part)
+        review = require_difficulty_review(
+            Offline(),
+            item_id=projection.item["id"],
+            subject="AQA A-level Computer Science",
+            target=target,
+            candidate=candidate,
+            specification={},
+            canonical_solution=_difficulty_solution(solution),
+        )
+        validate_saved_difficulty_evidence(
+            review.model_dump(mode="json"),
+            target,
+            item_id=projection.item["id"],
+            candidate=candidate.model_dump(mode="json"),
+        )
+        points = list(part.marking.points)
+        alternatives = list(part.marking.accept)
+        if part.label == "2":
+            alternatives[-1] = alternatives[-1].replace(">= 5", ">= 6")
+        else:
+            points[-1] = points[-1].replace("1900", "1901")
+        marking = part.marking.model_copy(
+            update={"points": points, "accept": alternatives}
+        )
+        with pytest.raises(ValueError, match="printed SQL marking"):
+            _solve_and_reconcile_part(
+                Offline(), part.model_copy(update={"marking": marking}), projection
+            )
+
+
+def test_paper2_sql_analysis_uses_the_printed_rows_and_checks_the_scheme():
+    from cspapergen.generator import build_paper2_blueprint
+    from cspapergen.ollama_client import _solve_and_reconcile_part
+
+    question = build_paper2_blueprint(load_syllabus(), seed=1602249284).questions[5]
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the affected keys can be found from the printed rows")
+
+    for part in question.parts[3:]:
+        projection = _part_solver_projection(question, part)
+        solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+        expected = {
+            slot: values[0] for slot, values in part.marking.closed_answers.items()
+        }
+        assert solution.answer_slots.keys() == expected.keys()
+        assert {
+            k: v.replace(" ", "") for k, v in solution.answer_slots.items()
+        } == expected
+        changed = part.marking.model_copy(
+            update={
+                "points": ["A different booking is affected.", *part.marking.points[1:]]
+            }
+        )
+        with pytest.raises(ValueError, match="printed booking rows"):
+            _solve_and_reconcile_part(
+                NoModel(), part.model_copy(update={"marking": changed}), projection
+            )
+
+
+def test_paper2_null_analysis_comes_from_printed_nullable_email():
+    from cspapergen.generator import build_paper2_blueprint
+    from cspapergen.ollama_client import _solve_and_reconcile_part
+
+    question = build_paper2_blueprint(load_syllabus(), seed=1342863761).questions[5]
+    part = question.parts[0]
+    projection = _part_solver_projection(question, part)
+    solution, _ = _solve_and_reconcile_part(None, part, projection)
+    assert solution.verified_scope == "aqa-sql-null-analysis-v1"
+    assert "Email IS NULL" in solution.answer
+    changed = part.marking.model_copy(
+        update={"points": ["Use equality to select null email values."]}
+    )
+    with pytest.raises(ValueError, match="verified marking criteria"):
+        _solve_and_reconcile_part(
+            None, part.model_copy(update={"marking": changed}), projection
+        )

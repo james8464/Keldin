@@ -29,7 +29,10 @@ from Backend.Core.computer_science_question_content import (
     AQA_CS_PAPER1_QUESTION_PAGINATION,
     verify_cs_paper1_questions,
 )
-from Backend.Core.computer_science_reference_solutions import paper1_reference_code
+from Backend.Core.computer_science_reference_solutions import (
+    PAPER1_PROGRAM_CHECKS,
+    paper1_reference_code,
+)
 from Backend.Core.json_io import read_json
 from Backend.Core.layout_master import (
     LayoutConformanceError,
@@ -48,6 +51,7 @@ EDEXCEL_SCHEME_PAGINATION = "generated-edexcel-mark-scheme-content-v1"
 AQA_CS_SCHEME_PAGINATION = "generated-aqa-cs-paper2-mark-scheme-content-v1"
 AQA_CS_PAPER1_SCHEME_PAGINATION = "generated-aqa-cs-paper1-mark-scheme-content-v1"
 AQA_ECONOMICS_SCHEME = "generated-aqa-economics-mark-scheme-content-v1"
+OCR_CS_SCHEME_PAGINATION = "generated-ocr-cs-mark-scheme-content-v1"
 
 
 # Generated-content policy is not an observed reference-count range.
@@ -169,7 +173,7 @@ def _aqa_cs_printed_credit(
                 )
                 question = int(match[1]) if match else None
                 if (
-                    question not in {4, 9, 10, 11, 12}
+                    question not in PAPER1_PROGRAM_CHECKS
                     or question in appendix_questions
                     or text.count("Example Python 3 solution") != 1
                     or len(text.splitlines()) < 10
@@ -204,6 +208,16 @@ def _aqa_cs_printed_credit(
                 if [line for line in code_lines if line] != expected_code:
                     raise LayoutConformanceError(
                         "Content-driven CS scheme omits or changes a reference solution"
+                    )
+                # Use drawing order here. Sorting would interleave the two columns.
+                cases = "".join(
+                    "".join(cell.split())
+                    for row in PAPER1_PROGRAM_CHECKS[question]
+                    for cell in row
+                )
+                if cases not in "".join(word[4] for word in words):
+                    raise LayoutConformanceError(
+                        "CS reference solution omits or changes its test data or expected results"
                     )
                 appendix_questions.add(question)
                 continue
@@ -536,6 +550,75 @@ def _check_cs_scheme(document: _RenderedDocument) -> _ContentReport:
     )
 
 
+def _check_ocr_cs_scheme(document: _RenderedDocument) -> _ContentReport:
+    from ocrcsgen.render_pdf import render_mark_scheme
+
+    from Backend.Core.assessment_package import _extract_items
+    from Backend.Core.exam_blueprints import GeneratedPaper
+    from Backend.Core.preview_presentation import preview_presentation
+
+    if document.assessment_path is None:
+        raise LayoutConformanceError("OCR CS marking requires its assessment package")
+    package = read_json(document.assessment_path)
+    blueprint = package.get("blueprint") or {}
+    items = _extract_items(
+        blueprint, subject="computer_science_ocr", paper_number=document.paper
+    )
+    if (
+        package.get("subject") != "computer_science_ocr"
+        or package.get("paper") != document.paper
+        or type(package.get("preview")) is not bool
+        or blueprint.get("paper_id") != f"paper_{document.paper}"
+        or not items
+        or package.get("items") != items
+    ):
+        raise LayoutConformanceError("OCR CS marking requires matching assessed items")
+
+    def fingerprints(path: Path) -> list[bytes]:
+        with fitz.open(path) as pdf:
+            if (
+                not document.reference_count
+                <= pdf.page_count
+                <= 2 * document.reference_count
+            ):
+                raise LayoutConformanceError("Unexpected OCR CS mark scheme page count")
+            result = []
+            for index, page in enumerate(pdf):
+                landscape = 2 <= index < pdf.page_count - 1
+                if (page.rect.width > page.rect.height) != landscape:
+                    raise LayoutConformanceError(
+                        "OCR CS mark scheme page orientation changed"
+                    )
+                pixmap = page.get_pixmap(dpi=72, alpha=False)
+                result.append(hashlib.sha256(pixmap.samples).digest())
+            return result
+
+    actual = fingerprints(document.path)
+    with TemporaryDirectory(prefix="keldin-ocr-cs-scheme-") as directory:
+        expected = Path(directory) / "scheme.pdf"
+        with preview_presentation(package["preview"]):
+            render_mark_scheme(GeneratedPaper.model_validate(blueprint), expected)
+        if fingerprints(expected) != actual:
+            raise LayoutConformanceError(
+                "OCR CS mark scheme differs from its assessed blueprint"
+            )
+
+    # Continuations extend the landscape body, never the closing portrait leaf.
+    boxes = document.master["page_boxes"]
+    conform_pdf_to_box_template(
+        document.path,
+        [*boxes[:2], *([boxes[2]] * (len(actual) - 3)), boxes[-1]],
+        expected_page_count=len(actual),
+    )
+    return {
+        "policy": OCR_CS_SCHEME_PAGINATION,
+        "reference_page_count": document.reference_count,
+        "actual_page_count": len(actual),
+        "checked_parts": len(items),
+        "rendered_scheme_matches_blueprint": True,
+    }
+
+
 def _check_edexcel_scheme(document: _RenderedDocument) -> _ContentReport:
     document.apply_boxes(strict=False)
     return _edexcel_printed_credit(
@@ -685,6 +768,14 @@ _CONTENT_POLICIES: Mapping[str, _ContentPolicy] = {
         None,
         _check_ocr_scheme,
         "OCR scheme pagination policy cannot apply to this document",
+    ),
+    OCR_CS_SCHEME_PAGINATION: _ContentPolicy(
+        "ocr-computer-science",
+        "computer_science_ocr",
+        "mark_scheme",
+        None,
+        _check_ocr_cs_scheme,
+        "OCR CS scheme pagination policy cannot apply to this document",
     ),
     EDEXCEL_SCHEME_PAGINATION: _ContentPolicy(
         "edexcel-economics",

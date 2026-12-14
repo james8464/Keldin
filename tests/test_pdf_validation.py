@@ -257,6 +257,17 @@ def test_intentional_blank_contract_does_not_exempt_an_interior_leaf(tmp_path):
         )
 
 
+def test_uniform_colour_and_a_single_different_pixel():
+    from Backend.Core.pdf_validation import _page_has_visible_marks
+
+    with fitz.open() as document:
+        page = document.new_page(width=200, height=200)
+        page.draw_rect(page.rect, color=None, fill=(0.2, 0.4, 0.6))
+        assert not _page_has_visible_marks(page)
+        page.draw_rect(fitz.Rect(199, 199, 200, 200), color=None, fill=(0.2, 0.4, 0.7))
+        assert _page_has_visible_marks(page)
+
+
 def test_visible_mark_raster_has_a_bounded_pixel_budget(monkeypatch):
     from Backend.Core.pdf_validation import _page_has_visible_marks
 

@@ -442,12 +442,25 @@ enum CatalogLoadError: LocalizedError {
 }
 
 enum SidebarItem: Hashable {
+    enum ShortcutPlacement: Hashable {
+        case recent
+        case favourite
+    }
+
     case board(String)
+    case boardShortcut(String, ShortcutPlacement)
     case customAssessmentPreview
     case admissionsTests
     case benchmark
     case documents
     case history
+
+    var boardID: String? {
+        switch self {
+        case let .board(id), let .boardShortcut(id, _): id
+        default: nil
+        }
+    }
 }
 
 enum HelpTopic: String, CaseIterable, Identifiable {

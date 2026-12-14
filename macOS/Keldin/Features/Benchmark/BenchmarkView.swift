@@ -7,14 +7,17 @@ enum BenchmarkAccessibility {
     static func chartSummary(
         title: String,
         unit: String,
-        values: [Double], locale: Locale = .current
+        series: BenchmarkChartSeries,
+        locale: Locale = .current
     ) -> String {
+        let values = series.points.map(\.value)
         let displayUnit = NativeInterfaceCopy.benchmarkUnit(unit, locale: locale)
         guard let latest = values.last,
               let minimum = values.min(),
               let maximum = values.max() else {
+            let resource: LocalizedStringResource = series.samples.isEmpty ? "%@. No samples." : "%@. Not measured."
             return String(
-                format: String(localized: InterfaceText.localizedResource("%@. No samples.", locale: locale)),
+                format: String(localized: InterfaceText.localizedResource(resource, locale: locale)),
                 locale: locale,
                 title
             )
@@ -43,9 +46,14 @@ struct BenchmarkWorkspace: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                BenchmarkOverviewPanel()
-                BenchmarkLiveCharts()
-                BenchmarkMetricGrid()
+                if benchmark.isRunning || benchmark.verdict != nil || benchmark.errorMessage != nil
+                    || !benchmark.samples.isEmpty || !benchmark.metrics.isEmpty {
+                    BenchmarkOverviewPanel()
+                    if !benchmark.samples.isEmpty { BenchmarkLiveCharts() }
+                    if !benchmark.metrics.isEmpty { BenchmarkMetricGrid() }
+                } else {
+                    BenchmarkIntroduction()
+                }
             }
             .padding(.horizontal, 32)
             .padding(.vertical, 24)
@@ -68,10 +76,42 @@ struct BenchmarkWorkspace: View {
                         )
                     }
                     .nativePrimaryActionStyle()
-                    .disabled(application.isRunning || application.isImportingPreviousData)
+                    .disabled(application.isRunning || application.isImportingPreviousData || application.isObservingCustomPage)
                 }
             }
         }
+    }
+}
+
+private struct BenchmarkIntroduction: View {
+    @EnvironmentObject private var application: ApplicationCoordinator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Image(systemName: "gauge.with.dots.needle.67percent")
+                .font(.system(size: 42, weight: .medium))
+                .foregroundStyle(Color("ForegroundAccent"))
+                .accessibilityHidden(true)
+            Text("Mac Benchmark")
+                .font(.largeTitle.bold())
+            Text("Measure this Mac’s performance before creating a paper. Results describe the hardware and cannot predict question quality.")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Label("Processor speed, memory and thermal limits", systemImage: "cpu")
+            Label("Disk performance and PDF rendering", systemImage: "doc.richtext")
+            Label("Network latency and Ollama availability", systemImage: "network")
+            Divider()
+            Button(action: application.startBenchmark) {
+                Label("Run \(Int(AppDefaults.benchmarkDurationSeconds)) Second Test", systemImage: "play.fill")
+            }
+            .nativePrimaryActionStyle()
+            .controlSize(.large)
+            .disabled(application.isRunning || application.isImportingPreviousData || application.isObservingCustomPage)
+        }
+        .frame(maxWidth: 500, alignment: .leading)
+        .padding(.vertical, 36)
     }
 }
 
@@ -101,13 +141,16 @@ private struct BenchmarkOverviewPanel: View {
                     Label("The benchmark couldn't finish", systemImage: "exclamationmark.triangle")
                     Text("Try again, or copy diagnostics from Tools if the problem continues.")
                     Text(NativeInterfaceCopy.benchmarkText(error, locale: locale)).font(.caption).foregroundStyle(.secondary)
+                    if benchmark.errorCode == "benchmark_output_unusable" {
+                        Text(benchmark.outputFolder.path).font(.caption.monospaced()).textSelection(.enabled)
+                    }
                     Button("Try Again", action: application.startBenchmark)
-                        .disabled(application.isRunning || application.isImportingPreviousData)
+                        .disabled(application.isRunning || application.isImportingPreviousData || application.isObservingCustomPage)
                 }
             } else if let verdict = benchmark.verdict {
                 BenchmarkVerdictSummary(verdict: verdict)
             } else {
-                Text("Run the benchmark to calibrate ETA and check whether this Mac is ready for local generation.")
+                Text("The benchmark stopped before a final score was available.")
                     .foregroundStyle(.secondary)
             }
         } label: {
@@ -222,7 +265,7 @@ private struct BenchmarkLiveCharts: View {
     }
 
     private var networkLatencyChart: some View {
-        BenchmarkChart(title: "Network Latency", unit: "ms", samples: benchmark.samples, value: \.networkLatencyDisplayMS)
+        BenchmarkChart(title: "Network Latency", unit: "ms", samples: benchmark.samples, value: \.networkLatencyMS)
     }
 
     private var pdfRenderChart: some View {
@@ -230,7 +273,7 @@ private struct BenchmarkLiveCharts: View {
     }
 
     private var thermalChart: some View {
-        BenchmarkChart(title: "Thermal Limit", unit: "%", samples: benchmark.samples, value: \.thermalSpeedLimitDisplayPercent)
+        BenchmarkChart(title: "Thermal Limit", unit: "%", samples: benchmark.samples, value: \.thermalSpeedLimitPercent)
     }
 }
 
@@ -239,60 +282,61 @@ private struct BenchmarkChart: View {
     let title: LocalizedStringResource
     let unit: String
     let samples: [BenchmarkSample]
-    let value: KeyPath<BenchmarkSample, Double>
+    let value: KeyPath<BenchmarkSample, Double?>
 
     var body: some View {
+        let series = BenchmarkChartSeries(samples: samples, reading: value)
         GroupBox {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Spacer()
-                    if let latest = samples.last {
-                        Text(latest[keyPath: value].formatted(.number.precision(.fractionLength(0...1)).locale(locale)) + " \(NativeInterfaceCopy.benchmarkUnit(unit, locale: locale))")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                }
-
                 if samples.isEmpty {
                     PanelEmptyState(title: "No Samples", message: "Start the benchmark to populate this chart.", systemImage: "chart.xyaxis.line")
                         .frame(height: 150)
+                } else if let latest = series.points.last {
+                    Text(latest.value.formatted(.number.precision(.fractionLength(0...1)).locale(locale)) + " \(NativeInterfaceCopy.benchmarkUnit(unit, locale: locale))")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    chart(series)
                 } else {
-                    Chart(samples) { sample in
-                        LineMark(
-                            x: .value("Seconds", sample.elapsed),
-                            y: .value(unit, sample[keyPath: value])
-                        )
-                        .interpolationMethod(.catmullRom)
-                        .foregroundStyle(.tint)
-                        AreaMark(
-                            x: .value("Seconds", sample.elapsed),
-                            y: .value(unit, sample[keyPath: value])
-                        )
-                        .interpolationMethod(.catmullRom)
-                        .foregroundStyle(.tint.opacity(0.12))
-                    }
-                    .tint(Color("ForegroundAccent"))
-                    .chartXAxisLabel("seconds")
-                    .chartYAxisLabel(NativeInterfaceCopy.benchmarkUnit(unit, locale: locale))
-                    .frame(height: 150)
+                    Text("Not measured")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 150)
                 }
             }
         } label: {
             Label { Text(InterfaceText.localizedResource(title, locale: locale)) } icon: { Image(systemName: "chart.xyaxis.line") }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilitySummary)
+        .accessibilityLabel(BenchmarkAccessibility.chartSummary(
+            title: String(localized: InterfaceText.localizedResource(title, locale: locale)),
+            unit: unit,
+            series: series,
+            locale: locale
+        ))
         .accessibilityHint(
-            "A time-series chart summarised by its latest, minimum and maximum values."
+            series.points.isEmpty ? Text("") : Text("A time-series chart summarised by its latest, minimum and maximum values.")
         )
     }
 
-    private var accessibilitySummary: String {
-        BenchmarkAccessibility.chartSummary(
-            title: String(localized: InterfaceText.localizedResource(title, locale: locale)),
-            unit: unit,
-            values: samples.map { $0[keyPath: value] }, locale: locale
-        )
+    private func chart(_ series: BenchmarkChartSeries) -> some View {
+        Chart(series.points) { point in
+            let x = PlottableValue.value("Seconds", point.elapsed)
+            let y = PlottableValue.value(unit, point.value)
+            let segment = PlottableValue.value("Segment", point.segmentID)
+            AreaMark(x: x, y: y, series: segment, stacking: .unstacked)
+                .foregroundStyle(.tint.opacity(0.12))
+            LineMark(x: x, y: y, series: segment)
+                .foregroundStyle(.tint)
+            // A one-point segment (including a genuine zero) has no line to draw.
+            PointMark(x: x, y: y)
+                .foregroundStyle(.tint)
+                .symbolSize(14)
+        }
+        .tint(Color("ForegroundAccent"))
+        .chartXScale(domain: 0...max(series.samples.map(\.elapsed).max() ?? 0, 0.001))
+        .chartXAxisLabel("seconds")
+        .chartYAxisLabel(NativeInterfaceCopy.benchmarkUnit(unit, locale: locale))
+        .frame(height: 150)
     }
 }
 
@@ -306,29 +350,44 @@ private struct BenchmarkMetricGrid: View {
                 PanelEmptyState(title: "No Results", message: "Metric results appear as the diagnostic runs.", systemImage: "speedometer")
                     .frame(maxWidth: .infinity, minHeight: 130)
             } else {
-                Table(benchmark.metrics) {
-                    TableColumn("Metric") { metric in
-                        Text(NativeInterfaceCopy.benchmarkText(metric.name, locale: locale))
-                    }
-                    TableColumn("Value") { metric in
-                        Text(metric.displayValue(locale: locale))
-                            .monospacedDigit()
-                    }
-                    TableColumn("Score") { metric in
-                        if let score = metric.score {
-                            Text(score.formatted(.percent.precision(.fractionLength(0)).locale(locale)))
+                VStack(alignment: .leading, spacing: 12) {
+                    Table(benchmark.metrics) {
+                        TableColumn("Metric") { metric in
+                            Text(NativeInterfaceCopy.benchmarkText(metric.name, locale: locale))
+                        }
+                        TableColumn("Value") { metric in
+                            Text(metric.displayValue(locale: locale))
                                 .monospacedDigit()
-                        } else {
-                            Text("Not available")
+                        }
+                        TableColumn("Score") { metric in
+                            if let score = metric.score {
+                                Text(score.formatted(.percent.precision(.fractionLength(0)).locale(locale)))
+                                    .monospacedDigit()
+                            } else {
+                                Text("Not available")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        TableColumn("Detail") { metric in
+                            Text(NativeInterfaceCopy.benchmarkText(metric.detail ?? "", locale: locale))
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    TableColumn("Detail") { metric in
-                        Text(NativeInterfaceCopy.benchmarkText(metric.detail ?? "", locale: locale))
-                            .foregroundStyle(.secondary)
+                    .frame(minHeight: 230)
+
+                    let estimated = benchmark.metrics.filter(\.usedFallback)
+                    if !estimated.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("Score components using fallback estimates", systemImage: "info.circle")
+                            Text(estimated.map { NativeInterfaceCopy.benchmarkText($0.name, locale: locale) }
+                                .formatted(.list(type: .and).locale(locale)))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityElement(children: .combine)
                     }
                 }
-                .frame(minHeight: 230)
             }
         } label: {
             Label("Results", systemImage: "list.bullet.rectangle")

@@ -1,5 +1,6 @@
 """Test MLX cold-load memory refusal without allocating real model weights."""
 
+import builtins
 import sys
 from argparse import Namespace
 from types import ModuleType
@@ -29,6 +30,19 @@ def fake_loader(monkeypatch, mlx_snapshot):
 
 @pytest.mark.parametrize("path", ["setup", "generation"])
 def test_cold_load_refused_before_loader(monkeypatch, mlx_snapshot, fake_loader, path):
+    real_import = builtins.__import__
+
+    def reject_runtime_import(name, *args, **kwargs):
+        if name == "mlx_lm" or name.startswith("mlx."):
+            pytest.fail("MLX imported before memory admission")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", reject_runtime_import)
+    monkeypatch.setattr(
+        providers,
+        "probe_mlx_runtime",
+        lambda: pytest.fail("probe before memory admission"),
+    )
     with (mlx_snapshot / "model.safetensors").open("wb") as stream:
         stream.truncate(4 * GIB)
     monkeypatch.setattr(ollama_admission, "_headroom_snapshot", lambda _: GIB)
@@ -47,7 +61,9 @@ def test_setup_reports_memory_refusal_not_download_failure(
     monkeypatch, mlx_snapshot, fake_loader, capsys
 ):
     monkeypatch.setattr(mlx_setup, "validate_mlx_setup_environment", lambda **_: None)
-    monkeypatch.setattr(mlx_setup, "mlx_runtime_available", lambda: True)
+    monkeypatch.setattr(
+        mlx_setup, "probe_mlx_runtime", lambda: mlx_setup.MLXRuntimeStatus.READY
+    )
     monkeypatch.setattr(ollama_admission, "_headroom_snapshot", lambda _: GIB)
     args = Namespace(model=str(mlx_snapshot), local_only=True, revision=None)
     assert mlx_setup.handle_setup_mlx(args) == 1

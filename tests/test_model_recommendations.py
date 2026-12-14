@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from Backend.Core.model_recommendations import (
     MODEL_RECOMMENDATIONS_PATH,
@@ -50,6 +51,7 @@ def test_live_guidance_checks_headroom_and_disk(
     [(kind, report)] = events
     assert kind == "model_guidance"
     assert report["conditions_verified"] and report["prefer_cloud"]
+    assert report.get("reason_code") == (None if fitting else "no_model_fits")
     assert [row["model"] for row in report["recommendations"]] == [
         "gemma4:12b",
         "qwen3.5:9b-q4_K_M",
@@ -313,22 +315,75 @@ def test_guidance_checks_cache_parent_volume_when_models_folder_is_missing(
     assert paths == [cache_parent]
 
 
-def test_live_guidance_does_not_offer_models_when_pressure_is_unknown(monkeypatch):
+@pytest.mark.parametrize(
+    "pressure,headroom,disk_issue,reason",
+    [
+        (None, 8, None, "memory_sensor_unavailable"),
+        (2, 8, None, "memory_pressure_high"),
+        (4, 8, None, "memory_pressure_high"),
+        (1, None, None, "headroom_unavailable"),
+        (1, 8, "denied_probe", "storage_unavailable"),
+        (1, 8, "denied_cache", "storage_unavailable"),
+        (1, 8, "dangling_cache", "storage_unavailable"),
+        (1, 1, None, "no_model_fits"),
+    ],
+)
+def test_live_guidance_distinguishes_local_readiness_outcomes(
+    tmp_path, monkeypatch, capsys, pressure, headroom, disk_issue, reason
+):
     from Backend.Core import ollama_admission
     from Backend.Core.model_recommendations import handle_local_model_guidance
 
-    def unavailable():
-        raise ollama_admission.ResourceAdmissionError("Sensor unavailable")
+    gib = 1 << 30
+    cache = tmp_path / ".ollama" / "models"
+    if disk_issue == "dangling_cache":
+        cache.parent.mkdir()
+        cache.symlink_to(tmp_path / "unmounted-volume", target_is_directory=True)
+    real_stat = Path.stat
 
-    events = []
-    monkeypatch.setattr(ollama_admission, "_checked_physical_memory", unavailable)
+    def stat(path, **kwargs):
+        if disk_issue == "denied_cache" and path == cache:
+            raise PermissionError("private cache path")
+        return real_stat(path, **kwargs)
+
+    def disk_usage(path):
+        if disk_issue == "denied_probe":
+            raise PermissionError("private disk error")
+        if disk_issue in {"denied_cache", "dangling_cache"}:
+            pytest.fail("Cannot use parent free space to credit an inaccessible cache")
+        return SimpleNamespace(free=20 * gib)
+
+    monkeypatch.setattr(ollama_admission.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setattr("shutil.disk_usage", disk_usage)
     monkeypatch.setattr(
-        "Backend.Core.events.emit", lambda kind, **data: events.append((kind, data))
+        ollama_admission, "_memory_snapshot", lambda: (18 * gib, pressure)
     )
+    monkeypatch.setattr(
+        ollama_admission,
+        "_headroom_snapshot",
+        lambda _: None if headroom is None else headroom * gib,
+    )
+    monkeypatch.setattr(ollama_admission, "_model_metadata", lambda *_: [])
     assert handle_local_model_guidance(None) == 0
-    assert events == [
-        (
-            "model_guidance",
-            {"prefer_cloud": True, "conditions_verified": False, "recommendations": []},
-        )
-    ]
+    raw = capsys.readouterr().out
+    event = json.loads(raw)
+    assert "private" not in raw
+    assert event["type"] == "model_guidance"
+    assert event["reason_code"] == reason
+    assert event["prefer_cloud"] is True
+    assert event["conditions_verified"] is (reason == "no_model_fits")
+    if event["conditions_verified"]:
+        assert event["recommendations"]
+        assert not any(row["estimated_fit_now"] for row in event["recommendations"])
+        assert not any(row["quality_verified"] for row in event["recommendations"])
+    else:
+        assert event["recommendations"] == []
+    schema_path = MODEL_RECOMMENDATIONS_PATH.with_name("backend-protocol.schema.json")
+    validator = Draft202012Validator(
+        json.loads(schema_path.read_text(encoding="utf-8"))
+    )
+    validator.validate(event)
+    del event["reason_code"]  # Older v2 helpers did not emit it.
+    validator.validate(event)

@@ -2,6 +2,7 @@
 
 // Generation progress, estimates and saved quality evidence.
 
+import CryptoKit
 import Foundation
 
 struct ProgressEntry: Identifiable, Equatable {
@@ -127,6 +128,91 @@ struct GenerationQualityPresentation: Equatable {
     let diagnosticLines: [String]
 }
 
+enum ArtifactCheck: String, CaseIterable {
+    case assessmentPackage = "assessment_package"
+    case pdf
+    case liveAuthoring = "live_authoring"
+    case withinPaperDuplicates = "within_paper_duplicates"
+    case originalityAgainstHistory = "originality_against_history"
+    case fixtureReferenceDemand = "fixture_reference_demand"
+    case referenceDemand = "reference_demand"
+    case visual
+    case expertReview = "expert_review"
+    case studentCalibration = "student_calibration"
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .assessmentPackage: "Assessment package validation"
+        case .pdf: "PDF validation"
+        case .liveAuthoring: "Live authoring"
+        case .withinPaperDuplicates: "Duplicate checks within this paper"
+        case .originalityAgainstHistory: "Originality against earlier papers"
+        case .fixtureReferenceDemand: "Preview reference-demand check"
+        case .referenceDemand: "Live reference-demand check"
+        case .visual: "Visual qualification of this file"
+        case .expertReview: "Independent expert review"
+        case .studentCalibration: "Empirical calibration with learners"
+        }
+    }
+
+    static func displayed(forPreview preview: Bool?) -> [Self] {
+        allCases.filter { check in
+            if check == .fixtureReferenceDemand { return preview == true }
+            if check == .referenceDemand { return preview != true }
+            return true
+        }
+    }
+
+    func status(in checks: ArtifactChecks?) -> LocalizedStringResource {
+        checks?[self]?.title ?? "Not recorded"
+    }
+}
+
+enum ArtifactCheckState: String, Codable, Equatable {
+    case passed, failed
+    case notRun = "not_run"
+    case notApplicable = "not_applicable"
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .passed: "Passed"
+        case .failed: "Failed"
+        case .notRun: "Not run"
+        case .notApplicable: "Not applicable"
+        }
+    }
+}
+
+typealias ArtifactChecks = [String: ArtifactCheckState]
+
+extension ArtifactChecks {
+    subscript(check: ArtifactCheck) -> ArtifactCheckState? {
+        self[check.rawValue]
+    }
+}
+
+enum CatalogueQualificationLevel: String, CaseIterable {
+    case engineering = "engineering_validated"
+    case visual = "visually_calibrated"
+    case empirical = "empirically_calibrated"
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .engineering: "Engineering"
+        case .visual: "Visual"
+        case .empirical: "Empirical demand"
+        }
+    }
+
+    static func status(_ value: Bool?) -> LocalizedStringResource {
+        switch value {
+        case .some(true): "Qualified"
+        case .some(false): "Not qualified"
+        case nil: "Not recorded"
+        }
+    }
+}
+
 struct GenerationQualityReport: Equatable {
     let identity: SavedPackageIdentity
     let savedMode: SavedGenerationMode
@@ -139,9 +225,8 @@ struct GenerationQualityReport: Equatable {
     let historicalOverlap: Bool?
     let nearestSimilarity: Double?
     let pdfCount: Int
-    let engineeringValidated: Bool?
-    let visuallyCalibrated: Bool?
-    let empiricallyCalibrated: Bool?
+    let routeQualification: [String: Bool]
+    let artifactChecks: ArtifactChecks?
     let referenceDemandPassed: Bool?
     let referenceDemandItems: Int
     let referenceDemandDocuments: Int
@@ -165,7 +250,62 @@ struct GenerationQualityReport: Equatable {
 
     static func load(from url: URL) -> GenerationQualityReport? {
         guard let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return decode(root)
+    }
+
+    // Only the exact bytes published for this request can supply saved-artifact
+    // evidence. Exported PDFs and private JSON records may live in different folders.
+    static func loadVerified(for job: GenerationJobRecord, artifacts: [GeneratedFile]) -> GenerationQualityReport? {
+        let manifests = artifacts.filter { $0.role == "package_manifest" }
+        guard manifests.count == 1, let manifest = manifests.first,
+              let board = ExamCatalog.board(id: job.configuration.boardID),
+              let paper = board.papers.first(where: { $0.id == job.configuration.paperID }),
+              let metadata = try? manifest.url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              metadata.isRegularFile == true, metadata.isSymbolicLink != true,
+              let data = try? Data(contentsOf: manifest.url),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let version = root["schema_version"] as? Int, [2, 3].contains(version),
+              let report = decode(root),
+              let jobID = report.identity.jobID.flatMap({ UUID(uuidString: $0) }), jobID == job.id,
+              report.identity.subject == board.backendSubject,
+              report.identity.paper == job.configuration.paperID,
+              let seed = job.configuration.seed, report.identity.seed == seed,
+              report.savedMode == (job.configuration.dryRun ? .preview : .live),
+              let request = root["request"] as? [String: Any],
+              let outputs = root["outputs"] as? [String: Any],
+              Set(outputs.keys) == paper.outputRoles else { return nil }
+        let usesModel = board.usesAI && !job.configuration.dryRun
+        guard (request["provider"] as? String) == (usesModel ? job.configuration.provider : nil),
+              (request["model"] as? String) == (usesModel ? job.configuration.model.trimmingCharacters(in: .whitespacesAndNewlines) : nil) else { return nil }
+        let files = artifacts.filter { $0.role != "package_manifest" }
+        guard files.count == outputs.count, Set(files.map(\.role)) == Set(outputs.keys),
+              files.allSatisfy({ verifyArtifact($0, metadata: outputs[$0.role]) }) else { return nil }
+        return report
+    }
+
+    private static func verifyArtifact(_ file: GeneratedFile, metadata value: Any?) -> Bool {
+        guard let metadata = value as? [String: Any],
+              let filename = metadata["filename"] as? String, filename == file.url.lastPathComponent,
+              let bytes = metadata["bytes"] as? Int, bytes > 0,
+              let expected = metadata["sha256"] as? String,
+              let values = try? file.url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true, values.fileSize == bytes,
+              let handle = try? FileHandle(forReadingFrom: file.url) else { return false }
+        defer { try? handle.close() }
+        do {
+            var hash = SHA256()
+            while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty {
+                hash.update(data: chunk)
+            }
+            return hash.finalize().map { String(format: "%02x", $0) }.joined() == expected
+        } catch {
+            return false
+        }
+    }
+
+    private static func decode(_ root: [String: Any]) -> GenerationQualityReport? {
+        guard
               let evidence = root["evidence"] as? [String: Any],
               let assessment = evidence["assessment_validation"] as? [String: Any],
               let novelty = evidence["novelty_validation"] as? [String: Any],
@@ -175,7 +315,9 @@ struct GenerationQualityReport: Equatable {
         let nearest = novelty["nearest_match"] as? [String: Any]
         let request = root["request"] as? [String: Any]
         let generator = root["generator"] as? [String: Any]
-        let qualification = evidence["qualification_levels"] as? [String: Any]
+        let version = root["schema_version"] as? Int
+        let qualification = evidence[version == 3 ? "route_qualification" : "qualification_levels"] as? [String: Any] ?? [:]
+        let checks = version == 3 ? evidence["artifact_checks"] as? [String: Any] : nil
         let referenceDemand = assessment["reference_demand"] as? [String: Any]
         let distances = referenceDemand?["gated_distances"] as? [String: Double]
         let itemReview = referenceDemand?["item_review_evidence"] as? [String: Any]
@@ -206,15 +348,14 @@ struct GenerationQualityReport: Equatable {
             itemCount: assessmentItemCount,
             fingerprintsVerified: assessment["fingerprints_verified"] as? Bool ?? false,
             historicComparisons: novelty["historic_comparisons"] as? Int ?? 0,
-            noveltyPassed: novelty["passed"] as? Bool,
+            noveltyPassed: novelty["preview_skipped_history"] as? Bool == true ? nil : novelty["passed"] as? Bool,
             crossGenerationPolicy: novelty["cross_generation_policy"] as? String,
             withinPaperPassed: novelty["within_paper_passed"] as? Bool,
             historicalOverlap: novelty["historical_overlap"] as? Bool,
             nearestSimilarity: nearest?["similarity"] as? Double,
             pdfCount: pdfCount,
-            engineeringValidated: qualification?["engineering_validated"] as? Bool,
-            visuallyCalibrated: qualification?["visually_calibrated"] as? Bool,
-            empiricallyCalibrated: qualification?["empirically_calibrated"] as? Bool,
+            routeQualification: qualification.compactMapValues { $0 as? Bool },
+            artifactChecks: checks?.compactMapValues { ($0 as? String).flatMap(ArtifactCheckState.init(rawValue:)) },
             referenceDemandPassed: referenceDemand?["passed"] as? Bool,
             referenceDemandItems: referenceDemand?["items_checked"] as? Int ?? 0,
             referenceDemandDocuments: referenceDemand?["source_document_count"] as? Int ?? 0,

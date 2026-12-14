@@ -783,8 +783,10 @@ def test_accounting_paper_two_enables_printed_question_aliases():
     adapter = _LIVE_ADAPTER
     rule = adapter.load_rule("2")
     policy = adapter.staged_paper_review(rule)
-    assert policy.numbered_references and policy.compact_owner_ids
-    assert not adapter.staged_paper_review(adapter.load_rule("1"))
+    assert policy.compact_owner_ids
+    paper_one_policy = adapter.staged_paper_review(adapter.load_rule("1"))
+    assert not paper_one_policy.numbered_references
+    assert not paper_one_policy.compact_owner_ids
     syllabus = adapter.load_syllabus(
         Path("Resources/accounting/aqa/generator/data/syllabus.json")
     )
@@ -1733,3 +1735,371 @@ def test_uk_export_receipt_verifies_exact_reviewed_content(tmp_path):
         assessment_package.validate_assessment_package(
             path, **args, require_whole_paper_review=True
         )
+
+
+def test_staged_aqa_rechecks_same_item_findings_against_printed_evidence():
+    from Backend.Core import whole_paper_review as controller
+    from Backend.Core.paper_review_contract import BoundedStagedReview
+
+    item = controller.ReviewItem(
+        "1@part",
+        "State two characteristics that distinguish a binary tree from a graph.",
+        "A tree has a root and no cycles. Each other node has one parent.",
+        marks=2,
+    )
+
+    class Reviewer:
+        def generate_json(self, prompt):
+            if "Verify one proposed defect independently" in prompt:
+                assert "cited printed clue" in prompt
+                assert "examiner answer" not in prompt
+                return {"verdict": "unsubstantiated", "printed_quote": ""}
+            return {
+                "findings": [
+                    {
+                        "kind": "self_answer_leakage",
+                        "target_ref": "P1.1",
+                        "peer_ref": "K1.1",
+                        "reason": "The answer key gives away that a tree has a root.",
+                    }
+                ]
+            }
+
+    policy = BoundedStagedReview(12_000, verify_same_item_findings=True)
+
+    def scan(printed, reviewer):
+        return controller._findings(
+            (printed,),
+            reviewer,
+            french_transport=False,
+            reference_evidence=False,
+            staged_evidence=policy,
+            window_checkpoint=None,
+            check_finding=None,
+        )
+
+    assert scan(item, Reviewer()) == ()
+
+    class ConfirmedReviewer(Reviewer):
+        def generate_json(self, prompt):
+            if "Verify one proposed defect independently" in prompt:
+                return {
+                    "verdict": "confirmed",
+                    "printed_quote": "A tree has a root and no cycles.",
+                }
+            return super().generate_json(prompt)
+
+    leaked = controller.replace(
+        item, prompt="A tree has a root and no cycles. State two properties of a tree."
+    )
+    findings = scan(leaked, ConfirmedReviewer())
+    assert len(findings) == 1
+    assert findings[0].target_quote == "A tree has a root and no cycles."
+
+
+def test_staged_aqa_rechecks_cross_item_clue_without_the_key():
+    from Backend.Core import whole_paper_review as controller
+    from Backend.Core.paper_review_contract import BoundedStagedReview
+
+    first = controller.ReviewItem(
+        "1@part", "The server uses a queue. Name one benefit.", "Faster sharing."
+    )
+    second = controller.ReviewItem("2@part", "State the capital of Greece.", "Athens.")
+
+    class Reviewer:
+        defect_present = False
+
+        def generate_json(self, prompt):
+            if "Verify one proposed defect independently" in prompt:
+                assert "cited printed clue" in prompt
+                assert "examiner answer" not in prompt
+                return {
+                    "verdict": "confirmed"
+                    if self.defect_present
+                    else "unsubstantiated",
+                    "printed_quote": "Athens is the Greek capital."
+                    if self.defect_present
+                    else "",
+                }
+            if "for these findings only: answer_leakage." not in prompt:
+                return {"findings": []}
+            return {
+                "findings": [
+                    {
+                        "kind": "answer_leakage",
+                        "target_ref": "P1.1",
+                        "peer_ref": "K2.1",
+                        "reason": "The first task supposedly gives the second answer.",
+                    }
+                ]
+            }
+
+    def scan(item, reviewer):
+        return controller._findings(
+            (item, second),
+            reviewer,
+            french_transport=False,
+            reference_evidence=False,
+            staged_evidence=BoundedStagedReview(
+                12_000, verify_cross_item_findings=True
+            ),
+            window_checkpoint=None,
+            check_finding=None,
+        )
+
+    reviewer = Reviewer()
+    assert scan(first, reviewer) == ()
+    reviewer.defect_present = True
+    disclosed = controller.replace(first, prompt="Athens is the Greek capital.")
+    assert len(scan(disclosed, reviewer)) == 1
+
+
+def test_duplicate_recheck_compares_printed_tasks_before_unshared_sources():
+    from Backend.Core import whole_paper_review as controller
+
+    calculation = controller.ReviewItem(
+        "1@part",
+        "Calculate the percentage change in the index.",
+        "The change is 12.5%.",
+        ("The index increased from 80 to 90.",),
+    )
+    essay = controller.ReviewItem(
+        "2@part",
+        "Explain how heuristics can affect choices.",
+        "Credit bounded rationality.",
+    )
+    finding = controller.PaperFinding(
+        kind="duplicate_demand",
+        target_id=calculation.id,
+        peer_id=essay.id,
+        target_quote=calculation.prompt,
+        peer_quote=essay.prompt,
+        reason="The tasks supposedly ask for the same answer.",
+    )
+
+    class Reviewer:
+        def generate_json(self, prompt):
+            payload = json.loads(prompt.split("\n", 1)[1])
+            assert "mark_scheme" not in payload
+            if "first" in payload:
+                assert payload["first"] == calculation.prompt
+                assert set(payload) == {"first", "second"}
+                return {
+                    "relationship": "different_work"
+                    if payload["second"] == essay.prompt
+                    else "same_work"
+                }
+            assert payload["first_source"] == list(calculation.context)
+            assert payload["second_source"] == ["The index increased from 95 to 115."]
+            return {"relationship": "different_work"}
+
+    reviewer = Reviewer()
+    assert not controller._verify_cross_item_finding(
+        finding, calculation, essay, reviewer, None
+    )
+    matching = controller.replace(calculation, id=essay.id)
+    assert controller._verify_cross_item_finding(
+        finding.model_copy(update={"peer_quote": matching.prompt}),
+        calculation,
+        matching,
+        reviewer,
+        None,
+    )
+    differing_inputs = controller.replace(
+        matching, context=("The index increased from 95 to 115.",)
+    )
+    assert not controller._verify_cross_item_finding(
+        finding.model_copy(update={"peer_quote": matching.prompt}),
+        calculation,
+        differing_inputs,
+        reviewer,
+        None,
+    )
+
+
+def test_contradiction_recheck_distinguishes_open_questions_from_asserted_facts():
+    from Backend.Core import whole_paper_review as controller
+
+    left = controller.ReviewItem(
+        "1@part",
+        "Discuss the view that depreciation can improve the trade balance.",
+        "Examiner credit.",
+        ("Exchange rates changed in a regional case.",),
+    )
+    right = controller.ReviewItem(
+        "2@part", "Explain how interest rates can reduce inflation.", "Examiner credit."
+    )
+    finding = controller.PaperFinding(
+        kind="contradiction",
+        target_id=left.id,
+        peer_id=right.id,
+        target_quote=left.prompt,
+        peer_quote=right.prompt,
+        reason="The policy questions supposedly contradict one another.",
+    )
+
+    class Reviewer:
+        def generate_json(self, prompt):
+            instructions, data = prompt.split("\n", 1)
+            assert "mutually exclusive facts" in instructions
+            packet = json.loads(data)
+            assert packet == {"first": left.prompt, "second": right.prompt}
+            assert "Examiner credit" not in prompt
+            return {"relationship": "compatible", "first_quote": "", "second_quote": ""}
+
+    assert not controller._verify_cross_item_finding(
+        finding, left, right, Reviewer(), None
+    )
+
+
+@pytest.mark.parametrize(
+    ("first_prompt", "second_prompt"),
+    [
+        (
+            "Using Extract 2, evaluate whether the 30-day trade credit would improve financial performance at Harbour Analytics.",
+            "Using Extract 1, evaluate whether the introductory discount would improve long-term performance at Cobalt Learning.",
+        ),
+        (
+            "Using Extract 1, evaluate whether the proposed policy would improve resource allocation.",
+            "Using Extracts 2 and 3, evaluate whether shifts in demand and supply or expectations better explain the index changes.",
+        ),
+        (
+            "Using Extract 2, analyse how the automatic quality checks could affect operating costs at Elm Health.",
+            "Using Extract 3, analyse how the distribution partnership could affect the rate of revenue growth at Harbour Analytics.",
+        ),
+        (
+            "Discuss problem decomposition for the community transport service with delayed records. "
+            "Weigh technical effects, user risks and alternatives. Justify using pre-deployment evidence.",
+            "Develop pseudocode to search an array. Return an index of -1 if there is no match.",
+        ),
+    ],
+)
+def test_contradiction_recheck_recognises_open_source_instructions(
+    first_prompt, second_prompt
+):
+    controller = _controller()
+    first = controller.ReviewItem(
+        "1@part",
+        first_prompt,
+        "Private credit.",
+    )
+    second = controller.ReviewItem(
+        "2@part",
+        second_prompt,
+        "Private credit.",
+    )
+    finding = controller.PaperFinding(
+        kind="contradiction",
+        target_id=first.id,
+        peer_id=second.id,
+        target_quote=first.prompt,
+        peer_quote=second.prompt,
+        reason="The tasks supposedly make incompatible assertions.",
+    )
+    assert not controller._verify_cross_item_finding(
+        finding, first, second, object(), None
+    )
+
+
+@pytest.mark.parametrize(
+    ("first_quote", "second_quote", "confirmed"),
+    [
+        ("the store employed 40 people", "the store employed 20 people", True),
+        ("Calculate revenue per employee.", "Calculate profit per employee.", False),
+        ("What was revenue per employee?", "the store employed 20 people", False),
+        (
+            "Use relevant economic theory and your economic knowledge.",
+            "With the help of a correctly labelled diagram",
+            False,
+        ),
+        ("the store employed 30 people", "the store employed 20 people", None),
+    ],
+)
+def test_contradiction_recheck_requires_two_printed_assertions(
+    first_quote, second_quote, confirmed
+):
+    controller = _controller()
+    left = controller.ReviewItem(
+        "1@part",
+        "In 2025 the store employed 40 people. Calculate revenue per employee. "
+        "What was revenue per employee? Use relevant economic theory and your economic knowledge.",
+        "Private credit.",
+    )
+    right = controller.ReviewItem(
+        "2@part",
+        "In 2025 the store employed 20 people. Calculate profit per employee. "
+        "With the help of a correctly labelled diagram, explain the difference.",
+        "Private credit.",
+    )
+    finding = controller.PaperFinding(
+        kind="contradiction",
+        target_id=left.id,
+        peer_id=right.id,
+        target_quote=left.prompt,
+        peer_quote=right.prompt,
+        reason="Employee counts conflict.",
+    )
+
+    class Reviewer:
+        def generate_json(self, prompt):
+            assert "Private credit" not in prompt
+            return {
+                "relationship": "incompatible",
+                "first_quote": first_quote,
+                "second_quote": second_quote,
+            }
+
+    if confirmed is None:
+        with pytest.raises(ValueError, match="printed evidence on both sides"):
+            controller._verify_cross_item_finding(
+                finding, left, right, Reviewer(), None
+            )
+    else:
+        assert (
+            controller._verify_cross_item_finding(
+                finding, left, right, Reviewer(), None
+            )
+            is confirmed
+        )
+
+
+def test_contradiction_recheck_refuses_an_interrogative_as_an_assertion():
+    controller = _controller()
+    left = controller.ReviewItem(
+        "7@part",
+        "The poorest group's income share changes from 20% to 25%, while the richest "
+        "group's share changes from 45% to 38%. What does this evidence suggest?",
+        "Private credit.",
+    )
+    right = controller.ReviewItem(
+        "8@part",
+        "Which behaviour is most consistent with bounded rationality?",
+        "Private credit.",
+    )
+    finding = controller.PaperFinding(
+        kind="contradiction",
+        target_id=left.id,
+        peer_id=right.id,
+        target_quote=left.prompt,
+        peer_quote=right.prompt,
+        reason="The claims supposedly conflict.",
+    )
+
+    class Reviewer:
+        def generate_json(self, prompt):
+            pytest.fail(
+                "A standalone interrogative should not go to contradiction review"
+            )
+
+    assert not controller._verify_cross_item_finding(
+        finding, left, right, Reviewer(), None
+    )
+
+
+@pytest.mark.parametrize("paper", ["1", "2"])
+def test_ocr_computing_verifies_claims_before_repairing_fixed_tasks(paper):
+    from ocrcsgen.cli import ADAPTER
+
+    policy = ADAPTER.staged_paper_review(ADAPTER.load_rule(paper))
+    assert policy.verify_same_item_findings
+    assert policy.verify_cross_item_findings

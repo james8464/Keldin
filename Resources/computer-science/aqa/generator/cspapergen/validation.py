@@ -49,8 +49,10 @@ def validate_blueprint(blueprint: PaperBlueprint, syllabus: Syllabus) -> None:
             )
         if not question.parts:
             raise ValueError(f"Question {question.number} has no parts")
-        if question.stimulus and any(
-            len(line) > 58 for line in question.stimulus.code.splitlines()
+        if (
+            question.stimulus
+            and question.stimulus.kind != "external-skeleton"
+            and any(len(line) > 58 for line in question.stimulus.code.splitlines())
         ):
             raise ValueError(
                 f"Question {question.number} contains a code line too wide for the page"

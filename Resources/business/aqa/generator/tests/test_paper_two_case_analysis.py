@@ -13,6 +13,8 @@ from aqabizgen.syllabus import load_syllabus
 from Backend.Core.ai_assessment import (
     GenerationPolicy,
     _candidate_question,
+    _difficulty_candidate,
+    _independently_validate_candidate,
     _tasks,
     _validate_checkpoint_item,
 )
@@ -20,19 +22,62 @@ from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import AssessmentPromptTask, task_source
 from Backend.Core.business_scheme_content import (
     BUSINESS_PAPER_TWO_CASE_ANALYSIS,
+    BUSINESS_PAPER_TWO_CASE_EVALUATION,
     verify_business_paper_two_scheme,
 )
+from Backend.Core.candidate_identity import ensure_difficulty_candidate_projection
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
+from Backend.Core.model_review import _verified_source_workload
 from Backend.Core.preview_presentation import preview_presentation
 
 SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
+
+
+@pytest.mark.parametrize("seed", [26094607, 26095807])
+def test_paper_three_binds_all_six_tasks_to_the_printed_case(seed):
+    rule = load_rule("3")
+    paper = build_paper(rule, SYLLABUS, seed)
+    historical = build_paper(rule, SYLLABUS, seed, legacy_paper_three=True)
+    assert (
+        paper.sections[0].options[0].stimulus
+        == historical.sections[0].options[0].stimulus
+    )
+    for question in paper.sections[0].options[0].questions:
+        question.authoring_context["difficulty_evidence"] = {
+            "public_task_operation_evidence": {"schema_version": 4}
+        }
+    items = _extract_items(
+        paper.model_dump(mode="json"), subject="business_aqa", paper_number="3"
+    )
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    for index, task in enumerate(tasks, start=1):
+        question = task.question
+        assert question.number == f"{index:02}"
+        assert question.source_references == [f"Extract {index}"]
+        assert (
+            len(question.prompt.split())
+            <= question.authoring_context["max_prompt_words"]
+        )
+        assert question.authoring_context["preserve_prompt"] is True
+        assert question.authoring_context["preserve_mark_scheme"] is True
+        solution = _independently_validate_candidate(task, question, client=None)
+        assert solution.evidence_ids == question.source_references
+        assert (
+            _verified_source_workload(_difficulty_candidate(task, question)) is not None
+        )
+        stored = ensure_difficulty_candidate_projection(
+            items[index - 1]["difficulty_candidate_projection"]
+        )
+        assert _verified_source_workload(stored) == _verified_source_workload(
+            _difficulty_candidate(task, question)
+        )
 
 
 @pytest.mark.parametrize("invented_band", [False, True])
 def test_live_business_paper_three_prints_registered_bands(
     tmp_path: Path, invented_band: bool
 ) -> None:
-    paper = build_paper(load_rule("3"), SYLLABUS, 129)
+    paper = build_paper(load_rule("3"), SYLLABUS, 129, legacy_paper_three=True)
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
     assert (task.question.number, task.question.marks) == ("01", 12)
     credit = (
@@ -110,8 +155,60 @@ def test_live_business_paper_three_prints_registered_bands(
     assert "Accurate knowledge of Marketing management." not in pdf
 
 
+@pytest.mark.parametrize("seed", [26094606, 26095406])
+def test_case_tasks_keep_the_printed_extract_and_support_blind_solution(seed):
+    paper = build_paper(load_rule("2"), SYLLABUS, seed)
+    historical = build_paper(
+        load_rule("2"), SYLLABUS, seed, case_revision=BUSINESS_PAPER_TWO_CASE_EVALUATION
+    )
+    assert [
+        option.stimulus for section in paper.sections for option in section.options
+    ] == [
+        option.stimulus for section in historical.sections for option in section.options
+    ]
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    evaluated = []
+    for task in tasks:
+        question = task.question
+        if question.kind == "calculation":
+            continue
+        evaluated.append(question.number)
+        assert (
+            len(question.prompt.split())
+            <= question.authoring_context["max_prompt_words"]
+        )
+        solution = _independently_validate_candidate(task, question, client=None)
+        assert solution.evidence_ids == question.source_references
+        workload = _verified_source_workload(_difficulty_candidate(task, question))
+        assert workload is not None
+        assert workload.scope == solution.verified_scope
+        assert workload.steps == solution.steps
+        if question.number not in {"01.2", "02.2"}:
+            continue
+        changed = task.option.model_copy(
+            update={
+                "stimulus": [
+                    text.replace("Harbour Analytics", "Another Business")
+                    if question.number == "01.2"
+                    else text.replace(
+                        "reduce management control", "increase management control"
+                    )
+                    for text in task.option.stimulus
+                ]
+            }
+        )
+        forged = AssessmentPromptTask(
+            task.key, question, changed, task.topic, task.paper_code
+        )
+        with pytest.raises(ValueError, match="printed extract"):
+            _independently_validate_candidate(forged, question, client=None)
+    assert len(evaluated) == 9
+
+
 def test_live_business_short_analysis_prints_authored_credit(tmp_path: Path) -> None:
-    paper = build_paper(load_rule("2"), SYLLABUS, 129)
+    paper = build_paper(
+        load_rule("2"), SYLLABUS, 129, case_revision=BUSINESS_PAPER_TWO_CASE_EVALUATION
+    )
     topics = {topic.id: topic for topic in SYLLABUS.topics}
     task = next(
         task for task in _tasks(paper, topics) if task.question.number == "01.2"

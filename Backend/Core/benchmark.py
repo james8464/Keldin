@@ -59,6 +59,9 @@ POWER_SCORE_WEIGHT = 0.04
 
 READY_SCORE = 0.78
 CAPABLE_SCORE = 0.60
+OUTPUT_UNUSABLE_MESSAGE = (
+    "The benchmark needs a writable output folder. Check the folder and try again."
+)
 Sample = dict[str, float | None]
 
 
@@ -72,12 +75,42 @@ def handle_benchmark(args: argparse.Namespace) -> int:
         )
         return 1
     duration = max(1.0, duration)
-    output_dir = absolute_user_path(args.output)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        output_dir = absolute_user_path(args.output)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        work_directory = tempfile.TemporaryDirectory(
+            prefix=".keldin-benchmark-", dir=output_dir
+        )
+    except (OSError, RuntimeError, ValueError):
+        return benchmark_output_unusable()
 
+    try:
+        # All scratch writes are confined to a private directory on the selected volume.
+        with work_directory as raw_work_dir:
+            samples, scoring_samples = collect_samples(duration, Path(raw_work_dir))
+    except OSError:
+        return benchmark_output_unusable()
+
+    emit_final_metrics(samples, scoring_samples)
+    return 0
+
+
+def benchmark_output_unusable() -> int:
+    emit(
+        "error",
+        code="benchmark_output_unusable",
+        message=OUTPUT_UNUSABLE_MESSAGE,
+    )
+    return 1
+
+
+def collect_samples(
+    duration: float, work_dir: Path
+) -> tuple[list[Sample], list[Sample]]:
     emit_static_metrics()
 
     samples: list[Sample] = []
+    scoring_samples: list[Sample] = []
     payload = os.urandom(SAMPLE_BYTES)
     started = time.perf_counter()
     last_network_ms: float | None = None
@@ -89,13 +122,13 @@ def handle_benchmark(args: argparse.Namespace) -> int:
             break
 
         cpu_mb_s = cpu_probe(payload)
-        disk_write, disk_read, disk_free, small_file_ms = disk_probe(
-            output_dir, payload
-        )
+        disk_write, disk_read, disk_free, small_file_ms = disk_probe(work_dir, payload)
         memory_available, memory_pressure, swap_used = memory_snapshot()
         cpu_load = cpu_load_percent()
+        network_ms = network_download = None
         if len(samples) % 5 == 0 or last_network_ms is None:
-            last_network_ms, last_network_download = network_probe()
+            network_ms, network_download = network_probe()
+            last_network_ms, last_network_download = network_ms, network_download
 
         sample = {
             "elapsed": min(duration, time.perf_counter() - started),
@@ -107,14 +140,17 @@ def handle_benchmark(args: argparse.Namespace) -> int:
             "disk_read_mb_s": disk_read,
             "disk_free_gb": disk_free,
             "small_file_ms": small_file_ms,
-            "network_latency_ms": last_network_ms,
-            "network_download_mb_s": last_network_download,
+            "network_latency_ms": network_ms,
+            "network_download_mb_s": network_download,
             "ollama_latency_ms": ollama_latency_ms(),
             "cpu_mb_s": cpu_mb_s,
             "thermal_speed_limit_percent": thermal_speed_limit_percent(),
-            "pdf_pages_per_s": pdf_probe(output_dir),
+            "pdf_pages_per_s": pdf_probe(work_dir),
         }
         samples.append(sample)
+        scoring_samples.append(
+            scoring_sample(sample, last_network_ms, last_network_download)
+        )
         emit("benchmark_sample", **sample)
 
         remaining_tick = TICK_SECONDS - ((time.perf_counter() - started) % TICK_SECONDS)
@@ -122,8 +158,32 @@ def handle_benchmark(args: argparse.Namespace) -> int:
             min(remaining_tick, max(0, duration - (time.perf_counter() - started)))
         )
 
-    emit_final_metrics(samples)
-    return 0
+    return samples, scoring_samples
+
+
+def scoring_sample(
+    sample: Sample, network_ms: float | None, network_download: float | None
+) -> Sample:
+    # Keep the original estimate formulas and cached network weighting for scoring.
+    # None of these substitutes is a measurement for the UI or the sample event.
+    available = sample["memory_available_gb"]
+    pressure = sample["memory_pressure_percent"]
+    if available is None or pressure is None:
+        total = total_memory_gb()
+        if available is None:
+            available = max(0.0, total * 0.35)
+        if pressure is None:
+            pressure = 0.0 if total <= 0 else clamp((total - available) / total) * 100
+    return {
+        **sample,
+        "memory_available_gb": available,
+        "memory_pressure_percent": pressure,
+        "cpu_load": sample["cpu_load"] or 0.0,
+        "swap_used_gb": sample["swap_used_gb"] or 0.0,
+        "pdf_pages_per_s": sample["pdf_pages_per_s"] or 0.0,
+        "network_latency_ms": network_ms,
+        "network_download_mb_s": network_download,
+    }
 
 
 def emit_static_metrics() -> None:
@@ -150,7 +210,9 @@ def emit_static_metrics() -> None:
         )
 
 
-def emit_final_metrics(samples: list[Sample]) -> None:
+def emit_final_metrics(
+    samples: list[Sample], scoring_samples: list[Sample] | None = None
+) -> None:
     if not samples:
         emit(
             "benchmark_done",
@@ -160,35 +222,21 @@ def emit_final_metrics(samples: list[Sample]) -> None:
         )
         return
 
+    scored = samples if scoring_samples is None else scoring_samples
     cpu = avg(samples, "cpu_mb_s")
-    cpu_load = avg(samples, "cpu_load")
-    free_memory = avg(samples, "memory_available_gb")
-    memory_pressure = avg(samples, "memory_pressure_percent")
-    swap_used = avg(samples, "swap_used_gb")
+    cpu_load = avg(scored, "cpu_load")
+    free_memory = avg(scored, "memory_available_gb")
+    memory_pressure = avg(scored, "memory_pressure_percent")
+    swap_used = avg(scored, "swap_used_gb")
     disk_write = avg(samples, "disk_write_mb_s")
     disk_read = avg(samples, "disk_read_mb_s")
     disk_free = latest(samples, "disk_free_gb")
     small_file_ms = avg(samples, "small_file_ms")
-    pdf_pages_per_s = avg(samples, "pdf_pages_per_s")
+    pdf_pages_per_s = avg(scored, "pdf_pages_per_s")
     thermal_limit = optional_mean(samples, "thermal_speed_limit_percent")
-    latency_values = [
-        float(sample["network_latency_ms"])
-        for sample in samples
-        if sample["network_latency_ms"] is not None
-    ]
-    latency = mean(latency_values) if latency_values else None
-    download_values = [
-        float(sample["network_download_mb_s"])
-        for sample in samples
-        if sample["network_download_mb_s"] is not None
-    ]
-    download = mean(download_values) if download_values else None
-    ollama_values = [
-        float(sample["ollama_latency_ms"])
-        for sample in samples
-        if sample["ollama_latency_ms"] is not None
-    ]
-    ollama_latency = mean(ollama_values) if ollama_values else None
+    latency = optional_mean(scored, "network_latency_ms")
+    download = optional_mean(scored, "network_download_mb_s")
+    ollama_latency = optional_mean(samples, "ollama_latency_ms")
     power_source, battery_percent, power_score = power_status()
 
     cpu_score = clamp(cpu / CPU_SCORE_TARGET_MB_S)
@@ -246,30 +294,36 @@ def emit_final_metrics(samples: list[Sample]) -> None:
     emit(
         "benchmark_metric",
         name="Average CPU Load",
-        value=cpu_load,
+        value=optional_mean(samples, "cpu_load"),
         unit="%",
         score=load_score,
+        used_fallback=any(sample["cpu_load"] is None for sample in samples),
     )
     emit(
         "benchmark_metric",
         name="Free Memory",
-        value=free_memory,
+        value=optional_mean(samples, "memory_available_gb"),
         unit="GB",
         score=memory_score,
+        used_fallback=any(sample["memory_available_gb"] is None for sample in samples),
     )
     emit(
         "benchmark_metric",
         name="Memory Pressure",
-        value=memory_pressure,
+        value=optional_mean(samples, "memory_pressure_percent"),
         unit="%",
         score=memory_pressure_score,
+        used_fallback=any(
+            sample["memory_pressure_percent"] is None for sample in samples
+        ),
     )
     emit(
         "benchmark_metric",
         name="Swap Used",
-        value=swap_used,
+        value=optional_mean(samples, "swap_used_gb"),
         unit="GB",
         score=swap_score,
+        used_fallback=any(sample["swap_used_gb"] is None for sample in samples),
     )
     emit(
         "benchmark_metric",
@@ -303,22 +357,25 @@ def emit_final_metrics(samples: list[Sample]) -> None:
     emit(
         "benchmark_metric",
         name="PDF Render",
-        value=pdf_pages_per_s,
+        value=optional_mean(samples, "pdf_pages_per_s"),
         unit="pages/s",
         score=pdf_score,
+        used_fallback=any(sample["pdf_pages_per_s"] is None for sample in samples),
     )
     if latency is None:
         emit(
             "benchmark_metric",
             name="Network Latency",
+            unit="ms",
             detail="Unavailable during benchmark",
             score=latency_score,
+            used_fallback=True,
         )
     else:
         emit(
             "benchmark_metric",
             name="Network Latency",
-            value=latency,
+            value=optional_mean(samples, "network_latency_ms"),
             unit="ms",
             score=latency_score,
         )
@@ -326,14 +383,16 @@ def emit_final_metrics(samples: list[Sample]) -> None:
         emit(
             "benchmark_metric",
             name="Network Download",
+            unit="MB/s",
             detail="Unavailable during benchmark",
             score=download_score,
+            used_fallback=True,
         )
     else:
         emit(
             "benchmark_metric",
             name="Network Download",
-            value=download,
+            value=optional_mean(samples, "network_download_mb_s"),
             unit="MB/s",
             score=download_score,
         )
@@ -355,8 +414,10 @@ def emit_final_metrics(samples: list[Sample]) -> None:
         emit(
             "benchmark_metric",
             name="Thermal Speed Limit",
+            unit="%",
             detail="Unavailable on this Mac",
             score=thermal_score,
+            used_fallback=True,
         )
     else:
         emit(
@@ -366,8 +427,15 @@ def emit_final_metrics(samples: list[Sample]) -> None:
             unit="%",
             score=thermal_score,
         )
+    power_fallback = power_source == "Unknown" or (
+        power_source == "Battery Power" and battery_percent is None
+    )
     emit(
-        "benchmark_metric", name="Power Source", detail=power_source, score=power_score
+        "benchmark_metric",
+        name="Power Source",
+        detail=power_source,
+        score=power_score,
+        used_fallback=power_fallback,
     )
     if battery_percent is not None:
         emit(
@@ -376,6 +444,7 @@ def emit_final_metrics(samples: list[Sample]) -> None:
             value=battery_percent,
             unit="%",
             score=power_score,
+            used_fallback=power_fallback,
         )
 
     if score >= READY_SCORE:
@@ -500,24 +569,17 @@ def ollama_latency_ms() -> float | None:
     return (time.perf_counter() - started) * 1000
 
 
-def cpu_load_percent() -> float:
+def cpu_load_percent() -> float | None:
     try:
         load = os.getloadavg()[0]
         cores = max(1, os.cpu_count() or 1)
         return clamp(load / cores, upper=2.0) * 50
     except OSError:
-        return 0
+        return None
 
 
-def memory_snapshot() -> tuple[float, float, float]:
-    total = total_memory_gb()
-    available = available_memory_gb()
-    pressure = system_memory_pressure_percent()
-    if pressure is None:
-        pressure = (
-            0.0 if total <= 0 else clamp((total - available) / total, upper=1.0) * 100
-        )
-    return available, pressure, swap_used_gb()
+def memory_snapshot() -> tuple[float | None, float | None, float | None]:
+    return available_memory_gb(), system_memory_pressure_percent(), swap_used_gb()
 
 
 def system_memory_pressure_percent() -> float | None:
@@ -535,14 +597,14 @@ def system_memory_pressure_percent() -> float | None:
     return 100.0 - float(match.group(1))
 
 
-def available_memory_gb() -> float:
+def available_memory_gb() -> float | None:
     if platform.system() == "Darwin":
         try:
             output = subprocess.check_output(
                 ["vm_stat"], text=True, stderr=subprocess.DEVNULL
             )
             page_size = 4096
-            free_pages = 0
+            free_pages = []
             for raw_line in output.splitlines():
                 line = raw_line.strip()
                 if "page size of" in line:
@@ -552,16 +614,17 @@ def available_memory_gb() -> float:
                 elif line.startswith(
                     ("Pages free", "Pages inactive", "Pages speculative")
                 ):
-                    free_pages += int(
-                        line.split(":", 1)[1].strip().rstrip(".").replace(".", "")
+                    free_pages.append(
+                        int(line.split(":", 1)[1].strip().rstrip(".").replace(".", ""))
                     )
-            return free_pages * page_size / BYTES_PER_GIBIBYTE
+            if free_pages:
+                return sum(free_pages) * page_size / BYTES_PER_GIBIBYTE
         except (OSError, subprocess.SubprocessError, ValueError, IndexError):
-            return max(0.0, total_memory_gb() * 0.35)
-    return max(0.0, total_memory_gb() * 0.35)
+            pass
+    return None
 
 
-def swap_used_gb() -> float:
+def swap_used_gb() -> float | None:
     if platform.system() == "Darwin":
         try:
             raw = subprocess.check_output(
@@ -579,7 +642,7 @@ def swap_used_gb() -> float:
                     return value * 1024
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
-    return 0.0
+    return None
 
 
 def total_memory_gb() -> float:
@@ -642,7 +705,7 @@ def power_status() -> tuple[str, float | None, float]:
     return source, battery, 0.4
 
 
-def pdf_probe(output_dir: Path) -> float:
+def pdf_probe(output_dir: Path) -> float | None:
     fd, raw_path = tempfile.mkstemp(
         prefix="past-paper-pdf-benchmark-", suffix=".pdf", dir=output_dir
     )
@@ -665,8 +728,10 @@ def pdf_probe(output_dir: Path) -> float:
         pdf.save()
         elapsed = max(0.001, time.perf_counter() - started)
         return pages / elapsed
+    except OSError:
+        raise
     except Exception:
-        return 0.0
+        return None
     finally:
         with contextlib.suppress(OSError):
             path.unlink()

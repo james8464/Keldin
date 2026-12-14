@@ -56,8 +56,18 @@ from Backend.Core.shared_source_scope import (
     bound_extract_scope,
     shared_source_requires_context,
 )
+from Backend.Core.subjects.accounting import (
+    ACCOUNTING_COSTING_ASSESSMENT_SCOPE,
+    ACCOUNTING_PARTNERSHIP_ASSESSMENT_SCOPE,
+    ACCOUNTING_SHAREHOLDER_ASSESSMENT_SCOPE,
+    ACCOUNTING_SYSTEM_ASSESSMENT_SCOPE,
+    verify_accounting_employee_dependency,
+    verify_accounting_variance_dependency,
+    verify_linked_accounting_assessment,
+)
 from Backend.Core.subjects.accounting_selected_response import (
     accounting_choice_requires_unit_cost_calculation,
+    accounting_standalone_transaction,
 )
 from Backend.Core.subjects.sql_contracts import (
     SQLSourceContract,
@@ -72,6 +82,7 @@ from Backend.Core.whole_paper_review import (
 
 _CANONICAL_WHOLE_PAPER_REVIEW = "whole-paper-review-v2"
 _AQA_CS_PAPER_ONE_REVIEW = "aqa-cs-paper-one-printed-credit-review-v1"
+_AQA_CS_PAPER_TWO_REVIEW = "aqa-cs-paper-two-printed-credit-review-v1"
 _ACCOUNTING_PAPER_ONE_REVIEW = "accounting-paper-one-printed-source-review-v1"
 _ACCOUNTING_PAPER_TWO_REVIEW = "accounting-paper-two-printed-source-review-v1"
 _EDEXCEL_PAPERS_ONE_TWO_REVIEW = (
@@ -553,6 +564,8 @@ def _validate_published_choice_stems(items: list[dict[str, Any]]) -> None:
 def _whole_paper_review_policy(subject: str, paper_number: str) -> str:
     if (subject, paper_number) == ("computer_science", "1"):
         return _AQA_CS_PAPER_ONE_REVIEW
+    if (subject, paper_number) == ("computer_science", "2"):
+        return _AQA_CS_PAPER_TWO_REVIEW
     if (subject, paper_number) == ("accounting_aqa", "1"):
         return _ACCOUNTING_PAPER_ONE_REVIEW
     if (subject, paper_number) == ("accounting_aqa", "2"):
@@ -859,6 +872,14 @@ def _accounting_paper_two_review_context(
     printed_decision = _accounting_decision_review_context(item_path, raw)
     if printed_decision is not None:
         return printed_decision
+    if (
+        raw.get("kind") == "multiple_choice"
+        and (raw.get("authoring_context") or {}).get("selected_response_contract")
+        and not raw.get("source_references")
+    ):
+        # These choices carry their own printed facts. Ownership does not make
+        # a neighbouring option extract part of the question.
+        return ()
     if context:
         for section in (0, 1):
             if item_path.startswith(f"sections.{section}.options.0.questions."):
@@ -938,7 +959,7 @@ def whole_paper_review_items(
         )
         answers = (
             _aqa_cs_printed_credit(raw)
-            if policy == _AQA_CS_PAPER_ONE_REVIEW
+            if policy in {_AQA_CS_PAPER_ONE_REVIEW, _AQA_CS_PAPER_TWO_REVIEW}
             else _whole_paper_answer_evidence(
                 _ocr_themes_answer_item(item, raw, blueprint)
                 if policy == _OCR_THEMES_REVIEW
@@ -1001,6 +1022,19 @@ def whole_paper_review_items(
                 printed_label=(
                     _aqa_cs_printed_review_label(blueprint, item_path, raw)
                     if subject == "computer_science"
+                    else None
+                ),
+                accounting_transaction=(
+                    accounting_standalone_transaction(
+                        raw["authoring_context"].get("selected_response_contract"),
+                        item["prompt"],
+                    )
+                    if policy == _ACCOUNTING_PAPER_ONE_REVIEW
+                    and raw.get("kind") == "multiple_choice"
+                    and raw.get("source_dependency") == "stem"
+                    and not raw.get("source_references")
+                    and not context
+                    and isinstance(raw.get("authoring_context"), dict)
                     else None
                 ),
             )
@@ -1286,6 +1320,22 @@ def _extract_items(
                 validate_accounting_level_contract,
             )
 
+            if candidate_parent is not None:
+                verify_accounting_employee_dependency(raw, candidate_parent)
+                verify_accounting_variance_dependency(raw, candidate_parent)
+                context = raw.get("authoring_context") or {}
+                receipt = raw.get("difficulty_evidence") or context.get(
+                    "difficulty_evidence"
+                )
+                if isinstance(receipt, dict) and (
+                    receipt.get("public_task_operation_evidence") or {}
+                ).get("source") in {
+                    ACCOUNTING_COSTING_ASSESSMENT_SCOPE,
+                    ACCOUNTING_PARTNERSHIP_ASSESSMENT_SCOPE,
+                    ACCOUNTING_SHAREHOLDER_ASSESSMENT_SCOPE,
+                    ACCOUNTING_SYSTEM_ASSESSMENT_SCOPE,
+                }:
+                    verify_linked_accounting_assessment(raw, candidate_parent)
             accounting_contract = _assessment_contract(raw)
             validate_accounting_level_contract(raw, accounting_contract)
             if "grouped_level_policy" in accounting_contract or (
@@ -1437,10 +1487,25 @@ def _export_difficulty_candidate_projection(
     if isinstance(edexcel_parent, dict) and (
         "source_instance" in edexcel_parent or "source_reference" in edexcel_parent
     ):
+        review_content = item
+        receipt = item.get("difficulty_evidence") or {}
+        if (receipt.get("public_task_operation_evidence") or {}).get(
+            "schema_version"
+        ) == 4:
+            from pastpapergen.models import QuestionBlueprint, QuestionPart
+            from pastpapergen.ollama_client import _question_solver_projection
+
+            question = QuestionBlueprint.model_validate(edexcel_parent)
+            part = (
+                QuestionPart.model_validate(raw)
+                if edexcel_parent is not raw
+                else question
+            )
+            review_content = _question_solver_projection(question, part).item
         return edexcel_difficulty_candidate_projection(
             question=edexcel_parent,
             part=raw,
-            review_content=item,
+            review_content=review_content,
         )
     if isinstance(parent, dict) and isinstance(parent.get("questions"), list):
         projection = shared_difficulty_candidate_projection(
@@ -1449,6 +1514,15 @@ def _export_difficulty_candidate_projection(
         )
         if scoped_task is not None:
             return with_task_review_source(projection, scoped_task)
+        if (
+            (subject, paper_number) == ("business_aqa", "1")
+            and path.startswith("sections.1.options.0.questions.")
+            and raw.get("rule_id")
+            in {"current_ratio", "roce_calculation", "analysis_1"}
+        ):
+            return with_task_review_source(
+                projection, _shared_review_task(path, raw, parent, "7132/1")
+            )
         difficulty = item["difficulty_evidence"]
         operation_evidence = (
             difficulty.get("public_task_operation_evidence")
@@ -1456,12 +1530,42 @@ def _export_difficulty_candidate_projection(
             else None
         )
         if (
-            (subject, paper_number) == ("business_aqa", "2")
+            subject == "economics_ocr"
+            and paper_number in {"1", "2"}
+            and path.startswith("sections.0.options.0.questions.")
+            and raw.get("rule_id")
+            in {
+                "identification",
+                "calculation",
+                "comparison",
+                "diagram",
+                "relationship_3",
+                "relationship_4",
+                "evaluation_8",
+                "evaluation_12",
+            }
             and isinstance(operation_evidence, dict)
-            and operation_evidence.get("schema_version") == 2
+            and operation_evidence.get("schema_version") == 4
         ):
             return with_task_review_source(
-                projection, _shared_review_task(path, raw, parent, "7132/2")
+                projection,
+                _shared_review_task(path, raw, parent, f"H460/0{paper_number}"),
+            )
+        if (
+            subject == "business_aqa"
+            and paper_number in {"2", "3"}
+            and isinstance(operation_evidence, dict)
+            and (
+                operation_evidence.get("schema_version") == 4
+                or (
+                    paper_number == "2"
+                    and operation_evidence.get("schema_version") == 2
+                )
+            )
+        ):
+            return with_task_review_source(
+                projection,
+                _shared_review_task(path, raw, parent, f"7132/{paper_number}"),
             )
         return projection
     return difficulty_candidate_projection(

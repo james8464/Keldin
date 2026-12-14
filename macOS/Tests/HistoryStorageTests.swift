@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XCTest
 @testable import Keldin
@@ -150,6 +151,92 @@ final class HistoryStorageTests: XCTestCase {
     }
 
     @MainActor
+    func testLegacyPreviewAndLivePreserveCatalogueFlagsAndOriginalPDFsWithoutAddingPasses() throws {
+        let pdf = directory.appendingPathComponent("question.pdf")
+        let pdfBytes = Data("preserved historical document".utf8)
+        try pdfBytes.write(to: pdf)
+        let artifact = GeneratedFile(role: "question_paper", url: pdf)
+        let store = RecentDocumentStore(directory: directory, retentionLimit: 10, defaults: isolatedDefaults())
+        for preview in [true, false] {
+            let old = record(schemaVersion: 1, artifacts: [artifact], preview: preview, catalogueVisual: true)
+            let bytes = try encoded(old)
+            try bytes.write(to: recordURL(old))
+            try store.load()
+
+            let loaded = try XCTUnwrap(store.records.first { $0.id == old.id })
+            XCTAssertTrue(loaded.qualification.visuallyCalibrated)
+            XCTAssertNil(loaded.savedArtifactChecks)
+            XCTAssertEqual(loaded.artifacts.first?.url, pdf)
+            XCTAssertEqual(loaded.state, .completed)
+            XCTAssertEqual(try Data(contentsOf: recordURL(old)), bytes)
+            XCTAssertEqual(try Data(contentsOf: pdf), pdfBytes)
+            let summary = loaded.provenanceSummary(locale: Locale(identifier: "en"))
+            XCTAssertTrue(summary.contains("Visual qualification of this file: Not recorded"))
+            XCTAssertTrue(summary.contains("Visual: Qualified"))
+        }
+    }
+
+    @MainActor
+    func testOnlyMatchingPublishedBytesAddArtifactChecks() throws {
+        let store = RecentDocumentStore(directory: directory, retentionLimit: 10, defaults: isolatedDefaults())
+        let coordinator = GenerationCoordinator(history: store)
+        for preview in [true, false] {
+            let job = record(state: .pending, preview: preview, catalogueVisual: true)
+            let published = try writePackage(for: job)
+            try coordinator.begin(job)
+            XCTAssertNil(store.records.first { $0.id == job.id }?.savedArtifactChecks)
+            let report = try XCTUnwrap(coordinator.complete(expectedJobID: job.id, artifacts: published))
+            XCTAssertEqual(report.artifactChecks?[.pdf], .passed)
+            try store.load()
+            let completed = try XCTUnwrap(store.records.first { $0.id == job.id })
+            XCTAssertEqual(completed.savedArtifactChecks?[.visual], .notRun)
+            XCTAssertNil(store.duplicateConfiguration(of: completed).artifactChecks)
+            let summary = completed.provenanceSummary(locale: Locale(identifier: "en"))
+            XCTAssertTrue(summary.contains("PDF validation: Passed"))
+            XCTAssertTrue(summary.contains("Visual qualification of this file: Not run"))
+            XCTAssertTrue(summary.contains("Catalogue qualification"))
+            XCTAssertTrue(summary.contains("Visual: Qualified"))
+        }
+        let validForAnotherJob = try writePackage(for: record(state: .pending))
+        let second = record(state: .pending)
+        try coordinator.begin(second)
+        XCTAssertNil(try coordinator.complete(expectedJobID: second.id, artifacts: validForAnotherJob))
+        XCTAssertNil(store.records.first { $0.id == second.id }?.savedArtifactChecks)
+
+        let third = record(state: .pending)
+        let replaced = try writePackage(for: third)
+        try Data("tampered".utf8).write(to: replaced[0].url)
+        try coordinator.begin(third)
+        XCTAssertNil(try coordinator.complete(expectedJobID: third.id, artifacts: replaced))
+        XCTAssertNil(store.records.first { $0.id == third.id }?.savedArtifactChecks)
+    }
+
+    @MainActor
+    func testStagedArtifactChecksDoNotSurviveCancellationOrFailure() throws {
+        let store = RecentDocumentStore(directory: directory, retentionLimit: 10, defaults: isolatedDefaults())
+        let coordinator = GenerationCoordinator(history: store)
+        for terminalState in [GenerationJobState.cancelled, .failed] {
+            var job = record(state: .pending, preview: true, catalogueVisual: true)
+            job.artifactChecks = ["pdf": .passed]
+            let staged = try writePackage(for: job)
+            try coordinator.begin(job)
+            XCTAssertNil(coordinator.activeJob?.artifactChecks)
+            for file in staged {
+                coordinator.receive(.file(role: file.role, path: file.url.path), expectedJobID: job.id)
+            }
+            if terminalState == .cancelled {
+                try coordinator.cancel(expectedJobID: job.id)
+            } else {
+                try coordinator.fail(message: "fixture failure", expectedJobID: job.id)
+            }
+            let saved = try XCTUnwrap(store.records.first { $0.id == job.id })
+            XCTAssertEqual(saved.state, terminalState)
+            XCTAssertNil(saved.artifactChecks)
+            XCTAssertTrue(saved.artifacts.isEmpty)
+        }
+    }
+
+    @MainActor
     func testReadFailureDoesNotQuarantineAHistoryEntry() throws {
         let entry = directory.appendingPathComponent("unreadable.json", isDirectory: true)
         try FileManager.default.createDirectory(at: entry, withIntermediateDirectories: true)
@@ -222,21 +309,60 @@ final class HistoryStorageTests: XCTestCase {
     private func record(
         schemaVersion: Int = GenerationJobRecord.currentSchemaVersion,
         state: GenerationJobState = .completed,
-        artifacts: [GeneratedFile] = []
+        artifacts: [GeneratedFile] = [],
+        preview: Bool = false,
+        catalogueVisual: Bool = false
     ) -> GenerationJobRecord {
         let date = Date(timeIntervalSince1970: 100)
         return GenerationJobRecord(
             schemaVersion: schemaVersion,
             configuration: GenerationConfiguration(
-                boardID: "economics-aqa", paperID: "1", provider: "ollama", model: "fixture", seed: 1, dryRun: false
+                boardID: "economics-aqa", paperID: "1", provider: "ollama", model: "fixture", seed: 1, dryRun: preview
             ),
             provenance: GenerationProvenance(appVersion: "test", provider: "ollama", model: "fixture"),
             state: state, artifacts: artifacts,
             qualification: QualificationSnapshot(
-                engineeringValidated: false, visuallyCalibrated: false, empiricallyCalibrated: false
+                engineeringValidated: false, visuallyCalibrated: catalogueVisual, empiricallyCalibrated: false
             ),
             createdAt: date, updatedAt: date
         )
+    }
+
+    private func writePackage(for job: GenerationJobRecord) throws -> [GeneratedFile] {
+        let folder = directory.appendingPathComponent(job.id.uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let bytes = Data("fixture!".utf8)
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let board = try XCTUnwrap(ExamCatalog.board(id: job.configuration.boardID))
+        let paper = try XCTUnwrap(board.papers.first { $0.id == job.configuration.paperID })
+        var files: [GeneratedFile] = []
+        var outputs: [String: Any] = [:]
+        for role in paper.outputRoles.sorted() {
+            let file = folder.appendingPathComponent(role + (role == "assessment_package" ? ".json" : ".pdf"))
+            try bytes.write(to: file)
+            outputs[role] = ["filename": file.lastPathComponent, "sha256": digest, "bytes": bytes.count]
+            files.append(GeneratedFile(role: role, url: file))
+        }
+        var request: [String: Any] = [
+            "subject": "economics_aqa", "paper": "1", "seed": 1, "preview_mode": job.configuration.dryRun,
+        ]
+        if !job.configuration.dryRun {
+            request["provider"] = "ollama"
+            request["model"] = "fixture"
+        }
+        let payload: [String: Any] = [
+            "schema_version": 3, "job_id": job.id.uuidString, "request": request,
+            "evidence": [
+                "assessment_validation": ["fingerprints_verified": true],
+                "novelty_validation": [:],
+                "route_qualification": ["visually_calibrated": true],
+                "artifact_checks": ["pdf": "passed", "visual": "not_run"],
+            ],
+            "outputs": outputs,
+        ]
+        let manifest = folder.appendingPathComponent("package.json")
+        try JSONSerialization.data(withJSONObject: payload).write(to: manifest)
+        return files + [GeneratedFile(role: "package_manifest", url: manifest)]
     }
 
     private func recordURL(_ record: GenerationJobRecord) -> URL {

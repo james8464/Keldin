@@ -43,7 +43,16 @@ from Backend.Core.exam_cover import (
     mark_scheme_cover,
     ocr_question_cover,
 )
-from Backend.Core.exam_pages import ExamPage, ExamPageProfile
+from Backend.Core.exam_pages import (
+    ExamPage,
+    ExamPageProfile,
+)
+from Backend.Core.exam_pages import (
+    draw_ocr_footer as _page_footer,
+)
+from Backend.Core.exam_pages import (
+    draw_ocr_header as _page_header,
+)
 from Backend.Core.fonts import register_fonts
 from Backend.Core.reportlab_theme import OCRComputerScienceAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
@@ -58,7 +67,7 @@ GREY = colors.HexColor("#eeeeee")
 FONT = "AQAArial"
 FONT_BOLD = "AQAArial-Bold"
 FONT_MONO = "AQACourier"
-register_fonts(FONT, FONT_BOLD, FONT_MONO)
+register_fonts(FONT, FONT_BOLD, FONT_MONO, "ExamSans-Italic")
 RENDERER_CONTRACT = renderer_contract(
     "ocr",
     roles=(DocumentRole.QUESTION_PAPER, DocumentRole.MARK_SCHEME),
@@ -173,6 +182,7 @@ def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
                     ),
                     font=FONT,
                     bold_font=FONT_BOLD,
+                    paint_background=False,
                 ),
             ]
         )
@@ -337,12 +347,25 @@ def _scheme_tables(
         return [_scheme_page_table(items, content_width, shared_case_guidance)]
     except _SchemeOverflow:
         if len(items) == 1:
-            raise
+            question, segment, segment_count = items[0]
+            guidance = (
+                _repeated_guidance_from_items(items)
+                if shared_case_guidance is None
+                else shared_case_guidance
+            )
+            return _scheme_continuation_tables(
+                question, segment, segment_count, content_width, guidance
+            )
         split = len(items) // 2
         return [
             *_scheme_tables(items[:split], content_width, shared_case_guidance),
             *_scheme_tables(items[split:], content_width, shared_case_guidance),
         ]
+
+
+def _guidance_style(content_width: float) -> ParagraphStyle:
+    # H446/01 uses italic notes. H446/02 has a narrower 9 pt guidance column.
+    return STYLES["guidance_one" if content_width == 268 * mm else "guidance_two"]
 
 
 def _scheme_page_table(
@@ -352,14 +375,7 @@ def _scheme_page_table(
 ) -> Table:
     if shared_case_guidance is None:
         shared_case_guidance = _repeated_guidance_from_items(items)
-    rows: list[list[object]] = [
-        [
-            Paragraph("Question", STYLES["scheme_header"]),
-            Paragraph("Answer", STYLES["scheme_header"]),
-            Paragraph("Mark", STYLES["scheme_header"]),
-            Paragraph("Guidance", STYLES["scheme_header"]),
-        ]
-    ]
+    rows: list[list[Paragraph]] = []
     item_count = len(items)
     for question, segment, segment_count in items:
         rows.append(
@@ -380,35 +396,52 @@ def _scheme_page_table(
                         segment_count,
                         shared_case_guidance,
                     ),
-                    STYLES["scheme_small"],
+                    _guidance_style(content_width),
                 ),
             ]
         )
-    body_height = 148 * mm
-    question_width = 22 * mm
-    mark_width = 16 * mm
-    guidance_width = 48 * mm
+    return _build_scheme_table(rows, content_width)
+
+
+def _scheme_column_widths(content_width: float) -> list[float]:
+    # Landscape scheme. Reserve a full column for the examiner guidance
+    # and keep the answer measure close to the H446 printed grid.
+    paper_one = content_width == 268 * mm
+    question_width = (36 if paper_one else 21) * mm
+    mark_width = (24 if paper_one else 17) * mm
+    guidance_width = (89 if paper_one else 70) * mm
     answer_width = content_width - question_width - mark_width - guidance_width
-    widths = [question_width, answer_width, mark_width, guidance_width]
+    return [question_width, answer_width, mark_width, guidance_width]
+
+
+def _scheme_maximum_body() -> float:
+    # Leave space for the landscape frame margins, padding and table header.
+    return OCR_MARK_SCHEME_LANDSCAPE_SIZE[1] - 37 * mm - 12 - 8 * mm
+
+
+def _build_scheme_table(rows: list[list[Paragraph]], content_width: float) -> Table:
+    body_height = 148 * mm
+    widths = _scheme_column_widths(content_width)
     needed = [
         max(
             cell.wrap(width - 8, body_height)[1] + 7
             for cell, width in zip(row, widths, strict=True)
         )
-        for row in rows[1:]
+        for row in rows
     ]
-    # Use the actual landscape frame, leaving its padding and table header.
-    # When complete credit exceeds it, the caller creates a continuation page.
-    maximum_body = OCR_MARK_SCHEME_LANDSCAPE_SIZE[1] - 37 * mm - 12 - 8 * mm
     body_height = max(body_height, sum(needed))
-    if body_height > maximum_body:
+    if body_height > _scheme_maximum_body():
         raise _SchemeOverflow(
             "OCR scheme content needs a content-preserving continuation"
         )
     spare = body_height - sum(needed)
-    row_heights = [8 * mm, *(height + spare / item_count for height in needed)]
+    row_heights = [8 * mm, *(height + spare / len(rows) for height in needed)]
+    headings = [
+        Paragraph(label, STYLES["scheme_header"])
+        for label in ("Question", "Answer", "Mark", "Guidance")
+    ]
     table = Table(
-        rows,
+        [headings, *rows],
         colWidths=widths,
         rowHeights=row_heights,
     )
@@ -423,10 +456,86 @@ def _scheme_page_table(
                 ("RIGHTPADDING", (0, 0), (-1, -1), 4),
                 ("TOPPADDING", (0, 0), (-1, -1), 4),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                # Keep the mark and guidance blocks after the answer baseline
+                # even when PDF text coordinates differ by floating-point noise.
+                ("TOPPADDING", (2, 1), (-1, -1), 4.1),
+                ("BOTTOMPADDING", (2, 1), (-1, -1), 2.9),
+                # Align the smaller H446/02 notes after the 11 pt mark.
+                ("TOPPADDING", (3, 1), (-1, -1), 4.5),
+                ("BOTTOMPADDING", (3, 1), (-1, -1), 2.5),
             ]
         )
     )
     return table
+
+
+def _scheme_continuation_tables(
+    question: GeneratedQuestion,
+    segment: int,
+    segment_count: int,
+    content_width: float,
+    shared_guidance: tuple[str, ...],
+) -> list[Table]:
+    """Split long cells at laid-out line boundaries, not at arbitrary characters."""
+    _, answer_width, _, guidance_width = _scheme_column_widths(content_width)
+    height = _scheme_maximum_body() - 7
+    style = STYLES["scheme_small"]
+    answer: Paragraph | None = _scheme_answer(question, segment, segment_count, 1)
+    guidance: Paragraph | None = Paragraph(
+        _scheme_guidance(question, segment, segment_count, shared_guidance),
+        _guidance_style(content_width),
+    )
+
+    def take(
+        section: Paragraph | None, width: float
+    ) -> tuple[Paragraph, Paragraph | None]:
+        if section is None:
+            return Paragraph("", STYLES["scheme_small"]), None
+        style = section.style
+        if section.wrap(width, height)[1] <= height:
+            return section, None
+        # A page footer must never interrupt a condition such as "Allow"
+        # and its qualifying evidence. Prefer whole bullets. Only a single
+        # oversized paragraph needs ReportLab's line-based fallback.
+        if section.text and "<br/>" in section.text:
+            bullets = section.text.split("<br/>")
+            low, high = 0, len(bullets)
+            while low + 1 < high:
+                mid = (low + high) // 2
+                candidate = Paragraph("<br/>".join(bullets[:mid]), style)
+                if candidate.wrap(width, height)[1] <= height:
+                    low = mid
+                else:
+                    high = mid
+            if low:
+                return (
+                    Paragraph("<br/>".join(bullets[:low]), style),
+                    Paragraph("<br/>".join(bullets[low:]), style),
+                )
+        parts = section.split(width, height)
+        if len(parts) != 2 or parts[0].wrap(width, height)[1] > height:
+            raise _SchemeOverflow("OCR marking guidance cannot be split safely")
+        return parts[0], parts[1]
+
+    tables: list[Table] = []
+    while answer is not None or guidance is not None:
+        if len(tables) >= 16:
+            raise _SchemeOverflow(
+                "OCR marking guidance exceeds the continuation budget"
+            )
+        first = segment == 1 and not tables
+        answer_page, answer = take(answer, answer_width - 8)
+        guidance_page, guidance = take(guidance, guidance_width - 8)
+        row = [
+            Paragraph(escape(question.number) + ("" if first else " continued"), style),
+            answer_page,
+            Paragraph(
+                str(question.marks) if first else "", STYLES["scheme_small_centre"]
+            ),
+            guidance_page,
+        ]
+        tables.append(_build_scheme_table([row], content_width))
+    return tables
 
 
 def _scheme_answer(
@@ -448,6 +557,24 @@ def _scheme_answer(
         # Specific credited features are not an indicative sample: a prose or
         # programming rubric must be as complete as a closed numeric answer.
         selected = _observable_credit_points(question) or points
+    conditions = list(
+        dict.fromkeys(
+            f"{label}: {value}"
+            for point in question.structured_mark_scheme
+            for label, values in (
+                ("Accept", point.alternatives),
+                ("Allow", point.allow),
+                ("Do not accept", point.do_not_accept),
+                ("Ignore", point.ignore),
+                ("Depends on", point.depends_on),
+            )
+            for value in values
+        )
+    )
+    if conditions:
+        start = (segment - 1) * len(conditions) // segment_count
+        end = segment * len(conditions) // segment_count
+        selected = [*selected, *conditions[start:end]]
     prompt = (
         escape(question.prompt)
         if segment == 1
@@ -459,7 +586,7 @@ def _scheme_answer(
         prompt = ""
     bullets = "<br/>".join(f"• {escape(point)}" for point in selected)
     return Paragraph(
-        f"{prompt}<br/><br/>{bullets}" if prompt else bullets,
+        f"{prompt}<br/>{bullets}" if prompt else bullets,
         STYLES["scheme_small"],
     )
 
@@ -480,6 +607,26 @@ def _scheme_guidance(
     allocation = level_budget_summary(question.structured_mark_scheme)
     if segment == 1 and allocation:
         guidance.append(allocation)
+    elif segment == 1 and question.kind in {"short_answer", "analysis", "table"}:
+        points = [point for point in question.structured_mark_scheme if point.marks]
+        if len(points) == question.marks and all(point.marks == 1 for point in points):
+            guidance.append(
+                "Award one mark for a correct response."
+                if question.marks == 1
+                else f"Award one mark per distinct point, up to {question.marks} marks."
+            )
+            if question.kind == "table":
+                guidance.append(
+                    "Each entry must describe the component or process in its own row."
+                )
+            elif question.kind == "analysis":
+                guidance.append(
+                    "Credit the stated effect only where the response explains how it arises."
+                )
+            else:
+                guidance.append(
+                    "Accept an equivalent technical description in the candidate’s own words."
+                )
     if segment_count > 1:
         guidance.append(f"Indicative content segment {segment} of {segment_count}.")
     return "<br/>".join(escape(point) for point in guidance)
@@ -586,6 +733,14 @@ def _supplementary_marking_pages(count: int) -> list[Flowable]:
             "to the question set and do not award the same idea twice.",
             "Where a candidate carries an earlier error through consistently, award later "
             "method marks when the reasoning remains technically sound.",
+            (
+                "Representations",
+                "A candidate writes 0x2F when asked for the hexadecimal equivalent of 47. The prefix identifies the base. Accept 2F with or without that prefix. If the task explicitly asks for eight binary digits, the hexadecimal value alone does not meet the stated format.",
+            ),
+            (
+                "Independent marks",
+                "An answer explains that cache memory is faster than main memory and so reduces the time spent fetching frequently used data. Credit the property and its consequence separately if the item rewards both. Repeating that the cache is quick does not explain the consequence.",
+            ),
         ),
         (
             "Algorithms and program code",
@@ -593,6 +748,14 @@ def _supplementary_marking_pages(count: int) -> list[Flowable]:
             "logic is unambiguous and fulfils the stated requirements.",
             "Check boundary conditions, validation, loop termination, data types and the "
             "consistency of identifiers before awarding full technical credit.",
+            (
+                "Trace tables",
+                "A guard tests whether a value is greater than a limit. Test a value equal to the limit before deciding that a candidate’s use of a greater-than-or-equal comparison is interchangeable. On equality the two versions take different branches.",
+            ),
+            (
+                "Equivalent solutions",
+                "To total values meeting a condition, a candidate may use a counted loop or iterate directly over the values. Both approaches can receive full credit if they initialise once, test every value, update the accumulator only when required and return the correct result. Check any explicit restriction on the method.",
+            ),
         ),
         (
             "Extended responses",
@@ -600,20 +763,30 @@ def _supplementary_marking_pages(count: int) -> list[Flowable]:
             "the quality of technical evidence and judgement to select a mark.",
             "A balanced answer need not give equal space to every view, but its conclusion "
             "must follow from the reasoning and the supplied context.",
+            (
+                "Application",
+                "A claim that more cores will make a system faster is an assertion. A developed response distinguishes independent jobs that can run together from sequential updates that must wait. The candidate may use a queue of incoming records to explain why the distinction matters.",
+            ),
+            (
+                "Evaluation",
+                "A recommendation can favour a simpler sequential solution. Credit a justification that weighs coordination costs against the size of the workload. A candidate could compare completion times for identical input and check that both systems produce the same ordered results.",
+            ),
         ),
-        (
-            "Tables, diagrams and traces",
-            "Credit correct labels, directions, intermediate values and final states. "
-            "Ignore minor presentation differences that do not alter the technical meaning.",
-            "For a trace, award a value only when it follows from the candidate's stated "
-            "algorithm; for a diagram, require enough labels to remove ambiguity.",
-        ),
+        None,  # The annotations table occupies this page.
         (
             "Levels of response",
             "Start at the highest level and work down until the response meets the "
             "descriptor. Use the response as a whole rather than counting isolated points.",
             "Use technical accuracy, application, development and the quality of the "
             "conclusion to decide where within the selected level the mark should sit.",
+            (
+                "Selecting a band",
+                "Look for a chain of reasoning that connects an accurate technical claim to a consequence for a named user or process. A list of terms may show knowledge. It does not by itself establish the effect of a design choice in the case.",
+            ),
+            (
+                "Choosing a mark",
+                "A response at the upper end sustains accurate reasoning across the issue and justifies its conclusion. Where one link is assumed, identify the missing explanation. Judge how much this weakens the response before deciding its position in the band.",
+            ),
         ),
         (
             "Quality assurance",
@@ -621,15 +794,24 @@ def _supplementary_marking_pages(count: int) -> list[Flowable]:
             "script. Apply the same threshold to equivalent answers throughout the cohort.",
             "Where an alternative answer is technically valid, record why it meets the "
             "question demand and award it consistently whenever the same reasoning occurs.",
+            (
+                "Checking a script",
+                "Revisit any answer that continues on an additional page. Match the question number and combine related work before awarding the final mark. If a valid later explanation develops an earlier sentence, assess the two together.",
+            ),
+            (
+                "Transferring marks",
+                "Compare the sum of part marks with the maximum for the question. For a trace with a separate final output mark, check that this award was counted once. Record a zero for an attempted response with no credit separately from a missing response.",
+            ),
         ),
     ]
     pages: list[Flowable] = []
-    for index, (title, first, second) in enumerate(topics[:count]):
+    for index, topic in enumerate(topics[:count]):
         if index:
             pages.append(PageBreak())
-        if index == 3:
+        if topic is None:
             pages.extend(_annotation_conventions_page())
             continue
+        title, first, second, *examples = topic
         if index == 1:
             pages.extend(
                 [
@@ -649,6 +831,15 @@ def _supplementary_marking_pages(count: int) -> list[Flowable]:
                 Paragraph(second, STYLES["body"]),
             ]
         )
+        for heading, example in examples:
+            pages.extend(
+                [
+                    Spacer(1, 7 * mm),
+                    Paragraph(heading, STYLES["heading"]),
+                    Spacer(1, 2 * mm),
+                    Paragraph(example, STYLES["body"]),
+                ]
+            )
     return pages
 
 
@@ -741,6 +932,7 @@ def _question_group_pages(
                             ),
                             font=FONT,
                             bold_font=FONT_BOLD,
+                            paint_background=False,
                         ),
                     ]
                 )
@@ -977,6 +1169,7 @@ def _additional_answer_page(
             ),
             font=FONT,
             bold_font=FONT_BOLD,
+            paint_background=False,
         )
     ]
 
@@ -1041,14 +1234,13 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
 
         doc.afterFlowable = record_question_end
 
-    def draw_chrome(canvas, value) -> None:
-        _chrome(canvas, value, paper.paper_code, kind)
+    def draw_header(canvas, value) -> None:
+        _page_header(canvas, value, paper.paper_code, kind)
 
-    chrome_callbacks = (
-        {"onPageEnd": draw_chrome}
-        if kind == "Question paper"
-        else {"onPage": draw_chrome}
-    )
+    def draw_footer(canvas, value) -> None:
+        _page_footer(canvas, value, paper.paper_code, kind)
+
+    chrome_callbacks = {"onPage": draw_header, "onPageEnd": draw_footer}
     templates = [
         PageTemplate(
             id="ocr-cs-practice",
@@ -1070,9 +1262,7 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
                 id="ocr-cs-mark-scheme-landscape",
                 frames=[landscape_frame],
                 pagesize=OCR_MARK_SCHEME_LANDSCAPE_SIZE,
-                onPage=lambda canvas, value: _chrome(
-                    canvas, value, paper.paper_code, kind
-                ),
+                **chrome_callbacks,
             )
         )
         final_width, final_height = OCR_MARK_SCHEME_FINAL_SIZE
@@ -1088,54 +1278,11 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
                 id="ocr-cs-mark-scheme-final",
                 frames=[final_frame],
                 pagesize=OCR_MARK_SCHEME_FINAL_SIZE,
-                onPage=lambda canvas, value: _chrome(
-                    canvas, value, paper.paper_code, kind
-                ),
+                **chrome_callbacks,
             )
         )
     doc.addPageTemplates(templates)
     return doc
-
-
-def _chrome(canvas, doc, code: str, kind: str) -> None:
-    canvas.saveState()
-    page_width, page_height = canvas._pagesize
-    if doc.page == 1:
-        canvas.restoreState()
-        return
-    if kind == "Question paper" and doc.page > 1:
-        canvas.setFillColor(INK)
-        canvas.setFont(FONT, 11)
-        canvas.drawCentredString(page_width / 2, page_height - 18.8 * mm, str(doc.page))
-        canvas.setFont(FONT, 6)
-        canvas.drawString(21.5 * mm, 20.2 * mm, code)
-        if code in {"H446/1", "H446/01"} and doc.page == 27:
-            canvas.setFont(FONT_BOLD, 9)
-            canvas.drawCentredString(
-                page_width / 2,
-                18 * mm,
-                "END OF QUESTION PAPER",
-            )
-        elif (
-            doc.page % 2 == 1
-            and getattr(doc, "_question_paper_end_page", None) != doc.page
-        ):
-            canvas.setFont(FONT_BOLD, 10)
-            canvas.drawRightString(page_width - 23 * mm, 21.2 * mm, "Turn over")
-        canvas.restoreState()
-        return
-    canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
-    canvas.line(
-        20 * mm,
-        page_height - 13 * mm,
-        page_width - 17 * mm,
-        page_height - 13 * mm,
-    )
-    canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(colors.HexColor("#666666"))
-    canvas.drawString(20 * mm, page_height - 15 * mm, f"{code} · {kind}")
-    canvas.drawRightString(page_width - 17 * mm, 12 * mm, f"Page {doc.page}")
-    canvas.restoreState()
 
 
 _base = getSampleStyleSheet()
@@ -1239,6 +1386,18 @@ STYLES = {
         fontName=FONT,
         fontSize=11,
         leading=13,
+    ),
+    "guidance_one": ParagraphStyle(
+        "guidance-one",
+        fontName="ExamSans-Italic",
+        fontSize=11,
+        leading=13,
+    ),
+    "guidance_two": ParagraphStyle(
+        "guidance-two",
+        fontName=FONT,
+        fontSize=9,
+        leading=11,
     ),
     "scheme_small_centre": ParagraphStyle(
         "scheme-small-centre",

@@ -24,6 +24,7 @@ enum NativeInterfaceCopy {
         "This checks the Mac's hardware, not the selected model's speed or paper quality.": "This checks the Mac's hardware, not the selected model's speed or paper quality.",
         "The benchmark returned an invalid score.": "The benchmark returned an invalid score.",
         "The benchmark finished without a result. Try again.": "The benchmark finished without a result. Try again.",
+        "The benchmark needs a writable output folder. Check the folder and try again.": "The benchmark needs a writable output folder. Check the folder and try again.",
         "Benchmark failed": "Benchmark failed",
         "No samples were collected.": "No samples were collected.",
         "Ready for local generation": "Ready for local generation",
@@ -106,7 +107,21 @@ extension SavedGenerationMode {
 }
 
 extension GeneratedFile {
-    var titleResource: LocalizedStringResource {
+    static func symbol(for role: String) -> String {
+        switch role {
+        case "question_paper": "doc.text"
+        case "mark_scheme": "checkmark.rectangle"
+        case "source_booklet", "preliminary_material": "book"
+        case "electronic_answer_document": "square.and.pencil"
+        case "skeleton_program": "chevron.left.forwardslash.chevron.right"
+        case "data_file": "tablecells"
+        default: "doc"
+        }
+    }
+
+    var titleResource: LocalizedStringResource { Self.titleResource(for: role) }
+
+    static func titleResource(for role: String) -> LocalizedStringResource {
         switch role {
         case "question_paper": "Question Paper"
         case "source_booklet": "Source Booklet"
@@ -117,7 +132,7 @@ extension GeneratedFile {
         case "electronic_answer_document": "Electronic Answer Document"
         case "skeleton_program": "Skeleton Program"
         case "data_file": "Practice Data"
-        default: "\(title)"
+        default: "\(role.replacingOccurrences(of: "_", with: " ").capitalized)"
         }
     }
 }

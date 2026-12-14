@@ -131,14 +131,24 @@ final class NativeInterfaceAuditTests: XCTestCase {
     func testHelpDescribesCurrentProvidersAndPrivateValidationRecords() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: root.appendingPathComponent("Keldin/Features/Onboarding/WelcomeHelpViews.swift"), encoding: .utf8)
-        let providerCopy: LocalizedStringResource = "Choose Apple Intelligence on a compatible Mac, an installed Ollama model, or a hosted provider in Settings. Read the model's quality warnings before generating."
+        let providerCopy: LocalizedStringResource = "Choose Ollama, local models (MLX), OpenAI, or Anthropic in Settings. Read the model's quality warnings before generating. Apple Intelligence is unavailable for live papers."
         let outputCopy: LocalizedStringResource = "PDFs and any supporting files go to your chosen folder after validation. Technical validation records stay in Keldin's private storage."
         XCTAssertTrue(source.contains(InterfaceText.resolve(providerCopy, language: "en")))
         XCTAssertTrue(source.contains(InterfaceText.resolve(outputCopy, language: "en")))
         XCTAssertFalse(source.contains("For local generation, install Ollama and use the model recommended for this Mac."))
         XCTAssertFalse(source.contains("assessment evidence, and package manifest are published together"))
-        XCTAssertEqual(InterfaceText.resolve(providerCopy, language: "fr"), "Dans Réglages, choisissez Apple Intelligence sur un Mac compatible, un modèle Ollama installé ou un fournisseur hébergé. Lisez les avertissements sur la qualité du modèle avant de créer un sujet.")
+        XCTAssertEqual(InterfaceText.resolve(providerCopy, language: "fr"), "Dans Réglages, choisissez Ollama, les modèles locaux (MLX), OpenAI ou Anthropic. Lisez les avertissements sur la qualité du modèle avant de créer un sujet. Apple Intelligence n’est pas disponible pour la génération de sujets.")
         XCTAssertEqual(InterfaceText.resolve(outputCopy, language: "fr"), "Les PDF et les fichiers d'accompagnement sont enregistrés dans le dossier choisi après validation. Les rapports techniques de validation restent dans l'espace privé de Keldin.")
+    }
+
+    func testBoardShortcutLabelsIdentifySubjectsInBothLanguages() throws {
+        let accounting = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "accounting_aqa" })
+        let business = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "business_aqa" })
+        XCTAssertEqual(InterfaceText.resolve("Recent Boards", language: "fr"), "Organismes d’examen récents")
+        XCTAssertEqual(SidebarBoardLabel.title(accounting, locale: Locale(identifier: "en")), "Accounting · AQA")
+        XCTAssertEqual(SidebarBoardLabel.title(business, locale: Locale(identifier: "en")), "Business · AQA")
+        XCTAssertEqual(SidebarBoardLabel.title(accounting, locale: Locale(identifier: "fr")), "Comptabilité · AQA")
+        XCTAssertEqual(SidebarBoardLabel.title(business, locale: Locale(identifier: "fr")), "Gestion · AQA")
     }
 
     @MainActor
@@ -154,11 +164,13 @@ final class NativeInterfaceAuditTests: XCTestCase {
     }
 
     func testBenchmarkAccessibilityUsesTheChosenLocale() {
-        let french = BenchmarkAccessibility.chartSummary(title: "Charge CPU", unit: "%", values: [], locale: Locale(identifier: "fr"))
+        let emptySeries = BenchmarkChartSeries([])
+        let french = BenchmarkAccessibility.chartSummary(title: "Charge CPU", unit: "%", series: emptySeries, locale: Locale(identifier: "fr"))
         XCTAssertEqual(french, "Charge CPU. Aucun échantillon.")
-        let english = BenchmarkAccessibility.chartSummary(title: "CPU Load", unit: "%", values: [], locale: Locale(identifier: "en"))
+        let english = BenchmarkAccessibility.chartSummary(title: "CPU Load", unit: "%", series: emptySeries, locale: Locale(identifier: "en"))
         XCTAssertEqual(english, "CPU Load. No samples.")
-        let values = BenchmarkAccessibility.chartSummary(title: "Charge CPU", unit: "%", values: [1.5, 2.5], locale: Locale(identifier: "fr"))
+        let measuredSeries = BenchmarkChartSeries([.init(elapsed: 1, value: 1.5), .init(elapsed: 2, value: 2.5)])
+        let values = BenchmarkAccessibility.chartSummary(title: "Charge CPU", unit: "%", series: measuredSeries, locale: Locale(identifier: "fr"))
         XCTAssertTrue(values.contains("2 échantillons"))
         XCTAssertTrue(values.contains("2,5"))
     }

@@ -1007,3 +1007,49 @@ def test_wrong_model_closed_alternative_fails_even_if_also_printed_as_guidance()
     )
     assert not result.passed
     assert any(issue.field == "alternatives" for issue in result.issues)
+
+
+def test_compact_stored_program_solution_retains_independent_credit_review():
+    import json
+
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.open_credit import (
+        validate_open_credit_review,
+    )
+
+    question, part, item, _ = cpu_fixture()
+
+    class OfflineReviewer:
+        compact_local_ollama = True
+
+        def __init__(self):
+            self.queries = []
+            self.decision = "supported"
+
+        def generate_json(self, prompt):
+            assert prompt.startswith("Audit one printed one-mark criterion")
+            packet = json.loads(prompt.split("\n", 1)[1])
+            assert len(prompt) < 1000
+            assert set(packet) == {"criterion", "answer", "printed_point"}
+            self.queries.append(packet["criterion"])
+            return {"decision": self.decision, "issues": [], "advisory_conflicts": []}
+
+    projection = _part_solver_projection(question, part)
+    reviewer = OfflineReviewer()
+    solution, reviewed = _solve_and_reconcile_part(reviewer, part, projection)
+    assert len(set(reviewer.queries)) == 2
+    reviewer.decision = "unsupported"
+    with pytest.raises(ValueError, match="does not support the declared criterion"):
+        _solve_and_reconcile_part(reviewer, part, projection)
+    assert solution.verified_scope == "aqa-stored-program-v1"
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    validate_open_credit_review(item, reviewed, solution=solution)
+    with pytest.raises(ValueError, match="stale independent solution"):
+        validate_open_credit_review(
+            item,
+            {**reviewed, "solution": {**reviewed["solution"], "answer": "Different."}},
+        )

@@ -52,6 +52,33 @@ def test_render_question_paper_writes_pdf(tmp_path):
     assert output.read_bytes().startswith(b"%PDF")
 
 
+@pytest.mark.parametrize("paper", ["paper_1", "paper_2", "paper_3"])
+def test_reference_tab_clears_the_subject_frame_and_materials_match_paper(
+    tmp_path, paper
+):
+    import pymupdf
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    config = load_builtin_paper_config(paper)
+    output = tmp_path / "paper.pdf"
+    render_question_paper(build_paper_blueprint(config, syllabus, seed=42), output)
+    with pymupdf.open(output) as document:
+        page = document[0]
+        frames = [drawing["rect"] for drawing in page.get_drawings()]
+        tab = next(
+            box
+            for box in frames
+            if abs(box.width - 125) < 0.1 and abs(box.height - 30) < 0.1
+        )
+        subject = next(
+            box for box in frames if box.width > 300 and abs(box.height - 94) < 0.1
+        )
+        assert subject.y0 - tab.y1 >= 3
+        assert ("You must have a calculator." in page.get_text()) == (
+            paper == "paper_1"
+        )
+
+
 def test_ppf_prints_figure_label_above_the_named_point(tmp_path):
     import pymupdf
 

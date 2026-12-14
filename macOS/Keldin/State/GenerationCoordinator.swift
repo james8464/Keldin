@@ -27,6 +27,7 @@ final class GenerationCoordinator {
         var running = job
         running.state = .running
         running.failureKind = nil
+        running.artifactChecks = nil
         running.updatedAt = clock.now
         // Keep the current session until the new history record has been saved.
         try history.save(running)
@@ -57,7 +58,8 @@ final class GenerationCoordinator {
         }
     }
 
-    func complete(expectedJobID: UUID, artifacts: [GeneratedFile]? = nil, expectedFrenchPolicy: FrenchAssessmentRequest.PracticePolicy = .strict) throws {
+    @discardableResult
+    func complete(expectedJobID: UUID, artifacts: [GeneratedFile]? = nil, expectedFrenchPolicy: FrenchAssessmentRequest.PracticePolicy = .strict) throws -> GenerationQualityReport? {
         guard var job = activeJob, job.id == expectedJobID else { throw GenerationOwnershipError.jobChanged }
         if let artifacts { generatedFiles = artifacts }
         if job.configuration.assessmentID == FrenchAssessmentRequest.assessmentID,
@@ -85,19 +87,23 @@ final class GenerationCoordinator {
                 qualification: job.qualification, createdAt: job.createdAt, updatedAt: job.updatedAt
             )
         }
+        let report = artifacts.flatMap { GenerationQualityReport.loadVerified(for: job, artifacts: $0) }
         job.state = .completed
         job.failureKind = nil
         job.artifacts = generatedFiles
+        job.artifactChecks = report?.artifactChecks
         job.updatedAt = clock.now
         try history.save(job)
         activeJob = nil
         progress = 1
+        return report
     }
 
     func cancel(expectedJobID: UUID) throws {
         guard var job = activeJob, job.id == expectedJobID else { throw GenerationOwnershipError.jobChanged }
         job.state = .cancelled
         job.failureKind = nil
+        job.artifactChecks = nil
         job.updatedAt = clock.now
         try history.save(job)
         activeJob = nil
@@ -109,6 +115,7 @@ final class GenerationCoordinator {
         guard var job = activeJob, job.id == expectedJobID else { throw GenerationOwnershipError.jobChanged }
         job.state = .failed
         job.failureKind = failureKind
+        job.artifactChecks = nil
         job.updatedAt = clock.now
         try history.save(job)
         activeJob = nil

@@ -32,19 +32,27 @@ final class CatalogStore {
             forKey: AppStorageKey.recentConfigurationIDs
         ) ?? []
         let requestedBoardID = defaults.string(forKey: AppStorageKey.selectedBoardID)
-        let board = requestedBoardID.flatMap(ExamCatalog.board(id:)) ?? ExamCatalog.defaultBoard
+        let savedBoard = requestedBoardID.flatMap(ExamCatalog.board(id:)) ?? ExamCatalog.defaultBoard
+        let navigation = Self.restoredNavigation(
+            defaults.string(forKey: AppStorageKey.sidebarSelection),
+            fallbackBoardID: savedBoard.id
+        )
+        // Older versions persisted the sidebar before changing the generation target.
+        let board = navigation.boardID.flatMap(ExamCatalog.board(id:)) ?? savedBoard
         let requestedPaperID = defaults.string(forKey: AppStorageKey.selectedPaperID)
         selectedBoardID = board.id
-        selectedPaperID = board.papers.contains { $0.id == requestedPaperID }
-            ? requestedPaperID ?? board.papers.first?.id ?? "unknown"
+        selectedPaperID = board.id == savedBoard.id && board.papers.contains { $0.id == requestedPaperID }
+            ? requestedPaperID ?? "unknown"
             : board.papers.first?.id ?? "unknown"
-        sidebarSelection = Self.restoredNavigation(
-            defaults.string(forKey: AppStorageKey.sidebarSelection),
-            fallbackBoardID: board.id
-        )
+        sidebarSelection = navigation
+        if board.id != savedBoard.id { persistSelection() }
     }
 
     var filteredSubjects: [CatalogSubject] {
+        filteredSubjects(locale: .current)
+    }
+
+    func filteredSubjects(locale: Locale) -> [CatalogSubject] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
             return subjects.compactMap { subject in
@@ -58,13 +66,14 @@ final class CatalogStore {
                 )
             }
         }
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         return subjects.compactMap { subject in
-            let subjectMatches = subject.title.localizedCaseInsensitiveContains(query)
-            let boards = subject.boards.filter {
-                subjectMatches
-                    || $0.title.localizedCaseInsensitiveContains(query)
-                    || $0.shortTitle.localizedCaseInsensitiveContains(query)
-                    || $0.subjectTitle.localizedCaseInsensitiveContains(query)
+            let title = String(localized: InterfaceText.localizedResource(
+                LocalizedStringResource(stringLiteral: subject.title), locale: locale
+            ))
+            let boards = subject.boards.filter { board in
+                let description = [title, subject.title, board.title, board.shortTitle].joined(separator: " ")
+                return terms.allSatisfy { description.localizedStandardContains($0) }
             }
             guard !boards.isEmpty else { return nil }
             return CatalogSubject(
@@ -102,7 +111,9 @@ final class CatalogStore {
         guard selectedBoardID != board.id || !currentPaperIsValid else { return false }
         selectedBoardID = board.id
         selectedPaperID = board.papers.first?.id ?? "unknown"
-        sidebarSelection = .board(board.id)
+        if sidebarSelection?.boardID != board.id {
+            sidebarSelection = .board(board.id)
+        }
         persistSelection()
         return true
     }
@@ -128,7 +139,7 @@ final class CatalogStore {
     private func persistNavigation() {
         let value: String
         switch sidebarSelection {
-        case let .board(id): value = "board:\(id)"
+        case let .board(id), let .boardShortcut(id, _): value = "board:\(id)"
         case .benchmark: value = "benchmark"
         case .documents: value = "documents"
         case .history: value = "history"
@@ -165,6 +176,9 @@ final class CatalogStore {
     func toggleFavourite(_ boardID: String) {
         if !favoriteIDs.insert(boardID).inserted {
             favoriteIDs.remove(boardID)
+            if sidebarSelection == .boardShortcut(boardID, .favourite) {
+                sidebarSelection = .board(boardID)
+            }
         }
         defaults.set(favoriteIDs.sorted(), forKey: AppStorageKey.favoriteBoardIDs)
     }
@@ -174,6 +188,10 @@ final class CatalogStore {
         recentConfigurationIDs.removeAll { $0 == id }
         recentConfigurationIDs.insert(id, at: 0)
         recentConfigurationIDs = Array(recentConfigurationIDs.prefix(maximumRecents))
+        if case let .boardShortcut(selectedID, .recent) = sidebarSelection,
+           !recentConfigurationIDs.contains(where: { $0.hasPrefix("\(selectedID)::") }) {
+            sidebarSelection = .board(selectedID)
+        }
         defaults.set(
             recentConfigurationIDs,
             forKey: AppStorageKey.recentConfigurationIDs

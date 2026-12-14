@@ -10,12 +10,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_backend_uses_standard_intel_mac_while_native_keeps_apple_silicon():
+def test_backend_and_native_use_apple_silicon_for_prebuilt_dependencies():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     backend = workflow.split("  backend:", 1)[1].split("  macos:", 1)[0]
     native = workflow.split("  macos:", 1)[1]
-    assert "    runs-on: macos-15-intel\n" in backend
+    assert "    runs-on: macos-15\n" in backend
     assert "    runs-on: macos-15\n" in native
+    assert "run: brew install poppler" in backend
     assert "run: python -m pytest -q" in backend
     assert "continue-on-error" not in backend
 

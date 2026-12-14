@@ -25,6 +25,7 @@ from tests.test_accounting_paper_two_source_choices import (
     restore_prior_calculation_units,
     restore_prior_costing_demands,
     restore_prior_shareholder_marking,
+    restore_prior_special_order_credit,
 )
 from tests.test_shared_numeric_integrity import restore_prior_abc_working
 
@@ -189,6 +190,21 @@ def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None
                         "Extract 2. The directors are considering investment of £525000, financed over 3 years. Staff turnover is 13% and a customer survey response rate was 10%. The accountant has warned that forecasts depend on demand, cost inflation and the chosen treatment of overheads. Section C decisions should therefore use both financial and non-financial evidence.",
                     ]
                 for question in option["questions"]:
+                    if (
+                        question["rule_id"] == "mcq_10"
+                        or (
+                            component == "1"
+                            and question["rule_id"] in {"mcq_2", "mcq_3", "mcq_5"}
+                        )
+                        or (
+                            component == "2"
+                            and question["rule_id"]
+                            in {"mcq_1", "mcq_2", "mcq_3", "mcq_7", "mcq_8", "mcq_9"}
+                        )
+                    ):
+                        # Recall items now declare their existing source scope.
+                        assert question["source_dependency"] == "none"
+                        question["source_dependency"] = None
                     if component == "2":
                         restore_prior_costing_demands(question, option["title"])
                         restore_prior_calculation_units(question)
@@ -241,6 +257,10 @@ def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None
                         context["max_prompt_words"] = 27
                     if question["rule_id"] == "costing_1":
                         restore_prior_abc_working(
+                            question, question["authoring_context"]
+                        )
+                    if question["rule_id"] == "limitation":
+                        restore_prior_special_order_credit(
                             question, question["authoring_context"]
                         )
                     if question["rule_id"] == "company_statement":

@@ -32,7 +32,8 @@ def assert_fields(reader, blueprint):
         f"question_{q.number}_{p.label}" for q in blueprint.questions for p in q.parts
     }
     fields = reader.get_fields()
-    assert fields is not None and set(fields) == expected
+    details = {"candidate_name", "candidate_number"}
+    assert fields is not None and set(fields) == expected | details
     references = {
         field.get_object()["/T"]: field.idnum
         for field in reader.trailer["/Root"]["/AcroForm"]["/Fields"]
@@ -46,11 +47,42 @@ def assert_fields(reader, blueprint):
             name = widget["/T"]
             assert references[name] == reference.idnum
             assert widget["/FT"] == "/Tx"
-            assert int(widget["/Ff"]) & 4096
+            assert bool(int(widget.get("/Ff", 0)) & 4096) == (name in expected)
+            assert "/MaxLen" not in widget
             assert str(widget["/V"]) == ""
             assert widget["/AP"]["/N"].get_object().get_data()
             seen.append(name)
-    assert len(seen) == len(expected) and set(seen) == expected
+    assert len(seen) == len(fields) and set(seen) == expected | details
+
+
+def test_candidate_can_save_and_reopen_a_complete_program(tmp_path):
+    from Backend.Core.computer_science_reference_solutions import paper1_reference_code
+
+    blueprint, context = build_paper1_blueprint(load_syllabus(), seed=42)
+    original, saved = tmp_path / "answer.pdf", tmp_path / "saved.pdf"
+    assets.render_electronic_answer_document(blueprint, original)
+    values = {
+        "candidate_name": "Alex Smith",
+        "candidate_number": "0007",
+        "question_12_1": paper1_reference_code(12, record_name=context.record_name),
+    }
+    assert len(values["question_12_1"]) > 500
+    with fitz.open(original) as document:
+        for page in document:
+            for field in page.widgets():
+                if field.field_name in values:
+                    assert field.text_maxlen == 0
+                    field.field_value = values[field.field_name]
+                    field.update()
+        document.save(saved)
+    with fitz.open(saved) as document:
+        restored = {
+            field.field_name: field.field_value
+            for page in document
+            for field in page.widgets()
+            if field.field_value
+        }
+    assert restored == values
 
 
 @pytest.mark.parametrize("minimum_lines", [35, 85])
@@ -76,7 +108,8 @@ def test_full_prompt_continues_without_a_field_covering_text(tmp_path, minimum_l
                 for span in line["spans"]
             ]
             for widget in widgets:
-                assert widget.rect.height >= 280
+                if index:
+                    assert widget.rect.height >= 280
                 assert all(
                     not widget.rect.intersects(fitz.Rect(span["bbox"]))
                     for span in spans

@@ -1272,6 +1272,7 @@ def test_aqa_editable_scenario_receives_actual_content_review():
 
     full = build_paper1_blueprint(AQA, 26083125)[0]
     question = full.questions[0]
+    question.stem = "An archive compares records stored in a list and a hash table."
     assert question.stimulus is None
     paper = full.model_copy(update={"questions": [question]})
     payload = {
@@ -1300,6 +1301,9 @@ def test_aqa_editable_resume_revalidates_original_source_and_review_hash(tmp_pat
     )
 
     full = build_paper1_blueprint(AQA, 26083125)[0]
+    full.questions[
+        0
+    ].stem = "An archive compares records stored in a list and a hash table."
     paper = full.model_copy(update={"questions": [full.questions[0]]})
     store = AssessmentCheckpointStore(
         tmp_path / "checkpoint.json",

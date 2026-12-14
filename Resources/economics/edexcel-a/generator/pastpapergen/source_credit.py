@@ -55,7 +55,7 @@ def source_bound_points(question, source):
             "An unpriced production externality separates private and social marginal cost.",
             f"Use {figure}: market output is {actual} million doses against the socially efficient {optimum} million doses where MSB = MSC.",
             f"Use {extract}: untreated chemical waste creates an unpaid external marginal clean-up and health cost of £{cost} per dose.",
-            f"Excluding the £{cost} third-party cost makes MPC lower than MSC, so private price understates full social cost and encourages excess output.",
+            f"Producers base their output on MPC and omit the £{cost} third-party cost. At the efficient output MSB equals MSC but exceeds MPC. With that cost omitted, firms have an incentive to produce beyond the efficient output.",
             f"The {actual - optimum} million doses above the {optimum} million optimum are overproduced: MSC exceeds MSB on those units, causing deadweight welfare loss.",
         ]
     if pair == ("3.1", 8):

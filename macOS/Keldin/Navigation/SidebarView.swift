@@ -37,7 +37,7 @@ struct SidebarView: View {
     }
 
     private func expandSelectedSubject() {
-        guard case let .board(boardID) = selection,
+        guard let boardID = selection?.boardID,
               let board = ExamCatalog.board(id: boardID),
               !expandedSubjects.contains(board.subjectID) else {
             return
@@ -50,6 +50,7 @@ struct SidebarView: View {
 
 private struct CatalogSidebarSections: View {
     @Binding var selection: SidebarItem?
+    @Environment(\.locale) private var locale
     @Bindable var store: CatalogStore
     @Binding var expandedSubjectIDs: String
 
@@ -76,41 +77,19 @@ private struct CatalogSidebarSections: View {
                 NavigationLink(value: SidebarItem.history) {
                     Label("History", systemImage: "clock.arrow.circlepath")
                 }
-                NavigationLink(value: SidebarItem.benchmark) {
-                    Label("Mac Benchmark", systemImage: "gauge.with.dots.needle.67percent")
-                }
-                #if DEBUG
-                NavigationLink(value: SidebarItem.customAssessmentPreview) {
-                    Label("Custom Paper Preview", systemImage: "doc.badge.plus")
-                }
-                #endif
             }
 
-            if !store.favoriteIDs.isEmpty {
+            if !searching, !favouriteBoards.isEmpty {
                 Section("Favourites") {
                     ForEach(favouriteBoards) { board in
-                        boardLink(board)
+                        boardLink(board, placement: .favourite)
                     }
-                }
-            }
-
-            if !store.recentConfigurationIDs.isEmpty {
-                Section("Recent Configurations") {
-                    ForEach(recentBoards) { board in
-                        boardLink(board)
-                    }
-                }
-            }
-
-            Section("Admissions") {
-                NavigationLink(value: SidebarItem.admissionsTests) {
-                    Label("Admissions Tests", systemImage: "checklist")
                 }
             }
 
             Section("A-level subjects") {
-                let subjects = store.filteredSubjects
-                if subjects.isEmpty, !store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let subjects = store.filteredSubjects(locale: locale)
+                if subjects.isEmpty, searching {
                     Text("No matching subjects or boards")
                         .foregroundStyle(.secondary)
                 }
@@ -120,12 +99,38 @@ private struct CatalogSidebarSections: View {
                             boardLink(board)
                         }
                     } label: {
-                        Label(subject.title, systemImage: subject.systemImage)
+                        Label(LocalizedStringKey(subject.title), systemImage: subject.systemImage)
                     }
                 }
             }
+
+            if !searching, !recentBoards.isEmpty {
+                Section("Recent Boards") {
+                    ForEach(recentBoards) { board in
+                        boardLink(board, placement: .recent)
+                    }
+                }
+            }
+
+            Section("Tools") {
+                NavigationLink(value: SidebarItem.benchmark) {
+                    Label("Mac Benchmark", systemImage: "gauge.with.dots.needle.67percent")
+                }
+                NavigationLink(value: SidebarItem.admissionsTests) {
+                    Label("Admissions Tests", systemImage: "checklist")
+                }
+                #if DEBUG
+                NavigationLink(value: SidebarItem.customAssessmentPreview) {
+                    Label("Custom Paper Preview", systemImage: "doc.badge.plus")
+                }
+                #endif
+            }
         }
         .searchable(text: $store.searchText, placement: .sidebar, prompt: "Subjects and boards")
+    }
+
+    private var searching: Bool {
+        !store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func expansionBinding(for subjectID: String) -> Binding<Bool> {
@@ -169,10 +174,15 @@ private struct CatalogSidebarSections: View {
         }
     }
 
-    private func boardLink(_ board: ExamBoardOption) -> some View {
-        NavigationLink(value: SidebarItem.board(board.id)) {
+    private func boardLink(
+        _ board: ExamBoardOption,
+        placement: SidebarItem.ShortcutPlacement? = nil
+    ) -> some View {
+        let destination = placement.map { SidebarItem.boardShortcut(board.id, $0) } ?? .board(board.id)
+        return NavigationLink(value: destination) {
             BoardRow(
                 board: board,
+                showsSubject: placement != nil,
                 isFavourite: store.favoriteIDs.contains(board.id)
             ) {
                 store.toggleFavourite(board.id)
@@ -181,23 +191,39 @@ private struct CatalogSidebarSections: View {
     }
 }
 
+enum SidebarBoardLabel {
+    static func title(_ board: ExamBoardOption, locale: Locale) -> String {
+        let subject = String(localized: InterfaceText.localizedResource(
+            LocalizedStringResource(stringLiteral: board.subjectTitle), locale: locale
+        ))
+        return "\(subject) · \(board.shortTitle)"
+    }
+}
+
 private struct BoardRow: View {
+    @Environment(\.locale) private var locale
     let board: ExamBoardOption
+    let showsSubject: Bool
     let isFavourite: Bool
     let toggleFavourite: () -> Void
 
     var body: some View {
         HStack {
-            Text(board.shortTitle)
+            Text(showsSubject ? SidebarBoardLabel.title(board, locale: locale) : board.shortTitle)
+                .lineLimit(2)
+                .accessibilityLabel(SidebarBoardLabel.title(board, locale: locale))
             Spacer()
-            Button(
-                isFavourite ? "Remove from Favourites" : "Add to Favourites",
-                systemImage: isFavourite ? "star.fill" : "star",
-                action: toggleFavourite
-            )
-            .buttonStyle(.plain)
-            .labelStyle(.iconOnly)
-            .foregroundStyle(isFavourite ? .primary : .tertiary)
+            if board.isReady {
+                Button(
+                    isFavourite ? "Remove from Favourites" : "Add to Favourites",
+                    systemImage: isFavourite ? "star.fill" : "star",
+                    action: toggleFavourite
+                )
+                .buttonStyle(.plain)
+                .labelStyle(.iconOnly)
+                .foregroundStyle(isFavourite ? .primary : .tertiary)
+                .help(isFavourite ? "Remove from Favourites" : "Add to Favourites")
+            }
             if board.status == .placeholder {
                 Label("Coming soon", systemImage: "clock")
                     .font(.caption)

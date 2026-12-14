@@ -51,8 +51,15 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
 
 @pytest.fixture
 def mlx_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Give fake MLX loaders a weight file and deterministic memory sensors."""
+    """Give fake MLX loaders local files and deterministic startup and sensors."""
+    from Backend.Core.mlx_setup import MLXRuntimeStatus
+
+    (tmp_path / "config.json").write_text('{"model_type": "fixture"}', encoding="utf-8")
+    (tmp_path / "tokenizer.json").write_text("{}", encoding="utf-8")
     (tmp_path / "model.safetensors").write_bytes(b"fixture weights")
+    monkeypatch.setattr(
+        "Backend.Core.providers.probe_mlx_runtime", lambda: MLXRuntimeStatus.READY
+    )
     monkeypatch.setattr(
         "Backend.Core.ollama_admission._memory_snapshot", lambda: (16 << 30, 1)
     )

@@ -24,7 +24,9 @@ def setup_environment(monkeypatch):
         ),
     )
     monkeypatch.setattr(subject.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(subject, "mlx_runtime_available", lambda: True)
+    monkeypatch.setattr(
+        subject, "probe_mlx_runtime", lambda: subject.MLXRuntimeStatus.READY
+    )
     monkeypatch.setattr(
         subject,
         "install_mlx_runtime",
@@ -51,23 +53,29 @@ def test_cached_ready_runtime_can_prepare_at_two_gib_free(setup_environment, cap
     assert '"type": "done"' in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("runtime_ready", [False, True])
+@pytest.mark.parametrize(
+    "runtime_ready", [subject.MLXRuntimeStatus.MISSING, subject.MLXRuntimeStatus.READY]
+)
 def test_download_keeps_storage_floor(
     monkeypatch, setup_environment, capsys, runtime_ready
 ):
-    monkeypatch.setattr(subject, "mlx_runtime_available", lambda: runtime_ready)
+    monkeypatch.setattr(subject, "probe_mlx_runtime", lambda: runtime_ready)
     assert subject.handle_setup_mlx(arguments(local_only=False)) == 1
     assert not setup_environment
     assert "8 GB" in capsys.readouterr().out
 
 
-def test_missing_runtime_keeps_storage_floor_for_local_only(
+def test_missing_packaged_runtime_is_not_reported_as_low_storage(
     monkeypatch, setup_environment, capsys
 ):
-    monkeypatch.setattr(subject, "mlx_runtime_available", lambda: False)
+    monkeypatch.setattr(
+        subject, "probe_mlx_runtime", lambda: subject.MLXRuntimeStatus.MISSING
+    )
     assert subject.handle_setup_mlx(arguments()) == 1
     assert not setup_environment
-    assert "8 GB" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert '"code": "mlx_runtime_missing"' in output
+    assert "8 GB" not in output
 
 
 @pytest.mark.parametrize(

@@ -25,6 +25,33 @@ class ReviewClient:
         return self.response
 
 
+@pytest.mark.parametrize("price_direction", ["fall", "rise", "unclear"])
+def test_economics_diagram_checks_each_credited_axis_separately(price_direction):
+    class Editor:
+        def generate_request(self, request):
+            assert (
+                "Show a rightward shift of supply, lowering equilibrium price"
+                in request.prompt
+            )
+            if request.prompt.startswith(
+                "According to this mark criterion, does quantity"
+            ):
+                return {"direction": "rise"}
+            assert request.prompt.startswith(
+                "According to this mark criterion, does price"
+            )
+            return {"direction": price_direction}
+
+    result = model_review.review_economics_diagram(
+        Editor(),
+        axes=(("Quantity", "rise"), ("Price", "fall")),
+        marking=[
+            "Show a rightward shift of supply, lowering equilibrium price and raising equilibrium quantity."
+        ],
+    )
+    assert result.approved is (price_direction == "fall")
+
+
 def test_scenario_review_sends_a_lossless_stem_override() -> None:
     original = {"stem": "A library stores books.", "parts": [{"marks": 4}]}
     revised = {**original, "stem": "An archive stores documents."}
@@ -73,7 +100,9 @@ def test_unchanged_candidate_still_requires_a_positive_review() -> None:
             approved=False, marking_issues=["Credit is ambiguous"]
         ).model_dump()
     )
-    with pytest.raises(ValueError, match="Credit is ambiguous"):
+    from Backend.Core.generation_diagnostics import GenerationEvidenceError
+
+    with pytest.raises(GenerationEvidenceError, match="Credit is ambiguous") as failure:
         require_independent_review(
             client,
             item_id="question-2",
@@ -83,9 +112,185 @@ def test_unchanged_candidate_still_requires_a_positive_review() -> None:
             specification={},
             candidate_stem_only=True,
         )
+    assert failure.value.details["item_id"] == "question-2"
+    assert failure.value.details["issues_by_category"]["marking_issues"] == [
+        "Credit is ambiguous"
+    ]
     assert (
         json.loads(client.prompt.rsplit("\n", 1)[1])["candidate_is_blueprint"] is True
     )
+
+
+@pytest.mark.parametrize(
+    ("first_issue", "second_approves", "expected_calls"),
+    [("", True, 2), ("Specific source conflict", True, 1), ("", False, 2)],
+)
+def test_compact_editor_retries_only_a_bare_negative_verdict(
+    first_issue,
+    second_approves,
+    expected_calls,
+):
+    class Editor:
+        compact_local_ollama = True
+
+        def __init__(self):
+            self.prompts = []
+
+        def generate_json(self, prompt):
+            self.prompts.append(prompt)
+            if len(self.prompts) == 1:
+                return ReviewResult(
+                    approved=False, source_issues=[first_issue] if first_issue else []
+                ).model_dump()
+            return ReviewResult(approved=second_approves).model_dump()
+
+    client = Editor()
+    item = {"stem": "Explain the effect of limited storage.", "parts": []}
+    options = {
+        "item_id": "question-3",
+        "subject": "AQA A-level Computer Science",
+        "blueprint": item,
+        "candidate": item,
+        "specification": {},
+    }
+    if expected_calls == 2 and second_approves:
+        assert require_independent_review(client, **options).approved
+    else:
+        with pytest.raises(ValueError, match=first_issue or "not approved"):
+            require_independent_review(client, **options)
+    assert len(client.prompts) == expected_calls
+    if expected_calls == 2:
+        assert "previous response was incomplete" in client.prompts[1]
+        assert (
+            client.prompts[0].rsplit("\n", 1)[1] == client.prompts[1].rsplit("\n", 1)[1]
+        )
+
+
+@pytest.mark.parametrize(
+    ("findings", "second_approval", "calls", "passes"),
+    [
+        (["The value should be null"], True, 2, True),
+        (["No marking issues detected."], True, 2, True),
+        (["No marking issues detected."], False, 2, False),
+        (["The value is 0 || Marker appears inconsistent."], False, 2, False),
+        (["A missing link is marked none || The figure conflicts."], True, 1, False),
+        (
+            [
+                "An invented finding",
+                "A missing link is marked none || The figure conflicts.",
+            ],
+            True,
+            1,
+            False,
+        ),
+    ],
+)
+def test_focused_compact_editor_retries_only_if_no_finding_has_a_verified_quote(
+    findings,
+    second_approval,
+    calls,
+    passes,
+):
+    class Editor:
+        compact_local_ollama = True
+
+        def __init__(self):
+            self.prompts = []
+
+        def generate_json(self, prompt):
+            self.prompts.append(prompt)
+            if len(self.prompts) == 1:
+                return ReviewResult(
+                    approved=False, ambiguity_issues=findings
+                ).model_dump()
+            return {"approved": second_approval, "findings": []}
+
+    editor = Editor()
+    item = {
+        "stem": "A missing link is marked none.",
+        "parts": [{"prompt": "Identify a leaf.", "answer_format": "written response"}],
+    }
+    kwargs = dict(
+        item_id="3-1",
+        subject="AQA A-level Computer Science",
+        blueprint=item,
+        candidate=item,
+        specification={},
+        candidate_stem_only=True,
+        focused_part=True,
+    )
+    if passes:
+        assert require_independent_review(editor, **kwargs).approved
+    else:
+        with pytest.raises(ValueError, match="failed second-pass assessment review"):
+            require_independent_review(editor, **kwargs)
+    assert len(editor.prompts) == calls
+    assert "exact quote || specific defect" in editor.prompts[0]
+    if calls == 2:
+        assert '{"approved":true,"findings":[]}' in editor.prompts[1]
+        assert (
+            editor.prompts[0].rsplit("\n", 1)[1] == editor.prompts[1].rsplit("\n", 1)[1]
+        )
+
+
+@pytest.mark.parametrize(
+    ("retry", "message"),
+    [
+        ({"approved": True}, "invalid review response"),
+        ({"approved": True, "findings": ["No issues"]}, "invalid review response"),
+        ({"approved": False, "findings": []}, "not approved"),
+        (
+            {
+                "approved": True,
+                "findings": [
+                    {"category": "source", "quote": "absent claim", "defect": "wrong"}
+                ],
+            },
+            "lack a verified source quotation",
+        ),
+        (
+            {
+                "approved": True,
+                "findings": [
+                    {"category": "source", "quote": "missing link", "defect": "wrong"}
+                ],
+            },
+            "missing link.*wrong",
+        ),
+    ],
+)
+def test_focused_retry_never_accepts_malformed_or_conflicting_verdicts(retry, message):
+    class Editor:
+        compact_local_ollama = True
+        calls = 0
+
+        def generate_request(self, request):
+            self.calls += 1
+            if self.calls == 1:
+                return ReviewResult(
+                    approved=False, marking_issues=["No marking issues detected."]
+                ).model_dump()
+            assert request.schema["required"] == ["approved", "findings"]
+            assert request.schema["properties"]["findings"]["maxItems"] == 1
+            return retry
+
+    editor = Editor()
+    item = {
+        "stem": "A missing link is marked none.",
+        "parts": [{"prompt": "Identify a leaf.", "answer_format": "written response"}],
+    }
+    with pytest.raises(ValueError, match=message):
+        require_independent_review(
+            editor,
+            item_id="3-1",
+            subject="AQA A-level Computer Science",
+            blueprint=item,
+            candidate=item,
+            specification={},
+            candidate_stem_only=True,
+            focused_part=True,
+        )
+    assert editor.calls == 2
 
 
 @pytest.mark.parametrize("field", list(ReviewResult.model_fields))
@@ -559,6 +764,58 @@ def test_difficulty_review_receives_independent_solution_and_operation_contract(
     assert result.independent_solution_steps == 4
     assert "canonical_solution" in client.prompt
     assert "shortcut" in client.prompt.casefold()
+
+
+def test_compact_aqa_demand_keeps_all_calibration_requirements(monkeypatch) -> None:
+    class Client:
+        compact_local_ollama = True
+
+    class Captured(Exception):
+        pass
+
+    target = {
+        "minimum_reasoning_steps": 2,
+        "maximum_reasoning_steps": 4,
+        "expected_minutes_min": 4.5,
+        "expected_minutes_max": 7.5,
+        "required_cognitive_operations": ["describe"],
+        "requires_context": False,
+        "reference_profile_fingerprint": "a" * 64,
+        "objective_policy_fingerprint": "b" * 64,
+    }
+
+    def capture(client, request):
+        assert request.operation == "difficulty"
+        prompt = request.prompt
+        assert "shortest valid solution's distinct conceptual operations" in prompt
+        payload = json.loads(prompt.rsplit("\n", 1)[1])
+        assert payload["target"] == {
+            key: value
+            for key, value in target.items()
+            if not key.endswith("fingerprint")
+        }
+        assert payload["candidate"]["stem"] == "A circular queue uses a count."
+        assert payload["canonical_solution"] == {"steps": ["Test count for zero."]}
+        assert not payload["public_task_facts"]["candidate_authors_declarative_sql"]
+        raise Captured
+
+    monkeypatch.setattr(model_review, "request_json", capture)
+    with pytest.raises(Captured):
+        model_review.difficulty_review(
+            Client(),
+            item_id="1-1",
+            subject="AQA A-level Computer Science",
+            target=target,
+            candidate=difficulty_candidate_projection(
+                route="aqa-computer-science",
+                review_content={
+                    "stem": "A circular queue uses a count.",
+                    "part": {"prompt": "Describe dequeue.", "marks": 4},
+                },
+            ),
+            specification={"topic": "Data structures"},
+            canonical_solution={"steps": ["Test count for zero."], "alternatives": []},
+        )
 
 
 def test_difficulty_review_makes_low_demand_operation_tokens_unambiguous() -> None:
@@ -1410,3 +1667,102 @@ def test_union_rejects_operation_covered_by_neither_evidence_source() -> None:
             candidate=_authored_select_candidate(),
             specification={},
         )
+
+
+@pytest.mark.parametrize("route", ["edexcel-economics", "shared"])
+def test_compact_demand_preserves_credit_and_requires_independent_skill_decisions(
+    route,
+):
+    assert set(model_review._SKILL_CHECKS) == set(
+        model_review.CANONICAL_COGNITIVE_OPERATIONS
+    )
+    scheme = ["Credit the rise in imports and the effect on net trade."]
+    task = {
+        "prompt": "Using the chart, explain the effect of rising imports on net trade.",
+        "mark_scheme": scheme,
+        "indicative_content": scheme,
+        "assessment_contract": {
+            "credit": scheme,
+            "published_scheme": ["Different guidance"],
+        },
+        "stimulus": {"values": [42.1, 49.5]},
+    }
+    candidate = difficulty_candidate_projection(
+        route=route,
+        review_content=task
+        if route == "edexcel-economics"
+        else {"part": task, "parent_source": {}},
+    )
+    before = deepcopy(candidate)
+    target = {
+        "demand_band": "standard",
+        "required_cognitive_operations": ["explain", "contextualise", "analyse"],
+        "minimum_reasoning_steps": 2,
+        "maximum_reasoning_steps": 5,
+        "expected_minutes_min": 7.0,
+        "expected_minutes_max": 10.0,
+        "reference_profile_fingerprint": "a" * 64,
+    }
+    response = _difficulty_raw_with_operations([])
+    del response["observed_cognitive_operations"]
+    skills = {
+        model_review._SKILL_CHECKS[op]: "required"
+        for op in target["required_cognitive_operations"]
+    }
+    response["skills"] = skills
+
+    class Local:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            assert request.temperature == 0
+            assert list(request.schema["properties"])[-1] == "approved"
+            assert "rationale" not in request.schema["properties"]
+            assert "issues" in request.schema["required"]
+            assert request.schema["properties"]["skills"]["required"] == list(skills)
+            assert "Different guidance" in request.prompt
+            if route == "edexcel-economics":
+                assert request.prompt.count(scheme[0]) == 1
+                assert request.prompt.count("42.1") == 1
+                assert "49.6" in request.prompt
+            return response
+
+    def review():
+        return model_review.require_difficulty_review(
+            Local(),
+            subject="Edexcel A-level Economics A",
+            item_id="1(a)",
+            target=target,
+            candidate=candidate,
+            specification={
+                "rendered_stimulus": {"values": [42.1, 49.5], "variant": 49.6}
+            },
+        )
+
+    receipt = review()
+    assert (
+        receipt.observed_cognitive_operations == target["required_cognitive_operations"]
+    )
+    assert receipt.target_profile_fingerprint == "a" * 64
+    assert candidate == before
+    operation = model_review._SKILL_CHECKS["analyse"]
+    response["skills"] = {**skills, operation: "absent"}
+    with pytest.raises(
+        ValueError, match="missing required cognitive operations: analyse"
+    ):
+        review()
+    for bad in [{}, {**skills, operation: True}, {**skills, "invented": "required"}]:
+        response["skills"] = bad
+        with pytest.raises(ValueError, match="invalid difficulty skill checks"):
+            review()
+    response["skills"] = skills
+    response["issues"] = ["The chart supplies the answer"]
+    with pytest.raises(ValueError, match="chart supplies"):
+        review()
+    response["issues"] = []
+    response["estimated_minutes"] = 0.1
+    with pytest.raises(ValueError, match="outside"):
+        review()
+    response["public_task_operation_evidence"] = {}
+    with pytest.raises(ValueError, match="invalid difficulty review response"):
+        review()

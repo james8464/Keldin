@@ -6,6 +6,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from Backend.Core.subjects.computer_science_contracts import (
+    aqa_classification_public_stimulus,
+    aqa_paper_one_fsm_stimulus,
+)
 from Backend.Core.subjects.sql_contracts import SQLSourceContract, render_sql_schema
 from Backend.Core.topic_task_contract import ReferenceTaskContract
 
@@ -54,6 +58,30 @@ class Stimulus(BaseModel):
         ):
             raise ValueError("SQL source text differs from its typed public contract")
         return self
+
+
+def candidate_stimulus_data(stimulus: Stimulus | None) -> dict[str, object]:
+    if stimulus is None:
+        return {}
+    data = stimulus.model_dump(mode="json")
+    if stimulus.sql_contract is not None:
+        data["source_id"] = stimulus.sql_contract.source_id
+        data["code"] = render_sql_schema(stimulus.sql_contract)
+    if stimulus.kind == "classification":
+        return aqa_classification_public_stimulus(data)
+    elif stimulus.kind == "network":
+        data.pop("diagram", None)
+        data["links"] = [
+            ["Client", "Switch"],
+            ["Laptop", "Switch"],
+            ["Switch", "Router"],
+            ["Router", "Server"],
+        ]
+    elif stimulus.kind == "fsm":
+        return aqa_paper_one_fsm_stimulus(data) or data
+    elif stimulus.kind == "optical":
+        data["visible_labels"] = ["laser", "spiral track", "pits and lands"]
+    return data
 
 
 class MarkingGuidance(BaseModel):

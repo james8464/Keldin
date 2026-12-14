@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from reportlab.graphics.shapes import Drawing, Line, PolyLine, Rect, String
 from reportlab.lib import colors
@@ -34,7 +35,14 @@ from aqabizgen.source_figures import (
     source_table_rows,
 )
 from Backend.Core.business_scheme_content import (
+    BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_THREE_FULL_MARKING,
+    BUSINESS_PAPER_TWO_FULL_MARKING,
+    business_ao_summary,
+    business_printed_credit_lines,
     business_scheme_generation_series,
+    is_business_level_line,
+    uses_business_paper_two_case_marking,
     uses_business_scheme_policy,
 )
 from Backend.Core.document_dsl import (
@@ -58,7 +66,12 @@ from Backend.Core.exam_cover import (
     aqa_question_cover,
     mark_scheme_cover,
 )
-from Backend.Core.exam_pages import ExamPage, ExamPageProfile, draw_aqa_gutter_warning
+from Backend.Core.exam_pages import (
+    ExamPage,
+    ExamPageProfile,
+    draw_aqa_gutter_warning,
+    use_standalone_exam_page_template,
+)
 from Backend.Core.fonts import register_fonts
 from Backend.Core.generation_date import formatted_generation_date
 from Backend.Core.mark_scheme_front_matter import aqa_front_matter_pages
@@ -99,7 +112,9 @@ def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
         story.extend(_paper_two_pages(paper))
     else:
         story.extend(_paper_three_pages(paper))
-    doc.build(story)
+    doc.build(
+        use_standalone_exam_page_template(story, template="aqa-business-practice-leaf")
+    )
 
 
 def render_source_booklet(paper: GeneratedPaper, path: Path) -> None:
@@ -155,15 +170,33 @@ def render_mark_scheme(
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = _document(path, paper, "Mark scheme")
-    story: list[Flowable] = [
-        *mark_scheme_cover(_cover_profile(paper), FONT, FONT_BOLD),
-        PageBreak(),
-        *aqa_front_matter_pages(
+    if paper.paper_id == "paper_3" and all(
+        question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+        in BUSINESS_PAPER_THREE_FULL_MARKING
+        for section in paper.sections
+        for option in section.options
+        for question in option.questions
+    ):
+        doc.build(_synoptic_mark_scheme(paper))
+        return
+    case_marking = uses_business_paper_two_case_marking(paper)
+    front_matter = (
+        _business_case_front_matter_pages(
+            heading_style=STYLES["heading"],
+            body_style=STYLES["scheme_full"],
+        )
+        if case_marking
+        else aqa_front_matter_pages(
             "business",
             heading_style=STYLES["kicker"],
             body_style=STYLES["body"],
             compact=paper.paper_id == "paper_3" and uses_business_scheme_policy(paper),
-        ),
+        )
+    )
+    story: list[Flowable] = [
+        *mark_scheme_cover(_cover_profile(paper), FONT, FONT_BOLD),
+        PageBreak(),
+        *front_matter,
     ]
     if paper.paper_id == "paper_1":
         pages = _paper_one_mark_scheme_pages(paper)
@@ -179,21 +212,33 @@ def render_mark_scheme(
             for option in section.options
             for question in option.questions
         ]
-        for section in paper.sections:
-            story.extend([_banner(f"Section {section.id}"), Spacer(1, 4 * mm)])
-            for option in section.options:
-                for question in option.questions:
-                    story.extend(_scheme_block(question))
-            # A trailing spacer can spill alone onto a page before this break.
-            if isinstance(story[-1], Spacer) and uses_business_scheme_policy(paper):
-                story.pop()
-            story.append(PageBreak())
+        if case_marking:
+            for question in questions:
+                story.extend(_scheme_block(question))
+                story.append(PageBreak())
+        else:
+            for section in paper.sections:
+                story.extend([_banner(f"Section {section.id}"), Spacer(1, 4 * mm)])
+                for option in section.options:
+                    for question in option.questions:
+                        story.extend(_scheme_block(question))
+                # A trailing spacer can spill alone onto a page before this break.
+                if isinstance(story[-1], Spacer) and uses_business_scheme_policy(paper):
+                    story.pop()
+                story.append(PageBreak())
         story.pop()
-        continuation_count = {"paper_2": 5, "paper_3": 3}[paper.paper_id]
-        continuation_questions = sorted(
-            (question for question in questions if question.marks >= 9),
-            key=lambda question: (-question.marks, question.number),
-        )[:continuation_count]
+        if case_marking:
+            continuation_questions = [
+                question
+                for question in questions
+                if question.command_word == "Evaluate"
+            ]
+        else:
+            continuation_count = {"paper_2": 5, "paper_3": 3}[paper.paper_id]
+            continuation_questions = sorted(
+                (question for question in questions if question.marks >= 9),
+                key=lambda question: (-question.marks, question.number),
+            )[:continuation_count]
         for question in continuation_questions:
             story.extend(
                 [
@@ -213,6 +258,170 @@ def render_mark_scheme(
             ]
         )
         doc.build(story)
+
+
+def _business_case_front_matter_pages(
+    *, heading_style, body_style, synoptic: bool = False
+) -> list[Flowable]:
+    """Give markers a practical checklist before the question-specific credit."""
+
+    def text_rows(*rows: str) -> list[Paragraph]:
+        return [Paragraph(row, body_style) for row in rows]
+
+    def practice(title, introduction, rows, extra) -> list[Flowable]:
+        table = Table(
+            [["Check", "How to apply it"], *[text_rows(*row) for row in rows]],
+            colWidths=[43 * mm, 124 * mm],
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("GRID", (0, 0), (-1, -1), 0.45, colors.HexColor("#161616")),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("FONTNAME", (0, 0), (-1, 0), heading_style.fontName),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ]
+            )
+        )
+        return [
+            Paragraph(title, heading_style),
+            *text_rows(introduction),
+            Spacer(1, 5 * mm),
+            table,
+            Spacer(1, 5 * mm),
+            *text_rows(*extra),
+            PageBreak(),
+        ]
+
+    guides = [
+        *practice(
+            "General marking guidance",
+            "Read each answer in full before making a decision. Award credit for the knowledge, application and reasoning the candidate has shown. Use the marking entry for the precise question and record marks independently across the paper.",
+            [
+                (
+                    "Credit a valid alternative",
+                    "Accept a different explanation, example or calculation if it addresses the same requirement. The indicative points describe ways to earn credit. An unexpected approach should be checked against the task and its evidence.",
+                ),
+                (
+                    "Use the whole response",
+                    "A later sentence may explain the relevance of an earlier example. Read those parts together if the connection is clear. Credit the demonstrated reasoning once wherever it appears.",
+                ),
+                (
+                    "Check the case",
+                    "A named company alone is not application. Check that the selected fact, constraint or relationship has a role in the explanation. Candidates can paraphrase an extract or use an equivalent description.",
+                ),
+                (
+                    "Separate questions",
+                    "Do not move credit between questions because a topic is similar. Apply each question’s own case, command word and allocation. Give an unanswered item zero.",
+                ),
+                (
+                    "Record the mark",
+                    "Check the question number and the available marks before recording the award. Recheck any calculation of the total after marking all sections.",
+                ),
+            ],
+            (
+                "If a candidate offers two versions of an argument, assess the reasoning they have actually supported. Treat a repeated point as one contribution, even if it is worded differently in the second version.",
+            ),
+        ),
+        *practice(
+            "Selecting a level of response",
+            "For an item assessed by levels, use its printed descriptors to place the response. The levels reflect how well the knowledge, contextual application, causal reasoning and, where required, judgement work together.",
+            [
+                (
+                    "Identify the demand",
+                    "Start with what the command asks the candidate to do. An analysis explains how an effect arises. An evaluation also weighs the arguments and uses evidence to reach a supported conclusion.",
+                ),
+                (
+                    "Use the best-fit descriptor",
+                    "Compare the response with the descriptors as a whole. A strong point in one paragraph can sit alongside limited reasoning elsewhere. Use the level that best represents the complete answer.",
+                ),
+                (
+                    "Choose a mark within the level",
+                    "Place sustained, accurate and contextual reasoning nearer the top of the selected range. Place narrower or less consistent work lower within the range.",
+                ),
+                (
+                    "Assess causal reasoning",
+                    "Look for the intermediate effect between the decision and the outcome. A claim that something improves performance needs a reason explaining what changes, for whom and under which condition.",
+                ),
+                (
+                    "Assess supported judgement",
+                    "Credit a conclusion that follows from the case and the answer. Compare the relative size, likelihood or timing of the competing effects where these matter to the decision.",
+                ),
+            ],
+            (
+                "A candidate may reach a different decision from the example. Use the strength and relevance of the arguments to assess the judgement. Conditions qualify a conclusion when they explain what would change it.",
+            ),
+        ),
+    ]
+    if synoptic:
+        return guides
+    return [
+        *guides,
+        *practice(
+            "Marking checks by task type",
+            "Use the appropriate check before awarding the final mark for each item. Apply the individual tariff and the evidence named in the question.",
+            [
+                (
+                    "Calculations",
+                    "Check the input series, the years or dates and the operation. Where the scheme awards separate method credit, check the candidate’s method even if the final figure is wrong.",
+                ),
+                (
+                    "Percentage change",
+                    "The difference between two index values is an index-point change. Dividing by the initial index and converting to a percentage gives percentage change. Check precision and direction against the question.",
+                ),
+                (
+                    "Short explanations",
+                    "Check whether the business concept is used accurately and the case fact is explained. A quoted figure or a copied sentence alone does not establish a causal link.",
+                ),
+                (
+                    "Analysis",
+                    "Look for a chain from the stated decision through an intermediate effect to the named outcome. Distinguish a supported conditional effect from a claim that the outcome is certain.",
+                ),
+                (
+                    "Evaluation",
+                    "Check that the judgement addresses the proposition in the question. An argument can depend on a constraint, implementation cost or missing fact if the candidate explains why it changes the choice.",
+                ),
+            ],
+            (
+                "Before completing the script, check that each item’s method rules, level descriptors and maximum mark have been applied. Use the assessment-objective grid to check the totals.",
+            ),
+        ),
+    ]
+
+
+def _synoptic_mark_scheme(paper: GeneratedPaper) -> list[Flowable]:
+    questions = paper.sections[0].options[0].questions
+    story: list[Flowable] = [
+        *mark_scheme_cover(_cover_profile(paper), FONT, FONT_BOLD),
+        PageBreak(),
+        *_business_case_front_matter_pages(
+            heading_style=STYLES["heading"],
+            body_style=STYLES["scheme_full"],
+            synoptic=True,
+        ),
+        *_assessment_objectives_page(
+            paper, questions, heading="Assessment objectives by question"
+        ),
+        Spacer(1, 5 * mm),
+        Paragraph("Independent practice material", STYLES["heading"]),
+        Paragraph(
+            "Created by Keldin for private revision. This mark scheme is not produced, "
+            "endorsed or approved by AQA. Use the source booklet supplied with this paper.",
+            STYLES["scheme_full"],
+        ),
+    ]
+    for question in questions:
+        credit = business_printed_credit_lines(question)
+        story.append(PageBreak())
+        if question.command_word == "Evaluate":
+            bands = [line for line in credit if is_business_level_line(line)]
+            story.extend(_scheme_block(question, credit=bands))
+            story.append(PageBreak())
+            credit = [line for line in credit if not is_business_level_line(line)]
+        story.extend(_scheme_block(question, credit=credit))
+    return story
 
 
 def _paper_one_mark_scheme_pages(paper: GeneratedPaper) -> list[list[Flowable]]:
@@ -354,7 +563,7 @@ def _calculation_marking_page(
         result.extend(_question_block(question))
     result.extend(
         [
-            Paragraph(_ao_summary(question), STYLES["small"]),
+            Paragraph(business_ao_summary(question), STYLES["small"]),
             Spacer(1, 5 * mm),
             Paragraph(
                 f"{answer} ({question.marks} marks)",
@@ -394,19 +603,6 @@ def _calculation_marking_page(
         ]
     )
     return result
-
-
-def _ao_summary(question: GeneratedQuestion) -> str:
-    parts = [
-        f"{objective} = {marks}"
-        for objective, marks in question.assessment_objectives.items()
-        if marks
-    ]
-    if len(parts) > 1:
-        allocation = ", ".join(parts[:-1]) + f" and {parts[-1]}"
-    else:
-        allocation = parts[0]
-    return f"Marks for this question: {allocation}"
 
 
 def _nine_mark_levels(question: GeneratedQuestion) -> list[Flowable]:
@@ -459,7 +655,7 @@ def _nine_mark_levels(question: GeneratedQuestion) -> list[Flowable]:
         )
     )
     return [
-        Paragraph(_ao_summary(question), STYLES["small"]),
+        Paragraph(business_ao_summary(question), STYLES["small"]),
         Spacer(1, 4 * mm),
         table,
     ]
@@ -526,7 +722,7 @@ def _twenty_five_mark_levels(
         )
     )
     return [
-        Paragraph(_ao_summary(question), STYLES["small"]),
+        Paragraph(business_ao_summary(question), STYLES["small"]),
         Spacer(1, 4 * mm),
         table,
     ]
@@ -636,6 +832,8 @@ def _twenty_five_mark_continuation(
 def _assessment_objectives_page(
     paper: GeneratedPaper,
     questions: list[GeneratedQuestion],
+    *,
+    heading: str = "Assessment objectives grid",
 ) -> list[Flowable]:
     rows = [["Question", "Marks", "Assessment focus"]]
     for question in questions:
@@ -657,7 +855,7 @@ def _assessment_objectives_page(
         )
     )
     return [
-        Paragraph("Assessment objectives grid", STYLES["heading"]),
+        Paragraph(heading, STYLES["heading"]),
         Spacer(1, 4 * mm),
         table,
         Spacer(1, 5 * mm),
@@ -743,6 +941,7 @@ def _paper_one_pages(paper: GeneratedPaper) -> list[Flowable]:
 
 
 def _paper_two_pages(paper: GeneratedPaper) -> list[Flowable]:
+    case_marking = uses_business_paper_two_case_marking(paper)
     pages: list[list[Flowable]] = []
     for section_index, section in enumerate(paper.sections):
         option = section.options[0]
@@ -802,8 +1001,22 @@ def _paper_two_pages(paper: GeneratedPaper) -> list[Flowable]:
             ]
         )
         if section_index < 2:
-            pages.append(_no_questions_page(paper_code=paper.paper_code))
-    pages.append(_no_questions_page(paper_code=paper.paper_code))
+            pages.append(
+                _no_questions_page(
+                    paper_code=paper.paper_code,
+                    turn_over_heading="Turn over for the next question"
+                    if case_marking
+                    else None,
+                )
+            )
+    pages.append(
+        _no_questions_page(
+            paper_code=paper.paper_code,
+            turn_over_heading="Turn over for additional answer space"
+            if case_marking
+            else None,
+        )
+    )
     pages.extend([_additional_answer_page(paper.paper_code) for _ in range(2)])
     assert len(pages) == 23
     return _page_sequence(pages)
@@ -974,6 +1187,18 @@ def _break_even_diagram(contract: SelectedResponseContract) -> Drawing:
     drawing = Drawing(155 * mm, 62 * mm)
     x0, y0, width, height = 75, 25, 330, 120
     figure = BreakEvenFigure.from_contract(contract)
+    labels = [
+        String(
+            x0,
+            y0 + height + 18,
+            "Figure 1: change in the break-even point",
+            fontName=FONT_BOLD,
+            fontSize=9,
+        ),
+        String(x0 - 50, y0 + height - 4, "Costs /", fontName=FONT, fontSize=8),
+        String(x0 - 50, y0 + height - 14, "revenue", fontName=FONT, fontSize=8),
+        String(x0 + width - 30, y0 - 18, "Output", fontName=FONT, fontSize=8),
+    ]
 
     def point(output: float, amount: float) -> tuple[float, float]:
         return (
@@ -985,27 +1210,17 @@ def _break_even_diagram(contract: SelectedResponseContract) -> Drawing:
         start = point(0, start_amount)
         end = point(figure.maximum_output, start_amount + rate * figure.maximum_output)
         drawing.add(Line(*start, *end, strokeColor=INK))
-        drawing.add(String(end[0] + 3, end[1] - 2, label, fontName=FONT, fontSize=7))
+        labels.append(String(end[0] + 3, end[1] - 2, label, fontName=FONT, fontSize=7))
 
-    drawing.add(
-        String(
-            x0,
-            y0 + height + 18,
-            "Figure 1: change in the break-even point",
-            fontName=FONT_BOLD,
-            fontSize=9,
-        )
-    )
     drawing.add(Line(x0, y0, x0, y0 + height, strokeColor=INK))
     drawing.add(Line(x0, y0, x0 + width, y0, strokeColor=INK))
-    drawing.add(String(x0 - 50, y0 + height - 4, "Costs /", fontName=FONT, fontSize=8))
-    drawing.add(String(x0 - 50, y0 + height - 14, "revenue", fontName=FONT, fontSize=8))
-    drawing.add(String(x0 + width - 30, y0 - 18, "Output", fontName=FONT, fontSize=8))
     for label, start, rate in figure.lines:
         add_line(start, rate, label)
     for label, output, amount in figure.intersections:
         x, y = point(output, amount)
-        drawing.add(String(x + 4, y + 4, label, fontName=FONT_BOLD, fontSize=8))
+        labels.append(String(x + 4, y + 4, label, fontName=FONT_BOLD, fontSize=8))
+    for label in sorted(labels, key=lambda text: (-text.y, text.x)):
+        drawing.add(label)
     return drawing
 
 
@@ -1013,19 +1228,24 @@ def _no_questions_page(
     *,
     paper_code: str = "7132",
     include_legal_notice: bool = False,
+    turn_over_heading: str | None = None,
 ) -> list[Flowable]:
     return [
         ExamPage(
             ExamPageProfile(
                 board="aqa",
                 code=paper_code,
-                heading="There are no questions printed on this page",
+                heading=turn_over_heading
+                or "There are no questions printed on this page",
                 variant="blank",
                 legal_notice=include_legal_notice,
                 do_not_write=True,
+                turn_over=turn_over_heading is not None,
+                gutter_warning=turn_over_heading is not None,
             ),
             font=FONT,
             bold_font=FONT_BOLD,
+            paint_background=False,
         )
     ]
 
@@ -1041,6 +1261,7 @@ def _additional_answer_page(paper_code: str) -> list[Flowable]:
             ),
             font=FONT,
             bold_font=FONT_BOLD,
+            paint_background=False,
         )
     ]
 
@@ -1080,34 +1301,61 @@ def _mcq_block(question: GeneratedQuestion) -> list[Flowable]:
     ]
 
 
-def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
+def _scheme_block(
+    question: GeneratedQuestion, *, credit: list[str] | None = None
+) -> list[Flowable]:
+    case_marking = question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION) in {
+        *BUSINESS_PAPER_TWO_FULL_MARKING,
+        *BUSINESS_PAPER_THREE_FULL_MARKING,
+    }
+    style = STYLES["scheme_full" if case_marking else "scheme_small"]
     rows = [
         [
             Paragraph(
                 f"<b>{question.number}</b> {question.prompt}",
-                STYLES["scheme_small"],
+                style,
             ),
             str(question.marks),
         ]
     ]
+    if credit is None:
+        credit = business_printed_credit_lines(question)
+    authored = set(question.mark_scheme)
     rows.extend(
         [
-            [Paragraph(f"• {point}", STYLES["scheme_small"]), ""]
-            for point in question.mark_scheme
+            [
+                Paragraph(
+                    f"• {point if point in authored else escape(point)}",
+                    style,
+                ),
+                "",
+            ]
+            for point in credit
         ]
     )
-    table = Table(rows, colWidths=[155 * mm, 12 * mm], repeatRows=1)
+    table = Table(
+        rows,
+        colWidths=[157.5 * mm, 12.5 * mm] if case_marking else [155 * mm, 12 * mm],
+        repeatRows=1,
+        hAlign="LEFT" if case_marking else "CENTER",
+    )
     table.setStyle(
         TableStyle(
             [
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+                (
+                    "GRID",
+                    (0, 0),
+                    (-1, -1),
+                    0.55 if case_marking else 0.4,
+                    INK if case_marking else colors.grey,
+                ),
                 ("BACKGROUND", (0, 0), (-1, 0), GREY),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("PADDING", (0, 0), (-1, -1), 5),
             ]
         )
     )
-    return [table, Spacer(1, 4 * mm)]
+    return [table] if case_marking else [table, Spacer(1, 4 * mm)]
 
 
 def _source_table(option: GeneratedOption, index: int) -> Table:
@@ -1137,6 +1385,18 @@ def _polyline_max_y(
         if lo <= hi:
             heights.extend(y1 + (x - x1) / (x2 - x1) * (y2 - y1) for x in (lo, hi))
     return max(heights)
+
+
+def _order_chart_labels(drawing: Drawing) -> Drawing:
+    # Emit the text in the same rows a reader sees on the printed chart.
+    labels = [element for element in drawing.contents if isinstance(element, String)]
+    graphics = [
+        element for element in drawing.contents if not isinstance(element, String)
+    ]
+    drawing.contents[:] = graphics + sorted(
+        labels, key=lambda label: (-label.y, label.x)
+    )
+    return drawing
 
 
 def _chart(option: GeneratedOption, offset: int = 0) -> Drawing:
@@ -1192,7 +1452,7 @@ def _chart(option: GeneratedOption, offset: int = 0) -> Drawing:
             strokeWidth=1.2,
         )
     )
-    return drawing
+    return _order_chart_labels(drawing)
 
 
 # Render the opening Paper 2 appendix in its reference-style dual series.
@@ -1303,7 +1563,7 @@ def _paper_two_grouped_bar_chart(option: GeneratedOption) -> Drawing:
     drawing.add(
         String(399, legend_y, sales_series["label"], fontName=FONT, fontSize=6.5)
     )
-    return drawing
+    return _order_chart_labels(drawing)
 
 
 def _cover_profile(paper: GeneratedPaper) -> CoverProfile:
@@ -1327,7 +1587,8 @@ def _cover_profile(paper: GeneratedPaper) -> CoverProfile:
         duration="2 hours",
         total_marks=paper.total_marks,
         mark_scheme_series=business_scheme_generation_series(paper),
-        materials=("For this paper you must have a calculator.",),
+        materials_intro="You will need:",
+        materials=("A calculator.",),
         instructions=(
             "Use black ink or black ball-point pen.",
             "Fill in the boxes at the top of this page.",
@@ -1360,17 +1621,41 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
         subject="Independent A-level Business practice material",
     )
     frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="body")
+
+    def record_exam_page(flowable) -> None:
+        # Standalone answer leaves paint and own their own footer.
+        if isinstance(flowable, ExamPage):
+            doc._standalone_exam_page = doc.page
+
+    doc.afterFlowable = record_exam_page
     doc.addPageTemplates(
         PageTemplate(
             id="aqa-business-practice",
             frames=[frame],
             onPage=lambda canvas, value: _chrome(canvas, value, paper.paper_code, kind),
+            onPageEnd=lambda canvas, value: _page_footer(
+                canvas, value, paper.paper_code, kind
+            ),
         )
     )
+    if kind == "Question paper":
+        doc.addPageTemplates(
+            PageTemplate(
+                id="aqa-business-practice-leaf",
+                frames=[frame],
+                autoNextPageTemplate="aqa-business-practice",
+                onPage=lambda canvas, value: _chrome(
+                    canvas, value, paper.paper_code, kind, standalone=True
+                ),
+            )
+        )
     return doc
 
 
-def _chrome(canvas, doc, code: str, kind: str) -> None:
+def _chrome(canvas, doc, code: str, kind: str, *, standalone: bool = False) -> None:
+    if kind == "Question paper" and doc.page == 1:
+        # The cover owns its own identifier and does not inherit body page chrome.
+        return
     canvas.saveState()
     if kind == "Mark scheme":
         if doc.page == 1:
@@ -1392,25 +1677,20 @@ def _chrome(canvas, doc, code: str, kind: str) -> None:
             PAGE_HEIGHT - 16 * mm,
             f"MARK SCHEME - A-LEVEL BUSINESS - {code} - PRACTICE",
         )
-        canvas.setFont(FONT, 7.5)
-        canvas.drawRightString(PAGE_WIDTH - 17 * mm, 9 * mm, str(doc.page))
         canvas.restoreState()
         return
     if kind == "Question paper" and doc.page > 1:
-        canvas.setStrokeColor(colors.HexColor("#666666"))
-        canvas.setLineWidth(0.45)
-        canvas.rect(14 * mm, 15 * mm, 184 * mm, 267 * mm, stroke=1, fill=0)
+        if not standalone:
+            canvas.setStrokeColor(colors.HexColor("#666666"))
+            canvas.setLineWidth(0.45)
+            canvas.rect(14 * mm, 15 * mm, 184 * mm, 267 * mm, stroke=1, fill=0)
         canvas.setFillColor(INK)
         canvas.setFont(FONT, 9)
         canvas.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 10 * mm, str(doc.page))
-        draw_aqa_gutter_warning(canvas, width=PAGE_WIDTH, height=PAGE_HEIGHT, font=FONT)
-        canvas.setFont(FONT_BOLD, 9)
-        if code == "7132/1" and doc.page == 27:
-            canvas.drawCentredString(PAGE_WIDTH / 2, 17 * mm, "END OF QUESTIONS")
-        elif code != "7132/1" or doc.page < 27:
-            canvas.drawRightString(PAGE_WIDTH - 13 * mm, 11 * mm, "Turn over >")
-        canvas.setFont(FONT, 6.5)
-        canvas.drawString(14 * mm, 9 * mm, f"PRACTICE/{code}")
+        if not standalone:
+            draw_aqa_gutter_warning(
+                canvas, width=PAGE_WIDTH, height=PAGE_HEIGHT, font=FONT
+            )
         canvas.restoreState()
         return
     canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
@@ -1420,7 +1700,32 @@ def _chrome(canvas, doc, code: str, kind: str) -> None:
     canvas.setFont(FONT, 7.5)
     canvas.setFillColor(colors.HexColor("#666666"))
     canvas.drawString(18 * mm, PAGE_HEIGHT - 10 * mm, f"{code} · {kind}")
-    canvas.drawRightString(PAGE_WIDTH - 17 * mm, 9 * mm, f"Page {doc.page}")
+    canvas.restoreState()
+
+
+def _page_footer(canvas, doc, code: str, kind: str) -> None:
+    if kind == "Mark scheme" and doc.page == 1:
+        return
+    if kind == "Question paper":
+        if doc.page == 1 or getattr(doc, "_standalone_exam_page", None) == doc.page:
+            return
+        canvas.saveState()
+        canvas.setFillColor(INK)
+        canvas.setFont(FONT_BOLD, 9)
+        if code == "7132/1" and doc.page == 27:
+            canvas.drawCentredString(PAGE_WIDTH / 2, 17 * mm, "END OF QUESTIONS")
+        elif code != "7132/1" or doc.page < 27:
+            canvas.drawRightString(PAGE_WIDTH - 13 * mm, 11 * mm, "Turn over >")
+        canvas.setFont(FONT, 6.5)
+        canvas.drawString(14 * mm, 9 * mm, f"PRACTICE/{code}")
+        canvas.restoreState()
+        return
+    # Keep the printed position while emitting the footer after the body.
+    canvas.saveState()
+    canvas.setFillColor(INK if kind == "Mark scheme" else colors.HexColor("#666666"))
+    canvas.setFont(FONT, 7.5)
+    label = str(doc.page) if kind == "Mark scheme" else f"Page {doc.page}"
+    canvas.drawRightString(PAGE_WIDTH - 17 * mm, 9 * mm, label)
     canvas.restoreState()
 
 
@@ -1438,6 +1743,13 @@ STYLES = {
         fontName=FONT,
         fontSize=8.1,
         leading=9.7,
+    ),
+    "scheme_full": ParagraphStyle(
+        "scheme_full",
+        parent=_base["BodyText"],
+        fontName=FONT,
+        fontSize=11,
+        leading=13,
     ),
     "heading": ParagraphStyle(
         "heading", parent=_base["Heading3"], fontName=FONT_BOLD, fontSize=11, leading=14

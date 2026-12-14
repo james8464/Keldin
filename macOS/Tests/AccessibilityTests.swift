@@ -98,7 +98,8 @@ final class AccessibilityTests: XCTestCase {
             BenchmarkAccessibility.chartSummary(
                 title: "CPU Load",
                 unit: "%",
-                values: [40, 55]
+                series: benchmarkSeries([40, 55]),
+                locale: Locale(identifier: "en")
             ),
             "CPU Load. 2 samples. Latest 55 %. Range 40 to 55 %."
         )
@@ -106,9 +107,41 @@ final class AccessibilityTests: XCTestCase {
             BenchmarkAccessibility.chartSummary(
                 title: "CPU Load",
                 unit: "%",
-                values: []
+                series: benchmarkSeries([]),
+                locale: Locale(identifier: "en")
             ),
             "CPU Load. No samples."
         )
+    }
+
+    func testBenchmarkChartSpeaksOnlyMeasurementsAndSplitsAtMissingReadings() {
+        let allMissing = benchmarkSeries([nil, nil])
+        XCTAssertTrue(allMissing.points.isEmpty)
+        XCTAssertEqual(
+            BenchmarkAccessibility.chartSummary(title: "Network Latency", unit: "ms", series: allMissing, locale: Locale(identifier: "en")),
+            "Network Latency. Not measured."
+        )
+        let gapped = benchmarkSeries([12, nil, 16])
+        XCTAssertEqual(gapped.samples.map(\.value), [12, nil, 16])
+        XCTAssertEqual(gapped.points.map(\.elapsed), [1, 3])
+        XCTAssertEqual(gapped.points.map(\.value), [12, 16])
+        XCTAssertNotEqual(gapped.points.first?.segmentID, gapped.points.last?.segmentID)
+        XCTAssertEqual(
+            BenchmarkAccessibility.chartSummary(title: "Network Latency", unit: "ms", series: gapped, locale: Locale(identifier: "en")),
+            "Network Latency. 2 samples. Latest 16 ms. Range 12 to 16 ms."
+        )
+        let limits = benchmarkSeries([nil, 0, 100])
+        XCTAssertEqual(limits.points.map(\.value), [0, 100])
+        XCTAssertEqual(limits.points.first?.segmentID, limits.points.last?.segmentID)
+        XCTAssertEqual(
+            BenchmarkAccessibility.chartSummary(title: "Thermal Limit", unit: "%", series: limits, locale: Locale(identifier: "en")),
+            "Thermal Limit. 2 samples. Latest 100 %. Range 0 to 100 %."
+        )
+    }
+
+    private func benchmarkSeries(_ readings: [Double?]) -> BenchmarkChartSeries {
+        BenchmarkChartSeries(readings.enumerated().map {
+            .init(elapsed: Double($0.offset + 1), value: $0.element)
+        })
     }
 }

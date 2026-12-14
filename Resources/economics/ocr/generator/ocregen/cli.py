@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_adapter
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
+from Backend.Core.paper_review_contract import BoundedStagedReview
 from ocregen.configs import load_rule
 from ocregen.generator import build_paper
 from ocregen.render_pdf import render_mark_scheme, render_question_paper
@@ -42,12 +45,21 @@ ADAPTER = FamilyAdapter(
     backend_subject="economics_ocr",
     load_message="Loading OCR Economics specification map",
     build_message="Building OCR syllabus-specific blueprint",
-    prompt_version="ai-assessment-v8",
+    prompt_version="ocr-economics-extract-review-v5",
     load_syllabus=load_syllabus,
     load_rule=load_rule,
-    build=lambda rule, syllabus, seed: build_paper(rule, syllabus, seed),
+    build=build_paper,
     artifacts=_artifacts,
     stem=_stem,
+    staged_paper_review=lambda rule: (
+        BoundedStagedReview(
+            payload_bytes=12_000,
+            verify_same_item_findings=True,
+            verify_cross_item_findings=True,
+        )
+        if rule.id in {"paper_1", "paper_2"}
+        else False
+    ),
 )
 
 
@@ -65,7 +77,7 @@ def generate_package(
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:
     return run_family_adapter(
-        ADAPTER,
+        ADAPTER if dry_run else replace(ADAPTER, build=partial(build_paper, live=True)),
         paper=paper,
         syllabus_path=syllabus_path,
         output_dir=output_dir,

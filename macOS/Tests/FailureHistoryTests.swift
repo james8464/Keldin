@@ -52,7 +52,9 @@ final class FailureHistoryTests: XCTestCase {
         let reopened = RecentDocumentStore(directory: directory, retentionLimit: 20, defaults: isolatedDefaults())
         try reopened.load()
         XCTAssertEqual(Set(reopened.records.compactMap(\.failureKind)), Set(GenerationFailureKind.allCases))
-        XCTAssertTrue(reopened.records.allSatisfy { $0.schemaVersion == 1 && $0.failureDetailResource != nil })
+        XCTAssertTrue(reopened.records.allSatisfy {
+            $0.schemaVersion == GenerationJobRecord.currentSchemaVersion && $0.failureDetailResource != nil
+        })
     }
 
     @MainActor

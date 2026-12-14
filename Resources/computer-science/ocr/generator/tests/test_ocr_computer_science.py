@@ -25,7 +25,11 @@ from Backend.Core.ai_assessment import (
     _generate_item_transaction,
     _tasks,
 )
-from Backend.Core.exam_blueprints import validate_generated_paper, validate_rule
+from Backend.Core.exam_blueprints import (
+    MarkSchemePoint,
+    validate_generated_paper,
+    validate_rule,
+)
 from Backend.Core.model_review import ReviewResult
 from Backend.Core.pdf_text import extract_pdf_text
 
@@ -50,10 +54,459 @@ def test_processor_limitation_credits_a_reason_not_a_definition() -> None:
     assert any("Do not accept merely naming" in row for row in question.mark_scheme)
 
 
+def test_ocr_memory_read_credit_distinguishes_the_buses():
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    answer = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert answer.verified_scope == "ocr-cs-memory-read-buses-v1"
+    assert len(answer.mark_points) == 4
+    assert len(answer.steps) == 3
+    changed = task.question.model_dump()
+    changed["structured_mark_scheme"][1]["text"] = "The address bus returns the value."
+    assert not reconcile_solution(answer, changed).passed
+
+
+def test_ocr_processor_trace_uses_the_printed_array_and_code():
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[3]
+    answer = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    candidate = ai_assessment._difficulty_candidate(task, task.question)
+    workload = _verified_source_workload(candidate)
+    assert workload is not None
+    assert workload.steps == answer.steps
+    assert answer.answer_slots["output"] == "64"
+    candidate.identity_content["parent_source"]["chart_values"][0] = 40
+    with pytest.raises(ValueError, match="differs from the printed source"):
+        _verified_source_workload(candidate)
+
+
+def test_ocr_processor_design_checks_the_marking_without_rewriting():
+    from Backend.Core import ai_assessment
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[4]
+    assert task.question.authoring_context["preserve_prompt"]
+    assert task.question.authoring_context["preserve_mark_scheme"]
+    answer = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert answer.verified_scope == "ocr-cs-processor-input-storage-design-v1"
+    assert len(answer.mark_points) == 4
+    assert "the control bus requests a write" in answer.answer
+
+
+@pytest.mark.parametrize("aspect", ["coordination", "overhead"])
+def test_ocr_parallel_processing_recall_aligns_model_focus_and_credit(
+    monkeypatch, aspect
+):
+    from Backend.Core import ai_assessment
+    from Backend.Core.assessment_prompts import compact_recall_stem_prompt
+    from Backend.Core.independent_solver import reconcile_solution
+
+    seed = 26094613
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed, mode="live")
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[6]
+    stem_request = compact_recall_stem_prompt(task, "")
+    assert stem_request is not None
+    monkeypatch.setattr(
+        ai_assessment, "request_json", lambda _client, _request: {"aspect": aspect}
+    )
+    client = SimpleNamespace(provider="ollama", model="fixture")
+    response = ai_assessment._author_recall_item(
+        task,
+        client,
+        stem_request,
+        seed=seed,
+        attempt=1,
+        subject="OCR A-level Computer Science",
+    )
+    candidate = _candidate_question(
+        task, response["questions"][0], client=client, policy=GenerationPolicy()
+    )
+    assert candidate.prompt.startswith("State 2 facts about parallel processing")
+    answer = ai_assessment._independently_validate_candidate(
+        task, candidate, client=object()
+    )
+    assert len(answer.mark_points) == 2
+    assert reconcile_solution(answer, candidate.model_dump()).passed
+    corrupt = candidate.model_dump()
+    corrupt["structured_mark_scheme"][1]["text"] = answer.mark_points[0]
+    assert not reconcile_solution(answer, corrupt).passed
+
+
 def test_mark_scheme_typography_matches_reference_scale() -> None:
     assert STYLES["scheme_header"].fontSize == 11
     assert STYLES["scheme_small"].fontSize == 11
     assert STYLES["scheme_small"].leading == 13
+
+
+@pytest.mark.parametrize(
+    ("task_index", "points", "incorrect_last_point"),
+    [
+        (7, 3, "Durability reduces retrieval time."),
+        (9, 4, "The operand is written back to the program counter."),
+        (10, 3, "Extra cores remove every sequential dependence."),
+        (12, 4, "The data bus transmits information only towards memory."),
+        (
+            13,
+            5,
+            "Actuator commands can run independently without waiting for earlier results.",
+        ),
+        (15, 5, "The printer service stores and changes the appointment calendar."),
+    ],
+)
+def test_ocr_processor_analysis_checks_the_required_operations(
+    task_index, points, incorrect_last_point
+):
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[task_index]
+    answer = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, task.question)
+    )
+    assert workload is not None
+    assert workload.steps == answer.steps
+    assert len(workload.steps) == points
+    candidate = task.question.model_dump()
+    assert reconcile_solution(answer, candidate).passed
+    candidate["structured_mark_scheme"][points - 1]["text"] = incorrect_last_point
+    assert not reconcile_solution(answer, candidate).passed
+
+
+def test_ocr_processor_table_requires_application_to_the_controller():
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import (
+        _public_task_operation_evidence,
+        _verified_source_workload,
+    )
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[13]
+    candidate = ai_assessment._difficulty_candidate(task, task.question)
+    workload = _verified_source_workload(candidate)
+    assert workload is not None
+    evidence = _public_task_operation_evidence(candidate, workload=workload)
+    assert evidence.verified_operations == ["transform", "apply"]
+
+
+@pytest.mark.parametrize(
+    ("number", "printed_input", "different_input", "steps"),
+    [
+        ("4(c)", "depth of 8 bits", "depth of 4 bits", 2),
+        ("4(d)", "for 3 seconds", "for 2 seconds", 2),
+        ("4(e)", "01001100", "01001101", 3),
+        ("4(f)", "using a 5-bit", "using a 6-bit", 2),
+        ("5(b)", "B = 1", "B = 0", 1),
+    ],
+)
+def test_ocr_representation_calculation_checks_printed_inputs(
+    number, printed_input, different_input, steps
+):
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import (
+        _public_task_operation_evidence,
+        _verified_source_workload,
+    )
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(task for task in tasks if task.question.number == number)
+    answer = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    candidate = ai_assessment._difficulty_candidate(task, task.question)
+    workload = _verified_source_workload(candidate)
+    assert workload is not None and workload.steps == answer.steps
+    assert len(workload.steps) == steps
+    assert _public_task_operation_evidence(
+        candidate, workload=workload
+    ).verified_operations == ["transform", "apply"]
+    assert printed_input in task.question.prompt
+    changed = task.question.model_copy(
+        update={"prompt": task.question.prompt.replace(printed_input, different_input)}
+    )
+    with pytest.raises(ValueError, match="differ from the printed task"):
+        _verified_source_workload(ai_assessment._difficulty_candidate(task, changed))
+
+
+def test_live_ocr_paper_one_trace_tests_a_distinct_signed_update():
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import _verified_source_workload
+    from Backend.Core.subjects.computer_science_contracts import SumTrace
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    original = next(task for task in tasks if task.question.number == "1(d)")
+    changed = next(task for task in tasks if task.question.number == "8(b)")
+    assert original.question.prompt != changed.question.prompt
+    assert "else" not in original.option.stimulus[1]
+    assert "total = total - values[index]" in changed.option.stimulus[1]
+    trace = SumTrace.model_validate(
+        changed.question.authoring_context["cs_input_contract"]
+    )
+    answer = ai_assessment._independently_validate_candidate(
+        changed, changed.question, client=object()
+    )
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(changed, changed.question)
+    )
+    assert trace.totals() == [-30, 18, -8, 33, -6, -35]
+    assert workload is not None and workload.steps == answer.steps
+
+
+def test_live_ocr_contact_records_require_the_printed_outage_and_access_case():
+    from Backend.Core.subjects.ocr_case_discussion import (
+        OCR_CONTACT_RECORDS_CASE,
+        OCR_CONTACT_RECORDS_SCOPE,
+        worked_discussion_case,
+    )
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(task for task in tasks if task.question.number == "7(a)")
+    assert task.option.stimulus[0] == OCR_CONTACT_RECORDS_CASE
+    worked = worked_discussion_case(task.question.prompt, task.option.stimulus[0])
+    assert worked is not None and worked[0] == OCR_CONTACT_RECORDS_SCOPE
+    assert (
+        worked_discussion_case(
+            task.question.prompt, OCR_CONTACT_RECORDS_CASE.replace("shared", "separate")
+        )
+        is None
+    )
+
+
+def test_ocr_normal_forms_check_partial_and_transitive_dependencies():
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(task for task in tasks if task.question.number == "6(b)")
+    answer = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, task.question)
+    )
+    assert workload is not None and workload.steps == answer.steps
+    assert len(workload.steps) == 4
+    candidate = task.question.model_dump()
+    candidate["structured_mark_scheme"][1]["text"] = (
+        "Second normal form permits partial dependencies on a composite key."
+    )
+    assert not reconcile_solution(answer, candidate).passed
+
+
+@pytest.mark.parametrize(
+    ("number", "required_step", "credit_index", "incorrect_credit"),
+    [
+        ("6(d)", "counts[url] + 1", 4, "Keep the count for a repeated visit at one."),
+        ("9(a)", "calculatedDigest = record.suppliedDigest", 3, "Store every record."),
+    ],
+)
+def test_ocr_fixed_programming_checks_the_required_branch(
+    number, required_step, credit_index, incorrect_credit
+):
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(task for task in tasks if task.question.number == number)
+    answer = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, task.question)
+    )
+    assert workload is not None and workload.steps == answer.steps
+    assert required_step in answer.answer
+    candidate = task.question.model_dump()
+    candidate["structured_mark_scheme"][credit_index]["text"] = incorrect_credit
+    assert not reconcile_solution(answer, candidate).passed
+
+
+def test_ocr_warning_circuit_implements_both_printed_conditions():
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(task for task in tasks if task.question.number == "5(a)")
+    solution = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, task.question)
+    )
+    assert workload is not None and workload.steps == solution.steps
+    assert solution.steps[-1].endswith("01011101")
+    candidate = task.question.model_dump()
+    candidate["structured_mark_scheme"][1]["text"] = "A NOR gate combines A and NOT B."
+    assert not reconcile_solution(solution, candidate).passed
+
+
+def test_ocr_hex_workload_uses_the_printed_denary_input():
+    from Backend.Core import ai_assessment
+    from Backend.Core.model_review import (
+        _public_task_operation_evidence,
+        _verified_source_workload,
+    )
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(task for task in tasks if task.question.number == "4(a)")
+    answer = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    candidate = ai_assessment._difficulty_candidate(task, task.question)
+    workload = _verified_source_workload(candidate)
+    assert workload is not None
+    assert workload.steps == answer.steps
+    assert _public_task_operation_evidence(
+        candidate, workload=workload
+    ).verified_operations == ["transform", "apply"]
+    changed = task.question.model_copy(
+        update={"prompt": task.question.prompt.replace("105", "106")}
+    )
+    assert changed.prompt != task.question.prompt
+    with pytest.raises(ValueError, match="input differs"):
+        _verified_source_workload(ai_assessment._difficulty_candidate(task, changed))
+
+
+@pytest.mark.parametrize("seed", [26094614, 26099714])
+def test_ocr_long_mark_scheme_rows_preserve_pdf_reading_order(
+    tmp_path: Path, seed: int
+) -> None:
+    from Backend.Core.pdf_validation import _reading_order_score
+    from Backend.Core.subjects.ocr_case_discussion import (
+        discussion_instruction,
+        discussion_subject,
+    )
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed, mode="live")
+    question = paper.sections[8].options[0].questions[8]
+    task = discussion_subject(question.prompt)
+    assert task is not None
+    question.prompt = discussion_instruction(*task, "missing")
+    path = tmp_path / "scheme.pdf"
+    render_mark_scheme(paper, path)
+    with fitz.open(path) as document:
+        assert all(_reading_order_score(page) >= 0.95 for page in document)
+
+
+def test_mark_scheme_prints_editorial_credit_conditions(tmp_path: Path) -> None:
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 123)
+    question = paper.sections[0].options[0].questions[0]
+    question.structured_mark_scheme.append(
+        MarkSchemePoint(
+            text="Check the requested representation.",
+            marks=0,
+            credit_type="guidance",
+            alternatives=["Equivalent labelled notation"],
+            allow=["Credit a correctly named register"],
+            do_not_accept=["An unrelated storage device"],
+            ignore=["Incidental whitespace"],
+            depends_on=["The earlier method mark"],
+        )
+    )
+    path = tmp_path / "conditions.pdf"
+    render_mark_scheme(paper, path)
+    text = " ".join(extract_pdf_text(path).split())
+    for line in (
+        "Accept: Equivalent labelled notation",
+        "Allow: Credit a correctly named register",
+        "Do not accept: An unrelated storage device",
+        "Ignore: Incidental whitespace",
+        "Depends on: The earlier method mark",
+    ):
+        assert text.count(line) == 1
+
+
+def test_long_mark_scheme_conditions_keep_credit_on_landscape_continuations(
+    tmp_path: Path,
+) -> None:
+    from Backend.Core.assessment_package import write_assessment_package
+    from Backend.Core.layout_conformance import conform_generated_documents
+    from Backend.Core.layout_master import LayoutConformanceError
+    from Backend.Core.preview_presentation import preview_presentation
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 123)
+    question = paper.sections[0].options[0].questions[0]
+    conditions = [
+        f"Credit test case {n:03} when the register, source and destination are correctly labelled."
+        for n in range(60)
+    ]
+    question.structured_mark_scheme.append(
+        MarkSchemePoint(
+            text="Apply the listed conditions.",
+            marks=0,
+            credit_type="guidance",
+            allow=conditions,
+        )
+    )
+    scheme = tmp_path / "scheme.pdf"
+    package = write_assessment_package(
+        paper,
+        tmp_path / "assessment.json",
+        subject="computer_science_ocr",
+        paper_number="1",
+        preview=True,
+        provider=None,
+        model=None,
+    )
+    with preview_presentation(True):
+        render_mark_scheme(paper, scheme)
+    report = conform_generated_documents(
+        "computer_science_ocr",
+        "1",
+        {"mark_scheme": scheme, "assessment_package": package},
+    )["mark_scheme"]
+    assert report["actual_page_count"] > report["reference_page_count"]
+    with fitz.open(scheme) as document:
+        assert all(page.rect.width > page.rect.height for page in list(document)[2:-1])
+        assert document[-1].rect.height > document[-1].rect.width
+    text = " ".join(extract_pdf_text(scheme).split())
+    assert all(text.count(f"Allow: {value}") == 1 for value in conditions)
+
+    altered = tmp_path / "altered.pdf"
+    with fitz.open(scheme) as document:
+        for page in document:
+            hits = page.search_for("Credit test case 059")
+            if hits:
+                page.add_redact_annot(hits[0], fill=(1, 1, 1))
+                page.apply_redactions()
+                break
+        else:
+            pytest.fail("Expected continuation to contain the final credit condition")
+        document.save(altered)
+    with pytest.raises(
+        LayoutConformanceError, match="differs from its assessed blueprint"
+    ):
+        conform_generated_documents(
+            "computer_science_ocr",
+            "1",
+            {"mark_scheme": altered, "assessment_package": package},
+        )
 
 
 def test_mark_scheme_prints_one_best_fit_allocation_per_levels_item(tmp_path):
@@ -213,6 +666,25 @@ def test_packages_render_current_page_geometry(tmp_path: Path) -> None:
         assert float(scheme.pages[-1].mediabox.height) > float(
             scheme.pages[-1].mediabox.width
         )
+        with fitz.open(paths["question_paper"]) as document:
+            leaf = document[-1 if paper == "1" else -3]
+            folio = str(leaf.number + 1)
+            assert leaf.get_text(sort=False).splitlines()[:2] == [
+                folio,
+                "EXTRA ANSWER SPACE",
+            ]
+            bounds = leaf.search_for(folio)[0]
+            assert bounds.y0 == pytest.approx(43.33, abs=0.3)
+            assert min(leaf.get_pixmap(clip=bounds, dpi=150).samples) < 70
+        with fitz.open(paths["mark_scheme"]) as document:
+            for index in (2, -1):
+                page = document[index]
+                lines = page.get_text(sort=False).splitlines()
+                assert lines[:3] == [f"H446/0{paper}", "Mark Scheme", "Practice"]
+                assert lines[-1] == str(page.number + 1)
+                x0, y0, x1, *_ = page.get_text("words")[-1]
+                assert (x0 + x1) / 2 == pytest.approx(page.rect.width / 2, abs=0.3)
+                assert y0 == pytest.approx(page.rect.height - 37, abs=1)
 
 
 def test_extra_answer_page_uses_open_ocr_rule_grammar(tmp_path: Path) -> None:
@@ -470,7 +942,7 @@ def test_processor_design_item_has_architecture_specific_mark_scheme() -> None:
 
 @pytest.mark.parametrize("paper_id", ["paper_1", "paper_2"])
 def test_generic_short_answers_are_drafts_for_live_authoring(paper_id: str) -> None:
-    paper = build_paper(RULES[paper_id], SYLLABUS, 137)
+    paper = build_paper(RULES[paper_id], SYLLABUS, 137, mode="live")
     draft_items = [
         question
         for section in paper.sections
@@ -487,6 +959,755 @@ def test_generic_short_answers_are_drafts_for_live_authoring(paper_id: str) -> N
         and not question.authoring_context.get("preserve_mark_scheme")
         for question in draft_items
     )
+
+
+@pytest.mark.parametrize(
+    ("part", "volume"), [(4, "250 records"), (7, "823 records"), (39, "171 records")]
+)
+def test_ocr_discussion_uses_model_selected_case_issue_and_preserves_credit(
+    monkeypatch, part, volume
+) -> None:
+    from dataclasses import replace
+
+    from Backend.Core import ai_assessment, independent_solver, model_review
+    from Backend.Core.assessment_prompts import (
+        compact_ocr_discussion_prompt,
+        demand_item,
+        task_source,
+    )
+    from Backend.Core.candidate_identity import shared_difficulty_candidate_projection
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[part]
+    request = compact_ocr_discussion_prompt(task, "")
+    assert request is not None
+    prompt, _ = request
+    assert task.option.stimulus[0] in prompt
+    assert task.option.stimulus[1] not in prompt
+    assert all(point not in prompt for point in task.question.mark_scheme)
+    monkeypatch.setattr(
+        ai_assessment, "request_json", lambda _client, _request: {"issue": "delayed"}
+    )
+    client = SimpleNamespace(
+        provider="ollama", model="fixture", compact_local_ollama=True
+    )
+    response = ai_assessment._author_ocr_discussion_item(
+        task, client, request, seed=26094614, attempt=1
+    )
+    candidate = _candidate_question(
+        task, response["questions"][0], client=client, policy=GenerationPolicy()
+    )
+    assert "with delayed records" in candidate.prompt
+    assert (
+        len(candidate.prompt.split())
+        <= task.question.authoring_context["max_prompt_words"]
+    )
+    assert candidate.structured_mark_scheme == task.question.structured_mark_scheme
+    expected_source = [{"id": "stimulus-1", "text": task.option.stimulus[0]}]
+    for version in (task, replace(task, question=candidate)):
+        evidence = task_source(version)["evidence"]
+        assert [
+            {"id": row["id"], "text": row["text"]} for row in evidence
+        ] == expected_source
+        assert "stimulus" not in task_source(version)
+
+    steps = [
+        "Separate late arrivals from updates in the main queue."
+        if part == 4
+        else "Branch on whether an update is late and record the late flag in a trace table.",
+        "Weigh stale information for travellers against faster updates.",
+        "Compare buffering updates before displaying them.",
+        "Use a busy-period delay test to choose between the approaches.",
+    ]
+    if part == 39:
+        steps = [
+            "Iterate over receipts, check for late arrivals before updating stock, and route them for review.",
+            "Holding late records avoids duplicate stock changes but delays updates for centre staff.",
+            "Compare processing late records in a separate reconciliation batch.",
+            "Test both designs with delayed receipts and compare stock errors and processing delay.",
+        ]
+
+    def solve(_client, request):
+        assert task.option.stimulus[0].split(". ", 1)[0] in request.prompt
+        assert "when data is delayed" in request.prompt
+        assert volume not in request.prompt
+        assert task.option.stimulus[1] not in request.prompt
+        assert all(point not in request.prompt for point in task.question.mark_scheme)
+        return {
+            "approach": steps[0],
+            "user_risk": steps[1],
+            "alternative": steps[2],
+            "test_of_both_designs": steps[3],
+            "case_id": "stimulus-1",
+        }
+
+    monkeypatch.setattr(independent_solver, "request_json", solve)
+    solution = ai_assessment._independently_validate_candidate(
+        task, candidate, client=client
+    )
+    assert solution.evidence_ids == ["stimulus-1"]
+    if part in {4, 7}:
+        assert solution.verified_scope == "ocr-computing-delayed-record-discussion-v1"
+        assert "a newer record arriving before an older one" in solution.steps[-1]
+    if part == 7:
+        assert "publish, then hold" in solution.steps[0]
+    target = build_item_demand_target(
+        demand_item(task), profile_for("ocr/computer-science", "2")
+    )
+    projection = ai_assessment._difficulty_candidate(task, candidate)
+    monkeypatch.setattr(
+        model_review,
+        "request_json",
+        lambda _client, _request: {"verdict": "pass", "failed_checks": []},
+    )
+    result = model_review.require_difficulty_review(
+        client,
+        item_id=task.id,
+        subject="OCR A-level Computer Science",
+        target=target,
+        candidate=projection,
+        specification={},
+        canonical_solution=solution,
+    )
+    assert result.reasoning_steps == 4
+    assert result.public_task_operation_evidence.verified_operations == [
+        "judge",
+        "apply",
+        "integrate",
+    ]
+    restored = shared_difficulty_candidate_projection(
+        question=candidate, option=task.option
+    )
+    model_review.validate_saved_difficulty_evidence(
+        result.model_dump(), target, item_id=task.id, candidate=restored
+    )
+
+
+def test_ocr_match_summary_searches_to_the_end_without_a_model() -> None:
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.subjects.ocr_algorithm_tasks import OCR_MATCH_SUMMARY_SCOPE
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[5]
+    solution = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert solution.verified_scope == OCR_MATCH_SUMMARY_SCOPE
+    assert solution.evidence_ids == []
+    functions = {}
+    exec(solution.answer, {"__builtins__": {"enumerate": enumerate}}, functions)
+    search = functions["matchSummary"]
+    assert search(["A", "B", "A", "C"], "A") == (2, 2)
+    assert search(["C", "A", "B", "A"], "A") == (2, 3)
+    assert search(["B"], "A") == (0, -1)
+    assert search([], "A") == (0, -1)
+
+    wrong_scheme = task.question.model_dump()
+    final = [
+        point for point in wrong_scheme["structured_mark_scheme"] if point["marks"]
+    ][-1]
+    final["text"] = "Return the count and first index after completing the search."
+    assert not reconcile_solution(solution, wrong_scheme).passed
+
+
+def test_ocr_recursive_cycle_requires_marking_before_recursion() -> None:
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.subjects.ocr_algorithm_tasks import OCR_CYCLE_SCOPE
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[6]
+    solution = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert solution.verified_scope == OCR_CYCLE_SCOPE
+    assert "A → B → C → A" in solution.answer
+    assert solution.evidence_ids == []
+
+    wrong_scheme = task.question.model_dump()
+    wrong_scheme["structured_mark_scheme"][3]["text"] = (
+        "Recording after recursive calls lets the visited test reject the repeated vertex."
+    )
+    assert not reconcile_solution(solution, wrong_scheme).passed
+
+
+@pytest.mark.parametrize(
+    ("index", "aspect", "first", "second"),
+    [
+        (8, "access", "an array", "a record"),
+        (9, "removal", "a stack", "a queue"),
+        (10, "links", "a singly linked list", "a rooted binary tree"),
+        (17, "resource", "time complexity", "space complexity"),
+        (18, "ordering", "binary search", "insertion sort"),
+    ],
+)
+def test_ocr_structure_recall_binds_both_structures(
+    monkeypatch, index, aspect, first, second
+):
+    from Backend.Core import ai_assessment
+    from Backend.Core.assessment_prompts import compact_recall_stem_prompt
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.subjects.ocr_structure_recall import OCR_STRUCTURE_RECALL_SCOPE
+
+    seed = 26094614
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[index]
+    request = compact_recall_stem_prompt(task, "")
+    assert request is not None
+    monkeypatch.setattr(
+        ai_assessment, "request_json", lambda _client, _request: {"aspect": aspect}
+    )
+    client = SimpleNamespace(provider="ollama", model="fixture")
+    response = ai_assessment._author_recall_item(
+        task,
+        client,
+        request,
+        seed=seed,
+        attempt=1,
+        subject="OCR A-level Computer Science",
+    )
+    candidate = _candidate_question(
+        task, response["questions"][0], client=client, policy=GenerationPolicy()
+    )
+    assert f"one for {first} and one for {second}" in candidate.prompt
+    solution = ai_assessment._independently_validate_candidate(
+        task, candidate, client=object()
+    )
+    assert solution.verified_scope == OCR_STRUCTURE_RECALL_SCOPE
+    assert solution.evidence_ids == []
+    assert [point.split(":")[0] for point in solution.mark_points] == [first, second]
+    wrong_scheme = candidate.model_dump()
+    credited = [
+        point for point in wrong_scheme["structured_mark_scheme"] if point["marks"]
+    ]
+    credited[1]["text"] = credited[0]["text"]
+    assert not reconcile_solution(solution, wrong_scheme).passed
+
+
+@pytest.mark.parametrize(
+    ("index", "fragment", "step_count"),
+    [
+        (11, "the first score is now paired with Rey", 4),
+        (12, "equals head (0)", 4),
+        (13, "makes new link to new", 4),
+        (14, "low = mid repeats the interval", 2),
+        (16, "Copy the remaining items", 5),
+        (24, "active.status is paused", 4),
+        (25, "per-line handling processes [4, 7]", 3),
+        (26, "their intervals intersect: True", 4),
+        (27, "the rejected record is still stored: True", 2),
+        (28, "The final value is 1", 3),
+        (31, "the guarded result is False", 2),
+        (33, "the second object sees ['A']", 2),
+        (34, "the routine returns [4]", 2),
+        (36, "output is ['C', 'B', 'A']", 3),
+        (37, "first entry changes to slot 4", 4),
+        (38, "after the rename: False", 3),
+    ],
+)
+def test_ocr_fixed_operations_have_independent_evidence(index, fragment, step_count):
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.subjects.ocr_analysis_tasks import ANALYSIS_TASKS
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614, mode="live")
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[index]
+    contract = ANALYSIS_TASKS[task.question.prompt]
+    solution = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert solution.verified_scope == contract.scope
+    assert solution.evidence_ids == []
+    assert fragment in solution.answer
+    assert len(solution.steps) == step_count
+
+    wrong_scheme = task.question.model_dump()
+    wrong_scheme["structured_mark_scheme"][0]["text"] = (
+        "Award credit for an unrelated operation."
+    )
+    assert not reconcile_solution(solution, wrong_scheme).passed
+
+
+def test_ocr_record_constructor_creates_independent_bookings() -> None:
+    from Backend.Core import ai_assessment
+    from Backend.Core.independent_solver import reconcile_solution
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614, mode="live")
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[35]
+    assert task.question.number == "9(e)"
+    solution = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert solution.verified_scope == "ocr-cs-record-constructor-v1"
+    namespace = {}
+    exec(solution.answer, namespace)
+    record_type = namespace["Record"]
+    first, second = record_type(1, "A"), record_type(2, "B")
+    assert (first.identifier, first.name, first.status) == (1, "A", "new")
+    assert first.bookings == second.bookings == []
+    first.bookings.append("booking")
+    assert second.bookings == []
+    wrong_scheme = task.question.model_dump()
+    wrong_scheme["structured_mark_scheme"][4]["text"] = "Reuse the class-level list."
+    assert not reconcile_solution(solution, wrong_scheme).passed
+
+
+@pytest.mark.parametrize(
+    ("index", "aspect", "expected"),
+    [
+        (15, "breadth_first", "may not minimise their total weight"),
+        (19, "dijkstra", "must be non-negative"),
+        (20, "initialisation", "their specified initial values"),
+        (23, "instantiation", "A class must define the type"),
+        (29, "lost_update", "the total number of increments"),
+    ],
+)
+def test_ocr_single_algorithm_recall_preserves_the_requested_fact(
+    monkeypatch, index, aspect, expected
+) -> None:
+    from Backend.Core import ai_assessment
+    from Backend.Core.assessment_prompts import compact_recall_stem_prompt
+    from Backend.Core.subjects.ocr_structure_recall import OCR_ALGORITHM_RECALL_SCOPE
+
+    seed = 26094614
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[index]
+    request = compact_recall_stem_prompt(task, "")
+    assert request is not None
+    monkeypatch.setattr(
+        ai_assessment, "request_json", lambda _client, _request: {"aspect": aspect}
+    )
+    client = SimpleNamespace(provider="ollama", model="fixture")
+    response = ai_assessment._author_recall_item(
+        task,
+        client,
+        request,
+        seed=seed,
+        attempt=1,
+        subject="OCR A-level Computer Science",
+    )
+    candidate = _candidate_question(
+        task, response["questions"][0], client=client, policy=GenerationPolicy()
+    )
+    solution = ai_assessment._independently_validate_candidate(
+        task, candidate, client=object()
+    )
+    assert solution.verified_scope == OCR_ALGORITHM_RECALL_SCOPE
+    assert solution.evidence_ids == []
+    assert len(solution.mark_points) == 1
+    assert expected in solution.mark_points[0]
+
+
+def test_ocr_later_construct_question_uses_examples_after_an_earlier_definition(
+    monkeypatch,
+) -> None:
+    from Backend.Core import ai_assessment, model_review
+    from Backend.Core.reference_demand import profile_for
+    from Backend.Core.subjects.ocr_programming_recall import OCR_CONSTRUCT_EXAMPLE_SCOPE
+
+    seed = 26094614
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = tasks[21]
+    client = SimpleNamespace(
+        provider="ollama", model="fixture", compact_local_ollama=True
+    )
+    earlier = {
+        "id": tasks[0].id,
+        "prompt": "State 2 definitions: one for sequence and one for iteration as programming constructs.",
+    }
+
+    def author(_client, request):
+        assert "identify the constructs" in request.prompt
+        return {"constructs": ["sequence", "iteration"]}
+
+    def review(_client, request):
+        if request.operation == "review":
+            assert "read each line until the file ends" in request.prompt
+            return {"first": "sequence", "second": "iteration"}
+        return {"verdict": "pass", "failed_checks": []}
+
+    monkeypatch.setattr(ai_assessment, "request_json", author)
+    monkeypatch.setattr(model_review, "request_json", review)
+    candidates = ai_assessment._generate_batch(
+        [task],
+        client=client,
+        subject="OCR A-level Computer Science",
+        seed=seed,
+        policy=GenerationPolicy(
+            require_independent_solution=True, require_difficulty_review=True
+        ),
+        progress=None,
+        demand_profile=profile_for("ocr/computer-science", "2"),
+        prior_prompts=(earlier,),
+    )
+    candidate = candidates[task.key]
+    solution = ai_assessment._independently_validate_candidate(
+        task, candidate, client=object()
+    )
+    assert solution.verified_scope == OCR_CONSTRUCT_EXAMPLE_SCOPE
+    assert solution.mark_points == ["(i) Sequence.", "(ii) Iteration."]
+
+
+@pytest.mark.parametrize(
+    ("aspect", "key_word"), [("model", "purpose"), ("procedural", "interface")]
+)
+def test_ocr_abstraction_recall_rejects_credit_for_encapsulation(
+    monkeypatch, aspect, key_word
+) -> None:
+    from Backend.Core import ai_assessment
+    from Backend.Core.assessment_prompts import compact_recall_stem_prompt
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.subjects.ocr_structure_recall import OCR_STRUCTURE_RECALL_SCOPE
+
+    seed = 26094614
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    task = _tasks(paper, {group.id: group for group in SYLLABUS.topics})[30]
+    assert task.question.number == "8(e)"
+    request = compact_recall_stem_prompt(task, "")
+    assert request is not None
+    monkeypatch.setattr(
+        ai_assessment, "request_json", lambda _client, _request: {"aspect": aspect}
+    )
+    client = SimpleNamespace(provider="ollama", model="fixture")
+    response = ai_assessment._author_recall_item(
+        task,
+        client,
+        request,
+        seed=seed,
+        attempt=1,
+        subject="OCR A-level Computer Science",
+    )
+    candidate = _candidate_question(
+        task, response["questions"][0], client=client, policy=GenerationPolicy()
+    )
+    assert "abstraction" in candidate.prompt
+    assert candidate.assessment_objectives == {"AO1": 2}
+    solution = ai_assessment._independently_validate_candidate(
+        task, candidate, client=object()
+    )
+    assert solution.verified_scope == OCR_STRUCTURE_RECALL_SCOPE
+    assert len(solution.mark_points) == 2
+    assert key_word in solution.mark_points[0]
+    wrong_scheme = candidate.model_dump()
+    credited = [
+        point for point in wrong_scheme["structured_mark_scheme"] if point["marks"]
+    ]
+    credited[1]["text"] = "Encapsulation protects fields from direct changes."
+    assert not reconcile_solution(solution, wrong_scheme).passed
+
+
+def test_compact_recall_authors_the_stem_and_credit_separately(monkeypatch) -> None:
+    from dataclasses import replace
+
+    from Backend.Core import ai_assessment
+    from Backend.Core.assessment_prompts import compact_recall_stem_prompt
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
+    task = replace(
+        task,
+        question=task.question.model_copy(
+            update={
+                "authoring_context": {
+                    **task.question.authoring_context,
+                    "authoring_syllabus_point": "object-oriented programming",
+                }
+            }
+        ),
+    )
+    stem = compact_recall_stem_prompt(task, "")
+    assert stem is not None
+    assert stem[0] == "State 2"
+    assert "object-oriented programming" in stem[1]
+    assert "community transport" not in stem[1]
+    replies = iter(
+        [
+            {"phrase": "State two features of object-oriented programming."},
+            {
+                "points": [
+                    "Encapsulation groups data and methods inside an object.",
+                    "Inheritance lets a subclass reuse behavior from its superclass.",
+                ]
+            },
+        ]
+    )
+    requests = []
+
+    def respond(_client, request):
+        requests.append(request)
+        return next(replies)
+
+    monkeypatch.setattr(ai_assessment, "request_json", respond)
+    output = ai_assessment._author_recall_item(
+        task,
+        object(),
+        stem,
+        seed=26094614,
+        attempt=1,
+        subject="OCR A-level Computer Science",
+    )
+    assert len(requests) == 2
+    assert '"phrase"' in requests[0].prompt
+    assert "State 2 features of object-oriented programming" in requests[1].prompt
+    client = SimpleNamespace(provider="ollama", model="test")
+    candidate = _candidate_question(
+        task, output["questions"][0], client=client, policy=GenerationPolicy()
+    )
+    assert candidate.prompt.startswith("State 2 features")
+    assert candidate.provenance == "ai:ollama:test"
+    assert [point.marks for point in candidate.structured_mark_scheme] == [1, 1, 0]
+
+    requests.clear()
+    replies = iter([{"phrase": " ".join(["word"] * 28)}])
+    with pytest.raises(ValueError, match="maximum is 28"):
+        ai_assessment._author_recall_item(
+            task,
+            object(),
+            stem,
+            seed=26094614,
+            attempt=1,
+            subject="OCR A-level Computer Science",
+        )
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("part", "selected", "expected_prompt", "scope"),
+    [
+        (
+            0,
+            ["selection", "iteration"],
+            "State 2 definitions: one for selection and one for iteration as programming constructs.",
+            "ocr-cs-programming-construct-definitions-v1",
+        ),
+        (
+            1,
+            ["recursion"],
+            "State the definition of recursion in programming.",
+            "ocr-cs-subroutine-definition-v1",
+        ),
+    ],
+)
+def test_model_selects_terms_and_solver_derives_definitions(
+    monkeypatch,
+    part,
+    selected,
+    expected_prompt,
+    scope,
+) -> None:
+    from Backend.Core import ai_assessment
+    from Backend.Core.assessment_prompts import compact_recall_stem_prompt
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[part]
+    stem = compact_recall_stem_prompt(task, "")
+    assert stem is not None
+    replies = iter([{"constructs": selected}])
+    monkeypatch.setattr(
+        ai_assessment, "request_json", lambda _client, _request: next(replies)
+    )
+    client = SimpleNamespace(provider="ollama", model="test")
+    raw = ai_assessment._author_recall_item(
+        task,
+        client,
+        stem,
+        seed=26094614,
+        attempt=1,
+        subject="OCR A-level Computer Science",
+    )
+    candidate = _candidate_question(
+        task, raw["questions"][0], client=client, policy=GenerationPolicy()
+    )
+    solution = ai_assessment._independently_validate_candidate(
+        task, candidate, client=client
+    )
+    assert candidate.prompt == expected_prompt
+    assert solution.verified_scope == scope
+    assert [point.marks for point in candidate.structured_mark_scheme] == [1] * len(
+        selected
+    ) + [0]
+    from Backend.Core.model_review import _verified_source_workload
+
+    workload = _verified_source_workload(
+        ai_assessment._difficulty_candidate(task, candidate)
+    )
+    assert workload is not None
+    assert workload.minutes == task.question.expected_minutes
+    assert workload.steps == solution.steps
+
+
+def test_programming_construct_editor_checks_both_points_without_labels(
+    monkeypatch,
+) -> None:
+    from Backend.Core import model_review
+
+    replies = iter(
+        [
+            {"first": "selection", "second": "iteration"},
+            {"first": "iteration", "second": "selection"},
+        ]
+    )
+
+    def respond(_client, request):
+        assert "Selection:" not in request.prompt
+        assert "Iteration:" not in request.prompt
+        return next(replies)
+
+    monkeypatch.setattr(model_review, "request_json", respond)
+    stem = "State 2 definitions: one for selection and one for iteration as programming constructs."
+    marking = [
+        "Selection: A condition determines which instructions are executed.",
+        "Iteration: A group of instructions is executed repeatedly.",
+    ]
+    assert model_review.review_programming_construct_definitions(
+        object(), stem=stem, marking=marking
+    ).approved
+    result = model_review.review_programming_construct_definitions(
+        object(), stem=stem, marking=marking
+    )
+    assert not result.approved and len(result.marking_issues) == 2
+
+
+def test_boundary_answer_and_demand_use_the_printed_code(monkeypatch) -> None:
+    from dataclasses import replace
+
+    from Backend.Core import ai_assessment, model_review
+    from Backend.Core.candidate_identity import shared_difficulty_candidate_projection
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[2]
+    assert task.question.number == "1(c)"
+    source = ai_assessment._task_source(task)
+    assert any("if values[index] > " in row["text"] for row in source["evidence"])
+    solution = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert solution.verified_scope == "ocr-cs-sum-threshold-boundary-v1"
+    assert solution.evidence_ids == ["stimulus-2"]
+    assert "question_context" not in source
+    wrong_scheme = task.question.model_dump()
+    wrong_scheme["structured_mark_scheme"][0]["text"] = solution.steps[1]
+    assert not reconcile_solution(solution, wrong_scheme).passed
+    replies = iter(
+        [
+            ("review", {"named_change": "comparison"}),
+            ("difficulty", {"verdict": "pass", "failed_checks": []}),
+            ("review", {"named_change": "unclear"}),
+        ]
+    )
+
+    def respond(_client, request):
+        operation, reply = next(replies)
+        assert request.operation == operation
+        assert task.option.stimulus[1] in request.prompt
+        assert all(point not in request.prompt for point in solution.steps)
+        return reply
+
+    monkeypatch.setattr(model_review, "request_json", respond)
+    client = SimpleNamespace(compact_local_ollama=True)
+    assert ai_assessment._checkpointed_review(
+        task, task.question, client, "OCR A-level Computer Science", solution, None
+    ).approved
+    target = build_item_demand_target(
+        ai_assessment._demand_item(task), profile_for("ocr/computer-science", "2")
+    )
+    assert target.requires_context and target.required_cognitive_operations == [
+        "analyse"
+    ]
+    result = model_review.require_difficulty_review(
+        client,
+        item_id=task.id,
+        subject="OCR A-level Computer Science",
+        target=target,
+        candidate=ai_assessment._difficulty_candidate(task, task.question),
+        specification={},
+        canonical_solution=solution,
+    )
+    assert result.approved and result.reasoning_steps == 2
+    model_review.validate_saved_difficulty_evidence(
+        result.model_dump(),
+        target,
+        item_id=task.id,
+        candidate=shared_difficulty_candidate_projection(
+            question=task.question,
+            option=task.option,
+        ),
+    )
+    assert not ai_assessment._checkpointed_review(
+        task, task.question, client, "OCR A-level Computer Science", solution, None
+    ).approved
+    changed = task.option.model_copy(
+        update={
+            "stimulus": [
+                task.option.stimulus[0],
+                task.option.stimulus[1].replace(" > ", " >= "),
+            ],
+        }
+    )
+    with pytest.raises(ValueError, match="printed strict-threshold code"):
+        ai_assessment._independently_validate_candidate(
+            replace(task, option=changed), task.question, client=object()
+        )
+
+
+def test_search_function_is_solved_for_arbitrary_inputs(monkeypatch) -> None:
+    from Backend.Core import ai_assessment, model_review
+    from Backend.Core.independent_solver import reconcile_solution
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[3]
+    assert task.question.number == "1(d)"
+    solution = ai_assessment._independently_validate_candidate(
+        task, task.question, client=object()
+    )
+    assert solution.verified_scope == "ocr-cs-first-above-function-v1"
+    assert solution.evidence_ids == []
+    functions = {}
+    exec(solution.answer, {"__builtins__": {"enumerate": enumerate}}, functions)
+    function = functions["firstAbove"]
+    assert function([2, 4, 8, 10], 4) == 2
+    assert function([4], 4) == -1
+    assert function([], 4) == -1
+    assert function([8, None], 4) == 0
+
+    wrong_scheme = task.question.model_dump()
+    last_point = [
+        point for point in wrong_scheme["structured_mark_scheme"] if point["marks"]
+    ][-1]
+    last_point["text"] = "Return 0 after the search finishes without a match."
+    assert not reconcile_solution(solution, wrong_scheme).passed
+
+    def respond(_client, request):
+        assert solution.answer not in request.prompt
+        if request.operation == "review":
+            return {"function_name": "first_above"}
+        assert request.operation == "difficulty"
+        return {"verdict": "pass", "failed_checks": []}
+
+    monkeypatch.setattr(model_review, "request_json", respond)
+    client = SimpleNamespace(compact_local_ollama=True)
+    assert ai_assessment._checkpointed_review(
+        task, task.question, client, "OCR A-level Computer Science", solution, None
+    ).approved
+    target = build_item_demand_target(
+        ai_assessment._demand_item(task), profile_for("ocr/computer-science", "2")
+    )
+    result = model_review.require_difficulty_review(
+        client,
+        item_id=task.id,
+        subject="OCR A-level Computer Science",
+        target=target,
+        candidate=ai_assessment._difficulty_candidate(task, task.question),
+        specification={},
+        canonical_solution=solution,
+    )
+    assert result.approved and result.reasoning_steps == 4
 
 
 def test_ocr_live_short_answer_prints_authored_credit(tmp_path: Path) -> None:

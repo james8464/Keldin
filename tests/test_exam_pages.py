@@ -90,6 +90,8 @@ def test_edexcel_economics_print_labels_clear_both_margins_and_the_frame(
 
 
 def test_aqa_additional_page_matches_measured_response_grid(tmp_path: Path) -> None:
+    from Backend.Core.pdf_validation import _reading_order_score
+
     document = _render(
         tmp_path,
         ExamPageProfile(
@@ -117,8 +119,15 @@ def test_aqa_additional_page_matches_measured_response_grid(tmp_path: Path) -> N
         assert 24.5 <= sorted(gaps)[len(gaps) // 2] <= 26.5
 
         text = page.get_text()
+        assert _reading_order_score(page) == 1
         assert "Question\nnumber" in text
         assert "Write the question numbers in the left-hand margin" in text
+        warning = [
+            word for word in page.get_text("words") if word[0] > 535 and word[1] < 100
+        ]
+        assert " ".join(word[4] for word in warning) == "Do not write outside the box"
+        assert all(word[2] <= page.rect.x1 - 5 * mm for word in warning)
+        assert "7127/1 • 36 • UNOFFICIAL PRACTICE" in text
         assert "Independent practice material" not in text
     finally:
         document.close()
@@ -183,6 +192,13 @@ def test_aqa_final_blank_uses_page_coordinates_not_remaining_flow_height(
         assert len(diagonal) == 1
         assert tuple(diagonal[0]) == pytest.approx((114, 54, 538.6, 662.1), abs=3)
         assert "Independent practice material" in page.get_text()
+        mask = next(
+            d
+            for d in page.get_drawings()
+            if d.get("fill") == (1, 1, 1) and 31 < d["rect"].height < 33
+        )
+        for line in ("DO NOT WRITE ON THIS PAGE", "ANSWER IN THE SPACES PROVIDED"):
+            assert mask["rect"].contains(page.search_for(line)[0])
 
 
 @pytest.mark.parametrize(
@@ -210,6 +226,14 @@ def test_aqa_answer_frame_warning_stays_inside_print_margin(
             if word[0] > 198 * mm and word[1] < 32 * mm
         ]
         assert " ".join(word[4] for word in warning) == "Do not write outside the box"
+        warning_blocks = [
+            block
+            for block in page.get_text("blocks")
+            if block[0] > 198 * mm and block[1] < 32 * mm
+        ]
+        assert [" ".join(block[4].split()) for block in warning_blocks] == [
+            "Do not write outside the box"
+        ]
         assert min(page.rect.x1 - word[2] for word in warning) >= 5 * mm
         assert any(
             draw["rect"].x1 == pytest.approx(198 * mm, abs=0.2)

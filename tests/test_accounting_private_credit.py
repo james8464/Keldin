@@ -1,7 +1,6 @@
 import re
 from collections import Counter
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from aqaaccountgen import cli
@@ -12,8 +11,6 @@ from aqaaccountgen.marking_policy import printed_mcq_rows
 from aqaaccountgen.syllabus import load_syllabus
 
 from Backend.Core.ai_assessment import (
-    GenerationPolicy,
-    _candidate_question,
     _independently_validate_candidate,
     _tasks,
     _validate_checkpoint_item,
@@ -32,9 +29,7 @@ from tests.support.solver_responses import complete_solver_response
 
 
 @pytest.mark.parametrize("seed", [123, 270100, 270101])
-def test_live_paper_two_owns_balanced_answer_positions_even_if_model_always_chooses_a(
-    seed,
-):
+def test_live_paper_two_owns_balanced_answer_positions_and_verifiable_keys(seed):
     syllabus = load_syllabus(
         Path("Resources/accounting/aqa/generator/data/syllabus.json")
     )
@@ -45,53 +40,20 @@ def test_live_paper_two_owns_balanced_answer_positions_even_if_model_always_choo
     counts = Counter(item.question.correct_choice for item in choices)
     assert set(counts) == {0, 1, 2, 3}
     assert sorted(counts.values()) == [2, 2, 3, 3]
-    changed = False
-    stems = {
-        "01": "Which account receives the credit entry when goods are sold on credit?",
-        "02": "Select the formula that calculates the gross profit margin.",
-        "03": "Select the ratio that measures short-term liquidity.",
-        "07": "Select the description that identifies a blanket production overhead absorption rate.",
-        "08": "Select the capital investment appraisal method that discounts future cash flows.",
-        "09": "Select the form of business that can issue ordinary shares.",
-        "10": "Which ethical principle requires professional honesty when preparing financial information?",
-    }
     for task in choices:
         question = task.question
         key = question.correct_choice
         answer = question.choices[key]
-        if not app_owns_choice_credit(question):
-            assert IndependentSolver().solve(question, []).answer == answer
-            assert any(
-                line.startswith(f"Option {'ABCD'[key]}:")
-                for line in question.mark_scheme
-            )
-            continue
-        model_choices = [
-            answer,
-            *[option for option in question.choices if option != answer],
-        ]
-        candidate = _candidate_question(
-            task,
-            {
-                "prompt": stems[question.number],
-                "choices": model_choices,
-                "correct_choice": 0,
-                "mark_scheme": [],
-            },
-            client=SimpleNamespace(provider="test", model="test"),
-            policy=GenerationPolicy(),
+        public = question.model_dump(
+            exclude={"mark_scheme", "structured_mark_scheme", "correct_choice"}
         )
-        assert candidate.correct_choice == key
-        assert candidate.choices[key] == answer
-        assert set(candidate.choices) == set(model_choices)
-        assert answer in candidate.mark_scheme[0]
+        assert IndependentSolver().solve(public, []).answer == answer
+        assert not app_owns_choice_credit(question)
         assert (
-            printed_mcq_rows([candidate])[0][1]
-            == f"Option {'ABCD'[key]}: {answer.removesuffix('.')}"
+            f"Option {'ABCD'[key]}: {answer.removesuffix('.')}"
+            == printed_mcq_rows([question])[0][1]
         )
-        _validate_checkpoint_item(task, candidate)
-        changed |= key != 0
-    assert changed
+        _validate_checkpoint_item(task, question)
 
 
 @pytest.mark.parametrize("seed", [123, 270100, 270101])
@@ -304,7 +266,7 @@ def test_contextual_standard_cost_preserves_compatible_checkpoints(tmp_path, pap
     previous_identity = identity_for_blueprint(
         blueprint,
         **identity_fields,
-        prompt_version="ai-assessment-v19-accounting-ratio-terminology",
+        prompt_version=_LIVE_ADAPTER.prompt_version,
     )
     if paper == 2:
         # A previous Paper 2 blueprint has a different hash, but the same policy.
@@ -350,8 +312,8 @@ def test_accounting_credit_is_selected_only_for_live_generation(
 @pytest.mark.parametrize(
     ("paper_id", "model_written"),
     [
-        ("paper_1", {"02", "03", "05", "10"}),
-        ("paper_2", {"01", "02", "03", "07", "08", "09", "10"}),
+        ("paper_1", set()),
+        ("paper_2", set()),
     ],
 )
 def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_written):
@@ -403,6 +365,41 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
             paper["sections"][0]["options"][0]["questions"]
             for paper in (live_raw, preview_raw)
         ]
+        for index, operation in (
+            (1, "gross_profit_margin_formula"),
+            (2, "accruals_concept"),
+            (4, "gearing_finance"),
+            (9, "professional_integrity"),
+        ):
+            live_recall, preview_recall = (
+                live_questions[index],
+                preview_questions[index],
+            )
+            for field in (
+                "number",
+                "topic_id",
+                "assessment_objectives",
+                "prompt",
+                "marks",
+            ):
+                assert live_recall[field] == preview_recall[field]
+            assert (
+                live_recall["source_dependency"]
+                == preview_recall["source_dependency"]
+                == "none"
+            )
+            assert set(live_recall["choices"]) == set(preview_recall["choices"])
+            assert (
+                live_recall["choices"][live_recall["correct_choice"]]
+                == preview_recall["choices"][preview_recall["correct_choice"]]
+            )
+            assert (
+                live_recall["authoring_context"]["selected_response_contract"][
+                    "operation"
+                ]
+                == operation
+            )
+            live_questions[index] = preview_recall
         assert live_questions[3]["number"] == preview_questions[3]["number"] == "04"
         assert live_questions[3]["topic_id"] == preview_questions[3]["topic_id"]
         assert (
@@ -429,9 +426,36 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
             == "material_variance_classification"
         )
         live_questions[5] = preview_questions[5]
+        live_ethics, preview_ethics = live_questions[9], preview_questions[9]
+        assert live_ethics["prompt"] == preview_ethics["prompt"]
+        assert set(live_ethics["choices"]) == set(preview_ethics["choices"])
+        assert (
+            live_ethics["choices"][live_ethics["correct_choice"]]
+            == preview_ethics["choices"][preview_ethics["correct_choice"]]
+        )
+        assert (
+            live_ethics["authoring_context"]["selected_response_contract"]["operation"]
+            == "professional_integrity"
+        )
+        live_questions[9] = preview_ethics
         for index, (current, baseline) in enumerate(
             zip(live_questions[:10], preview_questions[:10], strict=True)
         ):
+            if index in {0, 1, 2, 6, 7, 8}:
+                assert current["prompt"] == baseline["prompt"]
+                assert (
+                    current["choices"][current["correct_choice"]]
+                    == baseline["choices"][baseline["correct_choice"]]
+                )
+                assert (
+                    current["assessment_objectives"]
+                    == baseline["assessment_objectives"]
+                )
+                assert current["authoring_context"]["selected_response_contract"][
+                    "operation"
+                ] in {"paper_two_recall", "gross_profit_margin_formula"}
+                live_questions[index] = baseline
+                continue
             if index == 5:
                 continue
             current_key, baseline_key = (
@@ -474,6 +498,39 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
                 assert question["number"] == preview_written[index]["number"]
                 assert question["marks"] == preview_written[index]["marks"]
                 live_written[index] = preview_written[index]
+    if paper_id == "paper_1":
+        live_adjustment, preview_adjustment = [
+            next(
+                question
+                for section in raw["sections"]
+                for option in section["options"]
+                for question in option["questions"]
+                if question["rule_id"] == "company_adjustment"
+            )
+            for raw in (live_raw, preview_raw)
+        ]
+        expected_prompt = (
+            preview_adjustment["prompt"]
+            .replace(
+                "income statement to the employees of ",
+                "income statement from 14.1 to ",
+            )
+            .removesuffix(".")
+            + "'s employees."
+        )
+        assert live_adjustment["prompt"] == expected_prompt
+        live_adjustment["prompt"] = preview_adjustment["prompt"]
+        baseline = preview_adjustment["authoring_context"]
+        context = live_adjustment["authoring_context"]
+        for field in ("preserve_prompt", "preserve_mark_scheme"):
+            assert context.pop(field) is True
+            if field in baseline:
+                context[field] = baseline[field]
+        assert context["max_prompt_words"] == baseline["max_prompt_words"] + 1
+        context["max_prompt_words"] = baseline["max_prompt_words"]
+    live_investment = live_raw["sections"][2]["options"][0]["questions"][1]
+    assert live_investment["rule_id"] == "decision_2"
+    assert live_investment["authoring_context"].pop("preserve_prompt") is True
     assert live_raw == preview_raw
 
 

@@ -12,9 +12,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-import pymupdf as fitz
-
-from Backend.Core.pdf_accessibility import add_page_structure_tree
 from Backend.Core.temporary_cleanup import remove_failed_temporary
 
 
@@ -49,6 +46,8 @@ def render_pdf_atomically(
     timeout_seconds: float = 30.0,
     language: str = "en-GB",
 ) -> RenderResult:
+    from Backend.Core.pdf_accessibility import add_page_structure_tree
+
     if not role.strip():
         raise ValueError("render role must not be empty")
     if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
@@ -157,6 +156,8 @@ class _render_deadline:
 
 
 def _readable_page_count(path: Path, role: str) -> int:
+    import pymupdf as fitz
+
     if not path.is_file() or path.stat().st_size == 0:
         raise InvalidRenderOutput(f"{role} renderer produced no PDF")
     try:

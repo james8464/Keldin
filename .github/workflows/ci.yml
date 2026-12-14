@@ -15,9 +15,9 @@ permissions:
 jobs:
   backend:
     name: Backend tests
-    # Keep macOS fonts for PDF checks; Intel avoids the arm64 runner capacity queue.
-    # Native compilation and Store checks still run on Apple Silicon below.
-    runs-on: macos-15-intel
+    # Keep macOS fonts and use Apple Silicon for prebuilt Poppler dependencies.
+    # Homebrew builds the Intel dependency chain from source.
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7

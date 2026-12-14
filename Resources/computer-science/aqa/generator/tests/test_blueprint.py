@@ -12,6 +12,7 @@ from cspapergen.generator import (
     build_topic_question_bank,
 )
 from cspapergen.ollama_client import (
+    _compact_editor_view,
     _merge_question,
     _prompt,
     _validate_ai_question,
@@ -29,7 +30,6 @@ from Backend.Core.assessment_package import whole_paper_review_items
 from Backend.Core.computer_science_authoring import authoring_route
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.subjects.computer_science import truth_table
-from tests.support.solver_responses import complete_solver_response
 
 
 def test_blueprint_is_deterministic_for_seed():
@@ -39,6 +39,176 @@ def test_blueprint_is_deterministic_for_seed():
     second = build_paper2_blueprint(syllabus, seed=123)
 
     assert first.model_dump() == second.model_dump()
+
+
+def test_functional_bank_derives_partial_application_and_checks_credit():
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    paper = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=26094612)
+    question = paper.questions[3]
+    part = question.parts[2]
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the addition and argument binding can be checked in code")
+
+    solution, *_ = _solve_and_reconcile_part(
+        NoModel(), part, _part_solver_projection(question, part)
+    )
+    assert solution.verified_scope == "aqa-functional-partial-application-v1"
+    assert solution.mark_points == part.marking.points
+    assert "returns the number 10" in solution.answer
+
+    changed = part.model_copy(deep=True)
+    changed.marking.points[1] = "add 7 3 supplies both arguments and returns 11."
+    with pytest.raises(
+        ValueError, match="credit disagrees with the printed function calls"
+    ):
+        _solve_and_reconcile_part(
+            NoModel(), changed, _part_solver_projection(question, changed)
+        )
+
+
+def test_functional_bank_workload_uses_the_printed_trace():
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.computer_science_authoring import aqa_cs_difficulty_candidate
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=26094612)
+    question, part = paper.questions[0], paper.questions[0].parts[0]
+    candidate = aqa_cs_difficulty_candidate(
+        question.model_dump(mode="json"), part.model_dump(mode="json")
+    )
+    workload = _verified_source_workload(candidate)
+    solution, *_ = _solve_and_reconcile_part(
+        object(), part, _part_solver_projection(question, part)
+    )
+    assert workload is not None
+    assert workload.operation == "trace"
+    assert workload.marks == len(solution.answer_slots) == 4
+    assert workload.steps == solution.steps
+
+
+@pytest.mark.parametrize("seed", [26094612, 26100312])
+def test_functional_bank_derives_all_part_workloads(seed):
+    from cspapergen.ollama_client import (
+        _part_demand_item,
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.computer_science_authoring import aqa_cs_difficulty_candidate
+    from Backend.Core.model_review import _verified_source_workload
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+
+    paper = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=seed)
+    profile = profile_for("aqa/computer-science", "bank-4.12")
+    for question in paper.questions:
+        for part in question.parts:
+            solution, *_ = _solve_and_reconcile_part(
+                object(), part, _part_solver_projection(question, part)
+            )
+            target = build_item_demand_target(
+                _part_demand_item(question, part), profile
+            )
+            candidate = aqa_cs_difficulty_candidate(
+                question.model_dump(mode="json"), part.model_dump(mode="json")
+            )
+            workload = _verified_source_workload(candidate)
+            assert workload is not None
+            assert workload.steps == solution.steps
+            assert workload.band == target.demand_band
+            assert (
+                target.minimum_reasoning_steps
+                <= len(workload.steps)
+                <= target.maximum_reasoning_steps
+            )
+
+
+def test_paper1_algorithms_preserve_self_contained_parts_and_solve_without_a_model():
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    question = paper.questions[0]
+    assert question.stimulus is None
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail(
+                "the printed algorithm task can be solved independently in code"
+            )
+
+    solutions = [
+        _solve_and_reconcile_part(
+            NoModel(), part, _part_solver_projection(question, part)
+        )[0]
+        for part in question.parts
+    ]
+    assert len(solutions) == 8
+    assert "expected" in solutions[0].answer
+    assert "binary search" in solutions[0].answer
+    assert "first empty slot" in solutions[1].answer
+    assert "79" in solutions[-1].answer
+    changed = question.parts[0].model_copy(
+        update={
+            "marking": question.parts[0].marking.model_copy(
+                update={
+                    "points": ["Hash tables always find the key on the first probe."]
+                }
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="verified marking criteria disagree"):
+        _solve_and_reconcile_part(
+            NoModel(), changed, _part_solver_projection(question, changed)
+        )
+
+
+def test_paper1_binary_search_requires_order_in_the_separate_index():
+    from cspapergen.ollama_client import _part_solver_projection
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    question = paper.questions[7]
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+    projection = _part_solver_projection(question, question.parts[0])
+    solution = IndependentSolver().solve_if_deterministic(
+        projection.item, projection.evidence
+    )
+    assert solution is not None
+    assert "ordered by identifier" in solution.answer
+    assert "adjusted value" in solution.answer
+
+
+@pytest.mark.parametrize("seed", [26094608, 26095908])
+def test_paper1_boundary_testing_uses_the_printed_categories_and_bounds(seed):
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    paper, context = build_paper1_blueprint(load_syllabus(), seed=seed)
+    question = paper.questions[8]
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+    code, boundary = question.parts
+    _, _ = _solve_and_reconcile_part(
+        None, code, _part_solver_projection(question, code)
+    )
+    solution, _ = _solve_and_reconcile_part(
+        None, boundary, _part_solver_projection(question, boundary)
+    )
+    assert context.category_names[0] in solution.answer
+    assert '"0"' in solution.answer and "True" in solution.answer
 
 
 def test_paper1_decomposition_rejects_a_stem_that_gives_away_the_answer():
@@ -56,6 +226,174 @@ def test_paper1_decomposition_rejects_a_stem_that_gives_away_the_answer():
     _validate_ai_question(question, question)
     assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
     assert question.total_marks == 2
+
+
+def test_paper1_decomposition_binds_two_recall_points_to_the_printed_task():
+    from cspapergen.ollama_client import _difficulty_candidate, _part_solver_projection
+
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    question = paper.questions[1]
+    part = question.parts[0]
+    projection = _part_solver_projection(question, part)
+    solution = IndependentSolver().solve_if_deterministic(
+        projection.item, projection.evidence
+    )
+    workload = _verified_source_workload(_difficulty_candidate(question, part))
+    assert solution is not None and workload is not None
+    assert (workload.operation, workload.marks, workload.minutes) == (
+        "retrieve",
+        2,
+        3.0,
+    )
+    assert workload.steps == solution.steps
+
+
+def test_paper1_recursion_derives_cycle_and_base_case_from_the_printed_graph():
+    from cspapergen.ollama_client import (
+        _difficulty_candidate,
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    graph = paper.questions[2]
+    cycle = graph.parts[1]
+    for part in graph.parts:
+        solved, _ = _solve_and_reconcile_part(
+            None, part, _part_solver_projection(graph, part)
+        )
+        assert solved.solution_source == "deterministic-candidate-inputs"
+        workload = _verified_source_workload(_difficulty_candidate(graph, part))
+        assert workload is not None
+        assert workload.steps == solved.steps
+    bad = cycle.model_copy(deep=True)
+    bad.marking.points[0] = "One valid simple cycle, for example 1–2–6–1;"
+    with pytest.raises(ValueError, match="printed cycle"):
+        _solve_and_reconcile_part(None, bad, _part_solver_projection(graph, bad))
+
+
+def test_paper1_timing_workload_requires_a_program_and_an_integrated_comparison():
+    from cspapergen.ollama_client import _difficulty_candidate, _part_solver_projection
+
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    question = paper.questions[3]
+    part = question.parts[0]
+    projection = _part_solver_projection(question, part)
+    solution = IndependentSolver().solve_if_deterministic(
+        projection.item, projection.evidence
+    )
+    workload = _verified_source_workload(_difficulty_candidate(question, part))
+    assert solution is not None and workload is not None
+    assert (workload.operation, workload.marks, workload.minutes) == ("program", 12, 18)
+    assert workload.steps == solution.steps
+    assert "five" in solution.answer and "tie" in solution.answer
+
+
+def test_paper1_recursion_checks_the_base_case_in_the_printed_function():
+    from cspapergen.ollama_client import _difficulty_candidate, _part_solver_projection
+
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    question = paper.questions[4]
+    for part in question.parts[1:]:
+        projection = _part_solver_projection(question, part)
+        solved = IndependentSolver().solve_if_deterministic(
+            projection.item, projection.evidence
+        )
+        workload = _verified_source_workload(_difficulty_candidate(question, part))
+        assert solved is not None and workload is not None
+        assert workload.steps == solved.steps
+
+
+def test_paper1_fsm_reads_the_printed_diagram_and_consumes_the_entire_input():
+    from cspapergen.ollama_client import (
+        _difficulty_candidate,
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.model_review import _verified_source_workload
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    question = paper.questions[5]
+    for part in question.parts:
+        solution, _ = _solve_and_reconcile_part(
+            None, part, _part_solver_projection(question, part)
+        )
+        workload = _verified_source_workload(_difficulty_candidate(question, part))
+        assert workload is not None and workload.steps == solution.steps
+    assert "cannot consume" in solution.answer
+
+
+def test_paper1_object_oriented_question_keeps_the_named_skeleton_class():
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    paper, context = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    question = paper.questions[6]
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+    assert context.record_name in question.stem
+    leaked = question.model_copy(update={"stem": "new scenario"})
+    with pytest.raises(ValueError, match="immutable source-coupled"):
+        _validate_ai_question(question, leaked)
+    for part in question.parts:
+        solution, _ = _solve_and_reconcile_part(
+            None, part, _part_solver_projection(question, part)
+        )
+        assert context.record_name in solution.answer
+
+
+def test_paper1_standalone_conversion_checks_failed_inputs_and_exact_threshold():
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    question = paper.questions[9]
+    conversion, boundary = [
+        _solve_and_reconcile_part(None, part, _part_solver_projection(question, part))[
+            0
+        ]
+        for part in question.parts
+    ]
+    assert "None" in conversion.answer
+    assert "at or above" in conversion.answer.casefold()
+    assert "THRESHOLD * MULTIPLIER" in boundary.answer
+
+
+def test_paper1_add_and_report_use_the_same_skeleton_as_the_supporting_export(tmp_path):
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+    from cspapergen.paper1_assets import write_paper1_supporting_files
+
+    paper, context = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    for question in paper.questions[10:]:
+        assert question.stimulus is not None
+        assert question.stimulus.code == context.skeleton_program
+        for part in question.parts:
+            solution, _ = _solve_and_reconcile_part(
+                None, part, _part_solver_projection(question, part)
+            )
+            assert solution.solution_source == "deterministic-candidate-inputs"
+    changed = context.model_copy(
+        update={
+            "skeleton_program": context.skeleton_program + "\n# A different version.\n"
+        }
+    )
+    with pytest.raises(ValueError, match="reviewed Skeleton Program source differs"):
+        write_paper1_supporting_files(paper, changed, tmp_path)
 
 
 def test_paper1_timing_locks_runner_names_and_aligns_equal_means():
@@ -263,7 +601,7 @@ def test_all_supported_assessments_keep_code_inside_the_renderable_width() -> No
         len(line) <= 58
         for assessment in assessments
         for question in assessment.questions
-        if question.stimulus
+        if question.stimulus and question.stimulus.kind != "external-skeleton"
         for line in question.stimulus.code.splitlines()
     )
 
@@ -494,11 +832,17 @@ def test_aqa_paper_one_enables_bounded_staged_evidence() -> None:
 
     mode = ADAPTER.staged_paper_review
     assert mode is not None
-    assert all(mode(paper) is True for paper in ("bank-4.2", "bank-4.10", "bank-4.12"))
+    assert all(
+        mode(paper).verify_same_item_findings
+        for paper in ("bank-4.2", "bank-4.10", "bank-4.12")
+    )
     assert mode("1").payload_bytes == 8_000
     assert mode("1").compact_owner_ids
+    assert mode("1").verify_same_item_findings
+    assert mode("1").verify_cross_item_findings
     assert not mode("1").numbered_references
-    assert not mode("2")
+    assert mode("2").verify_same_item_findings
+    assert mode("2").compact_owner_ids
 
 
 def test_topic_question_bank_rejects_an_unsupported_topic() -> None:
@@ -551,33 +895,25 @@ def test_generation_and_package_use_identical_demand_targets(paper_id) -> None:
 def test_solver_view_includes_candidate_visible_stimulus_and_hides_answers() -> None:
     from cspapergen.ollama_client import _part_solver_item
 
+    from Backend.Core.independent_solver import _without_answer_key
+
     blueprint = build_paper2_blueprint(load_syllabus(), seed=7)
     question = next(
         q for q in blueprint.questions if q.style_id == "software_classification"
     )
     part = question.parts[0]
-    captured = []
-
-    class Client:
-        def generate_json(self, prompt):
-            captured.append(prompt)
-            answer = {"1": "Application software", "2": "Utility software"}
-            return complete_solver_response(
-                {"answer": answer, "mark_points": answer, "steps": ["Use the diagram"]}
-            )
-
     item = _part_solver_item(question, part)
-    IndependentSolver(Client()).solve(item, [])
+    captured = json.dumps(_without_answer_key(item))
     assert (
-        "Spreadsheet" in captured[0]
-        or "Word processor" in captured[0]
-        or "Presentation software" in captured[0]
+        "Spreadsheet" in captured
+        or "Word processor" in captured
+        or "Presentation software" in captured
     )
-    assert "System software" in captured[0]
-    assert "Application software" not in captured[0]
-    assert "Utility software" not in captured[0]
-    assert "correct_option" not in captured[0]
-    assert "marking" not in captured[0]
+    assert "System software" in captured
+    assert "Application software" not in captured
+    assert "Utility software" not in captured
+    assert "correct_option" not in captured
+    assert "marking" not in captured
 
 
 def test_packet_stimulus_is_introduced_as_figure_context():
@@ -802,6 +1138,9 @@ def test_blueprint_receives_a_separate_reference_demand_review(tmp_path, mode) -
 def test_local_generation_retries_only_the_rejected_question():
     syllabus = load_syllabus()
     full_blueprint = build_paper1_blueprint(syllabus, seed=7)[0]
+    full_blueprint.questions[
+        0
+    ].stem = "An archive compares records stored in a list and a hash table."
     blueprint = full_blueprint.model_copy(
         update={"questions": full_blueprint.questions[:1]}
     )
@@ -846,6 +1185,9 @@ def test_local_generation_does_not_retry_a_context_capacity_refusal() -> None:
 
     syllabus = load_syllabus()
     full_blueprint = build_paper1_blueprint(syllabus, seed=7)[0]
+    full_blueprint.questions[
+        0
+    ].stem = "An archive compares records stored in a list and a hash table."
     blueprint = full_blueprint.model_copy(
         update={"questions": full_blueprint.questions[:2]}
     )
@@ -919,9 +1261,325 @@ def test_fixed_source_question_is_reviewed_without_duplicating_it(
     assert improved.questions[0].provenance == "reviewed-fixed"
 
 
+def test_classification_editor_sees_printed_links_not_hidden_blank_answer():
+    syllabus = load_syllabus()
+    paper = build_paper2_blueprint(syllabus, seed=1602249284)
+    original = paper.questions[0]
+    assert original.stimulus is not None
+    assert original.stimulus.kind == "classification"
+    paper = paper.model_copy(update={"questions": [original]})
+
+    class Editor:
+        supports_parallel_generation = False
+
+        def generate_json(self, prompt):
+            source = json.loads(prompt.rsplit("\n", 1)[1])["blueprint"]["stimulus"]
+            assert "diagram" not in source
+            assert {"parent": "Software", "child": "1"} in source["links"]
+            assert {"parent": "System software", "child": "2"} in source["links"]
+            assert "Utility software" not in json.dumps(source)
+            return {
+                "approved": True,
+                **{
+                    f"{kind}_issues": []
+                    for kind in (
+                        "factual",
+                        "marking",
+                        "source",
+                        "difficulty",
+                        "ambiguity",
+                    )
+                },
+            }
+
+    result = improve_questions_with_ollama(Editor(), paper, syllabus)
+    assert result.questions[0].stimulus == original.stimulus
+    assert result.questions[0].parts == original.parts
+
+
+def test_compact_editor_keeps_actual_marking_but_omits_empty_credit_metadata():
+    syllabus = load_syllabus()
+    paper = build_paper2_blueprint(syllabus, seed=1602249284)
+    question = paper.questions[1]
+    packet = _compact_editor_view(question)
+    original = question.model_dump(mode="json")
+
+    for part, raw in zip(packet["parts"], original["parts"], strict=True):
+        assert part["marks"] == raw["marks"]
+        assert part["prompt"] == raw["prompt"]
+        assert part["marking"] == {
+            key: value
+            for key, value in raw["marking"].items()
+            if key != "credit_allocations" or value
+        }
+        assert "difficulty_evidence" not in part
+        assert "open_credit_review" not in part
+        assert part["answer_format"] == (
+            "provided options"
+            if raw["options"]
+            else "numbered blanks"
+            if raw["response_slots"]
+            else "written response"
+        )
+
+    part = question.parts[0]
+    allocated = part.marking.model_copy(update={"credit_allocations": [{"marks": 1}]})
+    amended_part = part.model_copy(update={"marking": allocated})
+    candidate = question.model_copy(update={"parts": [amended_part]})
+    assert _compact_editor_view(candidate)["parts"][0]["marking"][
+        "credit_allocations"
+    ] == [{"marks": 1}]
+
+
+def test_compact_classification_pauses_without_repeating_an_approved_part(tmp_path):
+    from Backend.Core.ollama_admission import (
+        LocalReadinessReason,
+        ResourceAdmissionError,
+    )
+
+    syllabus = load_syllabus()
+    paper = build_paper2_blueprint(syllabus, seed=1602249284)
+    question = paper.questions[0]
+    paper = paper.model_copy(update={"questions": [question]})
+    store = AssessmentCheckpointStore(
+        tmp_path / "classification.json",
+        identity_for_blueprint(
+            {"paper_id": "paper_2", **paper.model_dump(mode="json")},
+            provider="ollama",
+            model="compact",
+            prompt_version="part-review",
+        ),
+    )
+
+    class Editor:
+        provider = "ollama"
+        compact_local_ollama = True
+        supports_parallel_generation = False
+
+        def __init__(self):
+            self.calls = []
+            self.paused = False
+
+        def generate_json(self, prompt):
+            packet = json.loads(prompt.rsplit("\n", 1)[1])["blueprint"]
+            [part] = packet["parts"]
+            self.calls.append(part["label"])
+            if part["label"] == "2":
+                assert "difference in purpose" in part["prompt"]
+                assert (
+                    "You do not need to name specific software products."
+                    in part["prompt"]
+                )
+            assert part["answer_format"] == (
+                "numbered blanks" if part["label"] == "1" else "written response"
+            )
+            assert "other_printed_parts" not in packet
+            assert "options" not in part and "correct_option" not in part
+            assert "links" in packet["stimulus"] and "diagram" not in packet["stimulus"]
+            if part["label"] == "2" and not self.paused:
+                self.paused = True
+                raise ResourceAdmissionError(
+                    "Busy", reason_code=LocalReadinessReason.MEMORY_PRESSURE_HIGH
+                )
+            return {
+                "approved": True,
+                **{
+                    f"{kind}_issues": []
+                    for kind in (
+                        "factual",
+                        "marking",
+                        "source",
+                        "difficulty",
+                        "ambiguity",
+                    )
+                },
+            }
+
+    editor = Editor()
+    with pytest.raises(ResourceAdmissionError):
+        improve_questions_with_ollama(editor, paper, syllabus, checkpoint_store=store)
+    assert store.load_payload("question-1") is None
+    assert editor.calls == ["1", "2"]
+
+    completed = improve_questions_with_ollama(
+        editor, paper, syllabus, checkpoint_store=store
+    )
+    assert editor.calls == ["1", "2", "2", "3"]
+    assert completed.questions[0].parts == question.parts
+    assert completed.questions[0].content_review["approved"] is True
+
+
+def test_compact_fixed_topic_bank_reviews_parts_without_mixing_marking_guides():
+    syllabus = load_syllabus()
+    bank = build_topic_question_bank(syllabus, topic_id="4.2", seed=674489137)
+    question = bank.questions[2]
+    bank = bank.model_copy(update={"questions": [question]})
+
+    class Editor:
+        provider = "ollama"
+        compact_local_ollama = True
+        supports_parallel_generation = False
+
+        def __init__(self):
+            self.labels = []
+
+        def generate_json(self, prompt):
+            packet = json.loads(prompt.rsplit("\n", 1)[1])["blueprint"]
+            [part] = packet["parts"]
+            self.labels.append(part["label"])
+            assert "credit_allocations" not in part["marking"]
+            assert "other_printed_parts" not in packet
+            assert len(prompt) < 2800
+            assert "options" not in part and "correct_option" not in part
+            return {
+                "approved": True,
+                **{
+                    f"{kind}_issues": []
+                    for kind in (
+                        "factual",
+                        "marking",
+                        "source",
+                        "difficulty",
+                        "ambiguity",
+                    )
+                },
+            }
+
+    editor = Editor()
+    result = improve_questions_with_ollama(editor, bank, syllabus)
+    assert editor.labels == [part.label for part in question.parts]
+    assert result.questions[0].parts == question.parts
+    assert result.questions[0].content_review["approved"] is True
+
+
+def test_lean_fixed_review_preserves_named_and_indirect_dependencies():
+    from cspapergen.ollama_client import _fixed_review_packet
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=674489137)
+    original = bank.questions[2]
+    for prompt, expected in [
+        ("Use your answer from part 1.", ["1", "3"]),
+        ("Use the traversal from part 1.", ["1"]),
+        ("Use the previous result.", ["1", "3"]),
+        ("Use your working to determine the depth.", ["1", "3"]),
+        ("Compare your result with the values above.", ["1", "3"]),
+        ("Calculate the depth. Show your working and justify your answer.", []),
+        ("State what happens below the Nyquist rate.", []),
+        ("Sort the result from most to fewest bookings.", []),
+        ("Name one characteristic of a tree.", []),
+    ]:
+        question = original.model_copy(
+            update={
+                "parts": [
+                    original.parts[0],
+                    original.parts[1].model_copy(update={"prompt": prompt}),
+                    original.parts[2],
+                ]
+            }
+        )
+        view = _compact_editor_view(question)
+        packet = _fixed_review_packet(question, 1, view)
+        assert [
+            peer["label"] for peer in packet.get("other_printed_parts", [])
+        ] == expected
+        assert all(
+            "marking" not in peer for peer in packet.get("other_printed_parts", [])
+        )
+        assert packet["stimulus"]["code"] == view["stimulus"]["code"]
+
+
+def test_fixed_review_distinguishes_calculation_from_numbered_blanks() -> None:
+    from cspapergen.ollama_client import _printed_review_part
+
+    syllabus = load_syllabus()
+    original = build_paper1_blueprint(syllabus, seed=7)[0].questions[0].parts[0]
+    base = original.model_copy(update={"options": [], "correct_option": None})
+    calculation = base.model_copy(
+        update={
+            "prompt": "Calculate the file size. Show your working.",
+            "answer_unit": "MiB",
+            "response_slots": ["result"],
+        }
+    )
+    printed = _printed_review_part(calculation)
+    assert printed["answer_format"] == "calculation"
+    assert printed["printed_answer_unit"] == "MiB"
+    assert "options" not in printed
+    for slots, answer_format in (
+        (["1", "2"], "numbered blanks"),
+        (["name", "reason"], "named responses"),
+        (["result"], "written response"),
+    ):
+        written = base.model_copy(update={"answer_unit": None, "response_slots": slots})
+        assert _printed_review_part(written)["answer_format"] == answer_format
+
+
+def test_paper2_working_instructions_do_not_pull_in_other_parts() -> None:
+    from cspapergen.ollama_client import _fixed_review_packet
+
+    paper = build_paper2_blueprint(load_syllabus(), seed=1602249284)
+    for question in paper.questions[1:3]:
+        packet = _fixed_review_packet(question, 0, _compact_editor_view(question))
+        assert packet["parts"][0]["answer_format"] == "calculation"
+        assert packet["parts"][0]["printed_answer_unit"] == "MiB"
+        assert "other_printed_parts" not in packet
+        assert packet["stimulus"]["rows"]
+
+
+def test_compact_authoring_keeps_paper2_task_focus_without_the_long_rubric() -> None:
+    import json
+
+    from cspapergen.ollama_client import _compact_authoring_prompt
+
+    syllabus = load_syllabus()
+    paper = build_paper2_blueprint(syllabus, seed=1602249284)
+    question = paper.questions[4]
+    prompt = _compact_authoring_prompt(
+        question, syllabus.get_topic(question.topic_id).title
+    )
+    payload = json.loads(prompt.rsplit("\n", 1)[1])
+    assert payload["draft_parts"] == [
+        {
+            "label": question.parts[0].label,
+            "marks": question.parts[0].marks,
+            "task": question.parts[0].prompt,
+        }
+    ]
+    assert payload["draft_stem"] == question.stem
+    assert "do not repeat any draft sentence" in prompt
+    assert "Immutable reference-demand targets" not in prompt
+    assert "Revision-note context" not in prompt
+    assert len(prompt) < 1200
+
+
+def test_assumption_bound_legal_and_queue_templates_reject_a_model_rewrite():
+    from cspapergen.ollama_client import _validate_ai_question
+
+    from Backend.Core.computer_science_authoring import authoring_route
+
+    syllabus = load_syllabus()
+    legal = build_paper2_blueprint(syllabus, seed=1602249284).questions[3]
+    queue = build_topic_question_bank(
+        syllabus, topic_id="4.2", seed=674489137
+    ).questions[0]
+    assert "facial-recognition services" in legal.stem and "front pointer" in queue.stem
+    for original, wrong_stem in (
+        (legal, "A stadium operates a thermal-imaging drone."),
+        (queue, "A message system uses a single buffer organised as a ring."),
+    ):
+        assert authoring_route(original.model_dump(mode="json")) == "reviewed-fixed"
+        _validate_ai_question(original, original)
+        changed = original.model_copy(update={"stem": wrong_stem})
+        with pytest.raises(ValueError, match="immutable source-coupled question"):
+            _validate_ai_question(original, changed)
+
+
 def test_local_generation_stops_before_queued_question_after_failure() -> None:
     syllabus = load_syllabus()
     full_blueprint = build_paper1_blueprint(syllabus, seed=7)[0]
+    full_blueprint.questions[
+        0
+    ].stem = "An archive compares records stored in a list and a hash table."
     blueprint = full_blueprint.model_copy(
         update={"questions": full_blueprint.questions[:2]}
     )
@@ -951,6 +1609,7 @@ def test_editable_question_does_not_claim_authorship_after_repeated_paraphrases(
     syllabus = load_syllabus()
     full_blueprint = build_paper1_blueprint(syllabus, seed=26080115)[0]
     question = full_blueprint.questions[8]
+    question.stem = "The coordinator is planning a software input test."
     blueprint = full_blueprint.model_copy(update={"questions": [question]})
 
     class ParaphrasingClient:
@@ -1168,10 +1827,13 @@ def test_ai_cannot_detach_wording_from_immutable_stimulus() -> None:
     ]
 
 
-def test_compression_scenario_cannot_change_the_marking_data_type() -> None:
-    blueprint = build_paper2_blueprint(load_syllabus(), seed=26092849)
+@pytest.mark.parametrize("seed", [1602249284, 26092849])
+def test_compression_scenario_cannot_change_the_marking_data_type(seed) -> None:
+    blueprint = build_paper2_blueprint(load_syllabus(), seed=seed)
     question = blueprint.questions[9]
-    assert "archived financial records" in question.stem
+    assert question.style_id == "compression_short"
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+    _validate_ai_question(question, question)
 
     detached = _merge_question(
         question,
@@ -1180,23 +1842,482 @@ def test_compression_scenario_cannot_change_the_marking_data_type() -> None:
             "parts": [],
         },
     )
-    with pytest.raises(ValueError, match="required scenario term"):
+    with pytest.raises(ValueError, match="immutable source-coupled question"):
         _validate_ai_question(question, detached)
 
-    retained = _merge_question(
-        question,
-        {
-            "stem": (
-                "A national archive transfers archived financial records between "
-                "secure storage sites."
-            ),
-            "parts": [],
-        },
+    changed = question.model_copy(
+        update={
+            "parts": [
+                question.parts[0],
+                question.parts[1].model_copy(
+                    update={
+                        "prompt": "Explain why lossy compression may be appropriate."
+                    }
+                ),
+            ]
+        }
     )
-    _validate_ai_question(question, retained)
+    with pytest.raises(ValueError, match="immutable source-coupled question"):
+        _validate_ai_question(question, changed)
 
 
-def test_database_scenario_cannot_rename_immutable_entities_or_keys() -> None:
+@pytest.mark.parametrize("seed", [1602249284, 26092849])
+def test_software_categories_are_solved_from_the_printed_diagram(seed) -> None:
+    from cspapergen.ollama_client import (
+        _difficulty_candidate,
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.candidate_identity import candidate_review_content
+
+    question = build_paper2_blueprint(load_syllabus(), seed=seed).questions[0]
+    part = question.parts[0]
+    projection = _part_solver_projection(question, part)
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the printed classification task must be solved in code")
+
+    solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+    assert solution.verified_scope == "aqa-software-classification-v1"
+    assert solution.answer_slots == {
+        "1": "Application software",
+        "2": "Utility software",
+    }
+    assert (
+        candidate_review_content(_difficulty_candidate(question, part))["stimulus"]
+        == projection.item["stimulus"]
+    )
+
+    bad_marking = part.marking.model_copy(
+        update={
+            "closed_answers": {
+                "1": ["applications", "System software"],
+                "2": ["Utility software"],
+            }
+        }
+    )
+    with pytest.raises(ValueError, match="classification credit disagrees"):
+        _solve_and_reconcile_part(
+            NoModel(), part.model_copy(update={"marking": bad_marking}), projection
+        )
+
+    incomplete = {
+        **projection.item,
+        "stimulus": {"kind": "classification", "links": []},
+    }
+    with pytest.raises(ValueError, match="unsupported software classification source"):
+        IndependentSolver().solve_if_deterministic(incomplete, [])
+
+
+def test_hash_bank_preserves_and_checks_the_printed_probing_strategy() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    question = build_topic_question_bank(
+        load_syllabus(), topic_id="4.2", seed=674489137
+    ).questions[1]
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the fixed probing task must be solved in code")
+
+    insertion, load = question.parts
+    projection = _part_solver_projection(question, insertion)
+    solution, _ = _solve_and_reconcile_part(NoModel(), insertion, projection)
+    assert "next slot modulo the capacity" in solution.answer
+    assert "report a full table" in solution.answer
+    solution, _ = _solve_and_reconcile_part(
+        NoModel(), load, _part_solver_projection(question, load)
+    )
+    assert "cluster" in solution.answer
+
+    bad_marking = insertion.marking.model_copy(
+        update={"points": ["Store the new key at the occupied position."]}
+    )
+    with pytest.raises(ValueError, match="hash table credit disagrees"):
+        _solve_and_reconcile_part(
+            NoModel(), insertion.model_copy(update={"marking": bad_marking}), projection
+        )
+
+
+@pytest.mark.parametrize(
+    ("paper", "index", "band", "steps", "minutes", "operation"),
+    [
+        ("2", 0, "low", 2, 3.0, "transform"),
+        ("bank-4.2", 1, "standard", 4, 6.0, "describe"),
+    ],
+)
+def test_compact_source_workload_keeps_independent_review(
+    paper, index, band, steps, minutes, operation
+) -> None:
+    from cspapergen.ollama_client import (
+        _difficulty_candidate,
+        _difficulty_solution,
+        _part_demand_item,
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+        build_item_demand_target,
+        profile_for,
+    )
+
+    from Backend.Core.model_review import (
+        require_difficulty_review,
+        validate_saved_difficulty_evidence,
+    )
+
+    syllabus = load_syllabus()
+    blueprint = (
+        build_paper2_blueprint(syllabus, seed=1602249284)
+        if paper == "2"
+        else build_topic_question_bank(syllabus, topic_id="4.2", seed=674489137)
+    )
+    question = blueprint.questions[index]
+    part = question.parts[0]
+    target = build_item_demand_target(
+        _part_demand_item(question, part), profile_for("aqa/computer-science", paper)
+    )
+
+    class Reviewer:
+        compact_local_ollama = True
+
+        def generate_json(self, prompt):
+            assert "Audit this printed" in prompt
+            return self.response
+
+    client = Reviewer()
+    client.response = {"verdict": "pass", "failed_checks": []}
+    solution, _ = _solve_and_reconcile_part(
+        client, part, _part_solver_projection(question, part)
+    )
+    saved = {
+        "target": target,
+        "candidate": _difficulty_candidate(question, part),
+        "item_id": f"question-{question.number}-{part.label}",
+    }
+    request = {
+        **saved,
+        "subject": "AQA A-level Computer Science",
+        "specification": syllabus.get_topic(question.topic_id),
+        "canonical_solution": _difficulty_solution(solution),
+    }
+    result = require_difficulty_review(client, **request)
+    assert (
+        result.estimated_demand,
+        result.reasoning_steps,
+        result.estimated_minutes,
+    ) == (band, steps, minutes)
+    assert result.public_task_operation_evidence.verified_operations == [operation]
+    receipt = result.model_dump(mode="json")
+    validate_saved_difficulty_evidence(receipt, **saved)
+    validate_saved_difficulty_evidence(
+        receipt, **{**saved, "candidate": saved["candidate"].model_dump(mode="json")}
+    )
+    with pytest.raises(ValueError, match="verified workload"):
+        validate_saved_difficulty_evidence(
+            {**receipt, "estimated_minutes": minutes - 0.1}, **saved
+        )
+
+    with pytest.raises(ValueError, match="verified workload"):
+        require_difficulty_review(
+            client,
+            **{
+                **request,
+                "canonical_solution": {
+                    **_difficulty_solution(solution),
+                    "steps": ["Invented"],
+                },
+            },
+        )
+
+    client.response = {"verdict": "reject", "failed_checks": ["timing"]}
+    with pytest.raises(ValueError, match="timing check failed"):
+        require_difficulty_review(client, **request)
+
+    client.response = {"verdict": "pass"}
+    with pytest.raises(ValueError, match="invalid source workload review"):
+        require_difficulty_review(client, **request)
+
+
+@pytest.mark.parametrize("seed", [674489137, 1884327652])
+def test_bank_tree_trace_is_reconstructed_from_printed_links(seed) -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    question = build_topic_question_bank(
+        load_syllabus(), topic_id="4.2", seed=seed
+    ).questions[2]
+    part = question.parts[1]
+    projection = _part_solver_projection(question, part)
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the tree operations must be solved from the visible links")
+
+    solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+    assert solution.verified_scope == "aqa-bank-inorder-v1"
+    assert list(solution.answer_slots.values()) == [
+        alternatives[0] for alternatives in part.marking.closed_answers.values()
+    ]
+    for conceptual in (question.parts[0], question.parts[2]):
+        _solve_and_reconcile_part(
+            NoModel(), conceptual, _part_solver_projection(question, conceptual)
+        )
+
+    changed_scheme = part.marking.model_copy(
+        update={
+            "points": [
+                "One mark for positions 1 to 4 in order: 0, 0, 0, 0.",
+                *part.marking.points[1:],
+            ]
+        }
+    )
+    with pytest.raises(ValueError, match="printed tree traversal"):
+        _solve_and_reconcile_part(
+            NoModel(), part.model_copy(update={"marking": changed_scheme}), projection
+        )
+
+    stimulus = question.stimulus
+    assert stimulus is not None
+    root = stimulus.code.splitlines()[0].removeprefix("Root: ")
+    damaged = stimulus.model_copy(
+        update={"code": stimulus.code.replace("left=", f"left={root}\nNode ", 1)}
+    )
+    altered = question.model_copy(update={"stimulus": damaged})
+    with pytest.raises(ValueError, match="printed binary tree"):
+        _solve_and_reconcile_part(
+            NoModel(), part, _part_solver_projection(altered, part)
+        )
+
+
+def test_utility_software_contrast_requires_both_distinct_purposes() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    question = build_paper2_blueprint(load_syllabus(), seed=1602249284).questions[0]
+    part = question.parts[1]
+    projection = _part_solver_projection(question, part)
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the software-category contrast is a checked syllabus fact")
+
+    solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+    assert solution.verified_scope == "aqa-software-purpose-contrast-v1"
+    marking = part.marking.model_copy(update={"points": [part.marking.points[0]]})
+    with pytest.raises(ValueError, match="printed task"):
+        _solve_and_reconcile_part(
+            NoModel(), part.model_copy(update={"marking": marking}), projection
+        )
+
+
+def test_bank_graph_and_stack_explanations_require_the_printed_dependencies() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=674489137)
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the graph and stack operations can be checked in code")
+
+    for question, part, phrase in (
+        (bank.questions[3], bank.questions[3].parts[1], "disconnects"),
+        (bank.questions[4], bank.questions[4].parts[0], "same queue"),
+    ):
+        solution, _ = _solve_and_reconcile_part(
+            NoModel(), part, _part_solver_projection(question, part)
+        )
+        assert phrase in solution.answer
+
+    graph = bank.questions[3]
+    source = graph.stimulus
+    assert source is not None
+    acyclic = graph.model_copy(
+        update={"stimulus": source.model_copy(update={"code": "Edges: A-B, B-C, C-D"})}
+    )
+    with pytest.raises(ValueError, match="requires a cycle"):
+        _solve_and_reconcile_part(
+            NoModel(), graph.parts[1], _part_solver_projection(acyclic, graph.parts[1])
+        )
+
+
+def test_language_level_comparison_solver_omits_the_sibling_software_figure() -> None:
+    from cspapergen.ollama_client import _difficulty_candidate, _part_solver_item
+
+    q = build_paper2_blueprint(load_syllabus(), seed=1602249284).questions[0]
+    comparison = q.parts[2]
+    projected = _part_solver_item(q, comparison)
+    assert projected["prompt"] == comparison.prompt
+    assert not projected["context"] and not projected["stimulus"]
+    assert _difficulty_candidate(q, comparison).review_content["stimulus"] is None
+    assert _part_solver_item(q, q.parts[0])["stimulus"]["links"]
+
+
+@pytest.mark.parametrize("seed", [1602249284, 1944702356])
+def test_paper2_media_calculations_check_source_and_printed_working(seed) -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    paper = build_paper2_blueprint(load_syllabus(), seed=seed)
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail(
+                "the media outputs can be calculated from the printed quantities"
+            )
+
+    sound, bitmap = paper.questions[1:3]
+    for question, part, unit in (
+        (sound, sound.parts[0], "MiB"),
+        (sound, sound.parts[1], "Hz"),
+        (bitmap, bitmap.parts[0], "MiB"),
+    ):
+        projection = _part_solver_projection(question, part)
+        solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+        assert solution.answer_slots["result"].endswith(unit)
+        changed = part.marking.model_copy(
+            update={
+                "points": ["An incorrect working method.", *part.marking.points[1:]]
+            }
+        )
+        with pytest.raises(ValueError, match="printed media calculation"):
+            _solve_and_reconcile_part(
+                NoModel(), part.model_copy(update={"marking": changed}), projection
+            )
+        changed = part.marking.model_copy(
+            update={
+                "closed_answers": {
+                    "result": [*part.marking.closed_answers["result"], "0"]
+                }
+            }
+        )
+        with pytest.raises(ValueError, match="printed media calculation"):
+            _solve_and_reconcile_part(
+                NoModel(), part.model_copy(update={"marking": changed}), projection
+            )
+
+
+def test_paper2_media_explanations_check_each_causal_link() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    paper = build_paper2_blueprint(load_syllabus(), seed=1602249284)
+    sound, bitmap = paper.questions[1:3]
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the fixed media explanations follow from the printed task")
+
+    for question, part in (
+        (sound, sound.parts[2]),
+        (sound, sound.parts[3]),
+        (bitmap, bitmap.parts[1]),
+    ):
+        projection = _part_solver_projection(question, part)
+        solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+        assert len(solution.steps) == 2
+        changed = part.marking.model_copy(update={"points": part.marking.points[1:]})
+        with pytest.raises(ValueError, match="printed media explanation"):
+            _solve_and_reconcile_part(
+                NoModel(), part.model_copy(update={"marking": changed}), projection
+            )
+
+
+def test_paper2_legal_explanation_keeps_the_named_technology() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    question = build_paper2_blueprint(load_syllabus(), seed=1602249284).questions[3]
+    part = question.parts[0]
+    projection = _part_solver_projection(question, part)
+    solution = IndependentSolver().solve_if_deterministic(projection.item, [])
+    assert solution is not None
+    assert len(solution.steps) == 3
+    assert "facial-recognition" in solution.answer
+    changed = {
+        **projection.item,
+        "context": "Lawmakers are reviewing automated recruitment systems.",
+    }
+    with pytest.raises(ValueError, match="printed legal scenario"):
+        IndependentSolver().solve_if_deterministic(changed, [])
+
+    altered = part.marking.model_copy(update={"points": part.marking.points[1:]})
+    with pytest.raises(ValueError, match="verified marking criteria"):
+        _solve_and_reconcile_part(
+            None, part.model_copy(update={"marking": altered}), projection
+        )
+
+
+def test_paper2_network_explanation_needs_central_management_requirements() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    question = build_paper2_blueprint(load_syllabus(), seed=1602249284).questions[4]
+    part = question.parts[0]
+    projection = _part_solver_projection(question, part)
+    solution = IndependentSolver().solve_if_deterministic(projection.item, [])
+    assert solution is not None
+    assert len(solution.steps) == 2
+    assert all(term in solution.answer for term in ("accounts", "files", "backups"))
+    changed = {**projection.item, "context": "A small studio shares a single printer."}
+    assert IndependentSolver().solve_if_deterministic(changed, []) is None
+    altered = part.marking.model_copy(update={"points": part.marking.points[1:]})
+    with pytest.raises(ValueError, match="verified marking criteria"):
+        _solve_and_reconcile_part(
+            None, part.model_copy(update={"marking": altered}), projection
+        )
+
+
+def test_paper2_processor_tasks_check_each_printed_marking_point() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    question = build_paper2_blueprint(load_syllabus(), seed=1602249284).questions[6]
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the fixed processor task is independently derivable")
+
+    for part in question.parts[1:]:
+        projection = _part_solver_projection(question, part)
+        solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+        assert len(solution.steps) == part.marks
+        changed = part.marking.model_copy(
+            update={
+                "points": [
+                    "An incorrect processor operation.",
+                    *part.marking.points[1:],
+                ]
+            }
+        )
+        with pytest.raises(ValueError, match="printed processor task"):
+            _solve_and_reconcile_part(
+                NoModel(), part.model_copy(update={"marking": changed}), projection
+            )
+
+
+def test_database_scenario_preserves_the_printed_schema_for_review() -> None:
     blueprint = build_topic_question_bank(
         load_syllabus(), topic_id="4.10", seed=26092851
     )
@@ -1211,7 +2332,10 @@ def test_database_scenario_cannot_rename_immutable_entities_or_keys() -> None:
             "parts": [],
         },
     )
-    with pytest.raises(ValueError, match="required scenario term"):
+    assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
+    assert question.parts[0].reference_source_dependency == "task-context"
+    _validate_ai_question(question, question)
+    with pytest.raises(ValueError, match="immutable source-coupled question"):
         _validate_ai_question(question, detached)
 
     retained = _merge_question(
@@ -1226,7 +2350,192 @@ def test_database_scenario_cannot_rename_immutable_entities_or_keys() -> None:
             "parts": [],
         },
     )
-    _validate_ai_question(question, retained)
+    with pytest.raises(ValueError, match="immutable source-coupled question"):
+        _validate_ai_question(question, retained)
+
+    # Earlier authored scenarios retain their original route and term checks.
+    assert authoring_route(retained.model_dump(mode="json")) == "scenario-only"
+    with pytest.raises(ValueError, match="required scenario term"):
+        _validate_ai_question(retained, detached)
+
+
+def test_database_bank_select_retains_verified_five_mark_workload() -> None:
+    from Backend.Core.computer_science_authoring import aqa_cs_difficulty_candidate
+    from Backend.Core.model_review import _verified_source_workload
+
+    syllabus = load_syllabus()
+    bank = build_topic_question_bank(syllabus, topic_id="4.10", seed=26094611)
+    paper = build_paper2_blueprint(syllabus, seed=1602249284)
+    bank_question, paper_question = bank.questions[0], paper.questions[5]
+    results = []
+    for question, part in (
+        (bank_question, bank_question.parts[0]),
+        (paper_question, paper_question.parts[1]),
+    ):
+        candidate = aqa_cs_difficulty_candidate(
+            question.model_dump(mode="json"), part.model_dump(mode="json")
+        )
+        workload = _verified_source_workload(candidate)
+        assert workload is not None
+        assert workload.band == "standard"
+        assert workload.operation == "program"
+        results.append(workload)
+
+    assert [workload.marks for workload in results] == [5, 6]
+    assert results[0].steps == results[1].steps
+    assert len(results[0].steps) == 4
+
+
+def test_database_bank_update_proves_both_filters_and_three_mark_workload() -> None:
+    import sqlite3
+
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.computer_science_authoring import aqa_cs_difficulty_candidate
+    from Backend.Core.model_review import _verified_source_workload
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.10", seed=26094611)
+    question = bank.questions[0]
+    part = question.parts[2]
+    candidate = aqa_cs_difficulty_candidate(
+        question.model_dump(mode="json"), part.model_dump(mode="json")
+    )
+    workload = _verified_source_workload(candidate)
+    assert workload is not None
+    assert (workload.operation, workload.band, workload.marks) == ("program", "low", 3)
+
+    projection = _part_solver_projection(question, part)
+    solution, _ = _solve_and_reconcile_part(object(), part, projection)
+    assert solution.answer == (
+        "UPDATE BOOKING SET Attended = TRUE WHERE MemberID = 1842 AND SessionID = 27;"
+    )
+    assert solution.steps == workload.steps
+    with sqlite3.connect(":memory:") as database:
+        database.execute(
+            "CREATE TABLE BOOKING (MemberID INTEGER, SessionID INTEGER, Attended BOOLEAN, "
+            "PRIMARY KEY (MemberID, SessionID))"
+        )
+        database.executemany(
+            "INSERT INTO BOOKING VALUES (?, ?, ?)",
+            [(1842, 27, False), (1842, 28, False), (1843, 27, False)],
+        )
+        assert database.execute(solution.answer).rowcount == 1
+        assert database.execute(
+            "SELECT * FROM BOOKING ORDER BY MemberID, SessionID"
+        ).fetchall() == [(1842, 27, 1), (1842, 28, 0), (1843, 27, 0)]
+    altered = part.model_copy(
+        update={
+            "marking": part.marking.model_copy(
+                update={
+                    "points": [*part.marking.points[:2], "OR SessionID = 27 used;"],
+                }
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="printed database task"):
+        _solve_and_reconcile_part(object(), altered, projection)
+
+
+def test_database_bank_delete_diagnoses_both_errors_without_a_model() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.computer_science_authoring import aqa_cs_difficulty_candidate
+    from Backend.Core.model_review import _verified_source_workload
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.10", seed=26094611)
+    question = bank.questions[0]
+    part = question.parts[3]
+    candidate = aqa_cs_difficulty_candidate(
+        question.model_dump(mode="json"), part.model_dump(mode="json")
+    )
+    workload = _verified_source_workload(candidate)
+    assert workload is not None
+    assert (workload.operation, workload.band, workload.marks) == ("analyse", "low", 2)
+    solution, _ = _solve_and_reconcile_part(
+        object(), part, _part_solver_projection(question, part)
+    )
+    assert solution.steps == workload.steps
+    assert (
+        "DELETE FROM BOOKING WHERE SessionID = 27 AND Attended = FALSE"
+        in solution.answer
+    )
+
+
+def test_database_bank_erd_requires_two_verified_cardinalities() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.computer_science_authoring import aqa_cs_difficulty_candidate
+    from Backend.Core.model_review import (
+        _public_task_operation_evidence,
+        _verified_source_workload,
+    )
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.10", seed=26094611)
+    question = bank.questions[1]
+    part = question.parts[0]
+    candidate = aqa_cs_difficulty_candidate(
+        question.model_dump(mode="json"), part.model_dump(mode="json")
+    )
+    workload = _verified_source_workload(candidate)
+    assert workload is not None
+    assert (workload.operation, workload.marks) == ("represent", 2)
+    assert _public_task_operation_evidence(
+        candidate, workload=workload
+    ).verified_operations == ["represent", "apply"]
+    solution, _ = _solve_and_reconcile_part(
+        object(), part, _part_solver_projection(question, part)
+    )
+    assert solution.steps == workload.steps
+    assert solution.answer == "MEMBER 1 — * BOOKING * — 1 SESSION"
+
+    retry_part = question.parts[1]
+    retry_item = aqa_cs_difficulty_candidate(
+        question.model_dump(mode="json"), retry_part.model_dump(mode="json")
+    )
+    retry_workload = _verified_source_workload(retry_item)
+    assert retry_workload is not None
+    assert (retry_workload.operation, retry_workload.marks) == ("analyse", 2)
+    retry, _ = _solve_and_reconcile_part(
+        object(), retry_part, _part_solver_projection(question, retry_part)
+    )
+    assert retry.steps == retry_workload.steps
+    assert "both attempts have the same composite key" in retry.answer
+
+
+def test_database_bank_workshop_tasks_have_independent_answers() -> None:
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.computer_science_authoring import aqa_cs_difficulty_candidate
+    from Backend.Core.model_review import _verified_source_workload
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.10", seed=26094611)
+    question = bank.questions[2]
+    for part, fragment in zip(
+        question.parts, ("REGISTRATION_LINE", "VARCHAR(80)", "overwrites"), strict=True
+    ):
+        candidate = aqa_cs_difficulty_candidate(
+            question.model_dump(mode="json"), part.model_dump(mode="json")
+        )
+        workload = _verified_source_workload(candidate)
+        assert workload is not None
+        assert (workload.operation, workload.marks) == (part.task_operation, part.marks)
+        solution, _ = _solve_and_reconcile_part(
+            object(), part, _part_solver_projection(question, part)
+        )
+        assert fragment in solution.answer
+        assert solution.steps == workload.steps
 
 
 def test_database_question_has_exact_command_and_mark_coverage() -> None:
@@ -1278,6 +2587,11 @@ def test_stored_program_question_has_exact_command_and_mark_coverage() -> None:
 
     assert [part.marks for part in question.parts] == [2, 6, 1, 1]
     assert question.parts[1].prompt.startswith("Describe how one instruction")
+    assert "Cover all three stages" in question.parts[1].prompt
+    assert "program counter is advanced" in question.parts[1].prompt
+    from cspapergen.ollama_client import _uses_review_only_generation
+
+    assert _uses_review_only_generation(question)
     cycle_guidance = " ".join(question.parts[1].marking.points).casefold()
     assert all(
         bus in cycle_guidance for bus in ("address bus", "data bus", "control bus")
@@ -1285,6 +2599,249 @@ def test_stored_program_question_has_exact_command_and_mark_coverage() -> None:
     assert len(question.parts[1].marking.points) == 6
     assert question.parts[2].prompt.startswith("State the role")
     assert question.parts[3].prompt.startswith("State one benefit")
+
+
+def test_paper2_ipv4_preserves_all_six_named_networking_approaches() -> None:
+    from cspapergen.ollama_client import _uses_review_only_generation
+
+    blueprint = build_paper2_blueprint(load_syllabus(), seed=1602249284)
+    question = blueprint.questions[7]
+    part = question.parts[0]
+    assert _uses_review_only_generation(question)
+    assert part.marks == 12
+    assert "purpose and one operating mechanism of each" in part.prompt
+    assert all(
+        term in part.prompt
+        for term in (
+            "private addressing",
+            "network address translation (NAT)",
+            "DHCP",
+            "IPv6",
+            "subnetting",
+            "firewalls",
+        )
+    )
+    assert len(part.marking.points) == 12
+    assert any("as packet filtering" in rule for rule in part.marking.reject)
+
+
+def test_circular_dequeue_workload_keeps_the_four_mark_tariff(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from cspapergen.ollama_client import (
+        _difficulty_candidate,
+        _part_demand_item,
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core import model_review
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=26098010)
+    question = bank.questions[0]
+    part = question.parts[0]
+    client = SimpleNamespace(compact_local_ollama=True)
+    solution, _ = _solve_and_reconcile_part(
+        client, part, _part_solver_projection(question, part)
+    )
+    target = build_item_demand_target(
+        _part_demand_item(question, part),
+        profile_for("aqa/computer-science", "bank-4.2"),
+    )
+    candidate = _difficulty_candidate(question, part)
+    replies = iter(
+        [
+            {"verdict": "pass", "failed_checks": []},
+            {"verdict": "reject", "failed_checks": ["scaffolding"]},
+        ]
+    )
+
+    def respond(_client, request):
+        assert question.stem in request.prompt
+        assert part.prompt in request.prompt
+        assert all(step in request.prompt for step in solution.steps)
+        return next(replies)
+
+    monkeypatch.setattr(model_review, "request_json", respond)
+    inputs = {
+        "item_id": "question-1-1",
+        "subject": "AQA A-level Computer Science",
+        "target": target,
+        "candidate": candidate,
+        "specification": {},
+        "canonical_solution": solution,
+    }
+    result = model_review.require_difficulty_review(client, **inputs)
+    assert result.approved and result.reasoning_steps == 4
+    assert result.estimated_minutes == 6.0
+    model_review.validate_saved_difficulty_evidence(
+        result.model_dump(), target, item_id=inputs["item_id"], candidate=candidate
+    )
+    with pytest.raises(ValueError, match="verified workload"):
+        model_review.require_difficulty_review(client, **inputs)
+
+
+def test_circular_dequeue_uses_independent_public_contract_and_checks_credit() -> None:
+    from cspapergen.ollama_client import (
+        _difficulty_candidate,
+        _part_solver_item,
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from Backend.Core.independent_solver import IndependentSolver
+    from Backend.Core.model_review import _public_task_operation_evidence
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=674489137)
+    question = bank.questions[0]
+    part = question.parts[0]
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the supported dequeue task must not cost a model inference")
+
+    projection = _part_solver_projection(question, part)
+    solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+    assert solution.verified_scope == "aqa-circular-array-dequeue-v1"
+    assert "Save the array entry addressed by front" in solution.answer
+    assert "Decrement count" in solution.answer
+    assert "rear" not in solution.answer
+
+    bad_marking = part.marking.model_copy(
+        update={
+            "points": [
+                point.replace("front index", "rear index")
+                for point in part.marking.points
+            ]
+        }
+    )
+    bad_part = part.model_copy(update={"marking": bad_marking})
+    with pytest.raises(ValueError, match="queue credit disagrees"):
+        _solve_and_reconcile_part(NoModel(), bad_part, projection)
+
+    reuse = question.parts[1]
+    reuse_solution, _ = _solve_and_reconcile_part(
+        NoModel(), reuse, _part_solver_projection(question, reuse)
+    )
+    assert reuse_solution.verified_scope == "aqa-circular-array-reuse-v1"
+    assert "reuse those entries" in reuse_solution.answer
+    assert "false overflow" in reuse_solution.answer
+    assert _public_task_operation_evidence(
+        _difficulty_candidate(question, reuse)
+    ).verified_operations == ["explain"]
+
+    changed = question.model_copy(update={"stem": "This queue uses a linked list."})
+    assert (
+        IndependentSolver().solve_if_deterministic(_part_solver_item(changed, part), [])
+        is None
+    )
+    assert _public_task_operation_evidence(
+        _difficulty_candidate(question, part)
+    ).verified_operations == ["describe"]
+    assert (
+        _public_task_operation_evidence(
+            _difficulty_candidate(changed, part)
+        ).verified_operations
+        == []
+    )
+
+
+def test_circular_reuse_demand_counts_verified_causal_reasoning() -> None:
+    from cspapergen.ollama_client import (
+        _difficulty_candidate,
+        _difficulty_solution,
+        _part_demand_item,
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+        build_item_demand_target,
+        profile_for,
+    )
+
+    from Backend.Core.model_review import (
+        DifficultyReviewResult,
+        require_difficulty_review,
+        validate_saved_difficulty_evidence,
+    )
+
+    syllabus = load_syllabus()
+    bank = build_topic_question_bank(syllabus, topic_id="4.2", seed=674489137)
+    question = bank.questions[0]
+    part = question.parts[1]
+    target = build_item_demand_target(
+        _part_demand_item(question, part),
+        profile_for("aqa/computer-science", "bank-4.2"),
+    )
+
+    class Reviewer:
+        compact_local_ollama = True
+
+        def __init__(self) -> None:
+            self.response = DifficultyReviewResult(
+                approved=True,
+                estimated_demand="low",
+                reasoning_steps=0,
+                tariff_fit=True,
+                command_word_fit=True,
+                context_fit=True,
+                profile_fit=True,
+                estimated_minutes=(
+                    target.expected_minutes_min + target.expected_minutes_max
+                )
+                / 2,
+            ).model_dump(
+                mode="json",
+                exclude={
+                    "public_task_operation_evidence",
+                    "candidate_content_identity",
+                },
+            )
+
+        def generate_json(self, prompt):
+            assert "Check the difficulty" in prompt
+            assert '"estimated_minutes":0' not in prompt
+            assert "positive number of minutes" in prompt
+            return self.response
+
+    client = Reviewer()
+    projection = _part_solver_projection(question, part)
+    solution, _ = _solve_and_reconcile_part(client, part, projection)
+    candidate = _difficulty_candidate(question, part)
+    arguments = {
+        "item_id": "question-1-2",
+        "subject": "AQA A-level Computer Science",
+        "target": target,
+        "candidate": candidate,
+        "specification": syllabus.get_topic(question.topic_id),
+        "canonical_solution": _difficulty_solution(solution),
+    }
+
+    result = require_difficulty_review(client, **arguments)
+    assert result.reasoning_steps == result.independent_solution_steps == 2
+    receipt = result.model_dump(mode="json")
+    saved = {"target": target, "candidate": candidate, "item_id": "question-1-2"}
+    validate_saved_difficulty_evidence(receipt, **saved)
+    validate_saved_difficulty_evidence(
+        receipt, **{**saved, "candidate": saved["candidate"].model_dump(mode="json")}
+    )
+    with pytest.raises(ValueError, match="verified reasoning"):
+        validate_saved_difficulty_evidence({**receipt, "reasoning_steps": 1}, **saved)
+
+    with pytest.raises(ValueError, match="verified reasoning"):
+        require_difficulty_review(
+            client,
+            **{
+                **arguments,
+                "canonical_solution": {
+                    **_difficulty_solution(solution),
+                    "steps": ["An unsupported shortcut."],
+                },
+            },
+        )
+
+    client.response = {**client.response, "reasoning_range_fit": False}
+    with pytest.raises(ValueError, match="reasoning range check failed"):
+        require_difficulty_review(client, **arguments)
 
 
 def test_truth_table_question_has_row_specific_marking() -> None:
@@ -1388,6 +2945,7 @@ def test_numeric_heavy_multipart_prompt_requests_only_a_new_scenario() -> None:
     syllabus = load_syllabus()
     blueprint = build_paper1_blueprint(syllabus, seed=7)[0]
     question = blueprint.questions[0]
+    question.stem = "An archive compares records stored in a list and a hash table."
     topic = syllabus.get_topic(question.topic_id)
 
     prompt = _prompt(question, topic.title, "notes", blueprint)
@@ -1490,3 +3048,31 @@ def test_scenario_only_generation_restores_immutable_stem_numbers() -> None:
     ).questions[0]
 
     assert generated.stem == question.stem
+
+
+@pytest.mark.parametrize("seed", [1602249284, 1944702356, 12, 31, 83, 942])
+def test_paper2_later_fixed_tasks_reconcile_against_public_inputs(seed):
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    paper = build_paper2_blueprint(load_syllabus(), seed=seed)
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the fixed source tasks can be independently solved in code")
+
+    for index in (7, 9, 10, 11, 12, 13):
+        question = paper.questions[index]
+        for part in question.parts:
+            projection = _part_solver_projection(question, part)
+            solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+            assert solution.solution_source == "deterministic-candidate-inputs"
+            changed = part.marking.model_copy(
+                update={"points": ["An incorrect answer.", *part.marking.points[1:]]}
+            )
+            with pytest.raises(ValueError):
+                _solve_and_reconcile_part(
+                    NoModel(), part.model_copy(update={"marking": changed}), projection
+                )

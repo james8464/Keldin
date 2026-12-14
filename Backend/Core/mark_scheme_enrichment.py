@@ -7,6 +7,10 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from Backend.Core.assessment_objectives import objective_policy_for
+from Backend.Core.business_scheme_content import (
+    business_ao_summary,
+    uses_written_business_credit,
+)
 from Backend.Core.credit_policy import alternative_permission
 from Backend.Core.exam_blueprints import (
     GeneratedOption,
@@ -123,13 +127,18 @@ def _enrich_question(
             else None
         ),
     }
+    written_business = subject == "business" and uses_written_business_credit(question)
     if question.marks >= 4:
         authoring_context["partial_credit_boundaries"] = [
             "Do not award the same developed point twice."
         ]
-        authoring_context["follow_through_rules"] = [
-            "Where an early numerical error is carried through consistently, award the later method marks."
-        ]
+        authoring_context["follow_through_rules"] = (
+            []
+            if written_business
+            else [
+                "Where an early numerical error is carried through consistently, award the later method marks."
+            ]
+        )
     points = [str(point).strip() for point in topic.points if str(point).strip()]
     selected = (points * 3)[:6]
     scheme = list(question.mark_scheme)
@@ -169,13 +178,15 @@ def _enrich_question(
         and not any(point.casefold().startswith("level ") for point in scheme)
     ):
         scheme.extend(_level_guidance(question.marks, subject))
-    scheme.append(
-        "Marker check: reward a valid alternative route where it demonstrates the same assessed knowledge or skill."
-    )
+    scheme.extend(authoring_context["valid_alternatives"])
     if question.marks >= 4:
-        scheme.append(
-            "Do not award the same developed point twice. Where an early numerical error is carried through consistently, award the later method marks."
+        guidance = (
+            authoring_context["partial_credit_boundaries"]
+            + authoring_context["follow_through_rules"]
         )
+        if written_business and question.assessment_objectives:
+            guidance.insert(0, business_ao_summary(question) + ".")
+        scheme.append(" ".join(guidance))
     scheme = _deduplicate(scheme)
     return question.model_copy(
         update={

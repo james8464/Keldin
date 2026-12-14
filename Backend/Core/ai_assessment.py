@@ -8,7 +8,8 @@ import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from functools import partial
+from typing import Any, Protocol, cast
 
 from pydantic import ValidationError
 
@@ -17,7 +18,11 @@ from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     DeferredCheckpoints,
 )
-from Backend.Core.assessment_contracts import EvidenceRecord, contract_for_question
+from Backend.Core.assessment_contracts import (
+    AssessmentContract,
+    EvidenceRecord,
+    contract_for_question,
+)
 from Backend.Core.assessment_quality import (
     ItemSimilarityIndex,
     assert_distinct_items,
@@ -51,7 +56,12 @@ from Backend.Core.exam_blueprints import (
     validate_generated_paper,
 )
 from Backend.Core.generation_diagnostics import GenerationEvidenceError
-from Backend.Core.generation_requests import OutputContract, make_request, request_json
+from Backend.Core.generation_requests import (
+    GenerationRequest,
+    OutputContract,
+    make_request,
+    request_json,
+)
 from Backend.Core.independent_solver import (
     CanonicalSolution,
     IndependentSolver,
@@ -69,8 +79,71 @@ from Backend.Core.model_review import (
     DifficultyReviewResult,
     ReviewResult,
     require_difficulty_review,
+    review_budget_wording,
+    review_business_analysis,
+    review_business_case_explanation,
+    review_business_extended_case,
+    review_business_financial_wording,
+    review_business_fiscal_policy,
+    review_business_index_wording,
+    review_business_innovation_hr,
+    review_business_strategy,
+    review_economics_diagram,
+    review_economics_discussion,
+    review_economics_extract_explanation,
+    review_economics_judgement,
+    review_economics_theory,
+    review_employee_assessment,
+    review_fixed_explanation,
+    review_fixed_written_calculation,
+    review_income_statement_scope,
+    review_index_percentage_change,
+    review_index_wording,
+    review_inspection_driver,
+    review_linked_accounting_assessment,
+    review_linked_variance_explanation,
+    review_ocr_automatic_stabiliser,
+    review_ocr_binary_representation,
+    review_ocr_boolean_operation,
+    review_ocr_calculation_target,
+    review_ocr_case_discussion,
+    review_ocr_circular_flow,
+    review_ocr_economics_definition,
+    review_ocr_economics_identification,
+    review_ocr_economics_relationship,
+    review_ocr_elasticity_spending,
+    review_ocr_fixed_analysis,
+    review_ocr_hex_input,
+    review_ocr_index_comparison,
+    review_ocr_interest_rate,
+    review_ocr_investment_change,
+    review_ocr_macro_essay,
+    review_ocr_marginal_premise,
+    review_ocr_market_cost_diagram,
+    review_ocr_match_summary,
+    review_ocr_media_size,
+    review_ocr_monopsony,
+    review_ocr_policy_evaluation,
+    review_ocr_pollution_output,
+    review_ocr_profit_cost,
+    review_ocr_recursion_cycle,
+    review_ocr_search_function,
+    review_ocr_structure_recall,
+    review_ocr_sum_trace,
+    review_ocr_threshold_boundary,
+    review_ocr_trade_adjustment,
+    review_ocr_trade_elasticity,
+    review_ocr_value_judgement,
+    review_printed_choice,
+    review_programming_construct_definitions,
+    review_sales_ledger_scope,
+    review_scoped_accounting_calculation,
+    review_special_order_explanation,
+    review_variance_scope,
+    review_verified_choice,
     validate_saved_difficulty_evidence,
 )
+from Backend.Core.numeric_integrity import aqa_economics_index_endpoints
 from Backend.Core.reference_demand import (
     ReferenceDemandProfile,
     build_item_demand_target,
@@ -80,7 +153,139 @@ from Backend.Core.review_workers import (
     map_hosted_jobs,
     map_reviews,
 )
-from Backend.Core.subjects.selected_response import solve_selected_response
+from Backend.Core.subjects.accounting import (
+    ACCOUNTING_INSPECTION_DRIVER_SCOPE,
+    ACCOUNTING_PURCHASE_DECISIONS_SCOPE,
+    ACCOUNTING_SPECIAL_ORDER_SCOPE,
+    ACCOUNTING_VARIANCE_INVESTIGATION_SCOPE,
+    BUDGET_PUBLIC_ASSUMPTIONS,
+    accounting_asset_extract_source,
+    accounting_fixed_calculation_workload,
+    accounting_income_statement_source,
+    accounting_sales_ledger_source,
+    accounting_variance_workload,
+    verify_accounting_budget_credit,
+    verify_accounting_contribution_credit,
+    verify_accounting_employee_dependency,
+    verify_accounting_variance_dependency,
+    verify_linked_accounting_assessment,
+)
+from Backend.Core.subjects.accounting_selected_response import (
+    ACCOUNTING_GEARING_SCOPE,
+    ACCOUNTING_INTEGRITY_SCOPE,
+    ACCOUNTING_PAPER_TWO_RECALL_SCOPE,
+    ACCOUNTING_PRIME_ENTRY_SCOPE,
+    ACCOUNTING_SELECTED_RESPONSE_VERSION,
+    ACCOUNTING_WORKED_CHOICE_SCOPES,
+    verify_accounting_choice_printed_inputs,
+)
+from Backend.Core.subjects.business_analysis import (
+    AQA_BUSINESS_FISCAL_SCOPE,
+    AQA_BUSINESS_INNOVATION_HR_SCOPE,
+    BUSINESS_EVALUATION_OUTCOMES,
+    business_evaluation_work,
+)
+from Backend.Core.subjects.economics_contracts import (
+    AQA_ECONOMICS_DIAGRAM_SCOPE,
+    AQA_ECONOMICS_DISCUSSION_SCOPE,
+    AQA_ECONOMICS_EVALUATION_SCOPE,
+    AQA_ECONOMICS_EXTRACT_SCOPE,
+    AQA_ECONOMICS_INVESTMENT_RECOMMENDATION_SCOPE,
+    AQA_ECONOMICS_MULTIPLIER_EXPLANATION_SCOPE,
+    AQA_ECONOMICS_MULTIPLIER_INVESTIGATION_SCOPE,
+    AQA_ECONOMICS_THEORY_SCOPE,
+    OCR_ACTIVITY_COMPARISON_SCOPE,
+    OCR_AUTOMATIC_STABILISER_SCOPE,
+    OCR_CIRCULAR_FLOW_SCOPE,
+    OCR_ECONOMICS_ACTIVITY_EVALUATION_SCOPE,
+    OCR_ECONOMICS_EVALUATION_SOURCES,
+    OCR_ECONOMICS_FIGURE_RELATIONSHIP_SCOPE,
+    OCR_ECONOMICS_IDENTIFICATION_SCOPE,
+    OCR_ECONOMICS_POLICY_EVALUATION_SCOPE,
+    OCR_ECONOMICS_RELATIONSHIP_RULES,
+    OCR_ECONOMICS_TABLE_RELATIONSHIP_SCOPE,
+    OCR_ELASTICITY_SPENDING_SCOPE,
+    OCR_INCOME_ELASTICITY_SCOPE,
+    OCR_INTEREST_RATE_FOCUSES,
+    OCR_INTEREST_RATE_SCOPE,
+    OCR_INVESTMENT_CHANGE_SCOPE,
+    OCR_MARGINAL_COST_SCOPE,
+    OCR_MARKET_COST_DIAGRAM_SCOPE,
+    OCR_MONOPSONY_EMPLOYERS,
+    OCR_MONOPSONY_SCOPE,
+    OCR_POLLUTION_OUTPUT_SCOPE,
+    OCR_POLLUTION_TYPES,
+    OCR_PROFIT_COMPARISON_SCOPE,
+    OCR_RESOURCE_ACTIVITIES,
+    OCR_RESOURCE_TRANSFER_SCOPE,
+    OCR_TRADE_ADJUSTMENT_FOCUSES,
+    OCR_TRADE_ADJUSTMENT_SCOPE,
+    OCR_TRADE_ELASTICITY_FOCUSES,
+    OCR_TRADE_ELASTICITY_SCOPE,
+    OCR_VALUE_JUDGEMENT_SCOPE,
+    aqa_economics_diagram,
+    aqa_economics_discussion_steps,
+    aqa_economics_extract_fact,
+    aqa_economics_investment_recommendation_steps,
+    aqa_economics_multiplier_explanation_steps,
+    aqa_economics_multiplier_investigation_steps,
+    aqa_economics_theory_evaluation_steps,
+    aqa_economics_theory_steps,
+    ocr_economics_figure_percentage_work,
+    ocr_interest_rate_choice,
+    ocr_marginal_cost_choice,
+    ocr_monopsony_choice,
+    ocr_pollution_output_choice,
+    ocr_resource_transfer_text,
+    ocr_specialisation_work,
+    ocr_trade_adjustment_choice,
+    ocr_trade_adjustment_work,
+    ocr_trade_elasticity_choice,
+    verify_aqa_economics_diagram_credit,
+)
+from Backend.Core.subjects.ocr_algorithm_tasks import (
+    OCR_BOUNDARY_SCOPE,
+    OCR_CYCLE_SCOPE,
+    OCR_FIRST_ABOVE_SCOPE,
+    OCR_MATCH_SUMMARY_SCOPE,
+)
+from Backend.Core.subjects.ocr_analysis_tasks import ANALYSIS_SCOPES
+from Backend.Core.subjects.ocr_case_discussion import (
+    DISCUSSION_CASE_ID,
+    DISCUSSION_WORK,
+    RECORD_ISSUES,
+    discussion_instruction,
+    printed_discussion_case,
+)
+from Backend.Core.subjects.ocr_economics_choices import CALCULATION_PLACES
+from Backend.Core.subjects.ocr_macro_essays import (
+    OCR_ECONOMICS_ESSAY_SCOPES,
+    ocr_economics_essay_for_prompt,
+)
+from Backend.Core.subjects.ocr_programming_recall import (
+    OCR_CONSTRUCT_DEFINITION_SCOPE,
+    OCR_CONSTRUCT_EXAMPLE_SCOPE,
+    OCR_SUBROUTINE_DEFINITION_SCOPE,
+    OCR_SUBROUTINE_PAIR_SCOPE,
+    RECALL_TERMS_BY_POINT,
+    construct_definition_points,
+    construct_example_points,
+    construct_recall_stem,
+    named_programming_constructs,
+)
+from Backend.Core.subjects.ocr_structure_recall import (
+    OCR_ALGORITHM_RECALL_SCOPE,
+    OCR_STRUCTURE_RECALL_SCOPE,
+    algorithm_recall_options,
+    structure_aspects,
+    structure_recall_points,
+    structure_recall_stem,
+)
+from Backend.Core.subjects.selected_response import (
+    SelectedResponseContract,
+    business_choice_printed_source,
+    solve_selected_response,
+)
 from Backend.Core.whole_paper_review import PaperFinding
 
 # Keep established helper entry points while prompt construction has one owner.
@@ -97,7 +302,7 @@ _question_uses_option_source = _assessment_prompts.question_uses_option_source
 _SEMANTIC_STOPWORDS = _assessment_prompts._SEMANTIC_STOPWORDS
 
 LOGGER = logging.getLogger(__name__)
-ASSESSMENT_REVIEW_VERSION = "assessment-review-v16-printed-accounting-demand"
+ASSESSMENT_REVIEW_VERSION = "assessment-review-v27-economics-discussion-evidence"
 
 
 class AssessmentLLMClient(JSONGenerationClient, Protocol):
@@ -294,6 +499,13 @@ def generate_unique_paper(
             total_items=len(tasks),
             completed_before=completed_items,
             accept_item=accept_serial_item,
+            prior_prompts=tuple(
+                {"id": tasks_by_key[key].id, "prompt": question.prompt}
+                for key, question in generated.items()
+            )
+            if getattr(client, "compact_local_ollama", False) is True
+            and batch[0].paper_code in {"H446/01", "H446/02"}
+            else (),
         )
 
     if fixed_first:
@@ -396,10 +608,9 @@ def regenerate_generic_paper_item(
         raise ValueError(
             f"whole-paper review could not locate the authoring unit for {item_id}"
         )
-    context = task.question.authoring_context
-    if (
-        context.get("preserve_prompt") is True
-        and context.get("preserve_mark_scheme") is True
+    if _fixed_question(task) or (
+        getattr(client, "compact_local_ollama", False) is True
+        and _compact_fixed_task(task)
     ):
         raise ValueError(
             f"whole-paper review cannot rewrite the fixed question at {item_id}"
@@ -490,6 +701,7 @@ def _generate_batch(
     demand_profile: ReferenceDemandProfile | None = None,
     accept_item: Callable[[_Task, GeneratedQuestion], None] | None = None,
     resume_stages: bool = True,
+    prior_prompts: tuple[dict[str, str], ...] = (),
 ) -> dict[tuple[int, int, int], GeneratedQuestion]:
     durable_stages = (
         checkpoint_store.source
@@ -502,7 +714,12 @@ def _generate_batch(
         # A worker can finish after the paper coordinator has refused its batch.
         # Never let a worker publish partial stages outside deferred admission.
         durable_stages = None
-    verified = [task for task in tasks if _fixed_question(task)]
+    compact_local = getattr(client, "compact_local_ollama", False) is True
+    verified = [
+        task
+        for task in tasks
+        if _fixed_question(task) or (compact_local and _compact_fixed_task(task))
+    ]
     for task in verified:
         _validate_release_mark_scheme(task.question)
     verified_to_review = (
@@ -550,8 +767,11 @@ def _generate_batch(
             result[task.key] = stored
             resumed.append(task)
     accepted: list[dict[str, str]] = [
-        {"id": task.id, "prompt": result[task.key].prompt}
-        for task in [*trusted_verified, *resumed]
+        *prior_prompts,
+        *(
+            {"id": task.id, "prompt": result[task.key].prompt}
+            for task in [*trusted_verified, *resumed]
+        ),
     ]
     for index, task in enumerate([*trusted_verified, *resumed], start=1):
         if accept_item is not None:
@@ -700,6 +920,8 @@ def _validate_checkpoint_item(
     *,
     demand_profile: ReferenceDemandProfile | None = None,
 ) -> None:
+    if candidate.provenance.startswith("reviewed-seeded-fallback:"):
+        raise ValueError(f"checkpoint item {task.id} contains a seeded draft")
     original = task.question
     if candidate.kind == "multiple_choice":
         _require_unique_mcq_choices(candidate.choices, candidate.number)
@@ -830,6 +1052,522 @@ def _upgrade_checkpoint_metadata(
     return candidate.model_copy(update={"authoring_context": current})
 
 
+def _author_construct_recall_stem(
+    client: AssessmentLLMClient,
+    terms: tuple[str, ...],
+    count: int,
+    *,
+    seed: int,
+    attempt: int,
+    examples: bool = False,
+) -> str:
+    response = request_json(
+        client,
+        GenerationRequest(
+            f"Author a {count}-mark A-level computer science recall item. Select {count} distinct terms "
+            f"from {', '.join(terms)}. "
+            + (
+                "The student will identify the constructs from two short examples. "
+                if examples
+                else "The student will state what each chosen term means. "
+            )
+            + "Return JSON with constructs.",
+            "authoring_component",
+            {
+                "type": "object",
+                "required": ["constructs"],
+                "additionalProperties": False,
+                "properties": {
+                    "constructs": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": list(terms),
+                        },
+                        "uniqueItems": True,
+                        "minItems": count,
+                        "maxItems": count,
+                    },
+                },
+            },
+            generation_seed=seed,
+            attempt=attempt,
+            output_budget=256,
+        ),
+    )
+    constructs = response.get("constructs")
+    if (
+        not isinstance(constructs, list)
+        or len(constructs) != count
+        or any(name not in terms for name in constructs)
+        or len(set(constructs)) != count
+    ):
+        raise ValueError(f"choose {count} distinct terms from the syllabus point")
+    return construct_recall_stem(constructs, examples=examples)
+
+
+def _author_recall_item(
+    task: _Task,
+    client: AssessmentLLMClient,
+    stem: tuple[str, str],
+    *,
+    seed: int,
+    attempt: int,
+    subject: str,
+    examples: bool = False,
+    prior_terms: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    prefix, prompt = stem
+    point = task.question.authoring_context["authoring_syllabus_point"]
+    entries = _required_awarded_entries(task.question, subject=subject)
+    terms: tuple[str, ...] | None = RECALL_TERMS_BY_POINT.get(
+        (point, task.question.marks)
+    )
+    if terms and prior_terms:
+        unused = tuple(term for term in terms if term not in prior_terms)
+        if len(unused) >= task.question.marks:
+            terms = unused
+    algorithm_options = (
+        algorithm_recall_options(point, task.question.prompt)
+        if task.question.marks == 1
+        else {}
+    )
+    aspects = (
+        structure_aspects(point)
+        if task.question.marks == 2
+        else tuple(algorithm_options)
+    )
+    points: list[str] | None
+    if aspects:
+        response = request_json(
+            client,
+            GenerationRequest(
+                f"Choose one focus for this OCR recall task: {task.question.prompt} "
+                f"Choose one of {', '.join(aspects)}. Return the choice in aspect.",
+                "authoring_component",
+                {
+                    "type": "object",
+                    "required": ["aspect"],
+                    "additionalProperties": False,
+                    "properties": {"aspect": {"type": "string", "enum": list(aspects)}},
+                },
+                generation_seed=seed,
+                attempt=attempt,
+                output_budget=64,
+            ),
+        )
+        aspect = response.get("aspect")
+        if aspect not in aspects:
+            raise ValueError("choose one of the permitted recall focuses")
+        if algorithm_options:
+            question, fact = algorithm_options[aspect]
+            points = [fact]
+        else:
+            question = structure_recall_stem(point, aspect)
+            points = structure_recall_points(question)
+    elif terms is not None:
+        question = _author_construct_recall_stem(
+            client,
+            terms,
+            task.question.marks,
+            seed=seed,
+            attempt=attempt,
+            examples=examples,
+        )
+        points = (
+            construct_example_points(question)
+            if examples
+            else construct_definition_points(question)
+        )
+    else:
+        question, points = _author_free_recall(
+            task,
+            client,
+            prefix,
+            prompt,
+            point,
+            len(entries),
+            subject=subject,
+            seed=seed,
+            attempt=attempt,
+        )
+    _validate_prompt_length(task.question, question)
+    contract = contract_for_question(task.question)
+    validate_candidate_contract(task.question.prompt, question, contract)
+    if not isinstance(points, list) or len(points) != len(entries):
+        raise ValueError(f"expected {len(entries)} distinct marking points")
+    return _assemble_authored_recall(task, question, entries, points, contract)
+
+
+def _author_free_recall(
+    task: _Task,
+    client: AssessmentLLMClient,
+    prefix: str,
+    prompt: str,
+    point: str,
+    count: int,
+    *,
+    subject: str,
+    seed: int,
+    attempt: int,
+) -> tuple[str, Any]:
+    definition = _assessment_prompts.is_ocr_definition_task(task)
+    phrase_schema: dict[str, Any] = {"type": "string"}
+    if definition:
+        phrase_schema["enum"] = list(_assessment_prompts.OCR_DEFINITION_PHRASES)
+    phrase = request_json(
+        client,
+        GenerationRequest(
+            prompt,
+            "authoring_component",
+            {
+                "type": "object",
+                "required": ["phrase"],
+                "additionalProperties": False,
+                "properties": {"phrase": phrase_schema},
+            },
+            generation_seed=seed,
+            attempt=attempt,
+            output_budget=256,
+        ),
+    )
+    wording = _bounded_text(phrase.get("phrase"), name="phrase", limit=500)
+    if definition:
+        if wording not in _assessment_prompts.OCR_DEFINITION_PHRASES:
+            raise ValueError("choose one of the permitted definition phrases")
+        wording = f"{wording} {point}."
+    echoed = r"State (?:2|two)" if prefix == "State 2" else re.escape(prefix)
+    wording = re.sub(rf"^{echoed}\s+", "", wording, count=1, flags=re.IGNORECASE)
+    question = f"{prefix} {wording}"
+    _validate_prompt_length(task.question, question)
+    contract = contract_for_question(task.question)
+    validate_candidate_contract(task.question.prompt, question, contract)
+    if definition and (points := ocr_specialisation_work(question)):
+        return question, points
+    if definition and point == "wage determination":
+        return question, [
+            "In a competitive labour market, the wage rate is determined by employers' demand for labour and workers' supply of labour.",
+            "The equilibrium wage is the rate at which the quantity of labour demanded equals the quantity supplied.",
+        ]
+    credit = request_json(
+        client,
+        GenerationRequest(
+            f"Write the answer key for this {subject} question. Return {count} "
+            "distinct, technically correct answer points. Use short phrases and no examiner instructions. "
+            + (
+                "Give the meaning of the whole phrase, then one detail that develops that meaning. "
+                "State any market condition needed for the detail to hold. "
+                "Use plain sentences without labels or punctuation at the start. "
+                if definition
+                else ""
+            )
+            + 'Return JSON {"points":["first answer point", "next answer point"]}.\nQuestion: '
+            + question
+            + f"\nSyllabus point: {point}.",
+            "authoring_component",
+            {
+                "type": "object",
+                "required": ["points"],
+                "additionalProperties": False,
+                "properties": {
+                    "points": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": count,
+                        "maxItems": count,
+                    }
+                },
+            },
+            generation_seed=seed,
+            attempt=attempt,
+            output_budget=160 if definition else 384,
+        ),
+    )
+    return question, credit.get("points")
+
+
+def _assemble_authored_recall(
+    task: _Task,
+    question: str,
+    entries: list[dict[str, object]],
+    points: list[str],
+    contract: AssessmentContract,
+) -> dict[str, Any]:
+    return {
+        "questions": [
+            {
+                "id": task.id,
+                "prompt": question,
+                "choices": [],
+                "correct_choice": None,
+                "mark_scheme": [
+                    {
+                        "text": point,
+                        "marks": entry["marks"],
+                        "assessment_objective": entry["assessment_objective"],
+                        "credit_type": "point",
+                    }
+                    for point, entry in zip(points, entries, strict=True)
+                ]
+                + [
+                    {"text": guidance, "marks": 0, "credit_type": "guidance"}
+                    for guidance in dict.fromkeys(
+                        contract.valid_alternatives
+                        + contract.partial_credit_boundaries
+                        + contract.follow_through_rules
+                    )
+                ],
+            }
+        ]
+    }
+
+
+def _author_ocr_discussion_item(
+    task: _Task,
+    client: AssessmentLLMClient,
+    discussion: tuple[str, tuple[str, str, str]],
+    *,
+    seed: int,
+    attempt: int,
+) -> dict[str, Any]:
+    prompt, subject = discussion
+    reply = request_json(
+        client,
+        GenerationRequest(
+            prompt,
+            "authoring_component",
+            {
+                "type": "object",
+                "required": ["issue"],
+                "additionalProperties": False,
+                "properties": {
+                    "issue": {"type": "string", "enum": list(RECORD_ISSUES)}
+                },
+            },
+            generation_seed=seed,
+            attempt=attempt,
+            output_budget=64,
+        ),
+    )
+    issue = reply.get("issue")
+    if issue not in RECORD_ISSUES:
+        raise ValueError("select one of the record problems in the printed case")
+    return {
+        "questions": [
+            {
+                "id": task.id,
+                "prompt": discussion_instruction(*subject, issue),
+                "mark_scheme": [],
+            }
+        ]
+    }
+
+
+def _author_ocr_resource_transfer(
+    task: _Task, client: AssessmentLLMClient, *, seed: int, attempt: int
+) -> dict[str, Any]:
+    activity = {"type": "string", "enum": list(OCR_RESOURCE_ACTIVITIES)}
+    selection = request_json(
+        client,
+        GenerationRequest(
+            "Choose two different council activities for an opportunity-cost question about redeploying skilled workers. "
+            "Return the activity losing workers in origin and the activity receiving them in destination.",
+            "authoring_component",
+            {
+                "type": "object",
+                "required": ["origin", "destination"],
+                "additionalProperties": False,
+                "properties": {"origin": activity, "destination": activity},
+            },
+            generation_seed=seed,
+            attempt=attempt,
+            output_budget=64,
+        ),
+    )
+    stem, choices = ocr_resource_transfer_text(
+        str(selection.get("origin", "")), str(selection.get("destination", ""))
+    )
+    return {
+        "questions": [
+            {
+                "id": task.id,
+                "prompt": stem,
+                "choices": choices,
+                "correct_choice": 0,
+                "mark_scheme": [],
+            }
+        ]
+    }
+
+
+def _author_ocr_marginal_cost(
+    task: _Task, client: AssessmentLLMClient, *, seed: int, attempt: int
+) -> dict[str, Any]:
+    choice = request_json(
+        client,
+        GenerationRequest(
+            "Set up an average-cost question. Choose whether the next unit costs below or above the current average. Return relation.",
+            "authoring_component",
+            {
+                "type": "object",
+                "required": ["relation"],
+                "additionalProperties": False,
+                "properties": {
+                    "relation": {"type": "string", "enum": ["below", "above"]}
+                },
+            },
+            generation_seed=seed,
+            attempt=attempt,
+            output_budget=64,
+        ),
+    )
+    stem, choices = ocr_marginal_cost_choice(str(choice.get("relation", "")))
+    return {
+        "questions": [
+            {
+                "id": task.id,
+                "prompt": stem,
+                "choices": choices,
+                "correct_choice": 0,
+                "mark_scheme": [],
+            }
+        ]
+    }
+
+
+def _author_ocr_macro_policy_choice(
+    task: _Task, client: AssessmentLLMClient, *, seed: int, attempt: int
+) -> dict[str, Any]:
+    context = task.question.authoring_context
+    if context.get("interest_rate_transmission"):
+        focuses = OCR_INTEREST_RATE_FOCUSES
+        instruction = "Choose whether a rise in interest rates affects households or firms through new borrowing. Return focus."
+        build_choice = ocr_interest_rate_choice
+    elif context.get("trade_adjustment"):
+        focuses = OCR_TRADE_ADJUSTMENT_FOCUSES
+        instruction = "Choose a strong or weak export volume response for a question about depreciation. Return focus."
+        build_choice = ocr_trade_adjustment_choice
+    else:
+        focuses = OCR_TRADE_ELASTICITY_FOCUSES
+        instruction = (
+            "Choose whether a one-mark recall question should ask which condition makes depreciation improve trade "
+            "or ask directly for the combined elasticity threshold. Return focus as condition or threshold."
+        )
+        build_choice = ocr_trade_elasticity_choice
+    choice = request_json(
+        client,
+        GenerationRequest(
+            instruction,
+            "authoring_component",
+            {
+                "type": "object",
+                "required": ["focus"],
+                "additionalProperties": False,
+                "properties": {
+                    "focus": {
+                        "type": "string",
+                        "enum": list(focuses),
+                    }
+                },
+            },
+            generation_seed=seed,
+            attempt=attempt,
+            output_budget=64,
+        ),
+    )
+    stem, choices = build_choice(str(choice.get("focus", "")))
+    correct = 0
+    if build_choice is ocr_trade_adjustment_choice:
+        work = ocr_trade_adjustment_work(stem, choices)
+        if work is None:
+            raise ValueError("unrecognised trade adjustment scenario")
+        correct = choices.index(work[0])
+    return {
+        "questions": [
+            {
+                "id": task.id,
+                "prompt": stem,
+                "choices": choices,
+                "correct_choice": correct,
+                "mark_scheme": [],
+            }
+        ]
+    }
+
+
+def _author_ocr_monopsony(
+    task: _Task, client: AssessmentLLMClient, *, seed: int, attempt: int
+) -> dict[str, Any]:
+    choice = request_json(
+        client,
+        GenerationRequest(
+            "Choose the major employer in a specialist labour market: a hospital or a care provider. Return employer.",
+            "authoring_component",
+            {
+                "type": "object",
+                "required": ["employer"],
+                "additionalProperties": False,
+                "properties": {
+                    "employer": {
+                        "type": "string",
+                        "enum": list(OCR_MONOPSONY_EMPLOYERS),
+                    }
+                },
+            },
+            generation_seed=seed,
+            attempt=attempt,
+            output_budget=64,
+        ),
+    )
+    stem, choices = ocr_monopsony_choice(str(choice.get("employer", "")))
+    return {
+        "questions": [
+            {
+                "id": task.id,
+                "prompt": stem,
+                "choices": choices,
+                "correct_choice": 0,
+                "mark_scheme": [],
+            }
+        ]
+    }
+
+
+def _author_ocr_pollution_output(
+    task: _Task, client: AssessmentLLMClient, *, seed: int, attempt: int
+) -> dict[str, Any]:
+    choice = request_json(
+        client,
+        GenerationRequest(
+            "Choose air pollution or water pollution for an Economics question about the social cost of producing one more unit. Return pollution.",
+            "authoring_component",
+            {
+                "type": "object",
+                "required": ["pollution"],
+                "additionalProperties": False,
+                "properties": {
+                    "pollution": {"type": "string", "enum": list(OCR_POLLUTION_TYPES)}
+                },
+            },
+            generation_seed=seed,
+            attempt=attempt,
+            output_budget=64,
+        ),
+    )
+    stem, choices = ocr_pollution_output_choice(str(choice.get("pollution", "")))
+    return {
+        "questions": [
+            {
+                "id": task.id,
+                "prompt": stem,
+                "choices": choices,
+                "correct_choice": 0,
+                "mark_scheme": [],
+            }
+        ]
+    }
+
+
 def _generate_item_transaction(
     task: _Task,
     *,
@@ -853,49 +1591,160 @@ def _generate_item_transaction(
         # Findings belong to the exact rejected draft, not the output of its repair.
         previous_repair, repair = repair, None
         try:
-            prompt = (
-                _generation_prompt(
-                    [task],
-                    subject=subject,
-                    seed=seed,
-                    attempt=attempt,
-                    previous_failure=failure,
-                    demand_profile=demand_profile,
-                )
-                if previous_repair is None
-                else _repair_prompt(
-                    task,
-                    *previous_repair,
-                    subject=subject,
-                    seed=seed,
-                    attempt=attempt,
-                    demand_profile=demand_profile,
-                )
+            compact_local = getattr(client, "compact_local_ollama", False) is True
+            compact_prompt = (
+                _assessment_prompts.compact_recall_stem_prompt(task, failure)
+                if compact_local
+                else None
             )
-            request = make_request(
-                prompt,
-                OutputContract(
-                    "authoring",
-                    identifiers=(task.id,),
-                    mark_schemes_locked=authoring_mark_scheme_locked(task.question),
-                    authoring_shapes=(
-                        (
-                            task.id,
-                            "multiple_choice"
-                            if task.question.kind == "multiple_choice"
-                            else "constructed_response",
+            discussion = (
+                _assessment_prompts.compact_ocr_discussion_prompt(task, failure)
+                if compact_local
+                else None
+            )
+            if (
+                getattr(task, "paper_code", None) == "H460/03"
+                and task.question.number == "1"
+                and app_owns_choice_credit(task.question)
+            ):
+                author = partial(
+                    _author_ocr_resource_transfer,
+                    task,
+                    client,
+                    seed=seed,
+                    attempt=attempt,
+                )
+            elif (
+                getattr(task, "paper_code", None) == "H460/03"
+                and task.question.number == "7"
+                and app_owns_choice_credit(task.question)
+            ):
+                author = partial(
+                    _author_ocr_marginal_cost, task, client, seed=seed, attempt=attempt
+                )
+            elif (
+                getattr(task, "paper_code", None) == "H460/03"
+                and task.question.number == "13"
+                and app_owns_choice_credit(task.question)
+            ):
+                author = partial(
+                    _author_ocr_monopsony, task, client, seed=seed, attempt=attempt
+                )
+            elif (
+                getattr(task, "paper_code", None) == "H460/03"
+                and task.question.number == "17"
+                and app_owns_choice_credit(task.question)
+            ):
+                author = partial(
+                    _author_ocr_pollution_output,
+                    task,
+                    client,
+                    seed=seed,
+                    attempt=attempt,
+                )
+            elif (
+                task.question.authoring_context.get("retrieval_competency")
+                == "trade_elasticity"
+                or task.question.authoring_context.get("interest_rate_transmission")
+                or task.question.authoring_context.get("trade_adjustment")
+            ) and app_owns_choice_credit(task.question):
+                author = partial(
+                    _author_ocr_macro_policy_choice,
+                    task,
+                    client,
+                    seed=seed,
+                    attempt=attempt,
+                )
+            elif compact_prompt is not None:
+                paired_subroutines = (
+                    task.question.authoring_context.get("authoring_syllabus_point")
+                    == "functions, procedures and recursion"
+                    and task.question.marks == 2
+                )
+                prior_terms = (
+                    frozenset(
+                        term
+                        for item in accepted_prompts
+                        for term in (named_programming_constructs(item["prompt"]) or ())
+                    )
+                    if paired_subroutines
+                    else frozenset()
+                )
+                examples = (
+                    task.question.authoring_context.get("authoring_syllabus_point")
+                    == "sequence, selection and iteration"
+                    and task.question.marks == 2
+                    and any(
+                        item["prompt"].endswith("as programming constructs.")
+                        and named_programming_constructs(item["prompt"]) is not None
+                        for item in accepted_prompts
+                    )
+                )
+                author = partial(
+                    _author_recall_item,
+                    task,
+                    client,
+                    compact_prompt,
+                    seed=seed,
+                    attempt=attempt,
+                    subject=subject,
+                    examples=examples,
+                    prior_terms=prior_terms,
+                )
+            elif discussion is not None:
+                author = partial(
+                    _author_ocr_discussion_item,
+                    task,
+                    client,
+                    discussion,
+                    seed=seed,
+                    attempt=attempt,
+                )
+            else:
+                prompt = (
+                    _generation_prompt(
+                        [task],
+                        subject=subject,
+                        seed=seed,
+                        attempt=attempt,
+                        previous_failure=failure,
+                        demand_profile=demand_profile,
+                    )
+                    if previous_repair is None
+                    else _repair_prompt(
+                        task,
+                        *previous_repair,
+                        subject=subject,
+                        seed=seed,
+                        attempt=attempt,
+                        demand_profile=demand_profile,
+                    )
+                )
+                request = make_request(
+                    prompt,
+                    OutputContract(
+                        "authoring",
+                        identifiers=(task.id,),
+                        mark_schemes_locked=authoring_mark_scheme_locked(task.question),
+                        authoring_shapes=(
+                            (
+                                task.id,
+                                "multiple_choice"
+                                if task.question.kind == "multiple_choice"
+                                else "constructed_response",
+                            ),
                         ),
                     ),
-                ),
-                generation_seed=seed,
-                attempt=attempt,
-            )
+                    generation_seed=seed,
+                    attempt=attempt,
+                )
+                author = partial(request_json, client, request)
             candidate = checkpoint_stage(
                 stage_store,
                 stage_id,
                 "authoring",
-                lambda request=request: _parse_batch(
-                    request_json(client, request), [task], client=client, policy=policy
+                lambda author=author: _parse_batch(
+                    author(), [task], client=client, policy=policy
                 )[0],
             )
             canonical_solution: CanonicalSolution | None = None
@@ -1010,77 +1859,6 @@ def _generate_item_transaction(
                 f"Refining AI item {task.question.number} after an automated "
                 f"quality check: {failure}"
             )
-    provider = str(getattr(client, "provider", "custom"))
-    # An explicitly draft key cannot serve as an answer after authoring fails.
-    if task.question.authoring_context.get("preserve_mark_scheme") is not False and (
-        _seeded_fallback_allowed(provider=provider, failure=failure)
-    ):
-        fallback = task.question
-        if app_owns_choice_credit(fallback):
-            index = fallback.correct_choice
-            if type(index) is not int or not 0 <= index < len(fallback.choices):
-                raise ValueError(
-                    f"question {fallback.number} has no valid blueprint key"
-                )
-            row = _app_owned_choice_credit_point(fallback, fallback.choices[index])
-            fallback = fallback.model_copy(
-                update={"mark_scheme": [row.text], "structured_mark_scheme": [row]}
-            )
-        _validate_release_mark_scheme(fallback)
-        canonical_solution = (
-            _independently_validate_candidate(task, fallback, client=client)
-            if policy.require_independent_solution or app_owns_choice_credit(fallback)
-            else None
-        )
-        fallback_review = (
-            _review_batch(
-                [task],
-                [fallback],
-                client=client,
-                subject=subject,
-                canonical_solutions={task.id: canonical_solution},
-            )[task.id]
-            if _requires_model_review(fallback, policy)
-            else ReviewResult(approved=True)
-        )
-        if fallback_review.approved and not fallback_review.issues:
-            if policy.require_difficulty_review:
-                if demand_profile is None:
-                    raise ValueError("reference-demand review requires a paper profile")
-                difficulty_evidence = require_difficulty_review(
-                    client,
-                    item_id=task.id,
-                    subject=subject,
-                    target=build_item_demand_target(
-                        _demand_item(task),
-                        demand_profile,
-                    ),
-                    candidate=_difficulty_candidate(task, fallback),
-                    specification=_difficulty_specification(task),
-                    canonical_solution=canonical_solution,
-                )
-                fallback = fallback.model_copy(
-                    update={
-                        "authoring_context": {
-                            **fallback.authoring_context,
-                            "difficulty_evidence": difficulty_evidence.model_dump(
-                                mode="json"
-                            ),
-                        }
-                    }
-                )
-            assert_distinct_items(
-                [
-                    *accepted_prompts,
-                    {"id": task.id, "prompt": fallback.prompt},
-                ],
-                threshold=policy.paper_similarity_limit,
-                context="accepted AI items",
-            )
-            return fallback.model_copy(
-                update={"provenance": f"reviewed-seeded-fallback:{provider}"}
-            )
-        failure = "; ".join(fallback_review.issues or ["not approved"])
     raise RuntimeError(
         "AI could not produce a valid, second-pass reviewed item for "
         f"question {task.question.number}: {failure}"
@@ -1109,6 +1887,7 @@ def _independently_validate_candidate(
             "cs_input_contract",
             "numeric_input_contract",
             "source_data",
+            "source_question",
             "candidate_source",
             "selected_response_contract",
             "accounting_source_content",
@@ -1132,6 +1911,23 @@ def _independently_validate_candidate(
         raise ValueError(
             f"question {candidate.number} changed immutable numeric source contract"
         )
+    verify_accounting_choice_printed_inputs(
+        candidate.authoring_context.get("selected_response_contract"), candidate.prompt
+    )
+    if _is_aqa_index_calculation(task):
+        _aqa_index_endpoints(task, candidate)
+    if _is_ocr_figure_percentage_change(task):
+        context = candidate.authoring_context
+        figure = context.get("figure") or {}
+        if (
+            candidate.prompt != task.question.prompt
+            or candidate.source_references != ["Figure 1"]
+            or figure != task.question.authoring_context.get("figure")
+            or ocr_economics_figure_percentage_work(context, candidate.prompt) is None
+        ):
+            raise ValueError(
+                "OCR Economics calculation must use the printed Figure 1 endpoints"
+            )
     contract_for_question(
         candidate
     )  # Retain full contract validation before model use.
@@ -1142,7 +1938,228 @@ def _independently_validate_candidate(
         EvidenceRecord.model_validate(source)
         for source in _task_source(task).get("evidence", [])
     ]
-    solution = IndependentSolver(client).solve(candidate, sources)
+    if candidate.rule_id in {
+        "company_adjustment",
+        "variance_3",
+        "variance_4",
+        "partnership_3",
+        "decision_1",
+        "decision_2",
+        "costing_4",
+    }:
+        item, option = (
+            candidate.model_dump(mode="json"),
+            task.option.model_dump(mode="json"),
+        )
+        verify_accounting_employee_dependency(item, option)
+        verify_accounting_variance_dependency(item, option)
+        verify_linked_accounting_assessment(item, option)
+    compact_extract = getattr(
+        client, "compact_local_ollama", False
+    ) is True and _is_aqa_extract_explanation(task)
+    if _is_aqa_economics_diagram(task):
+        extract = _aqa_extract_a(sources)
+        diagram = aqa_economics_diagram(candidate.prompt, extract[0].text)
+    else:
+        diagram = None
+    discussion_sources = (
+        _aqa_economics_extended_sources(task)
+        if getattr(client, "compact_local_ollama", False) is True
+        else ()
+    )
+    compact_theory = getattr(
+        client, "compact_local_ollama", False
+    ) is True and _is_aqa_theory_task(task)
+    compact_recall = getattr(
+        client, "compact_local_ollama", False
+    ) is True and _is_aqa_recall_choice(task)
+    if discussion_sources or compact_theory:
+        if candidate.prompt != task.question.prompt:
+            raise ValueError("Economics task changed the printed proposition")
+        public_question = candidate.model_dump(
+            mode="json",
+            include={"number", "prompt", "marks", "kind", "command_word"},
+        )
+        solution = IndependentSolver().solve_if_deterministic(
+            {**public_question, "subject": "economics_aqa"}, discussion_sources
+        )
+        if solution is None:
+            raise ValueError("Economics task changed the printed proposition")
+    elif diagram is not None or compact_extract:
+        sources = extract if diagram is not None else _aqa_extract_a(sources)
+        if diagram is not None:
+            model, _ = diagram
+            verify_aqa_economics_diagram_credit(
+                candidate.model_dump(mode="json"), model
+            )
+        public_question = candidate.model_dump(
+            mode="json",
+            include={"number", "prompt", "marks", "kind", "command_word"},
+        )
+        solution = IndependentSolver(client, compact_written=True).solve(
+            {**public_question, "subject": "economics_aqa"}, sources
+        )
+        if solution.evidence_ids != ["Extract A"]:
+            raise ValueError("Economics explanation must use the printed Extract A")
+    elif task.paper_code == "7132/1" and (
+        strategy := business_evaluation_work(task.question.prompt)
+    ):
+        public_question = candidate.model_dump(
+            mode="json",
+            include={"number", "prompt", "marks", "kind", "command_word"},
+        )
+        solution = IndependentSolver().solve_if_deterministic(
+            {**public_question, "subject": "business_aqa"}, sources
+        )
+        if solution is None or solution.verified_scope != strategy[0]:
+            raise ValueError(
+                "Business evaluation changed the printed strategy comparison"
+            )
+    elif getattr(
+        client, "compact_local_ollama", False
+    ) is True and _assessment_prompts.is_business_paper_one_analysis(task):
+        public_question = candidate.model_dump(
+            mode="json",
+            include={"number", "prompt", "marks", "kind", "command_word"},
+        )
+        solution = IndependentSolver(client, compact_written=True).solve(
+            {**public_question, "subject": "business_aqa"}, sources
+        )
+        if sources and solution.evidence_ids != [sources[0].id]:
+            raise ValueError(
+                "Business analysis must use the printed restructuring table"
+            )
+    elif task.paper_code == "H460/02" and candidate.rule_id in (
+        "identification",
+        *OCR_ECONOMICS_RELATIONSHIP_RULES,
+    ):
+        reference, field = OCR_ECONOMICS_RELATIONSHIP_RULES.get(
+            candidate.rule_id, ("Extract 1", "")
+        )
+        if candidate.source_references != [reference] or (
+            field
+            and candidate.authoring_context.get(field)
+            != task.question.authoring_context[field]
+        ):
+            raise ValueError(f"OCR Economics question changed its printed {reference}")
+        public_question = candidate.model_dump(
+            mode="json",
+            include={"number", "prompt", "marks", "kind", "command_word"},
+        )
+        solution = IndependentSolver().solve_if_deterministic(
+            {**public_question, "subject": "economics_ocr"},
+            [source for source in sources if source.id == reference],
+        )
+        if solution is None:
+            raise ValueError(
+                f"OCR Economics question cannot derive its answer from {reference}"
+            )
+    elif (
+        task.paper_code == "H460/02"
+        or (
+            task.paper_code == "H460/01"
+            and task.question.authoring_context.get("case_specific_evaluation") is True
+        )
+    ) and (
+        evaluation_sources := OCR_ECONOMICS_EVALUATION_SOURCES.get(candidate.rule_id)
+    ):
+        public_question = candidate.model_dump(
+            mode="json",
+            include={"number", "prompt", "marks", "kind", "command_word"},
+        )
+        if candidate.source_references != list(evaluation_sources) or [
+            source.id for source in sources
+        ] != list(evaluation_sources):
+            raise ValueError(
+                "OCR Economics evaluation requires the named printed extracts"
+            )
+        solution = IndependentSolver().solve_if_deterministic(
+            {**public_question, "subject": "economics_ocr"}, sources
+        )
+        if solution is None or solution.evidence_ids != list(evaluation_sources):
+            raise ValueError(
+                "OCR Economics evaluation could not derive its response from the named extracts"
+            )
+    elif candidate.rule_id == "essay" and (
+        task.paper_code == "H460/02"
+        or ocr_economics_essay_for_prompt(task.question.prompt) is not None
+    ):
+        public_question = candidate.model_dump(
+            mode="json",
+            include={"number", "prompt", "marks", "kind", "command_word"},
+        )
+        solution = IndependentSolver().solve_if_deterministic(
+            {**public_question, "subject": "economics_ocr"}, sources
+        )
+        if (
+            solution is None
+            or solution.verified_scope not in OCR_ECONOMICS_ESSAY_SCOPES
+        ):
+            raise ValueError("OCR Economics essay has no verified printed proposition")
+    elif _assessment_prompts.is_business_case_task(task):
+        public_question = candidate.model_dump(
+            mode="json", include={"number", "prompt", "marks", "kind", "command_word"}
+        )
+        solution = IndependentSolver().solve_if_deterministic(
+            {**public_question, "subject": "business_aqa"}, sources
+        )
+        if solution is None or solution.evidence_ids != candidate.source_references:
+            raise ValueError("Business case does not follow from the printed extract")
+    elif (
+        getattr(client, "compact_local_ollama", False) is True
+        and task.paper_code in {"H446/01", "H446/02"}
+        and printed_discussion_case(candidate.prompt, task.option.stimulus)
+    ):
+        public_question = candidate.model_dump(
+            mode="json", include={"number", "prompt", "marks", "kind", "command_word"}
+        )
+        solution = IndependentSolver(client, compact_written=True).solve(
+            {**public_question, "subject": "computer_science_ocr"}, sources
+        )
+        if solution.evidence_ids != [DISCUSSION_CASE_ID]:
+            raise ValueError("the independent discussion must use the printed case")
+        if any(
+            numeric_tokens(text)
+            for text in (solution.answer, *solution.steps, *solution.mark_points)
+        ):
+            raise ValueError(
+                "the independent discussion introduced an unsupported numerical claim"
+            )
+        if len(solution.steps) != len(DISCUSSION_WORK) or len(
+            set(solution.steps)
+        ) != len(DISCUSSION_WORK):
+            raise ValueError(
+                "the independent discussion must develop four distinct operations"
+            )
+    elif compact_recall:
+        public_question = candidate.model_dump(
+            mode="json",
+            include={"number", "prompt", "marks", "kind", "command_word", "choices"},
+        )
+        subject_id = "business_aqa" if task.paper_code == "7132/1" else "economics_aqa"
+        solution = IndependentSolver(client).solve(
+            {**public_question, "subject": subject_id}, sources
+        )
+    elif (
+        _assessment_prompts.is_ocr_definition_task(task)
+        and getattr(client, "compact_local_ollama", False) is True
+    ):
+        public_question = candidate.model_dump(
+            mode="json", include={"number", "prompt", "marks", "kind", "command_word"}
+        )
+        solution = IndependentSolver(client, compact_written=True).solve(
+            {**public_question, "subject": "economics_ocr"}, sources
+        )
+    elif (
+        task.paper_code == "H460/03"
+        and candidate.kind == "multiple_choice"
+        and getattr(client, "compact_local_ollama", False) is True
+    ):
+        solution = IndependentSolver(client).solve(
+            {**candidate.model_dump(mode="json"), "subject": "economics_ocr"}, sources
+        )
+    else:
+        solution = IndependentSolver(client).solve(candidate, sources)
     result = reconcile_solution(solution, candidate)
     if not result.passed:
         diagnostics = [
@@ -1156,19 +2173,159 @@ def _independently_validate_candidate(
     return solution
 
 
-# Permit a reviewed local blueprint stem only for formatting-only drift.
-def _seeded_fallback_allowed(*, provider: str, failure: str) -> bool:
+def _is_ocr_figure_percentage_change(task: _Task) -> bool:
+    return (
+        task.paper_code in {"H460/01", "H460/02"}
+        and task.question.rule_id == "calculation"
+        and task.question.source_references == ["Figure 1"]
+        and task.question.authoring_context.get("calculation_expression")
+        == "(end - start) / start * 100"
+    )
 
-    return provider.casefold() in {"ollama", "apple"} and any(
-        reason in failure.casefold()
-        for reason in (
-            "changed the required precision instruction",
-            "only a paraphrase of the draft",
-            "words; maximum is",
-            "omitted a required source or visual term",
-            "changed immutable numeric data",
+
+def _is_aqa_index_calculation(task: _Task) -> bool:
+    return (
+        task.paper_code in {"7136/1", "7136/2"}
+        and task.question.rule_id == "calculation"
+    )
+
+
+def _is_aqa_opportunity_cost_choice(task: _Task) -> bool:
+    contract = task.question.authoring_context.get("selected_response_contract")
+    return (
+        task.paper_code == "7136/3"
+        and isinstance(contract, dict)
+        and contract.get("operation") == "opportunity_cost_change"
+    )
+
+
+def _compact_fixed_task(task: _Task) -> bool:
+    return (
+        _is_aqa_opportunity_cost_choice(task)
+        or _is_aqa_recall_choice(task)
+        or _is_aqa_extract_explanation(task)
+        or bool(_aqa_economics_extended_sources(task))
+        or _is_aqa_theory_task(task)
+    )
+
+
+def _is_aqa_recall_choice(task: _Task) -> bool:
+    question = task.question
+    return (
+        task.paper_code in {"7136/3", "7132/1"}
+        and (question.rule_id, question.kind, question.marks)
+        == ("mcq", "multiple_choice", 1)
+        and (question.task_operation, question.source_dependency)
+        == ("retrieve", "none")
+        and not question.source_references
+    )
+
+
+def _is_aqa_extract_explanation(task: _Task) -> bool:
+    question = task.question
+    return (
+        task.paper_code in {"7136/1", "7136/2"}
+        and (question.rule_id, question.kind, question.marks)
+        == ("data_analysis", "data_response", 4)
+        and question.source_references == ["Extract A"]
+    )
+
+
+def _is_aqa_economics_diagram(task: _Task) -> bool:
+    return (
+        task.paper_code in {"7136/1", "7136/2"}
+        and task.question.kind == "diagram_analysis"
+        and _fixed_question(task)
+    )
+
+
+def _aqa_economics_extended_sources(task: _Task) -> tuple[EvidenceRecord, ...]:
+    question = task.question
+    ids: tuple[str, ...]
+    derive: Callable[..., list[str] | None]
+    if not authoring_mark_scheme_locked(question):
+        return ()
+    if (
+        task.paper_code in {"7136/1", "7136/2"}
+        and task.key[0] == 0
+        and (question.rule_id, question.marks) == ("evaluation", 25)
+    ):
+        ids = ("Extract A", "Extract C")
+        derive = aqa_economics_discussion_steps
+    elif task.paper_code == "7136/3" and (
+        question.rule_id,
+        question.kind,
+        question.marks,
+    ) == ("data_judgement", "data_interpretation", 10):
+        ids = ("Extract A", "Extract B")
+        derive = aqa_economics_multiplier_investigation_steps
+    elif task.paper_code == "7136/3" and (
+        question.rule_id,
+        question.kind,
+        question.marks,
+    ) == ("analysis", "essay", 15):
+        ids = ("Extract A", "Extract B")
+        derive = aqa_economics_multiplier_explanation_steps
+    elif task.paper_code == "7136/3" and (
+        question.rule_id,
+        question.kind,
+        question.marks,
+    ) == ("recommendation", "extended_response", 25):
+        ids = ("Extract A", "Extract B", "Extract C", "Extract D")
+        derive = aqa_economics_investment_recommendation_steps
+    else:
+        return ()
+    evidence = {
+        row["id"]: row["text"] for row in _task_source(task).get("evidence", [])
+    }
+    if any(identifier not in evidence for identifier in ids):
+        return ()
+    if not derive(question.prompt, *(evidence[key] for key in ids)):
+        return ()
+    return tuple(EvidenceRecord(id=key, text=evidence[key]) for key in ids)
+
+
+def _is_aqa_theory_task(task: _Task) -> bool:
+    question = task.question
+    pattern = (question.rule_id, question.kind, question.marks)
+    return (
+        task.paper_code in {"7136/1", "7136/2"}
+        and question.source_dependency == "none"
+        and authoring_mark_scheme_locked(question)
+        and (
+            (
+                pattern == ("analysis", "essay", 15)
+                and aqa_economics_theory_steps(question.prompt) is not None
+            )
+            or (
+                pattern == ("evaluation", "essay", 25)
+                and aqa_economics_theory_evaluation_steps(question.prompt) is not None
+            )
         )
     )
+
+
+def _aqa_extract_a(sources: list[EvidenceRecord]) -> list[EvidenceRecord]:
+    matches = [source for source in sources if source.id == "Extract A"]
+    if len(matches) != 1:
+        raise ValueError("Economics explanation requires one printed Extract A")
+    return [
+        matches[0].model_copy(
+            update={"text": aqa_economics_extract_fact(matches[0].text)}
+        )
+    ]
+
+
+def _aqa_index_endpoints(
+    task: _Task, candidate: GeneratedQuestion
+) -> tuple[float, float]:
+    endpoints = aqa_economics_index_endpoints(
+        candidate.model_dump(mode="json"),
+        task.option.model_dump(mode="json", exclude={"questions"}),
+    )
+    if endpoints is None:
+        raise ValueError("Economics percentage change changed the printed request")
+    return endpoints
 
 
 # Keep local structured responses below practical context/output limits.
@@ -1179,6 +2336,13 @@ def _effective_batch_size(
 
     if getattr(client, "supports_parallel_generation", False):
         return policy.batch_size
+    if (
+        getattr(client, "provider", None) == "ollama"
+        and local_generation_workers(client) == 1
+    ):
+        # Serial mode is the constrained-memory path. Keep each structured
+        # prompt and completion to one item and checkpoint before the next.
+        return 1
     return min(policy.batch_size, 3)
 
 
@@ -1369,10 +2533,22 @@ def _candidate_question(
     prompt = original.prompt if preserve_prompt else generated_prompt
     _validate_prompt_length(original, prompt)
     generated_values = raw.get("generated_numeric_values")
+    contract_source = original
+    if original.authoring_context.get("trade_adjustment") and app_owns_choice_credit(
+        original
+    ):
+        # The model selects a scenario. Only an exact app-defined variant
+        # can supply its immutable elasticities in place of the blank draft.
+        variants = dict(
+            ocr_trade_adjustment_choice(focus) for focus in OCR_TRADE_ADJUSTMENT_FOCUSES
+        )
+        if prompt not in variants or raw.get("choices") != variants[prompt]:
+            raise ValueError("unrecognised trade adjustment scenario")
+        contract_source = original.model_copy(update={"prompt": prompt})
     validate_candidate_contract(
-        original.prompt,
+        contract_source.prompt,
         prompt,
-        contract_for_question(original),
+        contract_for_question(contract_source),
         generated_values=(
             {
                 str(name): float(value)
@@ -1757,7 +2933,14 @@ def _validate_mark_points(
             f"question {question.number} needs at least "
             f"{minimum_awarded} distinct awarded marking points"
         )
-    if len(points) - len(awarded) > 8:
+    # A legitimate levels rubric can use six rows before any substantive
+    # indicative guidance. Bound that guidance independently, and leave the
+    # existing total-entry budget in force for the whole item.
+    zero_mark_limit_count = sum(
+        not point.marks and (not is_levels or point.credit_type != "level")
+        for point in points
+    )
+    if zero_mark_limit_count > 8:
         raise ValueError(f"question {question.number} has excessive zero-mark guidance")
     level_descriptors = [
         point
@@ -1905,7 +3088,6 @@ def _normalise_level_allocations(
         zero_mark_entries[guidance_target] = zero_mark_entries[
             guidance_target
         ].model_copy(update=updates)
-    zero_mark_entries = zero_mark_entries[:8]
     return awarded + zero_mark_entries
 
 
@@ -1919,17 +3101,847 @@ def _checkpointed_review(
     *,
     stage_id: str | None = None,
 ) -> ReviewResult:
-    return checkpoint_stage(
-        store,
-        task.id if stage_id is None else stage_id,
-        "batch_review",
-        lambda: _review_batch(
+    def review() -> ReviewResult:
+        compact = getattr(client, "compact_local_ollama", False) is True
+        key = candidate.correct_choice
+        schema = candidate.authoring_context.get("cs_input_contract") or {}
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == "declared-numeric-outputs-only"
+            and task.paper_code == "H446/01"
+            and schema.get("kind") == "boolean-evaluation"
+            and compact
+        ):
+            return review_ocr_boolean_operation(
+                client, stem=candidate.prompt, expression=schema["expression"]
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == "declared-numeric-outputs-only"
+            and task.paper_code == "H446/01"
+            and schema.get("kind") in {"unsigned-sum", "floating-encode"}
+            and compact
+        ):
+            return review_ocr_binary_representation(
+                client, stem=candidate.prompt, inputs=schema
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == "declared-numeric-outputs-only"
+            and task.paper_code == "H446/01"
+            and schema.get("kind") in {"bitmap-bytes", "sound-bytes"}
+            and compact
+        ):
+            return review_ocr_media_size(client, stem=candidate.prompt, inputs=schema)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == "declared-numeric-outputs-only"
+            and task.paper_code == "H446/01"
+            and schema.get("kind") == "denary-hex"
+            and compact
+        ):
+            return review_ocr_hex_input(
+                client, stem=candidate.prompt, denary_input=schema["value"]
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == "declared-numeric-outputs-only"
+            and task.paper_code == "H446/01"
+            and candidate.kind == "trace"
+            and (candidate.authoring_context.get("cs_input_contract") or {}).get("kind")
+            == "bounded-sum-trace"
+            and compact
+        ):
+            return review_ocr_sum_trace(client, code=task.option.stimulus[1])
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope in ANALYSIS_SCOPES
+            and compact
+        ):
+            return review_ocr_fixed_analysis(
+                client,
+                stem=candidate.prompt,
+                scope=canonical_solution.verified_scope,
+            )
+        if (
+            canonical_solution is not None
+            and compact
+            and task.paper_code in {"H446/01", "H446/02"}
+            and (
+                case := printed_discussion_case(candidate.prompt, task.option.stimulus)
+            )
+        ):
+            return review_ocr_case_discussion(
+                client,
+                case=case,
+                stem=candidate.prompt,
+                answer=canonical_solution.answer,
+                marking=candidate.mark_scheme,
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_FIRST_ABOVE_SCOPE
+            and compact
+        ):
+            return review_ocr_search_function(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_CYCLE_SCOPE
+            and compact
+        ):
+            return review_ocr_recursion_cycle(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_MATCH_SUMMARY_SCOPE
+            and compact
+        ):
+            return review_ocr_match_summary(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope
+            in {OCR_STRUCTURE_RECALL_SCOPE, OCR_ALGORITHM_RECALL_SCOPE}
+            and compact
+        ):
+            return review_ocr_structure_recall(
+                client,
+                stem=candidate.prompt,
+                marking=[
+                    row.text for row in candidate.structured_mark_scheme if row.marks
+                ],
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_BOUNDARY_SCOPE
+            and compact
+        ):
+            return review_ocr_threshold_boundary(
+                client,
+                stem=candidate.prompt,
+                code=task.option.stimulus[1],
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope
+            in {
+                OCR_CONSTRUCT_DEFINITION_SCOPE,
+                OCR_CONSTRUCT_EXAMPLE_SCOPE,
+                OCR_SUBROUTINE_DEFINITION_SCOPE,
+                OCR_SUBROUTINE_PAIR_SCOPE,
+            }
+            and compact
+        ):
+            return review_programming_construct_definitions(
+                client,
+                stem=candidate.prompt,
+                marking=[
+                    row.text for row in candidate.structured_mark_scheme if row.marks
+                ],
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope in OCR_ECONOMICS_ESSAY_SCOPES
+        ):
+            return review_ocr_macro_essay(
+                client,
+                stem=candidate.prompt,
+                indicative_judgement=candidate.mark_scheme[4],
+            )
+        if canonical_solution is not None and canonical_solution.verified_scope in {
+            OCR_ECONOMICS_POLICY_EVALUATION_SCOPE,
+            OCR_ECONOMICS_ACTIVITY_EVALUATION_SCOPE,
+        }:
+            return review_ocr_policy_evaluation(
+                client,
+                indicative_judgement=candidate.mark_scheme[4],
+                independent_judgement=canonical_solution.steps[-1],
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_ECONOMICS_IDENTIFICATION_SCOPE
+        ):
+            return review_ocr_economics_identification(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_MARKET_COST_DIAGRAM_SCOPE
+            and compact
+        ):
+            extract = next(
+                record["text"]
+                for record in _task_source(task)["evidence"]
+                if record["id"] == "Extract 1"
+            )
+            return review_ocr_market_cost_diagram(
+                client,
+                stem=candidate.prompt,
+                premise=extract[extract.rindex("For part (b) only,") :],
+                supply_increases="supply shifts right"
+                in canonical_solution.mark_points[2],
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_POLLUTION_OUTPUT_SCOPE
+            and compact
+        ):
+            return review_ocr_pollution_output(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_AUTOMATIC_STABILISER_SCOPE
+            and compact
+        ):
+            return review_ocr_automatic_stabiliser(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_CIRCULAR_FLOW_SCOPE
+            and compact
+        ):
+            return review_ocr_circular_flow(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_VALUE_JUDGEMENT_SCOPE
+            and compact
+            and type(key) is int
+        ):
+            return review_ocr_value_judgement(
+                client,
+                stem=candidate.prompt,
+                choices=candidate.choices,
+                credited_index=key,
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_MONOPSONY_SCOPE
+            and compact
+        ):
+            return review_ocr_monopsony(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_INTEREST_RATE_SCOPE
+            and compact
+        ):
+            return review_ocr_interest_rate(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_INVESTMENT_CHANGE_SCOPE
+            and compact
+        ):
+            return review_ocr_investment_change(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_PROFIT_COMPARISON_SCOPE
+            and compact
+        ):
+            return review_ocr_profit_cost(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_MARGINAL_COST_SCOPE
+            and compact
+        ):
+            return review_ocr_marginal_premise(
+                client,
+                stem=candidate.prompt,
+                rises=canonical_solution.answer == "Average cost rises",
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_TRADE_ADJUSTMENT_SCOPE
+            and compact
+        ):
+            return review_ocr_trade_adjustment(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_TRADE_ELASTICITY_SCOPE
+            and compact
+        ):
+            return review_ocr_trade_elasticity(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope
+            in {
+                OCR_RESOURCE_TRANSFER_SCOPE,
+                OCR_INCOME_ELASTICITY_SCOPE,
+            }
+            and compact
+            and type(key) is int
+        ):
+            return review_printed_choice(
+                client,
+                stem=candidate.prompt,
+                choices=candidate.choices,
+                credited_index=key,
+            )
+        if (
+            canonical_solution is not None
+            and _assessment_prompts.is_ocr_definition_task(task)
+            and compact
+        ):
+            return review_ocr_economics_definition(
+                client,
+                stem=candidate.prompt,
+                marking=[
+                    point.text
+                    for point in candidate.structured_mark_scheme
+                    if point.marks
+                ],
+                answer=canonical_solution.answer,
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_ELASTICITY_SPENDING_SCOPE
+            and compact
+        ):
+            return review_ocr_elasticity_spending(client, stem=candidate.prompt)
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == OCR_ACTIVITY_COMPARISON_SCOPE
+            and compact
+        ):
+            return review_ocr_index_comparison(client, stem=candidate.prompt)
+        if canonical_solution is not None and canonical_solution.verified_scope in {
+            OCR_ECONOMICS_FIGURE_RELATIONSHIP_SCOPE,
+            OCR_ECONOMICS_TABLE_RELATIONSHIP_SCOPE,
+        }:
+            return review_ocr_economics_relationship(
+                client,
+                stem=candidate.prompt,
+                mechanism=candidate.structured_mark_scheme[1].text,
+                reference=canonical_solution.evidence_ids[0],
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.solution_source == "deterministic-candidate-inputs"
+            and _is_ocr_figure_percentage_change(task)
+        ):
+            return review_index_wording(client, stem=candidate.prompt)
+        if (
+            compact
+            and canonical_solution is not None
+            and canonical_solution.solution_source == "deterministic-candidate-inputs"
+            and task.paper_code == "7132/2"
+            and task.question.rule_id == "calculate"
+            and _fixed_question(task)
+        ):
+            return review_business_index_wording(
+                client, _difficulty_candidate(task, candidate)
+            )
+        if _assessment_prompts.is_business_case_task(task) and canonical_solution:
+            if candidate.marks >= 9:
+                return review_business_extended_case(
+                    client,
+                    stem=candidate.prompt,
+                    credit=candidate.mark_scheme,
+                    evaluation=candidate.command_word == "Evaluate",
+                )
+            return review_business_case_explanation(
+                client,
+                scope=canonical_solution.verified_scope,
+                credit=[
+                    point.text
+                    for point in candidate.structured_mark_scheme
+                    if point.marks
+                ],
+            )
+        if (
+            compact
+            and canonical_solution is not None
+            and canonical_solution.solution_source == "deterministic-candidate-inputs"
+            and (
+                financial_statement := _assessment_prompts.business_financial_source(
+                    task
+                )
+            )
+        ):
+            return review_business_financial_wording(
+                client,
+                stem=candidate.prompt,
+                expected_quantity=canonical_solution.response_slots[-1],
+                printed_rows=financial_statement,
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope in BUSINESS_EVALUATION_OUTCOMES
+        ):
+            return review_business_strategy(
+                client,
+                marking=candidate.mark_scheme,
+                expected_outcome=BUSINESS_EVALUATION_OUTCOMES[
+                    canonical_solution.verified_scope
+                ]
+                .replace("-", "_")
+                .replace(" ", "_"),
+            )
+        if (
+            compact
+            and canonical_solution is not None
+            and _assessment_prompts.is_business_paper_one_analysis(task)
+        ):
+            indicative_content = [
+                row.text
+                for row in candidate.structured_mark_scheme
+                if row.credit_type == "point"
+            ]
+            if canonical_solution.verified_scope == AQA_BUSINESS_FISCAL_SCOPE:
+                return review_business_fiscal_policy(
+                    client,
+                    indicative_content=indicative_content,
+                )
+            if canonical_solution.verified_scope == AQA_BUSINESS_INNOVATION_HR_SCOPE:
+                return review_business_innovation_hr(
+                    client, indicative_content=indicative_content
+                )
+            return review_business_analysis(
+                client,
+                stem=candidate.prompt,
+                source="\n".join(
+                    record["text"] for record in _task_source(task).get("evidence", [])
+                ),
+                response=canonical_solution.answer,
+                indicative_content=indicative_content,
+            )
+        if (
+            compact
+            and task.paper_code == "H460/03"
+            and candidate.task_operation == "retrieve"
+            and canonical_solution is not None
+            and canonical_solution.solution_source == "independent-model"
+            and type(key) is int
+        ):
+            return review_printed_choice(
+                client,
+                stem=candidate.prompt,
+                choices=candidate.choices,
+                credited_index=key,
+            )
+        if (
+            compact
+            and _is_aqa_recall_choice(task)
+            and canonical_solution is not None
+            and canonical_solution.is_choice
+            and type(key) is int
+        ):
+            return review_verified_choice(
+                client,
+                stem=candidate.prompt,
+                choices=candidate.choices,
+                answer=canonical_solution.answer,
+                calculation=False,
+            )
+        if (
+            compact
+            and task.paper_code == "H460/03"
+            and canonical_solution is not None
+            and canonical_solution.solution_source == "deterministic-candidate-inputs"
+            and type(key) is int
+            and isinstance(
+                choice_contract := candidate.authoring_context.get(
+                    "selected_response_contract"
+                ),
+                dict,
+            )
+            and choice_contract.get("operation") in CALCULATION_PLACES
+        ):
+            return review_ocr_calculation_target(
+                client,
+                stem=candidate.prompt,
+                operation=choice_contract["operation"],
+            )
+        if (
+            compact
+            and task.paper_code in {"7136/3", "7132/1"}
+            and candidate.kind == "multiple_choice"
+            and canonical_solution is not None
+            and canonical_solution.solution_source == "deterministic-candidate-inputs"
+            and isinstance(
+                choice_contract := candidate.authoring_context.get(
+                    "selected_response_contract"
+                ),
+                dict,
+            )
+        ):
+            printed_source = ""
+            if choice_contract["operation"] == "economic_shift":
+                inputs = choice_contract["inputs"]
+                printed_source = (
+                    f"The printed diagram shifts {inputs['curve']} to the "
+                    f"{inputs['direction']}. The axes are {inputs['x_axis']} "
+                    f"(horizontal) and {inputs['y_axis']} (vertical)."
+                )
+            elif task.paper_code == "7132/1":
+                printed_source = business_choice_printed_source(
+                    int(candidate.number),
+                    SelectedResponseContract.model_validate(choice_contract),
+                )
+            return review_verified_choice(
+                client,
+                stem=candidate.prompt,
+                choices=candidate.choices,
+                answer=canonical_solution.answer,
+                calculation=candidate.task_operation == "transform",
+                printed_source=printed_source,
+            )
+        if canonical_solution is not None and canonical_solution.verified_scope in {
+            AQA_ECONOMICS_DISCUSSION_SCOPE,
+            AQA_ECONOMICS_EVALUATION_SCOPE,
+        }:
+            return review_economics_discussion(
+                client,
+                marking=[
+                    point.text
+                    for point in candidate.structured_mark_scheme
+                    if point.marks
+                ],
+            )
+        if canonical_solution is not None and canonical_solution.verified_scope in {
+            AQA_ECONOMICS_MULTIPLIER_INVESTIGATION_SCOPE,
+            AQA_ECONOMICS_INVESTMENT_RECOMMENDATION_SCOPE,
+        }:
+            return review_economics_judgement(
+                client,
+                marking=[
+                    point.text
+                    for point in candidate.structured_mark_scheme
+                    if point.marks and point.assessment_objective == "AO4"
+                ],
+                proposition=(
+                    "the programme"
+                    if canonical_solution.verified_scope
+                    == AQA_ECONOMICS_INVESTMENT_RECOMMENDATION_SCOPE
+                    else "the stated claim"
+                ),
+            )
+        if canonical_solution is not None and canonical_solution.verified_scope in {
+            AQA_ECONOMICS_THEORY_SCOPE,
+            AQA_ECONOMICS_MULTIPLIER_EXPLANATION_SCOPE,
+        }:
+            return review_economics_theory(
+                client,
+                marking=[
+                    point.text
+                    for point in candidate.structured_mark_scheme
+                    if point.marks and point.assessment_objective in {"AO2", "AO3"}
+                ],
+            )
+        if (
+            canonical_solution is not None
+            and canonical_solution.verified_scope == AQA_ECONOMICS_DIAGRAM_SCOPE
+            and _is_aqa_economics_diagram(task)
+        ):
+            model = candidate.authoring_context["written_diagram_contract"]
+            if model["visual_kind"] == "externality":
+                axes = (
+                    ("socially efficient output", "fall"),
+                    ("market output", "unchanged"),
+                )
+            elif model["curve"] == "LRAS":
+                axes = (("productive capacity", "rise"), ("price pressure", "fall"))
+            else:
+                x_direction = "rise" if model["direction"] == "right" else "fall"
+                y_direction = "fall" if model["curve"] == "S" else x_direction
+                axes = ((model["x_axis"], x_direction), (model["y_axis"], y_direction))
+            return review_economics_diagram(
+                client,
+                axes=axes,
+                marking=[
+                    point
+                    for point in candidate.mark_scheme
+                    if point == f"Show {model['effect']}."
+                ],
+            )
+        if (
+            compact
+            and _is_aqa_extract_explanation(task)
+            and canonical_solution is not None
+        ):
+            extract = _aqa_extract_a(
+                [
+                    EvidenceRecord.model_validate(source)
+                    for source in _task_source(task).get("evidence", [])
+                ]
+            )[0]
+            return review_economics_extract_explanation(
+                client,
+                stem=candidate.prompt,
+                extract=extract.text,
+                answer=canonical_solution.answer,
+                verified_causal_trace=(
+                    canonical_solution.verified_scope == AQA_ECONOMICS_EXTRACT_SCOPE
+                    and canonical_solution.solution_source
+                    == "deterministic-candidate-inputs"
+                ),
+                marking=[
+                    point.text
+                    for point in candidate.structured_mark_scheme
+                    if point.marks
+                ],
+            )
+        if (
+            compact
+            and _is_aqa_index_calculation(task)
+            and canonical_solution is not None
+            and canonical_solution.solution_source == "deterministic-candidate-inputs"
+        ):
+            start, end = _aqa_index_endpoints(task, candidate)
+            return review_index_percentage_change(
+                client,
+                stem=candidate.prompt,
+                start=start,
+                end=end,
+                result=canonical_solution.answer_slots["percentage_change"],
+                marking=candidate.mark_scheme,
+            )
+        contract = candidate.authoring_context.get("selected_response_contract")
+        checked_accounting_choice = (
+            isinstance(contract, dict)
+            and contract.get("version") == ACCOUNTING_SELECTED_RESPONSE_VERSION
+            and _fixed_question(task)
+            and canonical_solution is not None
+            and canonical_solution.solution_source == "deterministic-candidate-inputs"
+        )
+        compact_accounting = compact and subject.casefold().endswith("accounting")
+        if (
+            compact_accounting
+            and canonical_solution is not None
+            and _fixed_question(task)
+            and candidate.rule_id
+            in {"partnership_3", "costing_4", "decision_1", "decision_2"}
+        ):
+            return review_linked_accounting_assessment(
+                client,
+                stem=candidate.prompt,
+                marking=[
+                    str(row["text"])
+                    for row in candidate.authoring_context.get(
+                        "accounting_source_content", []
+                    )
+                    if row["role"] == "indicative"
+                ],
+                answer=canonical_solution.answer,
+            )
+        if (
+            compact_accounting
+            and canonical_solution is not None
+            and canonical_solution.verified_scope == ACCOUNTING_INSPECTION_DRIVER_SCOPE
+            and _fixed_question(task)
+        ):
+            return review_inspection_driver(client, stem=candidate.prompt)
+        if (
+            compact_accounting
+            and canonical_solution is not None
+            and _fixed_question(task)
+            and canonical_solution.verified_scope
+            in {
+                ACCOUNTING_PURCHASE_DECISIONS_SCOPE,
+                ACCOUNTING_VARIANCE_INVESTIGATION_SCOPE,
+            }
+        ):
+            return review_linked_variance_explanation(
+                client,
+                stem=candidate.prompt,
+                marking=[
+                    str(row["text"])
+                    for row in candidate.authoring_context.get(
+                        "accounting_source_content", []
+                    )
+                    if row["role"] == "indicative"
+                ],
+                answer=canonical_solution.answer,
+            )
+        if (
+            compact_accounting
+            and canonical_solution is not None
+            and _fixed_question(task)
+            and candidate.rule_id == "company_adjustment"
+        ):
+            return review_employee_assessment(
+                client,
+                stem=candidate.prompt,
+                marking=[
+                    str(row["text"])
+                    for row in candidate.authoring_context.get(
+                        "accounting_source_content", []
+                    )
+                    if row["role"] == "indicative"
+                ],
+                answer=canonical_solution.answer,
+            )
+        if (
+            compact_accounting
+            and canonical_solution is not None
+            and canonical_solution.is_choice
+            and (
+                not canonical_solution.numeric_results
+                or (
+                    checked_accounting_choice
+                    and canonical_solution.verified_scope
+                    in ACCOUNTING_WORKED_CHOICE_SCOPES
+                )
+            )
+            and (checked_accounting_choice or app_owns_choice_credit(candidate))
+            and not candidate.source_references
+            and not _task_source(task).get("evidence")
+            and type(key) is int
+            and candidate.mark_scheme
+            in (
+                [canonical_solution.answer],
+                [f"Option {'ABCD'[key]}: {canonical_solution.answer}."],
+            )
+            and candidate.structured_mark_scheme
+            == [
+                MarkSchemePoint(
+                    text=candidate.mark_scheme[0],
+                    marks=1,
+                    credit_type="answer",
+                    assessment_objective=next(
+                        iter(candidate.assessment_objectives), None
+                    ),
+                )
+            ]
+        ):
+            if checked_accounting_choice and (
+                canonical_solution.verified_scope in ACCOUNTING_WORKED_CHOICE_SCOPES
+                or canonical_solution.verified_scope
+                in {
+                    ACCOUNTING_GEARING_SCOPE,
+                    ACCOUNTING_INTEGRITY_SCOPE,
+                    ACCOUNTING_PAPER_TWO_RECALL_SCOPE,
+                    ACCOUNTING_PRIME_ENTRY_SCOPE,
+                }
+            ):
+                return review_verified_choice(
+                    client,
+                    stem=candidate.prompt,
+                    choices=candidate.choices,
+                    answer=canonical_solution.answer,
+                    calculation=canonical_solution.verified_scope
+                    in ACCOUNTING_WORKED_CHOICE_SCOPES,
+                )
+            return review_printed_choice(
+                client,
+                stem=candidate.prompt,
+                choices=candidate.choices,
+                credited_index=key,
+            )
+        if (
+            compact_accounting
+            and canonical_solution is not None
+            and _fixed_question(task)
+            and candidate.kind == "calculation"
+            and canonical_solution.numeric_checks
+            and not candidate.source_references
+            and not _task_source(task).get("evidence")
+        ):
+            if candidate.rule_id == "budget" and candidate.authoring_context.get(
+                "independent_solver_instructions"
+            ) == [BUDGET_PUBLIC_ASSUMPTIONS]:
+                verify_accounting_budget_credit(candidate.model_dump(mode="json"))
+                return review_budget_wording(client, stem=candidate.prompt)
+            if candidate.rule_id in {"ledger_calculation", "accounting_concept"}:
+                source = accounting_sales_ledger_source(
+                    candidate.model_dump(mode="json"),
+                    task.option.model_dump(mode="json"),
+                )
+                return review_sales_ledger_scope(
+                    client,
+                    stem=candidate.prompt,
+                    public_source=source,
+                    control=candidate.rule_id == "ledger_calculation",
+                )
+            if candidate.rule_id in {
+                "costing_1",
+                "costing_3",
+                "partnership_1",
+                "partnership_2",
+            }:
+                calculation = accounting_fixed_calculation_workload(
+                    candidate.model_dump(mode="json"),
+                    task.option.model_dump(mode="json"),
+                )
+                if calculation is not None:
+                    return review_scoped_accounting_calculation(
+                        client, stem=candidate.prompt, scope=calculation[0]
+                    )
+            if candidate.rule_id == "company_statement":
+                accounting_income_statement_source(
+                    candidate.model_dump(mode="json"),
+                    task.option.model_dump(mode="json"),
+                )
+                return review_income_statement_scope(client, stem=candidate.prompt)
+            if accounting_variance_workload(candidate.model_dump(mode="json")):
+                return review_variance_scope(
+                    client,
+                    stem=candidate.prompt,
+                    invoices=candidate.rule_id == "variance_1",
+                )
+            marking_field = _review_question_payload(candidate)[
+                "structured_mark_scheme"
+            ]
+            public_source = ()
+            if candidate.rule_id == "contribution":
+                verify_accounting_contribution_credit(candidate.model_dump(mode="json"))
+            elif candidate.rule_id == "statement_extract":
+                public_source = accounting_asset_extract_source(
+                    candidate.model_dump(mode="json"),
+                    task.option.model_dump(mode="json"),
+                )
+            return review_fixed_written_calculation(
+                client,
+                stem=candidate.prompt,
+                marks=candidate.marks,
+                marking=cast(list[dict[str, Any]], marking_field),
+                outputs=canonical_solution.answer_slots,
+                contribution=candidate.rule_id == "contribution",
+                public_source=public_source,
+            )
+        if (
+            compact_accounting
+            and canonical_solution is not None
+            and _fixed_question(task)
+            and candidate.kind == "analysis"
+            and candidate.command_word.casefold() == "explain"
+            and (
+                (
+                    (
+                        candidate.source_dependency == "none"
+                        or candidate.rule_id == "limitation"
+                    )
+                    and candidate.marks <= 3
+                )
+                or (
+                    candidate.rule_id == "explain_trade"
+                    and candidate.source_dependency == "stem"
+                    and candidate.marks == 6
+                )
+            )
+            and not candidate.source_references
+            and not _task_source(task).get("evidence")
+        ):
+            if canonical_solution.verified_scope == ACCOUNTING_SPECIAL_ORDER_SCOPE:
+                return review_special_order_explanation(
+                    client, stem=candidate.prompt, marking=candidate.mark_scheme
+                )
+            marking_field = _review_question_payload(candidate).get(
+                "structured_mark_scheme", candidate.mark_scheme
+            )
+            return review_fixed_explanation(
+                client,
+                stem=candidate.prompt,
+                marks=candidate.marks,
+                marking=marking_field,
+                answer=canonical_solution.answer,
+                two_reasons=candidate.rule_id == "explain_trade",
+            )
+        return _review_batch(
             [task],
             [candidate],
             client=client,
             subject=subject,
             canonical_solutions={task.id: canonical_solution},
-        )[task.id],
+        )[task.id]
+
+    return checkpoint_stage(
+        store,
+        task.id if stage_id is None else stage_id,
+        "batch_review",
+        review,
         approved=lambda review: review.approved and not review.issues,
     )
 

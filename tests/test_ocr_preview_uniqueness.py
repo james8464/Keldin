@@ -22,6 +22,12 @@ SYLLABUS = load_syllabus(
 
 
 def _digest(value: dict) -> str:
+    # This digest predates the live author's selected-syllabus-point field.
+    # Keep every other blueprint field in the historical comparison.
+    for section in value["sections"]:
+        for option in section["options"]:
+            for question in option["questions"]:
+                question["authoring_context"].pop("authoring_syllabus_point", None)
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -44,6 +50,10 @@ def test_known_seed_replaces_the_colliding_knowledge_not_its_label() -> None:
     assert first.marks == second.marks == 2
     assert "functions, procedures and recursion" in first.prompt
     assert "object-oriented programming" in second.prompt
+    assert (
+        second.authoring_context["authoring_syllabus_point"]
+        == "object-oriented programming"
+    )
     assert "object-oriented programming" in second.mark_scheme[0]
     assert "functions, procedures and recursion" not in second.mark_scheme[0]
     validate_cross_paper_quality(_items(paper))
@@ -83,6 +93,34 @@ def test_noncolliding_seed_preserves_the_complete_blueprint(
         )
         == expected
     )
+
+
+@pytest.mark.parametrize(
+    "number,seed", [(1, 123), (2, 123), (2, 2), (2, 30), (2, 270100)]
+)
+def test_exported_previews_have_distinct_short_answer_keys(
+    number: int, seed: int
+) -> None:
+    paper = build_paper(RULES[f"paper_{number}"], SYLLABUS, seed, mode="preview")
+    items = _extract_items(
+        paper.model_dump(mode="json"),
+        subject="computer_science_ocr",
+        paper_number=str(number),
+    )
+    validate_cross_paper_quality(items)
+    for section in paper.sections:
+        for question in section.options[0].questions:
+            if question.kind == "short_answer":
+                points = question.authoring_context["observable_mark_points"]
+                assert len(set(points)) >= question.marks
+                assert not any(
+                    "One mark for each accurate" in point for point in points
+                )
+            elif question.kind == "extended_response":
+                assert len(question.mark_scheme) >= 9
+                assert "Consider correctness, performance" not in " ".join(
+                    question.mark_scheme
+                )
 
 
 def test_renaming_an_item_does_not_bypass_the_duplicate_guard() -> None:

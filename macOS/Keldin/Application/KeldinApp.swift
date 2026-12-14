@@ -42,7 +42,7 @@ struct KeldinApp: App {
     var body: some Scene {
         WindowGroup("Keldin", id: MainWindowRouting.sceneID, for: MainWindowIdentity.self) { _ in
             ContentView()
-                .tint(Color("AccentColor"))
+                .tint(Color("ForegroundAccent"))
                 .environmentObject(application)
                 .environment(application.catalogStore)
                 .environment(application.benchmarkCoordinator)
@@ -50,6 +50,7 @@ struct KeldinApp: App {
         } defaultValue: {
             MainWindowIdentity.primary
         }
+        .defaultSize(width: 1160, height: 760)
         .defaultLaunchBehavior(AppLaunchPolicy.presentsMainWindow() ? .presented : .suppressed)
         .commands {
             AppCommands(application: application)
@@ -57,7 +58,7 @@ struct KeldinApp: App {
 
         Settings {
             SettingsPane()
-                .tint(Color("AccentColor"))
+                .tint(Color("ForegroundAccent"))
                 .environmentObject(application)
                 .environment(application.catalogStore)
                 .environment(application.benchmarkCoordinator)

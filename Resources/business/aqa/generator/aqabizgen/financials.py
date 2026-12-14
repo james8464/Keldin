@@ -138,6 +138,26 @@ def restructuring_printed_rows(chart_values: list[float]) -> list[list[str]]:
     ]
 
 
+def restructuring_facts(table: str) -> list[str]:
+    rows = [line.split(" | ") for line in table.splitlines()]
+    if not rows or rows[0] != [
+        "Feature",
+        "Before restructuring",
+        "After restructuring",
+    ]:
+        raise ValueError("Business restructuring table is missing its column headings")
+    figures = {label: (int(before), int(after)) for label, before, after in rows[1:]}
+    facts = []
+    for label in ("Levels of hierarchy", "Average span of control"):
+        before, after = figures[label]
+        if before == after:
+            facts.append(f"{label} stays at {before}.")
+        else:
+            direction = "increases" if after > before else "decreases"
+            facts.append(f"{label} {direction} from {before} to {after}.")
+    return facts
+
+
 # Format an exam answer without meaningless trailing zeroes.
 def format_number(value: float) -> str:
     result = rounded(Decimal(str(value)), 2)

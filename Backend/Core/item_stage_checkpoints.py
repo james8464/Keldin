@@ -12,7 +12,13 @@ from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
 from Backend.Core.generation_requests import GenerationRequest, response_replay
 
 _MAX_RESPONSE_BYTES = 131_072
-_CHECKPOINTED_OPERATIONS = ("authoring", "solver", "batch_review", "difficulty")
+_CHECKPOINTED_OPERATIONS = (
+    "authoring",
+    "solver",
+    "review",
+    "batch_review",
+    "difficulty",
+)
 
 
 def _stage_key(item_id: str, operation: str) -> str:

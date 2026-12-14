@@ -16,6 +16,14 @@ def export_icons(root: Path, ictool: Path) -> None:
     source = root / "macOS/Keldin/AppIcon.icon"
     fallback = root / "macOS/Keldin/Assets.xcassets/AppIcon.appiconset"
     images = json.loads((fallback / "Contents.json").read_text())["images"]
+    sizes: dict[str, int] = {}
+    for image in images:
+        filename = image["filename"]
+        pixels = int(image["size"].split("x")[0]) * int(
+            image["scale"].removesuffix("x")
+        )
+        if sizes.setdefault(filename, pixels) != pixels:
+            raise ValueError(f"{filename} is used for different pixel sizes")
     source_files = {
         str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted(source.rglob("*"))
@@ -35,11 +43,8 @@ def export_icons(root: Path, ictool: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="keldin-icon-export-") as temporary:
         staging = Path(temporary)
         outputs: list[tuple[Path, Path, int]] = []
-        for image in images:
-            pixels = int(image["size"].split("x")[0]) * int(
-                image["scale"].removesuffix("x")
-            )
-            rendered = staging / image["filename"]
+        for filename, pixels in sizes.items():
+            rendered = staging / filename
             subprocess.run(
                 [
                     str(ictool),
@@ -60,11 +65,7 @@ def export_icons(root: Path, ictool: Path) -> None:
                 ],
                 check=True,
             )
-            outputs.append((rendered, fallback / image["filename"], pixels))
-        largest = staging / "AppIcon-512x512@2x.png"
-        outputs.append(
-            (largest, root / "Design/AppIcon/Keldin-AppIcon-Master.png", 1024)
-        )
+            outputs.append((rendered, fallback / filename, pixels))
         for rendered, destination, pixels in outputs:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(rendered, destination)

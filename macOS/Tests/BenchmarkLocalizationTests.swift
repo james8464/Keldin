@@ -19,6 +19,8 @@ final class BenchmarkLocalizationTests: XCTestCase {
             ("Detail", "Détail"),
             ("Benchmark score", "Score du test de performance"),
             ("Benchmark progress", "Progression du test de performance"),
+            ("Not measured", "Non mesuré"),
+            ("Score components using fallback estimates", "Composantes du score fondées sur des estimations de remplacement"),
             ("Run the benchmark to calibrate ETA and check whether this Mac is ready for local generation.", "Lancez le test pour estimer les temps de création et vérifier les capacités de ce Mac."),
             ("Running CPU, memory, storage, PDF, network, power and Ollama checks", "Vérification du processeur, de la mémoire, du stockage, des PDF, du réseau, de l’alimentation et d’Ollama"),
         ]
@@ -34,6 +36,7 @@ final class BenchmarkLocalizationTests: XCTestCase {
 
     func testEveryKnownVerdictAndDetailUsesChosenEnglishOrFrench() {
         let cases = [
+            ("The benchmark needs a writable output folder. Check the folder and try again.", "Le test de performance nécessite un dossier de sortie accessible en écriture. Vérifiez le dossier et réessayez."),
             ("Hardware check passed", "Vérification du matériel réussie"),
             ("This checks the Mac's hardware, not the selected model's speed or paper quality.", "Ce test vérifie le matériel du Mac, pas la vitesse du modèle sélectionné ni la qualité des sujets."),
             ("Benchmark failed", "Échec du test de performance"),
@@ -121,5 +124,39 @@ final class BenchmarkLocalizationTests: XCTestCase {
         XCTAssertEqual(known.displayValue(locale: Locale(identifier: "fr")), "Indisponible pendant le test de performance")
         let unknown = BenchmarkMetric(name: "Device", value: nil, unit: nil, detail: "Darwin 25.1 arm64", score: nil)
         XCTAssertEqual(unknown.displayValue(locale: Locale(identifier: "fr")), "Darwin 25.1 arm64")
+    }
+
+    func testOptionalSamplesStayOptionalAndChartAndMetricAgreeInFrench() throws {
+        let fr = Locale(identifier: "fr")
+        let samples = try [
+            #"{"type":"benchmark_sample","elapsed":1,"network_latency_ms":12,"thermal_speed_limit_percent":null}"#,
+            #"{"type":"benchmark_sample","elapsed":2,"network_latency_ms":null}"#,
+            #"{"type":"benchmark_sample","elapsed":3,"network_latency_ms":16,"thermal_speed_limit_percent":null}"#,
+        ].map { line in
+            guard case let .benchmarkSample(sample) = try BackendEvent(jsonLine: line) else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            return sample
+        }
+        XCTAssertTrue(samples.allSatisfy { $0.memoryPressurePercent == nil })
+        let network = BenchmarkChartSeries(samples: samples, reading: \.networkLatencyMS)
+        XCTAssertEqual(network.samples.map(\.value), [12, nil, 16])
+        XCTAssertNotEqual(network.points.first?.segmentID, network.points.last?.segmentID)
+        XCTAssertEqual(
+            BenchmarkAccessibility.chartSummary(title: "Latence réseau", unit: "ms", series: network, locale: fr),
+            "Latence réseau. 2 échantillons. Dernière valeur 16 ms. De 12 à 16 ms."
+        )
+        let thermal = BenchmarkChartSeries(samples: samples, reading: \.thermalSpeedLimitPercent)
+        XCTAssertEqual(thermal.points.count, 0)
+        XCTAssertEqual(
+            BenchmarkAccessibility.chartSummary(title: "Limite thermique", unit: "%", series: thermal, locale: fr),
+            "Limite thermique. Non mesuré."
+        )
+        let fallback = try BackendEvent(jsonLine: #"{"type":"benchmark_metric","name":"Thermal Speed Limit","value":null,"unit":"%","score":0.9,"used_fallback":true}"#)
+        guard case let .benchmarkMetric(metric) = fallback else { return XCTFail("Expected a benchmark metric") }
+        XCTAssertTrue(metric.usedFallback)
+        XCTAssertEqual(metric.displayValue(locale: fr), "Non mesuré")
+        XCTAssertEqual(metric.displayValue(locale: Locale(identifier: "en")), "Not measured")
+        XCTAssertEqual(metric.score, 0.9)
     }
 }

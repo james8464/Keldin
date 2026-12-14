@@ -20,3 +20,18 @@ The earlier characterisation required a clean tuple to retain object identity. I
 | `tests/test_assessment_prompt_characterisation.py` | `cecf98d162766fdd22450ddbff364d648d68a1f90d6f7716535665545bb0b6e1` |
 
 This filter removes known private keys; it is not a whitelist proving that every remaining field is printed for a candidate. The tests establish prompt projection and synthetic-path compatibility, not realistic student responses, empirical calibration, live model quality or factual answer correctness. No paid calls, builds or full-suite acceptance were part of this bounded repair.
+
+## Diagram metadata follow-up
+
+The Economics mark-scheme renderer reads `written_diagram_contract` for the
+expected shift and effect. A blind-solver request on each retained Economics
+seed included that contract and exposed the expected effect. The shared filter
+now removes the whole key at any depth. The public question and source still
+reach the solver. The renderer reads the unchanged original object.
+
+The follow-up review checked the complete key list and recursive projection.
+Only the diagram key was added. The original review hashes above remain
+historical. The current projection has SHA-256 `5430ac4b4a34611d43e18a94b91fe3733e8f48cc1de0c3961cbef750b9590bbc`.
+The Economics source-authority tests exercise both retained seeds and verify
+that the solver prompt omits the expected effect while the renderer still has
+it. This establishes that boundary for the named private field.

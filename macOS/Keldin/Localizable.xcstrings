@@ -1,6 +1,97 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Complete practice test": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Épreuve d’entraînement complète"}}}},
+    "Paper 1 · Applications of Mathematical Knowledge": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Épreuve 1 · Applications des connaissances mathématiques"}}}},
+    "Paper 2 · Mathematical Reasoning": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Épreuve 2 · Raisonnement mathématique"}}}},
+    "Section 1 · Thinking Skills": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Section 1 · Capacités de raisonnement"}}}},
+    "Reading and Writing": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Compréhension et expression écrites"}}}},
+    "Math": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Mathématiques"}}}},
+    "Test": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Examen"}}}},
+    "Practice paper": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Sujet d’entraînement"}}}},
+    "Worked answers and raw marks": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Corrigé détaillé et points bruts"}}}},
+    "Original English-language practice, Form A. Recreating it gives the same questions. No AI or account is required. Scores are for practice only.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Sujet original en anglais, version A. Les questions restent les mêmes à chaque création. Aucune IA ni aucun compte requis. Les points sont indicatifs."}}}},
+    "Preparing PDFs…": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Préparation des PDF…"}}}},
+    "Finish the current task before creating another paper.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Terminez la tâche en cours avant de créer un autre sujet."}}}},
+    "Create Practice Paper": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Créer le sujet d’entraînement"}}}},
+    "%lld questions · %lld min": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"%lld questions · %lld min"}}}},
+    "The workspace changed. Create the practice paper again.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"L’espace de travail a changé. Relancez la création du sujet d’entraînement."}}}},
+    "Couldn’t create the practice PDFs. Check the output folder and try again.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Impossible de créer les PDF d’entraînement. Vérifiez le dossier de destination et réessayez."}}}},
+    "Original practice form with worked answers. Raw marks do not predict an official score.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Sujet original avec corrigé détaillé. Les points bruts ne permettent pas de prédire une note officielle."}}}},
+    "Form A · Offline": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Version A · Hors ligne"}}}},
+    "Oxford archive · 2022": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Archives d’Oxford · 2022"}}}},
+    "College Board practice": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Entraînement du College Board"}}}},
+    "Two papers, 75 minutes each. Choose one answer per question without a calculator.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Deux épreuves de 75 minutes chacune. Choisissez une réponse par question, sans calculatrice."}}}},
+    "Historical Oxford Section 1. Practise critical thinking and problem solving without a calculator. Check current entry requirements with your university.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Ancienne section 1 d’Oxford. Entraînez-vous à l’analyse critique et à la résolution de problèmes sans calculatrice. Vérifiez les conditions d’admission actuelles auprès de votre université."}}}},
+    "Four timed modules with a 10-minute break between sections. This fixed paper cannot reproduce digital adaptive routing. A calculator is allowed for Math.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Quatre modules chronométrés et une pause de 10 minutes entre les sections. Ce sujet fixe ne reproduit pas le parcours adaptatif du test numérique. La calculatrice est autorisée en mathématiques."}}}},
+    "30-mark topic practice: SQL, relational design and database choices": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Entraînement sur 30 points en SQL, conception relationnelle et choix de bases de données"}}}},
+    "30-mark topic practice: pure functions, recursion and higher-order functions": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Entraînement sur 30 points sur les fonctions pures, la récursivité et les fonctions d’ordre supérieur"}}}},
+    "30-mark topic practice: stacks, queues, hashing, trees and graphs": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Entraînement sur 30 points avec piles, files, hachage, arbres et graphes"}}}},
+    "A-level": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"A-level"}}}},
+    "A-level Computer Science Paper 2": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Épreuve écrite d’informatique de A-level"}}}},
+    "Academic reasoning": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Raisonnement académique"}}}},
+    "Accounting for Analysis and Decision-making": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Comptabilité, analyse et prise de décision"}}}},
+    "Algorithms and programming": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Algorithmique et programmation"}}}},
+    "All jobs": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Toutes les créations"}}}},
+    "Business 1 · 7132 · Exams through 2027": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Gestion 1 · 7132 · Examens jusqu’en 2027"}}}},
+    "Business 2 · 7132 · Exams through 2027": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Gestion 2 · 7132 · Examens jusqu’en 2027"}}}},
+    "Business 3 · 7132 · Exams through 2027": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Gestion 3 · 7132 · Examens jusqu’en 2027"}}}},
+    "Check pagination and answer space with sample questions. No model or API key is needed.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Vérifiez la pagination et l’espace de réponse avec des exemples de questions. Aucun modèle ni aucune clé API ne sont nécessaires."}}}},
+    "Check the layout without contacting a model.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Vérifiez la mise en page sans faire appel à un modèle."}}}},
+    "Choose an A-level subject, exam board and paper.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Choisissez une matière de A-level, un organisme d’examen et une épreuve."}}}},
+    "Choose an installed model or set up a provider in AI Settings. Review the questions and mark scheme before sharing.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Choisissez un modèle installé ou configurez un fournisseur dans les réglages de l’IA. Relisez les questions et le corrigé avant de les partager."}}}},
+    "Clear filters": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Effacer les filtres"}}}},
+    "Clinical aptitude": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Aptitudes cliniques"}}}},
+    "Computer systems": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Systèmes informatiques"}}}},
+    "Create Preview": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Créer un aperçu"}}}},
+    "Data structures": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Structures de données"}}}},
+    "Databases": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Bases de données"}}}},
+    "Disk performance and PDF rendering": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Performances du disque et rendu des PDF"}}}},
+    "Documents and History": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Documents et historique"}}}},
+    "Economic principles and issues": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Principes et enjeux économiques"}}}},
+    "Filter": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Filtrer"}}}},
+    "Financial Accounting": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Comptabilité financière"}}}},
+    "Full Paper": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Sujet complet"}}}},
+    "Functional programming": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Programmation fonctionnelle"}}}},
+    "Included files": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Fichiers inclus"}}}},
+    "Installed models": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Modèles installés"}}}},
+    "Keldin paused to protect this Mac’s memory. Close other apps, restore the configuration and create the paper again to reuse any saved work.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Keldin a suspendu la création par manque de mémoire. Fermez d’autres apps, rétablissez les réglages puis relancez la création pour réutiliser le travail enregistré."}}}},
+    "Law": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Droit"}}}},
+    "Layout previews": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Aperçus de la mise en page"}}}},
+    "Live paper": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Sujet généré"}}}},
+    "Live papers": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Sujets générés"}}}},
+    "Macroeconomics": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Macroéconomie"}}}},
+    "Markets and business behaviour": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Marchés et comportement des entreprises"}}}},
+    "Markets and market failure": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Marchés et défaillances du marché"}}}},
+    "Mathematics": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Mathématiques"}}}},
+    "Measure this Mac’s performance before creating a paper. Results describe the hardware and cannot predict question quality.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Mesurez les performances de ce Mac avant de créer un sujet. Les résultats décrivent le matériel et ne permettent pas de prédire la qualité des questions."}}}},
+    "Microeconomics": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Microéconomie"}}}},
+    "Microeconomics and macroeconomics": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Microéconomie et macroéconomie"}}}},
+    "Mode": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Mode"}}}},
+    "National and international economy": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Économie nationale et internationale"}}}},
+    "Needs attention": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"À vérifier"}}}},
+    "Network latency and Ollama availability": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Latence réseau et disponibilité d’Ollama"}}}},
+    "No matching papers": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Aucun sujet correspondant"}}}},
+    "On-screen programming assessment (Python 3)": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Épreuve de programmation sur ordinateur (Python 3)"}}}},
+    "Open the official test sites for practice questions and exam guidance.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Consultez les sites officiels pour trouver des exercices et des conseils."}}}},
+    "Open the saved PDFs together in Documents. Reuse a paper's settings from History.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Retrouvez les PDF enregistrés dans Documents. Réutilisez les réglages d’un sujet depuis l’historique."}}}},
+    "Other PDFs in this set": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Autres PDF de ce dossier"}}}},
+    "Paper 1": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Épreuve 1"}}}},
+    "Paper 2": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Épreuve 2"}}}},
+    "Paper 3": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Épreuve 3"}}}},
+    "Paused": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"En pause"}}}},
+    "Processor speed, memory and thermal limits": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Vitesse du processeur, mémoire et limites thermiques"}}}},
+    "Restore for Retry": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Rétablir les réglages"}}}},
+    "Review the questions and mark scheme before sharing.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Relisez les questions et le corrigé avant de les partager."}}}},
+    "Sample questions are for layout checks only.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Les exemples de questions servent uniquement à vérifier la mise en page."}}}},
+    "Search papers, boards and models": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Rechercher un sujet, un organisme ou un modèle"}}}},
+    "Start with a Preview": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Commencer par un aperçu"}}}},
+    "The benchmark stopped before a final score was available.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Le test s’est arrêté avant le calcul du score final."}}}},
+    "The national and global economy": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Économie nationale et mondiale"}}}},
+    "Themes in economics": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Thèmes économiques"}}}},
+    "Topic Practice": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Entraînement par thème"}}}},
+    "Unofficial practice": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Entraînement non officiel"}}}},
+    "Waiting for memory": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Mémoire insuffisante"}}}},
     "A larger local option. Leave memory available for the context and other apps.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Un modèle local plus volumineux. Prévoyez de la mémoire pour le contexte et les autres apps."}}}},
     "A mid-sized local option. Memory use depends on the context and other running apps.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Un modèle local intermédiaire. La mémoire nécessaire dépend du contexte et des autres apps ouvertes."}}}},
     "A small local option. Check available memory before downloading.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Un petit modèle local. Vérifiez la mémoire disponible avant de télécharger."}}}},
@@ -137,6 +228,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ est temporairement indisponible pour ce sujet. Choisissez un autre fournisseur ou utilisez le mode aperçu."
+          }
+        }
+      }
+    },
+    "%@. Not measured." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. Non mesuré."
           }
         }
       }
@@ -384,6 +485,16 @@
         }
       }
     },
+    "Accounting" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comptabilité"
+          }
+        }
+      }
+    },
     "Accounts" : {
       "localizations" : {
         "fr" : {
@@ -595,6 +706,36 @@
         }
       }
     },
+    "Apple MLX couldn’t start in this session. Check that Metal is available on a Mac with Apple silicon, update Keldin, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple MLX n’a pas pu démarrer dans cette session. Vérifiez que Metal est disponible sur un Mac avec puce Apple, mettez Keldin à jour ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "Apple MLX stopped during startup. Relaunch Keldin or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple MLX s’est arrêté au démarrage. Relancez Keldin ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "Apple MLX support is missing or out of date. Update or reinstall Keldin, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La prise en charge d’Apple MLX est absente ou obsolète. Mettez à jour ou réinstallez Keldin, ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
     "Apple cloud models (planned)" : {
       "localizations" : {
         "fr" : {
@@ -611,16 +752,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple Intelligence"
-          }
-        }
-      }
-    },
-    "Apple Intelligence does not support French on this Mac." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Intelligence ne prend pas en charge le français sur ce Mac."
           }
         }
       }
@@ -756,6 +887,16 @@
         }
       }
     },
+    "Assessment package validation" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Validation du dossier d’évaluation"
+          }
+        }
+      }
+    },
     "At creation" : {
       "localizations" : {
         "fr" : {
@@ -796,12 +937,32 @@
         }
       }
     },
+    "Available memory could not be estimated. Try checking again, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La mémoire disponible n’a pas pu être estimée. Relancez la vérification ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
     "Available on this Mac" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Disponible sur ce Mac"
+          }
+        }
+      }
+    },
+    "Available space on the Ollama model volume could not be checked. Make sure the volume is mounted and accessible, then try again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’espace disponible sur le volume des modèles Ollama n’a pas pu être vérifié. Assurez-vous que le volume est monté et accessible, puis réessayez."
           }
         }
       }
@@ -904,6 +1065,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Score du test de performance"
+          }
+        }
+      }
+    },
+    "Business" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestion"
           }
         }
       }
@@ -1058,13 +1229,12 @@
         }
       }
     },
-    "Changing the interface language does not change the curriculum or the French language of the paper." : {
-      "extractionState" : "stale",
+    "Catalogue qualification" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Changer la langue de l’interface ne modifie ni le programme ni la langue française du sujet."
+            "value" : "Qualification dans le catalogue"
           }
         }
       }
@@ -1095,17 +1265,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vérifier la disponibilité"
-          }
-        }
-      }
-    },
-    "Check every answer, allocation of credit, diagram, code listing and page. Compare difficulty and timing with authentic papers. Automated checks cannot replace a French NSI teacher." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vérifier chaque réponse, attribution de points, figure, extrait de code et page. Comparer la difficulté et la durée aux sujets authentiques. Les contrôles automatiques ne remplacent pas un enseignant de NSI."
           }
         }
       }
@@ -1278,6 +1437,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Contrôles et limites"
+          }
+        }
+      }
+    },
+    "Choose Ollama, local models (MLX), OpenAI, or Anthropic in Settings. Read the model's quality warnings before generating. Apple Intelligence is unavailable for live papers." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans Réglages, choisissez Ollama, les modèles locaux (MLX), OpenAI ou Anthropic. Lisez les avertissements sur la qualité du modèle avant de créer un sujet. Apple Intelligence n’est pas disponible pour la génération de sujets."
           }
         }
       }
@@ -1604,6 +1773,16 @@
         }
       }
     },
+    "Computer Science" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informatique"
+          }
+        }
+      }
+    },
     "Configure parallel requests in Ollama" : {
       "localizations" : {
         "fr" : {
@@ -1680,6 +1859,266 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copier la provenance"
+          }
+        }
+      }
+    },
+    "Duplicate checks within this paper" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détection des doublons dans ce sujet"
+          }
+        }
+      }
+    },
+    "Economics" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Économie"
+          }
+        }
+      }
+    },
+    "Empirical calibration with learners" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calibrage empirique auprès d’élèves"
+          }
+        }
+      }
+    },
+    "Independent expert review" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Évaluation indépendante par des spécialistes"
+          }
+        }
+      }
+    },
+    "Live authoring" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rédaction en mode réel"
+          }
+        }
+      }
+    },
+    "Live reference-demand check" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification du niveau de référence du sujet généré"
+          }
+        }
+      }
+    },
+    "Mac memory readings are unavailable. Restart this Mac and check again, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les relevés de mémoire du Mac sont indisponibles. Redémarrez ce Mac et relancez la vérification, ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "Memory pressure is high. Close memory-heavy apps, then check this Mac again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La pression sur la mémoire est élevée. Fermez les apps gourmandes en mémoire, puis vérifiez de nouveau ce Mac."
+          }
+        }
+      }
+    },
+    "None of the checked models is estimated to fit. Free up memory or disk space and check again, or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selon l’estimation, aucun des modèles vérifiés ne peut fonctionner dans les conditions actuelles. Libérez de la mémoire ou de l’espace disque, puis relancez la vérification, ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "Not applicable" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sans objet"
+          }
+        }
+      }
+    },
+    "Not measured" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non mesuré"
+          }
+        }
+      }
+    },
+    "Not qualified" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non qualifié"
+          }
+        }
+      }
+    },
+    "Not recorded" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non renseigné"
+          }
+        }
+      }
+    },
+    "Not run" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non effectué"
+          }
+        }
+      }
+    },
+    "Offline layout preview" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aperçu de mise en page hors ligne"
+          }
+        }
+      }
+    },
+    "Originality against earlier papers" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Originalité par rapport aux sujets précédents"
+          }
+        }
+      }
+    },
+    "PDF validation" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Validation des PDF"
+          }
+        }
+      }
+    },
+    "Preview reference-demand check" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification du niveau de référence de l’aperçu"
+          }
+        }
+      }
+    },
+    "Qualified" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualifié"
+          }
+        }
+      }
+    },
+    "Recent Boards" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Organismes d’examen récents"
+          }
+        }
+      }
+    },
+    "Saved artifact checks" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifications des fichiers enregistrés"
+          }
+        }
+      }
+    },
+    "Score components using fallback estimates" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Composantes du score fondées sur des estimations de remplacement"
+          }
+        }
+      }
+    },
+    "The Apple MLX startup check timed out. Try again or choose another provider in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vérification au démarrage d’Apple MLX a dépassé le délai imparti. Réessayez ou choisissez un autre fournisseur dans les Réglages."
+          }
+        }
+      }
+    },
+    "The benchmark needs a writable output folder. Check the folder and try again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le test de performance nécessite un dossier de sortie accessible en écriture. Vérifiez le dossier et réessayez."
+          }
+        }
+      }
+    },
+    "Visual" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Présentation visuelle"
+          }
+        }
+      }
+    },
+    "Visual qualification of this file" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualification visuelle de ce fichier"
           }
         }
       }
@@ -2963,17 +3402,6 @@
         }
       }
     },
-    "French papers are built locally from a fixed catalogue. No AI model, Ollama installation or cloud service is needed." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les sujets français sont construits localement à partir d’un catalogue fixe. Aucun modèle d’IA, aucune installation d’Ollama ni aucun service cloud n’est nécessaire."
-          }
-        }
-      }
-    },
     "French references deleted" : {
       "localizations" : {
         "fr" : {
@@ -2990,17 +3418,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Les PDF sources français et leur index de recherche restent dans Application Support jusqu’à leur suppression depuis l’espace français."
-          }
-        }
-      }
-    },
-    "French written-paper prototype" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prototype d’épreuve écrite française"
           }
         }
       }
@@ -3810,12 +4227,42 @@
         }
       }
     },
+    "Keldin couldn’t read this Mac’s memory status, so it didn’t start the local model. Try again from the app or choose another provider. No paper was saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keldin n’a pas pu lire l’état de la mémoire de ce Mac et n’a donc pas lancé le modèle local. Réessayez depuis l’app ou choisissez un autre moteur. Aucun sujet n’a été enregistré."
+          }
+        }
+      }
+    },
     "Local generation couldn't start within the memory checks. Choose a smaller model, close memory-heavy apps, or use a remote provider." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "La création locale n’a pas pu démarrer après les vérifications de mémoire. Choisissez un modèle plus petit, fermez les apps gourmandes en mémoire ou utilisez un moteur distant."
+          }
+        }
+      }
+    },
+    "Waiting for enough memory to continue local generation." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de mémoire disponible pour poursuivre la création locale."
+          }
+        }
+      }
+    },
+    "Local generation paused because of memory pressure. When memory is available, create the paper again with the same settings to reuse any accepted work. No paper was saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La création locale a été suspendue par manque de mémoire. Lorsque de la mémoire se libère, relancez la création avec les mêmes réglages pour réutiliser le travail déjà validé. Aucun sujet n’a été enregistré."
           }
         }
       }
@@ -4255,17 +4702,6 @@
         }
       }
     },
-    "No French model is yet qualified. Gemma 4 12B is a comparison baseline, not a recommendation." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun modèle n’est encore qualifié pour la NSI. Gemma 4 12B sert de base de comparaison, pas de recommandation."
-          }
-        }
-      }
-    },
     "No generation history" : {
       "localizations" : {
         "fr" : {
@@ -4536,45 +4972,12 @@
         }
       }
     },
-    "Official sources are downloaded only with your permission. Generation uses Ollama on this Mac; no student answers are collected." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les sources officielles sont téléchargées uniquement avec votre accord. La génération utilise Ollama sur ce Mac ; aucune réponse d’élève n’est collectée."
-          }
-        }
-      }
-    },
-    "Official sources are downloaded with your permission. Papers are built on this Mac without model prompts or cloud generation." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les sources officielles sont téléchargées avec votre accord. Les sujets sont construits sur ce Mac sans requêtes à un modèle ni génération dans le cloud."
-          }
-        }
-      }
-    },
     "Official sources are downloaded with your permission. The chosen provider creates the draft; no official approval or calibrated difficulty is implied." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Les sources officielles sont téléchargées avec votre accord. Le moteur choisi crée le brouillon, sans validation officielle ni difficulté étalonnée."
-          }
-        }
-      }
-    },
-    "Official sources are downloaded with your permission. V34 builds papers on this Mac without model prompts or cloud generation." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les sources officielles sont téléchargées avec votre accord. V34 construit les sujets sur ce Mac, sans requête à un modèle ni génération dans le cloud."
           }
         }
       }
@@ -4938,17 +5341,6 @@
         }
       }
     },
-    "Original practice papers in French. Teacher review is required before classroom assessment." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sujets d’entraînement originaux en français. Une relecture par un enseignant est nécessaire avant toute utilisation évaluative."
-          }
-        }
-      }
-    },
     "Original, non-official practice papers. Review the questions and proposed answers before use." : {
       "localizations" : {
         "fr" : {
@@ -5269,17 +5661,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Préparer les références"
-          }
-        }
-      }
-    },
-    "Prepare the official French references" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Préparer les références officielles françaises"
           }
         }
       }
@@ -7001,28 +7382,6 @@
         }
       }
     },
-    "The French workspace keeps the official context, local references, model warning, accessibility format and human-review gate together." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’espace français réunit le cadre officiel, les références locales, l’avertissement sur le modèle, le format accessible et la validation humaine."
-          }
-        }
-      }
-    },
-    "The French workspace shows the exam context, local references, enlarged-print option and review limits." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’espace français présente le contexte de l’épreuve, les références locales, l’option de caractères agrandis et les limites de la revue."
-          }
-        }
-      }
-    },
     "The generation service returned duplicate document records. No paper was saved." : {
       "localizations" : {
         "fr" : {
@@ -7600,17 +7959,6 @@
         }
       }
     },
-    "Three independent exercises: 18 technical points, plus 2 points for French. The practical component is not included." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trois exercices indépendants : 18 points techniques et 2 points pour la maîtrise de la langue. La partie pratique n’est pas incluse."
-          }
-        }
-      }
-    },
     "Time remaining is not yet known." : {
       "localizations" : {
         "fr" : {
@@ -7947,17 +8295,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Utilise le modèle système local d’Apple. Aucun téléchargement de modèle externe ni clé API n’est nécessaire."
-          }
-        }
-      }
-    },
-    "V34 uses finite app-authored cases, not model-generated questions. No AI model or Ollama installation is needed; papers are built locally without cloud generation." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "V34 utilise un catalogue limité de cas rédigés dans l’application, et non des questions produites par un modèle. Aucun modèle d’IA ni installation d’Ollama n’est nécessaire ; les sujets sont construits localement, sans génération dans le cloud."
           }
         }
       }

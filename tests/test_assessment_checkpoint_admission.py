@@ -274,17 +274,24 @@ def test_existing_poison_is_evicted_then_retry_reauthors_only_refused_batch(
         assert store.load_item(key) == previous
 
 
-def test_duplicate_inside_one_batch_cannot_replay_its_rejected_draft(tmp_path):
+@pytest.mark.parametrize(
+    "provider, error", [("apple", RuntimeError), ("ollama", ValueError)]
+)
+def test_duplicate_cannot_replay_its_rejected_draft(tmp_path, provider, error):
     paper, rule, topics = fixture()
     first = SchemaClient("serial")
+    # MLX still exercises the duplicate within one batch. Single-worker
+    # Ollama exercises it across successive one-item batches.
+    first.provider = provider
     store = store_for(tmp_path / "job.json", paper, first)
-    with pytest.raises(RuntimeError, match="too similar"):
+    with pytest.raises(error, match="too similar"):
         run(paper, rule, topics, first, store, batch_size=2)
     assert store.load_item("0/0/0") is not None
     assert store.load_item("0/0/1") is None
     assert store.load_payload("item-stage-v1:0/0/1:authoring") is None
 
     next_client = SchemaClient("serial", prompts={"0/0/1": ALTERNATIVE})
+    next_client.provider = provider
     run(paper, rule, topics, next_client, store, batch_size=2)
     assert next_client.calls == [
         ("authoring", "0/0/1"),

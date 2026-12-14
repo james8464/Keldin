@@ -63,12 +63,14 @@ class GivenRateClient:
         }
 
 
-def accounting_tasks(paper_id="paper_2", seed=26083122):
+def accounting_tasks(paper_id="paper_2", seed=26083122, *, live_choice_credit=False):
     syllabus = load_syllabus(
         Path(__file__).resolve().parents[1]
         / "Resources/accounting/aqa/generator/data/syllabus.json"
     )
-    paper = build_paper(RULES[paper_id], syllabus, seed)
+    paper = build_paper(
+        RULES[paper_id], syllabus, seed, live_choice_credit=live_choice_credit
+    )
     return _tasks(paper, {topic.id: topic for topic in syllabus.topics})
 
 

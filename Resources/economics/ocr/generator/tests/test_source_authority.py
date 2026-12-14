@@ -15,13 +15,29 @@ from ocregen.syllabus import load_syllabus
 from ocregen.themes_cases import FIGURE_READINGS_LAYOUT
 from reportlab.pdfbase import pdfmetrics
 
-from Backend.Core.ai_assessment import _tasks
-from Backend.Core.assessment_package import whole_paper_review_items
-from Backend.Core.assessment_prompts import demand_item, task_source
+from Backend.Core.ai_assessment import (
+    _difficulty_candidate,
+    _independently_validate_candidate,
+    _tasks,
+)
+from Backend.Core.assessment_contracts import EvidenceRecord
+from Backend.Core.assessment_package import _extract_items, whole_paper_review_items
+from Backend.Core.assessment_prompts import demand_item, review_prompt, task_source
 from Backend.Core.exam_blueprints import is_level_budget, validate_rule
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
+from Backend.Core.model_review import (
+    require_difficulty_review,
+    review_ocr_macro_essay,
+    review_ocr_policy_evaluation,
+    validate_saved_difficulty_evidence,
+)
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from Backend.Core.subjects.economics_contracts import OCR_ECONOMICS_IDENTIFICATION_SCOPE
+from Backend.Core.subjects.ocr_macro_essays import (
+    OCR_MACRO_ESSAY_SCOPE,
+    build_ocr_macro_essay,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
@@ -29,7 +45,7 @@ SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
 BASELINE = {
     # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
     "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
-    "paper_2": "dfc8f5d5850d87e4123671d5b2874f1cddfe8e89d6a8d8196c906848ef92c8ef",
+    "paper_2": "4e6fe0f41e94e19d21f05f6924ee8d85e7da6d2908daf3d9189fa8d3854419ab",
     # Q9 tests rival responses without supplying the ferry case's reasoning.
     "paper_3": "233c57c741f7429bf168649d4e14e5ebb3b44fd05de2a2ea43405cbf721a2db6",
 }
@@ -37,6 +53,308 @@ BASELINE = {
 
 def _questions(paper):
     return [q for s in paper.sections for o in s.options for q in o.questions]
+
+
+def test_macro_opening_receipts_reconstruct_named_sources_at_export():
+    class Reviewer:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            if "choice" in request.schema["properties"]:
+                return {"choice": "A"}
+            return {"verdict": "pass", "failed_checks": []}
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26091816)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    profile = profile_for("ocr/economics", "2")
+    blueprint = paper.model_dump(mode="json")
+    questions = blueprint["sections"][0]["options"][0]["questions"]
+    for index, task in enumerate(tasks[:6]):
+        solution = _independently_validate_candidate(task, task.question, client=None)
+        review = require_difficulty_review(
+            Reviewer(),
+            item_id=task.id,
+            subject="OCR A-level Economics",
+            target=build_item_demand_target(demand_item(task), profile),
+            candidate=_difficulty_candidate(task, task.question),
+            specification={},
+            canonical_solution=solution,
+        )
+        questions[index]["authoring_context"]["difficulty_evidence"] = (
+            review.model_dump(mode="json")
+        )
+    items = _extract_items(blueprint, subject="economics_ocr", paper_number="2")[:6]
+    for item in items:
+        target = build_item_demand_target(item, profile)
+        validate_saved_difficulty_evidence(
+            item["difficulty_evidence"],
+            target,
+            item_id=item["id"],
+            candidate=item["difficulty_candidate_projection"],
+        )
+    item = items[-1]
+    with pytest.raises(ValueError, match="verified workload"):
+        validate_saved_difficulty_evidence(
+            {**item["difficulty_evidence"], "reasoning_steps": 1},
+            build_item_demand_target(item, profile),
+            item_id=item["id"],
+            candidate=item["difficulty_candidate_projection"],
+        )
+
+
+def test_macro_essay_editor_rejects_the_wrong_printed_condition():
+    essay = build_ocr_macro_essay("macro-1", 1)
+
+    class Editor:
+        def generate_request(self, request):
+            assert request.operation == "review"
+            return {"choice": "A"}
+
+    result = review_ocr_macro_essay(
+        Editor(),
+        stem=essay.prompt,
+        indicative_judgement="Credit a supported judgement in either direction.",
+    )
+    assert not result.approved and result.source_issues
+
+
+@pytest.mark.parametrize("seed", [26091816, 26094216])
+def test_macro_essay_propositions_keep_the_full_open_evaluation(seed):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    for task in tasks[6:]:
+        question = task.question
+        assert question.marks == 25
+        assert question.assessment_objectives == {
+            "AO1": 6,
+            "AO2": 6,
+            "AO3": 6,
+            "AO4": 7,
+        }
+        assert question.source_references == []
+        assert question.source_dependency == "none"
+        assert question.authoring_context["preserve_prompt"]
+        solution = _independently_validate_candidate(task, question, client=None)
+        assert solution.verified_scope == OCR_MACRO_ESSAY_SCOPE
+        assert not solution.mark_points_exhaustive
+        assert len(solution.steps) == 5
+        assert solution.steps[2] in question.mark_scheme[2]
+        assert "either direction" in question.mark_scheme[4]
+        incorrect_credit = question.model_copy(
+            update={
+                "mark_scheme": question.mark_scheme[:2] + question.mark_scheme[3:],
+                "structured_mark_scheme": [
+                    row
+                    for row in question.structured_mark_scheme
+                    if solution.steps[2] not in row.text
+                ],
+            }
+        )
+        assert not reconcile_solution(solution, incorrect_credit).passed
+
+        class Reviewer:
+            compact_local_ollama = True
+
+            def __init__(self, stem, judgement):
+                self.stem = stem
+                self.judgement = judgement
+
+            def generate_request(self, request):
+                assert self.stem in request.prompt
+                assert self.judgement not in request.prompt
+                return {"choice": "A"}
+
+        result = require_difficulty_review(
+            Reviewer(question.prompt, solution.steps[-1]),
+            item_id=task.id,
+            subject="OCR A-level Economics",
+            target=build_item_demand_target(
+                demand_item(task), profile_for("ocr/economics", "2")
+            ),
+            candidate=_difficulty_candidate(task, question),
+            specification={},
+            canonical_solution=solution,
+        )
+        assert result.approved and result.reasoning_steps == 5
+        assert result.estimated_minutes == 37.5
+
+
+@pytest.mark.parametrize("seed", [26091816, 26093816])
+def test_macro_policy_evaluation_names_one_source_and_keeps_written_review(seed):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    identification, *_, task = tasks[:5]
+    question = task.question
+    assert question.number == "1(e)"
+    assert question.marks == 8
+    assert question.assessment_objectives == {"AO1": 1, "AO2": 1, "AO3": 3, "AO4": 3}
+    assert question.source_references == ["Extract 1"]
+    assert "improve resource allocation" in question.prompt
+    theory = task_source(task)["evidence"]
+    assert theory == [{"id": "Extract 1", "text": task.option.stimulus[0]}]
+    assert (
+        identification.question.structured_mark_scheme[0].text.split(": ", 1)[1]
+        not in question.prompt
+    )
+    header, data = review_prompt(
+        [task], [question], subject="OCR A-level Economics"
+    ).split("\nREVIEW_DATA=")
+    assert "distractor" not in header and "keyed answer" not in header
+    packet = json.loads(data)[0]["question"]
+    assert "choices" not in packet and "correct_choice" not in packet
+    assert any("supported judgement" in line for line in question.mark_scheme)
+
+    class BlindSolver:
+        def generate_request(self, request):
+            pytest.fail(
+                "The policy and its evidence suffice for independent derivation"
+            )
+
+    canonical = _independently_validate_candidate(task, question, client=BlindSolver())
+    assert canonical.evidence_ids == ["Extract 1"]
+    assert canonical.solution_source == "deterministic-candidate-inputs"
+    assert len(canonical.steps) == 4 and not canonical.mark_points_exhaustive
+
+    class Editor:
+        responses = iter(("A", "B"))
+
+        def generate_request(self, request):
+            assert request.operation == "review"
+            return {"choice": next(self.responses)}
+
+    result = review_ocr_policy_evaluation(
+        Editor(),
+        indicative_judgement=question.mark_scheme[4],
+        independent_judgement=canonical.steps[-1],
+    )
+    assert not result.approved and result.factual_issues
+
+
+@pytest.mark.parametrize("seed", [1, 4, 17, 26, 123, 26091816, 26093816])
+def test_macro_activity_evaluation_uses_both_printed_sources(seed):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = tasks[5]
+    question = task.question
+    assert question.number == "1(f)" and question.marks == 12
+    assert question.source_references == ["Extract 2", "Extract 3"]
+    sources = task_source(task)["evidence"]
+    assert [record["text"] for record in sources] == task.option.stimulus[1:]
+    solution = _independently_validate_candidate(task, question, client=None)
+    assert solution.evidence_ids == ["Extract 2", "Extract 3"]
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert len(solution.steps) == 5 and not solution.mark_points_exhaustive
+
+    class Reviewer:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            assert "weigh two competing explanations" in request.prompt
+            return {"choice": "A"}
+
+    difficulty = require_difficulty_review(
+        Reviewer(),
+        item_id=task.id,
+        subject="OCR A-level Economics",
+        target=build_item_demand_target(
+            demand_item(task), profile_for("ocr/economics", "2")
+        ),
+        candidate=_difficulty_candidate(task, question),
+        specification={},
+        canonical_solution=solution,
+    )
+    assert difficulty.approved and difficulty.reasoning_steps == 5
+    assert difficulty.estimated_minutes == 18
+
+
+@pytest.mark.parametrize(
+    ("index", "source", "expected", "reasoning_steps"),
+    [(2, "Figure 1", "opposite directions", 2), (3, "Table 1", "area B", 3)],
+)
+def test_macro_relationships_derive_marking_from_the_named_source(
+    index, source, expected, reasoning_steps
+):
+    class NoModel:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            pytest.fail("The printed figures suffice for independent derivation")
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26091816)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[index]
+    question = task.question
+    solution = _independently_validate_candidate(task, question, client=NoModel())
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert solution.evidence_ids == [source]
+    assert expected in solution.answer
+    assert len(solution.steps) == reasoning_steps
+    assert not solution.mark_points_exhaustive
+    wrong_credit = question.structured_mark_scheme[0].model_copy(
+        update={"text": "The data show no relationship."}
+    )
+    changed = question.model_copy(
+        update={
+            "structured_mark_scheme": [
+                wrong_credit,
+                *question.structured_mark_scheme[1:],
+            ]
+        }
+    )
+    assert not reconcile_solution(solution, changed).passed
+
+    field = source.split()[0].lower()
+    changed_source = question.model_copy(
+        update={"authoring_context": question.authoring_context | {field: {}}}
+    )
+    with pytest.raises(ValueError, match="changed its printed"):
+        _independently_validate_candidate(task, changed_source, client=NoModel())
+
+    class WorkloadReviewer:
+        compact_local_ollama = True
+        classification = "A"
+
+        def generate_request(self, request):
+            assert question.prompt.split(". ")[-1] in request.prompt
+            assert expected not in request.prompt
+            return {"choice": self.classification}
+
+    target = build_item_demand_target(
+        demand_item(task), profile_for("ocr/economics", "2")
+    )
+    review = require_difficulty_review(
+        WorkloadReviewer(),
+        item_id=task.id,
+        subject="OCR A-level Economics",
+        target=target,
+        candidate=_difficulty_candidate(task, question),
+        specification={},
+        canonical_solution=solution,
+    )
+    assert review.approved and review.reasoning_steps == reasoning_steps
+    rejected = WorkloadReviewer()
+    rejected.classification = "B"
+    with pytest.raises(ValueError, match="context check failed"):
+        require_difficulty_review(
+            rejected,
+            item_id=task.id,
+            subject="OCR A-level Economics",
+            target=target,
+            candidate=_difficulty_candidate(task, question),
+            specification={},
+            canonical_solution=solution,
+        )
+    with pytest.raises(ValueError, match="missing the verified workload trace"):
+        require_difficulty_review(
+            NoModel(),
+            item_id=task.id,
+            subject="OCR A-level Economics",
+            target=target,
+            candidate=_difficulty_candidate(task, question),
+            specification={},
+            canonical_solution=solution.model_copy(
+                update={"steps": ["Invented working"]}
+            ),
+        )
 
 
 def test_macro_whole_paper_review_uses_the_named_public_data():
@@ -127,6 +445,48 @@ def test_macro_relationship_questions_have_public_evidence(seed, tmp_path):
     assert table_question.structured_mark_scheme[2].text in scheme
 
 
+def test_macro_figure_calculation_uses_printed_endpoints_and_calibrated_demand():
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26091816)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(item for item in tasks if item.question.number == "1(b)")
+    question = task.question
+    solution = _independently_validate_candidate(task, question, client=None)
+    assert solution.answer_slots == {"percentage_change": "1.3%"}
+    changed = question.model_copy(
+        update={
+            "authoring_context": question.authoring_context
+            | {"calculation_variables": {"start": 100.0, "end": 99.1}}
+        }
+    )
+    with pytest.raises(ValueError, match="immutable numeric source contract"):
+        _independently_validate_candidate(task, changed, client=None)
+
+    class Reviewer:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            assert "129.0" in request.prompt and "130.7" in request.prompt
+            return {"verdict": "pass", "failed_checks": []}
+
+    target = build_item_demand_target(
+        demand_item(task), profile_for("ocr/economics", "2")
+    )
+    result = require_difficulty_review(
+        Reviewer(),
+        item_id=task.id,
+        subject="OCR A-level Economics",
+        target=target,
+        candidate=_difficulty_candidate(task, question),
+        specification={},
+        canonical_solution=solution,
+    )
+    assert (
+        result.approved
+        and result.reasoning_steps == 2
+        and result.estimated_minutes == 1.5
+    )
+
+
 @pytest.mark.parametrize("seed", [0, 3, 4, 7, 13, 123, 270100])
 def test_macro_identification_credits_two_distinct_extract_details(seed):
     paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
@@ -159,6 +519,43 @@ def test_macro_identification_credits_two_distinct_extract_details(seed):
     )
     assert target.required_cognitive_operations == ["contextualise"]
     validate_mark_scheme_item(question.model_dump(mode="json"))
+    solution = _independently_validate_candidate(task, question, client=None)
+    assert solution.verified_scope == OCR_ECONOMICS_IDENTIFICATION_SCOPE
+    assert solution.evidence_ids == ["Extract 1"]
+    assert solution.mark_points == [point.text for point in points]
+    changed = points[0].model_copy(update={"text": "Award 1 mark for an import tax."})
+    assert not reconcile_solution(
+        solution,
+        {"structured_mark_scheme": [changed.model_dump(), points[1].model_dump()]},
+    ).passed
+    records = [
+        EvidenceRecord.model_validate(record)
+        for record in task_source(task)["evidence"]
+        if record["id"] != "Extract 1"
+    ]
+    with pytest.raises(ValueError, match="requires one exact printed Extract 1"):
+        IndependentSolver().solve_if_deterministic(
+            {"subject": "economics_ocr", "prompt": question.prompt, "marks": 2}, records
+        )
+
+    class Reviewer:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            assert "two distinct facts" in request.prompt
+            assert policy in request.prompt and limitation in request.prompt
+            return {"verdict": "pass", "failed_checks": []}
+
+    checked = require_difficulty_review(
+        Reviewer(),
+        item_id=task.id,
+        subject="OCR A-level Economics",
+        target=target,
+        candidate=_difficulty_candidate(task, question),
+        specification={},
+        canonical_solution=solution,
+    )
+    assert checked.approved and checked.reasoning_steps == 2
     for rule_id, expected in (
         ("relationship_3", ["AO1", "AO1", "AO2"]),
         ("relationship_4", ["AO1", "AO1", "AO2", "AO2"]),
@@ -268,6 +665,10 @@ def test_existing_source_levels_are_the_only_printed_bands(paper_and_pdfs):
                 and point == question.choices[position]
                 else point
             )
+            if question.scheme_mode == "points" and question.marks > 1:
+                for credit in question.structured_mark_scheme:
+                    if credit.text == point and credit.marks:
+                        expected = f"{point} ({credit.marks})"
             assert expected in printed, (question.number, point)
         expected_levels = [point for point in source if point.startswith("Level ")]
         actual_levels = [point for point in printed if point.startswith("Level ")]

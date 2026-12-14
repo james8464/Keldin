@@ -27,6 +27,16 @@ def classification():
     return build_paper2_blueprint(load_syllabus(), seed=26083031).questions[0]
 
 
+def test_sound_credit_retains_the_exact_unrounded_mebibytes():
+    question = build_paper2_blueprint(load_syllabus(), seed=26091309).questions[1]
+    part = question.parts[0]
+    item = _part_solver_item(question, part)
+    solution = IndependentSolver().solve(item, [])
+    assert solution.answer_slots == {"result": "22.71 MiB"}
+    assert "22.7108001708984375 MiB" in part.marking.closed_answers["result"]
+    require_solution_matches_scheme(solution, part.marking.model_dump())
+
+
 def test_figure_exposes_same_maintenance_evidence_to_reader_and_solver():
     question = classification()
     stimulus = question.stimulus
@@ -49,7 +59,13 @@ def test_figure_exposes_same_maintenance_evidence_to_reader_and_solver():
     assert question.parts[0].marks == 2
 
 
-def test_classification_slot_contract_reaches_solver_without_answers():
+def test_classification_slot_contract_reaches_solver_without_answers(monkeypatch):
+    from Backend.Core import independent_solver
+
+    # Exercise the generic closed-slot transport with the same public projection.
+    monkeypatch.setattr(
+        independent_solver, "_deterministic_subject_solution", lambda _: None
+    )
     question = classification()
     item = _part_solver_item(question, question.parts[0])
     assert item["response_slots"] == ["1", "2"]
@@ -71,19 +87,25 @@ def test_classification_slot_contract_reaches_solver_without_answers():
 
 
 def test_classification_final_review_rejects_swapped_slots_before_demand_review():
-    calls = []
-
     class Client:
-        def generate_json(self, prompt):
-            calls.append(prompt)
-            answer = {"1": "Utility software", "2": "Application software"}
-            return complete_solver_response({"answer": answer, "mark_points": answer})
+        def generate_json(self, _prompt):
+            pytest.fail("the mismatch must be caught before a model request")
 
-    with pytest.raises(ValueError, match="slot"):
-        review_blueprint_difficulty(
-            Client(), build_paper2_blueprint(load_syllabus(), seed=7), load_syllabus()
-        )
-    assert len(calls) == 1
+    syllabus = load_syllabus()
+    blueprint = build_paper2_blueprint(syllabus, seed=7)
+    question = blueprint.questions[0]
+    part = question.parts[0]
+    marking = part.marking.model_copy(
+        update={
+            "closed_answers": {"1": ["Utility software"], "2": ["Application software"]}
+        }
+    )
+    changed = question.model_copy(
+        update={"parts": [part.model_copy(update={"marking": marking})]}
+    )
+    blueprint = blueprint.model_copy(update={"questions": [changed]})
+    with pytest.raises(ValueError, match="classification credit disagrees"):
+        review_blueprint_difficulty(Client(), blueprint, syllabus)
 
 
 @pytest.mark.parametrize(
@@ -113,15 +135,8 @@ def test_authoring_merge_preserves_closed_key_through_final_solver(raw_parts):
 
     class Client:
         def generate_json(self, prompt):
-            if not prompt.startswith("Independently solve"):
-                raise ReachedDemandReview
-            assert "closed_answers" not in prompt
-            assert "Application software" not in prompt
-            assert "Utility software" not in prompt
-            values = {"1": "Application software", "2": "Utility software"}
-            return complete_solver_response(
-                {"steps": [], "answer": values, "mark_points": values}
-            )
+            assert not prompt.startswith("Independently solve")
+            raise ReachedDemandReview
 
     # Exercise the real final-review solver and reconciliation before the unrelated
     # demand-model call; losing the key makes this raise ValueError instead.
@@ -202,7 +217,12 @@ def test_old_figure_review_is_not_current_evidence(tmp_path, old_version):
         "24.71923828125",
     ],
 )
-def test_sound_slot_accepts_documented_exact_and_rounded_results(answer):
+def test_sound_slot_accepts_documented_exact_and_rounded_results(answer, monkeypatch):
+    from Backend.Core import independent_solver
+
+    monkeypatch.setattr(
+        independent_solver, "_deterministic_subject_solution", lambda _: None
+    )
     # 48000 samples/s * 180 s * 24 bits * 1 channel / 8 / 1024**2.
     question = build_paper2_blueprint(load_syllabus(), seed=26083031).questions[1]
 
@@ -217,7 +237,14 @@ def test_sound_slot_accepts_documented_exact_and_rounded_results(answer):
 
 
 @pytest.mark.parametrize("answer", ["24.72 MB", "24.71923828126 MiB", "24.71 MiB"])
-def test_sound_slot_rejects_wrong_units_and_incorrect_exact_or_rounded_result(answer):
+def test_sound_slot_rejects_wrong_units_and_incorrect_exact_or_rounded_result(
+    answer, monkeypatch
+):
+    from Backend.Core import independent_solver
+
+    monkeypatch.setattr(
+        independent_solver, "_deterministic_subject_solution", lambda _: None
+    )
     question = build_paper2_blueprint(load_syllabus(), seed=26083031).questions[1]
 
     class Client:
@@ -243,7 +270,12 @@ def test_sound_slot_rejects_wrong_units_and_incorrect_exact_or_rounded_result(an
         ("36000 kHz", False),
     ],
 )
-def test_prefilled_hz_slot_requires_the_correct_unit_scale(answer, valid):
+def test_prefilled_hz_slot_requires_the_correct_unit_scale(answer, valid, monkeypatch):
+    from Backend.Core import independent_solver
+
+    monkeypatch.setattr(
+        independent_solver, "_deterministic_subject_solution", lambda _: None
+    )
     question = build_paper2_blueprint(load_syllabus(), seed=26083031).questions[1]
     part = question.parts[1]
     item = _part_solver_item(question, part)
@@ -275,3 +307,36 @@ def test_sound_pdf_preprints_the_same_unit_supplied_to_solver(tmp_path):
         for unit in ("MiB", "Hz"):
             assert any(word[4] == unit and abs(word[0] - 460) < 1 for word in words)
         assert "24.72" not in page.get_text()
+
+
+@pytest.mark.parametrize("seed", [1602249284, 1944702356, 26083031])
+def test_truth_table_solver_preserves_public_expression_and_row_credit(seed):
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    question = build_paper2_blueprint(load_syllabus(), seed=seed).questions[8]
+
+    class NoModel:
+        def generate_json(self, _prompt):
+            pytest.fail("the printed Boolean expression determines the outputs")
+
+    for part in question.parts:
+        projection = _part_solver_projection(question, part)
+        solution, _ = _solve_and_reconcile_part(NoModel(), part, projection)
+        assert solution.solution_source == "deterministic-candidate-inputs"
+    linked = question.parts[1]
+    projection = _part_solver_projection(question, linked)
+    assert projection.item["stimulus"]["linked_prompt"] == question.parts[0].prompt
+    stripped = {**projection.item["stimulus"]}
+    stripped.pop("linked_prompt")
+    with pytest.raises(ValueError, match="requires the preceding expression"):
+        IndependentSolver().solve_if_deterministic(
+            {**projection.item, "stimulus": stripped}, []
+        )
+    changed = linked.marking.model_copy(update={"closed_answers": {"A,B,C": ["0,0,0"]}})
+    with pytest.raises(ValueError, match="printed truth table task"):
+        _solve_and_reconcile_part(
+            NoModel(), linked.model_copy(update={"marking": changed}), projection
+        )

@@ -18,6 +18,10 @@
     {
       "manifest_version": 1,
       "id": "aqa/accounting",
+      "checkpoint_namespace": {
+        "identity_key": "aqa_accounting_source_binding_version",
+        "version": "aqa-accounting-verified-choice-v1"
+      },
       "board": "aqa",
       "subject": "accounting",
       "app_subject": "accounting",
@@ -139,6 +143,10 @@
     {
       "manifest_version": 1,
       "id": "aqa/economics",
+      "checkpoint_namespace": {
+        "identity_key": "aqa_economics_source_binding_version",
+        "version": "aqa-economics-verified-workload-v3"
+      },
       "board": "aqa",
       "subject": "economics",
       "app_subject": "economics",
@@ -304,6 +312,10 @@
     {
       "manifest_version": 1,
       "id": "aqa/business",
+      "checkpoint_namespace": {
+        "identity_key": "aqa_business_source_binding_version",
+        "version": "aqa-business-fiscal-review-v3"
+      },
       "board": "aqa",
       "subject": "business",
       "app_subject": "business",
@@ -475,6 +487,10 @@
       "app_subject": "computer-science",
       "app_board": "aqa",
       "backend_subject": "computer_science",
+      "checkpoint_namespace": {
+        "identity_key": "aqa_cs_source_binding_version",
+        "version": "aqa-cs-printed-source-v2"
+      },
       "resource_path": "computer-science/aqa",
       "python_path": "computer-science/aqa/generator",
       "package": "cspapergen",
@@ -812,6 +828,10 @@
     {
       "manifest_version": 1,
       "id": "ocr/economics",
+      "checkpoint_namespace": {
+        "identity_key": "ocr_economics_extract_source_binding_version",
+        "version": "ocr-economics-extract-review-v5"
+      },
       "board": "ocr",
       "subject": "economics",
       "app_subject": "economics",

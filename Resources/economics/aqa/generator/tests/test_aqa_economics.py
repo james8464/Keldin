@@ -23,6 +23,7 @@ from pypdf import PdfReader
 from reportlab.graphics.shapes import Drawing
 
 from Backend.Core.ai_assessment import GenerationPolicy, _candidate_question, _Task
+from Backend.Core.assessment_contracts import EvidenceRecord
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import task_source
 from Backend.Core.assessment_quality import assert_distinct_items
@@ -34,7 +35,21 @@ from Backend.Core.exam_blueprints import (
     validate_rule,
 )
 from Backend.Core.independent_solver import IndependentSolver
+from Backend.Core.model_review import (
+    review_economics_diagram,
+    review_economics_extract_explanation,
+)
 from Backend.Core.pdf_validation import extract_pdf_evidence
+from Backend.Core.subjects.economics_contracts import (
+    AQA_ECONOMICS_DIAGRAM_SCOPE,
+    AQA_ECONOMICS_DISCUSSION_SCOPE,
+    AQA_ECONOMICS_EVALUATION_SCOPE,
+    AQA_ECONOMICS_EXTRACT_SCOPE,
+    AQA_ECONOMICS_THEORY_SCOPE,
+    aqa_economics_diagram,
+    aqa_economics_extract_fact,
+    verify_aqa_economics_diagram_credit,
+)
 from Backend.Core.subjects.selected_response import solve_selected_response
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,8 +69,20 @@ def test_paper_three_cover_counts_all_compulsory_mcqs(tmp_path):
     output = tmp_path / "paper-three.pdf"
     render_question_paper(paper, output)
     with fitz.open(output) as document:
-        text = document[0].get_text()
+        cover = document[0]
+        text = cover.get_text()
         assert "A\n30\nB\n50\nTOTAL\n80" in text
+        assert "Use the separate source insert to answer Section B." in text
+        assert "separate answer booklet" not in text
+        assert "additional answer pages" in text
+        assert "Check your answers if you have time" not in text
+        scoring_note = cover.search_for(
+            "Incorrect multiple-choice answers do not lose marks."
+        )
+        assert len(scoring_note) == 1
+        assert scoring_note[0].y1 < 770
+        assert "PRACTICE/7136/3" not in text
+        assert "PRACTICE/7136/3" in document[1].get_text()
 
 
 def test_paper_one_and_two_have_exact_aqa_choice_structure() -> None:
@@ -172,6 +199,187 @@ def test_live_explanation_binds_extract_a_without_locking_stem_wording() -> None
     ]
 
 
+def test_rail_freight_external_cost_is_solved_from_printed_exhibit():
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=26094602)
+    option = paper.sections[0].options[1]
+    question = next(q for q in option.questions if q.number == "6")
+    public = question.model_dump(
+        include={"prompt", "marks", "kind", "assessment_objectives"}
+    )
+    public["subject"] = "economics_aqa"
+    extract = EvidenceRecord(id="Extract A", text=option.stimulus[0])
+    solver = IndependentSolver()
+    solution = solver.solve_if_deterministic(public, [extract])
+    assert solution is not None
+    assert solution.verified_scope == AQA_ECONOMICS_EXTRACT_SCOPE
+    assert solution.evidence_ids == ["Extract A"]
+    assert "marginal social cost" in solution.answer
+    assert "above the socially efficient quantity" in solution.answer
+
+    charged = extract.model_copy(
+        update={"text": extract.text.replace("not included", "included")}
+    )
+    assert solver.solve_if_deterministic(public, [charged]) is None
+
+    class Editor:
+        outcome = "above"
+
+        def generate_json(self, prompt):
+            assert "socially efficient quantity" in prompt
+            assert "social optimum" in prompt
+            return {"outcome": self.outcome}
+
+    editor = Editor()
+    arguments = dict(
+        stem=question.prompt,
+        extract=aqa_economics_extract_fact(extract.text),
+        answer=solution.answer,
+        marking=[
+            point.text for point in question.structured_mark_scheme if point.marks
+        ],
+        verified_causal_trace=True,
+    )
+    assert review_economics_extract_explanation(editor, **arguments).approved
+    editor.outcome = "below"
+    assert not review_economics_extract_explanation(editor, **arguments).approved
+
+
+def test_rail_freight_diagram_keeps_market_output_and_reduces_efficient_output():
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=26094602)
+    option = paper.sections[0].options[1]
+    question = next(q for q in option.questions if q.number == "7")
+    public = question.model_dump(
+        include={"prompt", "marks", "kind", "assessment_objectives"}
+    )
+    public["subject"] = "economics_aqa"
+    extract = EvidenceRecord(id="Extract A", text=option.stimulus[0])
+    solution = IndependentSolver().solve_if_deterministic(public, [extract])
+    assert solution is not None
+    assert solution.verified_scope == AQA_ECONOMICS_DIAGRAM_SCOPE
+    assert "does not change market output" in solution.answer
+    assert "socially efficient output falls" in solution.answer
+    model, _steps = aqa_economics_diagram(
+        question.prompt, aqa_economics_extract_fact(extract.text)
+    )
+    verify_aqa_economics_diagram_credit(question.model_dump(mode="json"), model)
+
+    class Editor:
+        market_direction = "unchanged"
+
+        def generate_json(self, prompt):
+            if prompt.startswith(
+                "According to this mark criterion, does market output"
+            ):
+                assert "stay unchanged" in prompt
+                assert "market output Qm stays unchanged" in prompt
+                assert "socially efficient output" not in prompt
+                return {"direction": self.market_direction}
+            return {"direction": "fall"}
+
+    editor = Editor()
+    arguments = dict(
+        axes=(("socially efficient output", "fall"), ("market output", "unchanged")),
+        marking=[
+            point for point in question.mark_scheme if "market output Qm" in point
+        ],
+    )
+    assert review_economics_diagram(editor, **arguments).approved
+    assert not review_economics_diagram(
+        editor,
+        **(arguments | {"marking": ["Show socially efficient output falling."]}),
+    ).approved
+    editor.market_direction = "fall"
+    assert not review_economics_diagram(editor, **arguments).approved
+
+
+def test_rail_freight_tax_discussion_requires_both_printed_sources():
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=26094602)
+    option = paper.sections[0].options[1]
+    question = next(q for q in option.questions if q.number == "8")
+    public = question.model_dump(
+        include={"prompt", "marks", "kind", "assessment_objectives"}
+    )
+    public["subject"] = "economics_aqa"
+    case = EvidenceRecord(id="Extract A", text=option.stimulus[0])
+    policy = EvidenceRecord(id="Extract C", text=option.stimulus[2])
+    solver = IndependentSolver()
+    solution = solver.solve_if_deterministic(public, [case, policy])
+    assert solution is not None
+    assert solution.verified_scope == AQA_ECONOMICS_DISCUSSION_SCOPE
+    assert solution.evidence_ids == ["Extract A", "Extract C"]
+    assert "marginal external cost" in solution.answer
+    assert "an enforceable standard" in solution.answer
+    assert "depends on" in solution.steps[-1]
+    omitted_policy = policy.model_copy(
+        update={"text": "Extract C. No policy proposed."}
+    )
+    assert solver.solve_if_deterministic(public, [case, omitted_policy]) is None
+
+
+@pytest.mark.parametrize(
+    ("number", "scope", "expected"),
+    [
+        ("9", AQA_ECONOMICS_THEORY_SCOPE, "labour cost per unit"),
+        ("10", AQA_ECONOMICS_EVALUATION_SCOPE, "installation"),
+    ],
+)
+def test_productivity_and_technology_questions_have_independent_reasoning(
+    number, scope, expected
+):
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=26094602)
+    question = next(
+        q
+        for option in paper.sections[1].options
+        for q in option.questions
+        if q.number == number
+    )
+    public = question.model_dump(
+        include={"prompt", "marks", "kind", "assessment_objectives"}
+    )
+    public["subject"] = "economics_aqa"
+    solution = IndependentSolver().solve_if_deterministic(public, [])
+    assert solution is not None
+    assert solution.verified_scope == scope
+    assert expected in solution.answer.casefold()
+    assert "demand" in solution.answer
+    assert solution.evidence_ids == []
+
+
+@pytest.mark.parametrize(
+    ("number", "scope", "result"),
+    [
+        ("2", AQA_ECONOMICS_EXTRACT_SCOPE, "potential output"),
+        ("3", AQA_ECONOMICS_DIAGRAM_SCOPE, "long-run aggregate supply"),
+        ("4", AQA_ECONOMICS_DISCUSSION_SCOPE, "free-market reform"),
+    ],
+)
+def test_supply_side_investment_is_bound_to_the_printed_policy(number, scope, result):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed=26094603)
+    option = paper.sections[0].options[0]
+    question = next(q for q in option.questions if q.number == number)
+    public = question.model_dump(
+        include={"prompt", "marks", "kind", "assessment_objectives"}
+    )
+    public["subject"] = "economics_aqa"
+    extract = EvidenceRecord(id="Extract A", text=option.stimulus[0])
+    policy = (
+        [EvidenceRecord(id="Extract C", text=option.stimulus[2])]
+        if number == "4"
+        else []
+    )
+    solver = IndependentSolver()
+    solution = solver.solve_if_deterministic(public, [extract, *policy])
+    assert solution is not None
+    assert solution.verified_scope == scope
+    assert solution.evidence_ids == ["Extract A", *(source.id for source in policy)]
+    assert result in solution.answer.casefold()
+
+    changed = extract.model_copy(
+        update={"text": extract.text.replace("are expected", "are not expected", 1)}
+    )
+    assert solver.solve_if_deterministic(public, [changed, *policy]) is None
+
+
 def test_printed_four_mark_explanation_awards_one_mark_per_criterion(tmp_path) -> None:
     paper = build_paper(RULES["paper_2"], SYLLABUS, seed=123)
     question = paper.sections[0].options[0].questions[1]
@@ -186,7 +394,7 @@ def test_printed_four_mark_explanation_awards_one_mark_per_criterion(tmp_path) -
 
     assert len(matching_pages) == 1
     for point in question.structured_mark_scheme:
-        assert f"{point.text} (1 mark)" in matching_pages[0]
+        assert f"1 mark: {point.text}" in matching_pages[0]
 
 
 def test_aqa_economics_level_policy_matches_published_tariff_bands() -> None:
@@ -1534,6 +1742,70 @@ def test_mark_scheme_prints_item_specific_guidance_once_per_question() -> None:
     assert _visible_scheme_points(question) == ["Accurate effect.", specific]
 
 
+def test_mark_scheme_prints_authored_comparison_symbols_as_literal_text(
+    tmp_path: Path,
+) -> None:
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=123)
+    question = paper.sections[0].options[0].questions[3]
+    criterion = "Credit the comparison of <baseline> & <forecast> estimates."
+    alternative = "Use <forecast> & the downside scenario."
+    question.structured_mark_scheme.append(
+        MarkSchemePoint(
+            text=criterion,
+            marks=0,
+            credit_type="guidance",
+            alternatives=[alternative],
+        )
+    )
+    path = tmp_path / "comparison-text.pdf"
+    render_pdf.render_mark_scheme(paper, path)
+    with fitz.open(path) as document:
+        words = " ".join(" ".join(page.get_text().split()) for page in document)
+    assert criterion in words
+    assert f"Accept: {alternative}" in words
+
+
+def test_shared_levels_do_not_hide_an_item_specific_descriptor(tmp_path: Path) -> None:
+    from aqaecongen.render_pdf import _scheme_points
+
+    canonical = level_guidance(25)[1]
+    specific = "Level 5 (21–25): Weigh credit risk against the stated default rate."
+    question = GeneratedQuestion(
+        rule_id="test",
+        number="4",
+        marks=25,
+        kind="evaluate",
+        command_word="Evaluate",
+        topic_id="credit",
+        prompt="Evaluate the risks of this policy.",
+        mark_scheme=[canonical, specific],
+    )
+    assert _scheme_points(question, include_level_table=False) == [specific]
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=123)
+    evaluation = paper.sections[0].options[0].questions[3]
+    evaluation.structured_mark_scheme.append(
+        MarkSchemePoint(text=specific, marks=0, credit_type="level")
+    )
+    output = tmp_path / "item-level.pdf"
+    render_pdf.render_mark_scheme(paper, output)
+    with fitz.open(output) as document:
+        matching = [
+            " ".join(page.get_text().split())
+            for page in document
+            if "Item-specific level guidance" in page.get_text()
+        ]
+    assert len(matching) == 1
+    assert "Weigh credit risk against the stated default rate." in matching[0]
+    with pytest.raises(ValueError, match="conflicts with its published tariff"):
+        _scheme_points(
+            question.model_copy(
+                update={"mark_scheme": ["Level 5 (20–25): Assess the evidence."]}
+            ),
+            include_level_table=False,
+        )
+
+
 def test_each_package_renders_readable_pdfs(tmp_path: Path) -> None:
     for paper in ("1", "2", "3"):
         output = tmp_path / paper
@@ -1568,7 +1840,12 @@ def test_each_package_renders_readable_pdfs(tmp_path: Path) -> None:
             11 if paper == "3" else 19
         )
         if paper == "3":
-            assert len(PdfReader(paths["source_booklet"]).pages) == 8
+            insert = PdfReader(paths["source_booklet"]).pages
+            assert len(insert) == 8
+            for page in insert:
+                text = page.extract_text()
+                assert "MARK SCHEME" not in text
+                assert "7136/3" in text and "Insert" in text
             final_page = (
                 PdfReader(paths["question_paper"]).pages[-1].extract_text() or ""
             )
@@ -1586,7 +1863,15 @@ def test_each_package_renders_readable_pdfs(tmp_path: Path) -> None:
         else:
             blueprint = build_paper(RULES[f"paper_{paper}"], SYLLABUS, seed=123)
             question_pages = PdfReader(paths["question_paper"]).pages
-            assert "Highest recorded index" in (question_pages[1].extract_text() or "")
+            context = blueprint.sections[0].options[0]
+            text = " ".join((question_pages[1].extract_text() or "").split())
+            assert "Total for this context: 40 marks" in text
+            assert "Highest recorded index" not in text
+            assert "Year " + " ".join(context.chart_labels) in text
+            assert (
+                "Activity index " + " ".join(f"{v:.1f}" for v in context.chart_values)
+                in text
+            )
             assert "Extract C" in (question_pages[2].extract_text() or "")
             assert "continued" in (question_pages[2].extract_text() or "").casefold()
             assert "source insert" not in (question_pages[2].extract_text() or "")

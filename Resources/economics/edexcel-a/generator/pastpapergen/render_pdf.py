@@ -5,12 +5,10 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import math
 import os
 import re
 import sys
-from contextlib import suppress
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
@@ -104,14 +102,18 @@ MS_PAGE_SIZES = {
     "paper_2": (595.56, 842.04),
     "paper_3": MS_PAGE_SIZE,
 }
-MS_LEFT = 80
-MS_RIGHT = 560
-MS_NUMBER_W = 73
-MS_MARK_W = 54
+MS_LEFT = 73
+MS_RIGHT = 553
+MS_NUMBER_W = 69
+MS_MARK_W = 64
 MS_HEADER_H = 38
-MS_CONTENT_TOP = 85
+MS_CONTENT_TOP = 44
+# Printed Economics A grids use different insets on each paper.
+MS_GRID_INSETS = {"paper_1": (80, 85), "paper_2": (73, 51), "paper_3": (45, 44)}
 MS_CONTENT_BOTTOM = 54
-MS_MAX_ROW_HEIGHT = int(MS_PAGE_SIZE[1] - MS_CONTENT_TOP - MS_CONTENT_BOTTOM)
+MS_MAX_ROW_HEIGHT = int(
+    MS_PAGE_SIZE[1] - max(top for _, top in MS_GRID_INSETS.values()) - MS_CONTENT_BOTTOM
+)
 MS_BODY_LEADING = 14
 EDEXCEL_MEDIA_BOX = L.media_box or (0.0, 0.0, 651.97, 898.58)
 EDEXCEL_CROP_BOX = L.crop_box or (28.35, 28.35, 623.62, 870.24)
@@ -173,47 +175,15 @@ _rf(MS_FONT_ITALIC, default_fallback="Times-Italic")
 _rf(SERIF_FONT, SERIF_BOLD_ITALIC, default_fallback="Times-Roman")
 
 
-_TOTAL_PAPER_PAGES: int = 0
-
-
 def render_question_paper(blueprint: PaperBlueprint, output_path: Path) -> None:
-    global _TOTAL_PAPER_PAGES
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    _TOTAL_PAPER_PAGES = _count_pages(blueprint)
     pdf = canvas.Canvas(str(output_path), pagesize=A4, pageCompression=0)
     _set_pdf_metadata(pdf, blueprint, "Question paper")
-    try:
-        _draw_cover(pdf, blueprint)
-        pdf.showPage()
-        _draw_question_pages(pdf, blueprint)
-        pdf.save()
-    finally:
-        _cleanup_graph_cache()
-    _apply_edexcel_page_boxes(output_path)
-
-
-def _count_pages(blueprint: PaperBlueprint) -> int:
-    buf = io.BytesIO()
-    pdf = canvas.Canvas(buf, pagesize=A4, pageCompression=0)
-    _set_pdf_metadata(pdf, blueprint, "Question paper")
-    global _TOTAL_PAPER_PAGES
-    _TOTAL_PAPER_PAGES = 0
     _draw_cover(pdf, blueprint)
     pdf.showPage()
     _draw_question_pages(pdf, blueprint)
     pdf.save()
-    buf.seek(0)
-    try:
-        import pymupdf as fitz
-
-        doc = fitz.open(stream=buf, filetype="pdf")
-        count = doc.page_count
-        doc.close()
-        return count
-    except ImportError:
-        return 0
-    finally:
-        buf.close()
+    _apply_edexcel_page_boxes(output_path)
 
 
 # Match Pearson question-paper bleed and crop boxes without changing A4 content.
@@ -286,7 +256,7 @@ def _draw_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     y = box_y - 22
     pdf.setFont(FONT_BOLD, preview_font_size(20))
     pdf.drawString(panel_x + 14, y, preview_copy("Level 3 GCE · Independent practice"))
-    y -= 50
+    y -= 42
     pdf.roundRect(panel_x + 14, y, panel_w - 28, 28, 7, stroke=1, fill=0)
     pdf.setFont(FONT_BOLD, 18)
     pdf.drawString(panel_x + 22, y + 8, _exam_date_line(blueprint.paper_id))
@@ -309,15 +279,16 @@ def _draw_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     pdf.drawCentredString(panel_x + 337, y + 8, blueprint.paper_code)
     pdf.setFillColor(colors.black)
 
-    y -= 90
-    pdf.roundRect(panel_x + 14, y, panel_w - 28, 96, 7, stroke=1, fill=0)
+    # Leave a clear gutter between the reference tab and the subject panel.
+    y -= 98
+    pdf.roundRect(panel_x + 14, y, panel_w - 28, 94, 7, stroke=1, fill=0)
     pdf.setFont(FONT_BOLD, 24)
     pdf.drawString(panel_x + 22, y + 71.5, "Economics A")
     pdf.setFont(FONT_BOLD, 14)
     pdf.drawString(panel_x + 22, y + 43, "Advanced")
     paper_number = blueprint.paper_id[-1]
     pdf.drawString(panel_x + 22, y + 26, f"PAPER {paper_number}: {blueprint.title}")
-    square_y = y + 81
+    square_y = y + 77
     for offset, shade in enumerate(("#b0b0b0", "#777777", "#4d494b")):
         pdf.setFillColor(colors.HexColor(shade))
         pdf.rect(
@@ -330,7 +301,12 @@ def _draw_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     pdf.roundRect(panel_x + 14, y, panel_w - 88, required_h, 7, stroke=1, fill=0)
     pdf.roundRect(panel_x + panel_w - 70, y, 56, required_h, 7, stroke=1, fill=0)
     pdf.setFont(FONT_BOLD, 10)
-    pdf.drawString(panel_x + 22, y + 25, "You do not need any other materials.")
+    if paper_number == "1":
+        pdf.drawString(panel_x + 22, y + 25, "You must have a calculator.")
+        pdf.setFont(FONT_REGULAR, 10)
+        pdf.drawString(panel_x + 22, y + 11, "You do not need any other materials.")
+    else:
+        pdf.drawString(panel_x + 22, y + 25, "You do not need any other materials.")
     pdf.setFont(FONT_BOLD, 8)
     pdf.drawCentredString(panel_x + panel_w - 42, y + 25, "Total Marks")
 
@@ -1461,7 +1437,8 @@ def _draw_do_not_write_rail(pdf: canvas.Canvas, page_number: int) -> None:
     is_left = page_number % 2 == 1
     # Keep the labels inside the print-safe area without moving the answer frame.
     rail_x, rail_width = (8, 22) if is_left else (width - 36.8, 21)
-    label_positions = (182.5, 426.3, 673.0) if is_left else (178.9, 425.6, 669.4)
+    # Read the margin warning from the head of the frame downwards.
+    label_positions = (716, 430, 144)
     pdf.setFillColor(colors.HexColor("#f0f0f0"))
     pdf.rect(rail_x, RAIL_Y, rail_width, RAIL_H, stroke=0, fill=1)
     _draw_hatched_rail(pdf, rail_x, RAIL_Y, rail_width, RAIL_H)
@@ -1525,8 +1502,12 @@ def _draw_question_footer(
         pdf.drawRightString(width - 58, 22, "Turn over  >")
     paper_code = blueprint.paper_code.partition("/")[0]
     _draw_fake_barcode(pdf, width / 2 - 105, 26, f"{paper_code}{page_number:02d}")
-    pdf.setFont(FONT_REGULAR, 7)
-    pdf.drawString(block_x, 42, "■□■□")
+    # Registration marks are shapes, not characters in the text stream.
+    pdf.saveState()
+    pdf.setLineWidth(0.6)
+    for index in range(4):
+        pdf.rect(block_x + 5 * index, 42, 4, 4, stroke=1, fill=index % 2 == 0)
+    pdf.restoreState()
 
 
 def _draw_section_intro(
@@ -2249,16 +2230,6 @@ def _answer_line_count(marks: int) -> int:
     return 38
 
 
-_GRAPH_IMG_CACHE: list[str] = []
-
-
-def _cleanup_graph_cache() -> None:
-    for path in _GRAPH_IMG_CACHE:
-        with suppress(OSError):
-            os.unlink(path)
-    _GRAPH_IMG_CACHE.clear()
-
-
 _GRAPH_FUNCS: dict[str, object] = {
     "cost_revenue_graph": mr_mc_ac_diagram,
     "market_diagram": demand_supply_diagram,
@@ -2295,9 +2266,11 @@ _GRAPH_FUNCS: dict[str, object] = {
     "trade_cycle": trade_cycle_diagram,
     "multiplier_context": trade_cycle_diagram,
     "money_market_diagram": stimulus_diagrams.money_market_diagram,
-    "poverty_trap_diagram": stimulus_diagrams.poverty_trap_diagram,
     "exchange_rate_diagram": stimulus_diagrams.exchange_rate_diagram,
 }
+
+
+_GRAPH_KINDS = {*_GRAPH_FUNCS, "poverty_trap_diagram"}
 
 
 # Expose the same source values and dispatch rules used to draw a figure.
@@ -2341,6 +2314,15 @@ def candidate_stimulus_data(question: QuestionBlueprint) -> dict[str, object]:
         )
         if description is not None:
             data["diagram"] = description
+        elif source.kind in _GRAPH_KINDS and not source.rows and not source.values:
+            # Include the same labelled geometry already supplied to whole-paper review.
+            _, *relationships = stimulus_diagrams.printed_diagram_review_context(
+                source.kind, question.graph_params.to_dict()
+            )
+            data["diagram"] = {
+                "version": "edexcel-stimulus-figures-v1",
+                "relationships": relationships,
+            }
         return data
     kind = question.stimulus_kind
     data: dict[str, object] = {"kind": kind, "source_text": question.source_text}
@@ -2365,7 +2347,7 @@ def candidate_stimulus_data(question: QuestionBlueprint) -> dict[str, object]:
                 "payoffs_A_B": [[[8, 8], [4, 10]], [[10, 4], [6, 6]]],
             }
         )
-    elif kind in _ECONOMICS_GRAPH_KINDS:
+    elif kind in _GRAPH_KINDS:
         data["graph_params"] = question.graph_params.to_dict()
         data["diagram_kind"] = kind
         description = stimulus_diagrams.diagram_description(kind, data["graph_params"])
@@ -2411,9 +2393,9 @@ def _draw_stimulus(
                     rows=source_instance.printed_rows(),
                 )
             return _draw_instance_chart(pdf, 104, y, source_instance)
-        if kind in _ECONOMICS_GRAPH_KINDS and source_instance.context:
+        if kind in _GRAPH_KINDS and source_instance.context:
             y = _draw_inline_context(pdf, source_instance.context, 104, y) - 10
-    if kind in _ECONOMICS_GRAPH_KINDS:
+    if kind in _GRAPH_KINDS:
         return _draw_economics_graph(pdf, 140, y + 18, kind, graph_params=graph_params)
     if kind in _TABLE_KINDS:
         return _draw_data_table(pdf, 104, y, kind)
@@ -2425,36 +2407,6 @@ def _draw_stimulus(
         return _draw_payoff_matrix(pdf, 118, y)
     return _draw_context_box(pdf, 82, y, context_text)
 
-
-_ECONOMICS_GRAPH_KINDS = {
-    "cost_revenue_graph",
-    "market_diagram",
-    "macro_chart",
-    "multiplier_context",
-    "trade_cycle",
-    "demand_shift_graph",
-    "supply_shift_graph",
-    "tax_subsidy_diagram",
-    "externality_diagram",
-    "consumer_surplus_diagram",
-    "producer_surplus_diagram",
-    "minimum_price_diagram",
-    "maximum_price_diagram",
-    "production_possibility_frontier",
-    "perfect_competition_diagram",
-    "monopoly_diagram",
-    "monopsony_diagram",
-    "labour_market_diagram",
-    "ad_as_diagram",
-    "keynesian_as_diagram",
-    "phillips_curve",
-    "lorenz_curve",
-    "exchange_rate_diagram",
-    "tariff_diagram",
-    "money_market_diagram",
-    "laffer_curve",
-    "poverty_trap_diagram",
-}
 
 _TABLE_KINDS = {
     "data_table",
@@ -2505,6 +2457,37 @@ def _draw_axis_arrow(
     pdf.line(x2, y2, x2 - 7, y2 - 3)
 
 
+def _draw_poverty_cycle(pdf: canvas.Canvas, x: float, top: float) -> None:
+    # Four vector labels and connectors need neither a plotting backend nor
+    # a temporary raster file. Arrowheads stop outside the text boxes.
+    pdf.saveState()
+    pdf.translate(x, top)
+    pdf.setFont(FONT_REGULAR, 11)
+    pdf.setLineWidth(0.8)
+    for cx, cy, label in (
+        (75, -45, "Low income"),
+        (285, -45, "Low savings"),
+        (285, -145, "Low investment"),
+        (75, -145, "Low productivity"),
+    ):
+        pdf.rect(cx - 60, cy - 17, 120, 34)
+        pdf.drawCentredString(cx, cy - 4, label)
+    for start_x, start_y, end_x, end_y in (
+        (135, -45, 223, -45),
+        (285, -62, 285, -126),
+        (225, -145, 137, -145),
+        (75, -128, 75, -64),
+    ):
+        pdf.line(start_x, start_y, end_x, end_y)
+        dx = (end_x > start_x) - (end_x < start_x)
+        dy = (end_y > start_y) - (end_y < start_y)
+        for side in (-3, 3):
+            pdf.line(
+                end_x, end_y, end_x - 7 * dx + side * dy, end_y - 7 * dy + side * dx
+            )
+    pdf.restoreState()
+
+
 def _draw_economics_graph(
     pdf: canvas.Canvas,
     x: float,
@@ -2512,24 +2495,29 @@ def _draw_economics_graph(
     kind: str,
     graph_params: GraphParams | None = None,
 ) -> float:
+    params = graph_params.to_dict() if graph_params else None
+    graph_h = 190
+    if kind == "poverty_trap_diagram":
+        stimulus_diagrams.diagram_description(kind, params)
+        _draw_poverty_cycle(pdf, x, y)
+        return y - graph_h - 8
     fn = _GRAPH_FUNCS.get(kind)
     if fn is None:
         pdf.setFont("Times-Italic", 10)
         pdf.drawString(x, y - 14, f"[{kind.replace('_', ' ')}]")
         return y - 30
-    params = graph_params.to_dict() if graph_params else None
     img_path = fn(params=params) if params else fn()
-    _GRAPH_IMG_CACHE.append(img_path)
-    graph_w = 360
-    graph_h = 190
-    pdf.drawImage(
-        img_path,
-        x,
-        y - graph_h,
-        width=graph_w,
-        height=graph_h,
-        preserveAspectRatio=True,
-    )
+    try:
+        pdf.drawImage(
+            img_path,
+            x,
+            y - graph_h,
+            width=360,
+            height=graph_h,
+            preserveAspectRatio=True,
+        )
+    finally:
+        Path(img_path).unlink(missing_ok=True)
     return y - graph_h - 8
 
 
@@ -2602,7 +2590,7 @@ def _draw_instance_chart(
     pdf.setFont(FONT_REGULAR, 8)
     pdf.drawString(x, y + 3, source.y_label)
     pdf.line(x, bottom, x, bottom + height)
-    for index in range(round(span / tick_step) + 1):
+    for index in reversed(range(round(span / tick_step) + 1)):
         tick = low + tick_step * index
         ty = ordinate(tick)
         pdf.setStrokeColor(colors.HexColor("#d2d2d2"))
@@ -2632,16 +2620,20 @@ def _draw_instance_chart(
         for first, second in pairwise(points):
             pdf.line(*first, *second)
     pdf.setFont(FONT_REGULAR, 7)
-    for (px, py), (label, printed_value) in zip(
-        points, source.printed_points(), strict=True
-    ):
+    labelled = list(zip(points, source.printed_points(), strict=True))
+    for (px, py), (_, printed_value) in sorted(labelled, key=lambda pair: -pair[0][1]):
         pdf.circle(px, py, 1.5, stroke=1, fill=1)
         pdf.drawCentredString(px, py + 5, printed_value)
-        # Full identifiers remain visible, split across two lines if necessary.
-        pieces = label.rsplit(" ", 1)
-        pdf.drawCentredString(px, bottom - 12, pieces[0])
-        if len(pieces) == 2:
-            pdf.drawCentredString(px, bottom - 21, pieces[1])
+    # Keep each time label together in the text stream. Only split a
+    # label across lines when the adjacent tick would otherwise overlap.
+    for (px, _), (label, _) in labelled:
+        if pdf.stringWidth(label, FONT_REGULAR, 7) <= step - 3:
+            pdf.drawCentredString(px, bottom - 12, label)
+        else:
+            pieces = label.rsplit(" ", 1)
+            pdf.drawCentredString(px, bottom - 12, pieces[0])
+            if len(pieces) == 2:
+                pdf.drawCentredString(px, bottom - 21, pieces[1])
     return bottom - 28
 
 
@@ -3100,21 +3092,25 @@ def render_mark_scheme(
             y -= 15
     pdf.showPage()
 
-    y = height - MS_CONTENT_TOP
+    grid_left, grid_top = MS_GRID_INSETS[blueprint.paper_id]
+    y = height - grid_top
     for row in _mark_scheme_rows(blueprint, syllabus):
         if row.get("blank_page_before"):
             pdf.showPage()
             _draw_ms_blank_page(pdf, str(row["blank_page_before"]))
             pdf.showPage()
-            y = height - MS_CONTENT_TOP
-        elif row.get("force_page_break") and y < height - MS_CONTENT_TOP:
+            y = height - grid_top
+        elif row.get("force_page_break") and y < height - grid_top:
             pdf.showPage()
-            y = height - MS_CONTENT_TOP
+            y = height - grid_top
         row_height = _ms_row_height(row["answer_lines"])
         if y - row_height < MS_CONTENT_BOTTOM:
             pdf.showPage()
-            y = height - MS_CONTENT_TOP
+            y = height - grid_top
+        pdf.saveState()
+        pdf.translate(grid_left - MS_LEFT, 0)
         y = _draw_ms_row(pdf, y, row["number"], row["answer_lines"], row["mark"])
+        pdf.restoreState()
         y -= 24
     if blueprint.paper_id == "paper_3":
         pdf.showPage()
@@ -3124,7 +3120,6 @@ def render_mark_scheme(
     ):
         _pad_mark_scheme_pages(pdf, MARK_SCHEME_MIN_PAGES.get(blueprint.paper_id, 29))
     pdf.save()
-    _cleanup_graph_cache()
 
 
 # Attach stable, searchable metadata to every released PDF role.

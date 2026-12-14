@@ -506,7 +506,7 @@ final class KeldinTests: XCTestCase {
 
     func testPreviewQualityPolicyKeepsAggregateFitSeparateFromItemReview() throws {
         let report = try loadQualityReport(
-            #"{"job_id":"job-7","generator":{"id":"economics-aqa","version":"1.2.3"},"request":{"subject":"economics_aqa","paper":"1","seed":42,"preview_mode":true},"evidence":{"qualification_levels":{"engineering_validated":true,"visually_calibrated":false,"empirically_calibrated":false},"assessment_validation":{"form_id":"form-42","item_count":12,"fingerprints_verified":true,"authoring_provenance":{"schema_version":1,"items":12,"counts":{"built-in":12},"reviewed_fixed_items":0,"ai_authored_items":0,"ai_authored_stem_items":0,"unreviewed_or_builtin_items":12,"unknown_items":0},"reference_demand":{"passed":true,"items_checked":12,"source_document_count":4,"failed_checks":[],"item_review_evidence":{"reviewed_items":0,"approved_items":0,"coverage":0.0,"reasoning_range_fit":0,"context_fit":0,"shortcut_resistant":0}}},"novelty_validation":{"passed":true,"historic_comparisons":0,"preview_skipped_history":true}},"outputs":{}}"#
+            #"{"schema_version":2,"job_id":"job-7","generator":{"id":"economics-aqa","version":"1.2.3"},"request":{"subject":"economics_aqa","paper":"1","seed":42,"preview_mode":true},"evidence":{"qualification_levels":{"engineering_validated":true,"visually_calibrated":true,"empirically_calibrated":false},"assessment_validation":{"form_id":"form-42","item_count":12,"fingerprints_verified":true,"authoring_provenance":{"schema_version":1,"items":12,"counts":{"built-in":12},"reviewed_fixed_items":0,"ai_authored_items":0,"ai_authored_stem_items":0,"unreviewed_or_builtin_items":12,"unknown_items":0},"reference_demand":{"passed":true,"items_checked":12,"source_document_count":4,"failed_checks":[],"item_review_evidence":{"reviewed_items":0,"approved_items":0,"coverage":0.0,"reasoning_range_fit":0,"context_fit":0,"shortcut_resistant":0}}},"novelty_validation":{"passed":true,"historic_comparisons":0,"preview_skipped_history":true}},"outputs":{}}"#
         )
         let presentation = GenerationQualityPolicy.presentation(for: report)
 
@@ -517,6 +517,9 @@ final class KeldinTests: XCTestCase {
         XCTAssertEqual(report.identity.generatorID, "economics-aqa")
         XCTAssertEqual(report.identity.formID, "form-42")
         XCTAssertEqual(report.savedMode, .preview)
+        XCTAssertEqual(report.routeQualification["visually_calibrated"], true)
+        XCTAssertNil(report.artifactChecks)
+        XCTAssertNil(report.noveltyPassed)
         XCTAssertTrue(presentation.diagnosticLines.contains("Saved job: job-7"))
         XCTAssertEqual(presentation.originalityState, .preview)
         XCTAssertEqual(presentation.referenceDemandState, .preview)
@@ -876,6 +879,7 @@ final class KeldinTests: XCTestCase {
             "qwen3.5:9b-q4_K_M", "gemma4:12b"
         ])
         XCTAssertEqual(eightGB.model, "qwen3.5:2b-q4_K_M")
+        XCTAssertEqual(eightGB.appContextWindow, "8K")
         XCTAssertEqual(sixteenGB.model, "qwen2.5:7b")
         XCTAssertEqual(sixteenGB.contextWindow, "32K")
         XCTAssertEqual(sixteenGB.appContextWindow, "16K")
@@ -887,13 +891,10 @@ final class KeldinTests: XCTestCase {
         XCTAssertTrue(guide.sources.allSatisfy { $0.scheme == "https" })
     }
 
-    func testTutorialScreenshotsAreBundled() {
-        XCTAssertNotNil(NSImage(named: NSImage.Name("TutorialWorkspace")))
-        XCTAssertNotNil(NSImage(named: NSImage.Name("TutorialModelSettings")))
-    }
-
-    func testArchivedFrenchTutorialIsNotBundled() {
-        XCTAssertNil(NSImage(named: NSImage.Name("TutorialFrenchNSI")))
+    func testRetiredTutorialScreenshotsAreNotBundled() {
+        for name in ["TutorialWorkspace", "TutorialModelSettings", "TutorialFrenchNSI"] {
+            XCTAssertNil(NSImage(named: NSImage.Name(name)))
+        }
     }
 
     func testModelGuidanceUsesSelectedLanguageAndStatesReviewLimits() throws {

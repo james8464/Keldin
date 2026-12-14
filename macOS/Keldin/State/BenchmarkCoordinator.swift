@@ -12,6 +12,7 @@ final class BenchmarkCoordinator {
     private(set) var metrics: [BenchmarkMetric] = []
     private(set) var verdict: BenchmarkVerdict?
     private(set) var errorMessage: String?
+    private(set) var errorCode: String?
     var outputFolder = AppDefaults.jobHistoryFolder().appendingPathComponent("Benchmarks", isDirectory: true)
 
     @ObservationIgnored private let backend: any BackendRunning
@@ -55,6 +56,7 @@ final class BenchmarkCoordinator {
         metrics.removeAll()
         verdict = nil
         errorMessage = nil
+        errorCode = nil
     }
 
     func receive(_ event: BackendEvent) {
@@ -73,8 +75,9 @@ final class BenchmarkCoordinator {
             }
             verdict = result
             progress = 1
-        case let .error(message, _):
+        case let .error(message, code):
             errorMessage = message
+            errorCode = code
         default:
             break
         }
@@ -97,7 +100,7 @@ final class BenchmarkCoordinator {
             if errorMessage == nil { errorMessage = "Benchmark exited with code \(code)." }
         case .success where verdict == nil && errorMessage == nil:
             errorMessage = "The benchmark finished without a result. Try again."
-        case let .failure(error):
+        case let .failure(error) where errorMessage == nil:
             errorMessage = error.localizedDescription
         default:
             break

@@ -33,6 +33,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
     @Published var outputFolder = AppDefaults.defaultOutputFolder()
     @Published var dryRun = false
+    @Published private(set) var preparingAdmissions = false
     @Published private var activeRun: BackendRun?
     private var localGuideEstimate: (guidance: LocalModelGuidance, expiresAt: Date)?
     private var localGuideRevision = UUID()
@@ -43,7 +44,6 @@ final class ApplicationCoordinator: ObservableObject {
     @Published var progressEntries: [ProgressEntry] = []
     @Published var generatedFiles: [GeneratedFile] = []
     @Published var isRefreshingOllama = false
-    private var isBackgroundOllamaRefresh = false
     @Published private(set) var isImportingPreviousData = false
     private(set) var startupImportTask: Task<Void, Never>?
     @Published var appleIntelligenceAvailability = AppleIntelligenceAvailability.unchecked
@@ -94,6 +94,7 @@ final class ApplicationCoordinator: ObservableObject {
     @Published private(set) var previewedFileID: UUID?
 
     private(set) var pendingGenerationSeed: Int?
+    private var pausedOfflineTarget: GenerationRetryTarget?
 
     let distributionMode: DistributionMode
     // Existing isolation tests exercise historical jobs with controlled backends.
@@ -204,6 +205,10 @@ final class ApplicationCoordinator: ObservableObject {
         selectedPaper.detail
     }
 
+    var creationActionTitle: LocalizedStringResource {
+        dryRun ? "Create Preview" : NativeInterfaceCopy.creationTitle(for: selectedPaper.assessmentKind)
+    }
+
     var canGenerate: Bool {
         generationBlocker == nil
     }
@@ -225,6 +230,7 @@ final class ApplicationCoordinator: ObservableObject {
         if !selectedBoard.supports(aiProvider) {
             return "\(aiProvider.title) is not supported by this generator."
         }
+        if aiProvider == .ollama, isRefreshingOllama { return "Checking Ollama…" }
         if selectedPaper.blockedLiveProviders.contains(aiProvider) {
             return "\(aiProvider.title) is temporarily unavailable for this paper. Choose another provider or use preview mode."
         }
@@ -240,8 +246,6 @@ final class ApplicationCoordinator: ObservableObject {
         if showWelcome { return "Finish the welcome guide before creating a paper." }
         if aiProvider == .appleIntelligence { return "Apple Intelligence supports shorter tasks, but not complete French NSI papers in Keldin. Choose another provider." }
         if !hasFrenchReferences { return "Prepare French references first." }
-        if aiProvider == .appleIntelligence, appleIntelligenceAvailability.available,
-           !appleIntelligenceAvailability.frenchSupported { return "Apple Intelligence does not support French on this Mac." }
         return providerGenerationBlockerResource
     }
 
@@ -251,7 +255,6 @@ final class ApplicationCoordinator: ObservableObject {
         }
         switch aiProvider {
         case .ollama:
-            if isBackgroundOllamaRefresh { return "Checking Ollama…" }
             if ollamaState.message == "Not checked" { return "Check Ollama before generating." }
             if !ollamaState.installed { return "Ollama is not installed." }
             if !ollamaState.running { return "Ollama is not running." }
@@ -523,7 +526,6 @@ final class ApplicationCoordinator: ObservableObject {
 
     func refreshOllama(presentation: SettingsActionPresentation? = nil, background: Bool = false) {
         guard !isRunning, !benchmarkCoordinator.isRunning, !isRefreshingOllama, !isImportingPreviousData else { return }
-        isBackgroundOllamaRefresh = background
         isRefreshingOllama = true
         if background {
             // A preview or another provider can supersede this request.
@@ -540,7 +542,6 @@ final class ApplicationCoordinator: ObservableObject {
         let endpoint = ollamaURL
         Task {
             defer {
-                isBackgroundOllamaRefresh = false
                 isRefreshingOllama = false
             }
             guard ollamaRefreshRevision == revision else { return }
@@ -719,11 +720,6 @@ final class ApplicationCoordinator: ObservableObject {
         if let blocker = providerGenerationBlockerResource {
             pendingFrenchLargePrint = nil
             setError(InterfaceText.resolve(blocker, language: presentationLanguage))
-            return
-        }
-        if aiProvider == .appleIntelligence, !appleIntelligenceAvailability.frenchSupported {
-            pendingFrenchLargePrint = nil
-            setError(InterfaceText.resolve("Apple Intelligence does not support French on this Mac.", language: presentationLanguage))
             return
         }
         guard prepareOutputFolderForGeneration() else {
@@ -950,21 +946,51 @@ final class ApplicationCoordinator: ObservableObject {
         NSWorkspace.shared.open(AppLinks.support)
     }
 
+    func navigate(to destination: SidebarItem?) {
+        // Native lists can clear their selection while filtering or collapsing a group.
+        guard let destination else { return }
+        if let id = destination.boardID {
+            guard let board = ExamCatalog.board(id: id) else { return }
+            catalogStore.show(destination)
+            selectBoard(board)
+        } else {
+            catalogStore.show(destination)
+        }
+    }
+
+    func selectInstalledModel(_ name: String) {
+        guard !isRunning, !isRefreshingOllama, aiProvider == .ollama,
+              hasLoadedOllamaModels, availableModels.contains(name) else { return }
+        selectedModel = name
+        persistSettings(includeCredentials: false)
+    }
+
     func selectBoard(_ board: ExamBoardOption) {
         guard catalogStore.selectBoard(board, isLocked: false) else { return }
         // Browsing changes the next selection, never the captured running job.
         guard !isRunning else { return }
+        clearPreviousSelection()
+        status = board.isReady ? "Ready" : "Coming Soon"
+    }
+
+    private func clearPreviousSelection() {
+        // Explicit seeds can be reused across papers. A resume checkpoint belongs
+        // only to its original target.
+        if pausedOfflineTarget != nil {
+            pendingGenerationSeed = nil
+            pausedOfflineTarget = nil
+        }
+        completedDocuments = RunDocuments()
+        generationEstimate = nil
+        generationProgress = nil
         progressEntries.removeAll()
         lastQualityReport = nil
         lastFrenchDraftQualityReport = nil
-        status = board.isReady ? "Ready" : "Coming Soon"
     }
 
     func selectPaperID(_ paperID: String) {
         guard catalogStore.selectPaperID(paperID, isLocked: isRunning) else { return }
-        progressEntries.removeAll()
-        lastQualityReport = nil
-        lastFrenchDraftQualityReport = nil
+        clearPreviousSelection()
     }
 
     func selectAssessmentKind(_ kind: AssessmentKind) {
@@ -1110,6 +1136,60 @@ final class ApplicationCoordinator: ObservableObject {
         previewGeneratedFile(file)
     }
 
+    var canPrepareAdmissions: Bool {
+        canImportPreviousData && !preparingAdmissions && !hasCommandBlockingPresentation
+    }
+
+    func createAdmissionsPaper(exam: AdmissionsExam, section: AdmissionsSection?) async {
+        guard canPrepareAdmissions, prepareOutputFolderForGeneration() else { return }
+        preparingAdmissions = true
+        defer { preparingAdmissions = false }
+        let output = outputFolder
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        do {
+            let (paper, urls) = try await Task.detached(priority: .userInitiated) {
+                let paper = try AdmissionsPaper(exam: exam, section: section)
+                return (paper, try AdmissionsPDF.render(paper, in: staging))
+            }.value
+            try Task.checkCancellation()
+            guard outputFolder == output, canImportPreviousData else {
+                setError(InterfaceText.resolve("The workspace changed. Create the practice paper again.", language: presentationLanguage))
+                return
+            }
+            let documents = zip(["question_paper", "mark_scheme"], urls).map {
+                GeneratedFile(role: $0.0, url: $0.1, subject: exam.rawValue, paper: paper.title)
+            }
+            let published = try copyPaperFiles(documents, from: staging, to: output)
+            let form = "Form A"
+            let job = GenerationJobRecord(
+                configuration: GenerationConfiguration(boardID: exam.rawValue, paperID: paper.title,
+                    provider: "offline", model: form, seed: nil, dryRun: false, educationSystem: "admissions",
+                    assessmentID: section?.rawValue ?? "full", documentLanguage: "en", authoringVersion: "original-v1"),
+                provenance: GenerationProvenance(
+                    appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
+                    provider: "offline", model: form),
+                state: .completed, artifacts: published,
+                qualification: QualificationSnapshot(engineeringValidated: false, visuallyCalibrated: false, empiricallyCalibrated: false)
+            )
+            // Keep the A-level selection, progress, retry seed and quality report intact.
+            generatedFiles = Array((published + generatedFiles).prefix(60))
+            persistRecentDocuments()
+            do {
+                try recentDocumentStore.save(job)
+            } catch {
+                setError(InterfaceText.resolve("The paper was created, but its history could not be saved or verified.", language: presentationLanguage))
+            }
+            if sidebarSelection == .admissionsTests, let first = published.first {
+                previewGeneratedFile(first)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            setError(InterfaceText.resolve("Couldn’t create the practice PDFs. Check the output folder and try again.", language: presentationLanguage))
+        }
+    }
+
     func duplicateConfiguration(_ record: GenerationJobRecord) {
         applyConfiguration(record, seed: record.configuration.seed)
     }
@@ -1122,18 +1202,26 @@ final class ApplicationCoordinator: ObservableObject {
         applyConfiguration(record, seed: seed)
     }
 
+    func canReuseConfiguration(_ record: GenerationJobRecord) -> Bool {
+        let configuration = record.configuration
+        guard !isRunning, !isImportingPreviousData,
+              configuration.assessmentID != FrenchAssessmentRequest.assessmentID,
+              let board = ExamCatalog.board(id: configuration.boardID), board.isReady,
+              board.papers.contains(where: { $0.id == configuration.paperID }),
+              let provider = AIProvider(backendID: configuration.provider),
+              provider != .deepSeek else { return false }
+        return configuration.dryRun || !board.usesAI || board.supports(provider)
+    }
+
     private func applyConfiguration(_ record: GenerationJobRecord, seed: Int?) {
-        guard !isRunning,
-              record.configuration.assessmentID != FrenchAssessmentRequest.assessmentID,
+        guard canReuseConfiguration(record),
               let board = ExamCatalog.board(id: record.configuration.boardID),
-              board.papers.contains(where: {
-                  $0.id == record.configuration.paperID
-              }),
-              let provider = AIProvider(backendID: record.configuration.provider)
-        else { return }
+              let provider = AIProvider(backendID: record.configuration.provider) else { return }
+        catalogStore.searchText = ""
         selectBoard(board)
         selectPaperID(record.configuration.paperID)
         aiProvider = provider
+        modelCoordinator.provider = provider
         switch provider {
         case .ollama:
             selectedModel = record.configuration.model
@@ -1150,8 +1238,10 @@ final class ApplicationCoordinator: ObservableObject {
         }
         dryRun = record.configuration.dryRun
         pendingGenerationSeed = seed
+        pausedOfflineTarget = record.failureKind == .memoryPaused && seed == record.configuration.seed
+            ? generationRetryTarget : nil
         sidebarSelection = .board(board.id)
-        persistSettings()
+        persistSettings(includeCredentials: false)
     }
 
     private func hostedAPIKey(for provider: AIProvider) -> String {
@@ -1209,6 +1299,12 @@ final class ApplicationCoordinator: ObservableObject {
         status = "Starting"
         generationProgress = 0.02
         beginGenerationEstimate()
+        if let paused = pausedOfflineTarget {
+            if paused != generationRetryTarget && pendingGenerationSeed == paused.seed {
+                pendingGenerationSeed = nil
+            }
+            pausedOfflineTarget = nil
+        }
         let generationSeed = pendingGenerationSeed
             ?? Int.random(in: 1 ... Int(Int32.max))
         pendingGenerationSeed = generationSeed
@@ -1272,6 +1368,9 @@ final class ApplicationCoordinator: ObservableObject {
         let effectiveProvider = selectedBoard.usesAI ? backendProvider : .ollama
         let watchesMemory = !dryRun && selectedBoard.usesAI && effectiveProvider == .ollama
             && LocalPaperMemoryMonitor.watches(endpoint: ollamaURL)
+        if watchesMemory {
+            arguments += ["--checkpoint-root", generationRecordsFolder.path]
+        }
         var backendEnvironment = BackendEnvironment.make(
             provider: effectiveProvider,
             distributionMode: distributionMode,
@@ -1280,7 +1379,7 @@ final class ApplicationCoordinator: ObservableObject {
             hostedAPIKey: dryRun ? "" : ukHostedAPIKey(for: effectiveProvider),
             runMetadata: [
                 "KELDIN_GENERATED_ON": Self.generationDateFormatter.string(from: Date()),
-                "KELDIN_JOB_ID": UUID().uuidString,
+                "KELDIN_JOB_ID": record.id.uuidString,
                 "KELDIN_APP_VERSION": Bundle.main.object(
                     forInfoDictionaryKey: "CFBundleShortVersionString"
                 ) as? String ?? "development",
@@ -1304,7 +1403,7 @@ final class ApplicationCoordinator: ObservableObject {
                 subject: "\(selectedBoard.subjectTitle) \(selectedBoard.shortTitle)", paper: selectedPaper.title,
                 workingFolder: processOutputFolder, requiredUKOutputRoles: selectedPaper.outputRoles
             ),
-            model: backendModel
+            model: backendModel, retryTarget: watchesMemory ? generationRetryTarget : nil
         )
         activeRun?.watchesLocalMemory = watchesMemory
         do {
@@ -1620,7 +1719,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func removeHistory(_ record: GenerationJobRecord) {
-        guard !isImportingPreviousData else { return }
+        guard !isImportingPreviousData, generationCoordinator.activeJob?.id != record.id else { return }
         do {
             try recentDocumentStore.remove(record)
         } catch {
@@ -1767,8 +1866,10 @@ final class ApplicationCoordinator: ObservableObject {
     @discardableResult
     func saveSettingsAndReportSecretFailure(includeCredentials: Bool = false, presentation: SettingsActionPresentation? = nil) -> Bool {
         let saved = settingsStore.save(includeCredentials: includeCredentials)
-        if !saved, let message = settingsStore.secretFailureMessage(language: presentationLanguage) { setError(message, presentation: presentation) }
-        return saved
+        if includeCredentials, !saved, let message = settingsStore.secretFailureMessage(language: presentationLanguage) {
+            setError(message, presentation: presentation)
+        }
+        return saved || !includeCredentials
     }
 
     private var activeSecretAccount: String? {
@@ -1971,6 +2072,10 @@ final class ApplicationCoordinator: ObservableObject {
         case let .error(message, code):
             guard activeRun?.phase != .cancelling else { return }
             activeRun?.backendErrorMessage = message
+            if code == "local_memory_paused", activeRun?.documents.requiredUKOutputRoles != nil,
+               activeRun?.retryTarget != nil {
+                activeRun?.stoppedForLocalMemory = true
+            }
             activeRun?.failureKind = GenerationPresentation.failureKind(for: message, code: code)
             if activeRun?.intent == .mlxDownloadInfo {
                 progressEntries.append(ProgressEntry(stage: "mlx_download_info", message: message))
@@ -2013,9 +2118,6 @@ final class ApplicationCoordinator: ObservableObject {
         generatedFiles.insert(file, at: 0)
         generatedFiles = Array(generatedFiles.prefix(60))
         currentGenerationFileIDs.insert(file.id)
-        if file.role == "package_manifest" {
-            lastQualityReport = GenerationQualityReport.load(from: file.url)
-        }
         if file.role == "assessment_package" {
             lastFrenchDraftQualityReport = FrenchDraftQualityReport.load(from: file.url)
         }
@@ -2037,13 +2139,18 @@ final class ApplicationCoordinator: ObservableObject {
               let jobID = run.ownedJobID, generationCoordinator.activeJob?.id == jobID,
               run.watchesLocalMemory, let process = run.process, process.isRunning else { return }
 
-        let message = InterfaceText.resolve(
+        let canResume = run.documents.requiredUKOutputRoles != nil && run.retryTarget != nil
+        let message = canResume ? GenerationPresentation.error(
+            "", code: "local_memory_paused", language: presentationLanguage
+        ) : InterfaceText.resolve(
             "Keldin stopped local generation because memory pressure rose. Close other apps, choose a smaller model, or try another provider. No paper was saved.",
             language: presentationLanguage
         )
         // Keep ownership until this helper exits. A queued callback cannot
         // cancel a replacement job or publish this run's staged documents.
         run.phase = .cancelling
+        run.stoppedForLocalMemory = canResume
+        if canResume { run.failureKind = .memoryPaused }
         run.backendErrorMessage = message
         run.stagedFiles.removeAll()
         activeRun = run
@@ -2129,7 +2236,7 @@ final class ApplicationCoordinator: ObservableObject {
 
         if run.phase == .cancelling, let message = run.backendErrorMessage, let jobID = run.ownedJobID {
             try? generationCoordinator.fail(message: message, failureKind: run.failureKind, expectedJobID: jobID)
-            pendingGenerationSeed = nil
+            preserveOfflineRetry(for: run)
             return
         }
 
@@ -2173,7 +2280,7 @@ final class ApplicationCoordinator: ObservableObject {
                 generationEstimate = nil
                 do {
                     let frenchPolicy: FrenchAssessmentRequest.PracticePolicy = run.documents.frameworkID == FrenchAssessmentRequest.assessmentID && run.model == FrenchAssessmentRequest.modelID ? .repeatPractice : .strict
-                    try generationCoordinator.complete(expectedJobID: jobID, artifacts: published, expectedFrenchPolicy: frenchPolicy)
+                    lastQualityReport = try generationCoordinator.complete(expectedJobID: jobID, artifacts: published, expectedFrenchPolicy: frenchPolicy)
                     if run.documents.frameworkID == FrenchAssessmentRequest.assessmentID, run.model == FrenchAssessmentRequest.modelID {
                         _ = try savedFrenchFamilies()
                     }
@@ -2204,7 +2311,7 @@ final class ApplicationCoordinator: ObservableObject {
                 if let jobID = run.ownedJobID {
                     try? generationCoordinator.fail(message: message, failureKind: run.failureKind, expectedJobID: jobID)
                 }
-                pendingGenerationSeed = nil
+                preserveOfflineRetry(for: run)
             }
         case let .failure(error):
             setError(error.localizedDescription)
@@ -2214,6 +2321,11 @@ final class ApplicationCoordinator: ObservableObject {
             }
             pendingGenerationSeed = nil
         }
+    }
+
+    private func preserveOfflineRetry(for run: BackendRun) {
+        pausedOfflineTarget = run.stoppedForLocalMemory ? run.retryTarget : nil
+        pendingGenerationSeed = pausedOfflineTarget?.seed
     }
 
     private func finishModelPull(_ result: Result<Int32, Error>, run: BackendRun) {

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pymupdf
@@ -12,10 +13,22 @@ from ocregen.generator import build_paper as build_ocr
 from ocregen.render_pdf import render_mark_scheme
 from ocregen.syllabus import load_syllabus as load_ocr_syllabus
 
-from Backend.Core.ai_assessment import GenerationPolicy, _generate_batch, _tasks
+from Backend.Core.ai_assessment import (
+    GenerationPolicy,
+    _checkpointed_review,
+    _demand_item,
+    _difficulty_candidate,
+    _generate_batch,
+    _independently_validate_candidate,
+    _tasks,
+)
 from Backend.Core.assessment_prompts import review_question_payload
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
-from Backend.Core.reference_demand import profile_for
+from Backend.Core.model_review import (
+    require_difficulty_review,
+    validate_saved_difficulty_evidence,
+)
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
 
 BUSINESS = load_business_syllabus(
     Path("Resources/business/aqa/generator/data/syllabus.json")
@@ -26,6 +39,91 @@ OCR = load_ocr_syllabus(Path("Resources/economics/ocr/generator/data/syllabus.js
 def _award_rows(question):
     payload = review_question_payload(question)
     return [row for row in payload["structured_mark_scheme"] if row["marks"]]
+
+
+def test_business_sales_index_editor_reviews_the_printed_rounding_instruction():
+    paper = build_business(BUSINESS_RULES["paper_2"], BUSINESS, 26094606)
+    task = next(
+        candidate
+        for candidate in _tasks(paper, {topic.id: topic for topic in BUSINESS.topics})
+        if candidate.question.number == "01.1"
+    )
+    question = task.question
+    solution = _independently_validate_candidate(task, question, client=None)
+
+    class Editor:
+        compact_local_ollama = True
+        decimal_places = 1
+
+        def generate_request(self, request):
+            assert request.operation == "review"
+            assert question.prompt in request.prompt
+            assert "Answer:" not in request.prompt
+            return {
+                "requested_result": "percentage_change",
+                "decimal_places": self.decimal_places,
+            }
+
+    editor = Editor()
+    arguments = (task, question, editor, BUSINESS_ADAPTER.subject_label, solution, None)
+    assert _checkpointed_review(*arguments).approved
+    editor.decimal_places = 2
+    assert not _checkpointed_review(*arguments).approved
+
+
+def test_business_sales_index_difficulty_counts_chart_selection_calculation_and_rounding():
+    paper = build_business(BUSINESS_RULES["paper_2"], BUSINESS, 26094606)
+    task = _tasks(paper, {topic.id: topic for topic in BUSINESS.topics})[0]
+    candidate = _difficulty_candidate(task, task.question)
+    solution = _independently_validate_candidate(task, task.question, client=None)
+    target = build_item_demand_target(
+        _demand_item(task), profile_for("aqa/business", "2")
+    ).model_copy(update={"minimum_reasoning_steps": 3, "maximum_reasoning_steps": 4})
+
+    class Reviewer:
+        compact_local_ollama = True
+
+        def __init__(self):
+            self.failed_checks = []
+
+        def generate_request(self, request):
+            assert request.operation == "difficulty"
+            assert "labelled sales index" in request.prompt
+            assert "round" in request.prompt.casefold()
+            return {
+                "verdict": "reject" if self.failed_checks else "pass",
+                "failed_checks": self.failed_checks,
+            }
+
+    reviewer = Reviewer()
+
+    def review(canonical_solution=solution):
+        return require_difficulty_review(
+            reviewer,
+            item_id=task.id,
+            subject=BUSINESS_ADAPTER.subject_label,
+            target=target,
+            candidate=candidate,
+            specification={},
+            canonical_solution=canonical_solution,
+        )
+
+    result = review()
+    assert result.approved and result.reasoning_steps == 3
+    assert result.estimated_minutes == pytest.approx(3.6)
+    validate_saved_difficulty_evidence(
+        result.model_dump(mode="json"),
+        target,
+        item_id=task.id,
+        candidate=json.loads(
+            json.dumps(candidate.model_dump(mode="json"), sort_keys=True)
+        ),
+    )
+    with pytest.raises(ValueError, match="missing the verified workload trace"):
+        review(solution.model_copy(update={"steps": []}))
+    reviewer.failed_checks = ["context"]
+    with pytest.raises(ValueError, match="context"):
+        review()
 
 
 @pytest.mark.parametrize(
@@ -122,16 +220,16 @@ def test_ocr_printed_scheme_confirms_answer_only_credit(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("subject", "paper_number", "question_number"),
+    ("subject", "paper_number", "question_number", "review_operation"),
     [
-        ("business_aqa", "2", "01.1"),
-        ("economics_ocr", "1", "1(c)(i)"),
-        ("economics_ocr", "2", "1(b)"),
-        ("economics_ocr", "3", "31"),
+        ("business_aqa", "2", "01.1", "batch_review"),
+        ("economics_ocr", "1", "1(c)(i)", "review"),
+        ("economics_ocr", "2", "1(b)", "review"),
+        ("economics_ocr", "3", "31", "batch_review"),
     ],
 )
 def test_locked_calculation_passes_release_gates_before_model_review(
-    subject, paper_number, question_number
+    subject, paper_number, question_number, review_operation
 ):
     adapter, syllabus = (
         (BUSINESS_ADAPTER, BUSINESS)
@@ -149,7 +247,7 @@ def test_locked_calculation_passes_release_gates_before_model_review(
         def generate_request(self, request):
             raise ReachedReview(request.operation)
 
-    with pytest.raises(ReachedReview, match=r"^batch_review$"):
+    with pytest.raises(ReachedReview, match=rf"^{review_operation}$"):
         _generate_batch(
             [task],
             client=OfflineClient(),

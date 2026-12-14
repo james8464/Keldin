@@ -58,6 +58,7 @@ struct BackendRun {
     var phase = BackendRunPhase.running
     var receivedCompletion = false
     var watchesLocalMemory = false
+    var stoppedForLocalMemory = false
     var stagedFiles: [GeneratedFile] = []
     var backendErrorMessage: String?
     var failureKind: GenerationFailureKind = .generationFailed

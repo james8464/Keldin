@@ -127,6 +127,10 @@ class AQAQuestionHeaderFactory:
                     ("BOTTOMPADDING", (0, 0), (-1, -1), self.vertical_padding),
                 ]
             )
+        # Keep the tariff below the stem's first text block despite the
+        # different body and tariff font metrics.
+        top_padding = 3 if self.vertical_padding is None else self.vertical_padding
+        commands.append(("TOPPADDING", (2, 0), (2, 0), top_padding + 0.25))
         return self.table_class(
             [
                 [

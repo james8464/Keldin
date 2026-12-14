@@ -3,12 +3,6 @@
 import SwiftUI
 
 struct ContentView: View {
-    private static let admissionsResources = [
-        (name: "TMUA", url: "https://esat-tmua.ac.uk/prepare/"),
-        (name: "UCAT", url: "https://www.ucat.ac.uk/prepare/practice-tests/"),
-        (name: "LNAT", url: "https://lnat.ac.uk/how-to-prepare/"),
-        (name: "TARA", url: "https://esat-tmua.ac.uk/tara-preparation-materials/")
-    ]
     @EnvironmentObject private var application: ApplicationCoordinator
     @Environment(CatalogStore.self) private var catalog
     @AppStorage(AppStorageKey.navigationColumnVisibility)
@@ -20,17 +14,20 @@ struct ContentView: View {
     }
 
     var body: some View {
-        @Bindable var catalog = catalog
         // Native split-view tables need reserved space, not a bottom safe-area overlay.
         VStack(spacing: 0) {
             GeometryReader { geometry in
                 let layoutMode = WorkspaceLayoutPolicy.mode(for: geometry.size.width)
 
                 NavigationSplitView(columnVisibility: columnVisibility(for: layoutMode)) {
-                    SidebarView(selection: $catalog.sidebarSelection)
+                    SidebarView(selection: Binding(
+                        get: { catalog.sidebarSelection },
+                        set: { application.navigate(to: $0) }
+                    ))
+                    .navigationSplitViewColumnWidth(min: 220, ideal: 242, max: 320)
                 } detail: {
                     switch catalog.sidebarSelection ?? .board(catalog.selectedBoardID) {
-                    case let .board(id):
+                    case let .board(id), let .boardShortcut(id, _):
                         if let board = ExamCatalog.board(id: id) {
                             GeneratorWorkspace(board: board, layoutMode: layoutMode)
                         } else {
@@ -39,19 +36,7 @@ struct ContentView: View {
                     case .benchmark:
                         BenchmarkWorkspace()
                     case .admissionsTests:
-                        Form {
-                            Section("Official preparation resources") {
-                                ForEach(Self.admissionsResources, id: \.name) { resource in
-                                    if let url = URL(string: resource.url) {
-                                        Link(resource.name, destination: url)
-                                    }
-                                }
-                            }
-                            Text("Practice generation for these tests is coming soon.")
-                                .foregroundStyle(.secondary)
-                        }
-                        .formStyle(.grouped)
-                        .navigationTitle("Admissions Tests")
+                        AdmissionsWorkspace()
                     case .customAssessmentPreview:
                         #if DEBUG
                         CustomAssessmentPreview()
@@ -108,12 +93,8 @@ struct ContentView: View {
                 .environmentObject(application)
                 .environment(\.locale, interfaceLocale)
         }
-        .onAppear(perform: ensureSidebarSelection)
-        .onChange(of: catalog.sidebarSelection) { _, newSelection in
-            selectBoard(for: newSelection)
-        }
-        .task {
-            if application.selectedBoard.usesAI && application.aiProvider == .ollama {
+        .task(id: shouldDiscoverModels) {
+            if shouldDiscoverModels, !application.hasLoadedOllamaModels {
                 application.refreshOllama(background: true)
             }
         }
@@ -127,21 +108,14 @@ struct ContentView: View {
         WorkspaceSidebarPolicy.columnVisibility(for: layoutMode, preference: $navigationColumnVisibility)
     }
 
-    private func ensureSidebarSelection() {
-        guard catalog.sidebarSelection == nil else { return }
-        Task { @MainActor in
-            catalog.sidebarSelection = .board(catalog.selectedBoardID)
-        }
+    private var shouldDiscoverModels: Bool {
+        guard catalog.sidebarSelection?.boardID != nil else { return false }
+        return application.selectedBoard.usesAI && application.aiProvider == .ollama
+            && !application.dryRun && !application.isImportingPreviousData
+            && !application.showWelcome && !application.isRunning
+            && !application.benchmarkCoordinator.isRunning
     }
 
-    private func selectBoard(for selection: SidebarItem?) {
-        guard case let .board(id) = selection, let board = ExamCatalog.board(id: id) else {
-            return
-        }
-        Task { @MainActor in
-            application.selectBoard(board)
-        }
-    }
 }
 
 #if DEBUG

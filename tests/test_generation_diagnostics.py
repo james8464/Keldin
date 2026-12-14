@@ -202,13 +202,22 @@ def test_system_service_interruption_is_terminal_without_published_files(
     )
 
 
+@pytest.mark.parametrize("sensor_unavailable", [False, True])
 def test_local_memory_refusal_has_a_distinct_terminal_code(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, sensor_unavailable
 ):
-    from Backend.Core.ollama_admission import ResourceAdmissionError
+    from Backend.Core.ollama_admission import (
+        LocalReadinessReason,
+        ResourceAdmissionError,
+    )
 
     def refuse(*args, **kwargs):
-        raise ResourceAdmissionError("Local memory preflight refused the request.")
+        raise ResourceAdmissionError(
+            "Local memory preflight refused the request.",
+            reason_code=LocalReadinessReason.MEMORY_SENSOR_UNAVAILABLE
+            if sensor_unavailable
+            else None,
+        )
 
     monkeypatch.setattr("Backend.Core.generation._invoke_plugin", refuse)
     request = Namespace(
@@ -224,7 +233,11 @@ def test_local_memory_refusal_has_a_distinct_terminal_code(
     assert handle_generate(request) == 1
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert events[-1]["type"] == "error"
-    assert events[-1]["code"] == "local_memory_unavailable"
+    assert events[-1]["code"] == (
+        "local_memory_sensor_unavailable"
+        if sensor_unavailable
+        else "local_memory_unavailable"
+    )
     assert not any(event["type"] in {"done", "file"} for event in events)
 
 

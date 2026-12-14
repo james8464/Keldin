@@ -6,6 +6,7 @@ from cspapergen.ollama_client import _part_solver_item
 from cspapergen.question_bank import QUESTION_STYLES, build_question
 from cspapergen.syllabus import load_syllabus
 
+from Backend.Core import independent_solver
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from tests.support.solver_responses import complete_solver_response
 
@@ -92,8 +93,12 @@ def solve(question, part, answers):
     ],
 )
 def test_finite_outputs_are_keyed_and_reject_a_changed_value(
-    style_id, part_index, answers
+    style_id, part_index, answers, monkeypatch
 ):
+    # Exercise the generic closed-slot reconciliation with deliberately wrong model values.
+    monkeypatch.setattr(
+        independent_solver, "_deterministic_subject_solution", lambda _: None
+    )
     style = next(style for style in QUESTION_STYLES if style.id == style_id)
     question = build_question(style, 1, style.totals[0], random.Random(7))
     part = question.parts[part_index]
@@ -125,8 +130,12 @@ def test_paper1_finite_outputs_are_checked_exhaustively(
     assert reconcile_solution(
         solve(question, part, answers), part.marking.model_dump()
     ).passed
-    with pytest.raises(ValueError, match="every slot"):
-        solve(question, part, dict(list(answers.items())[1:]))
+    solution = solve(question, part, {})
+    assert solution.answer_slots == answers
+    bad_marking = part.marking.model_dump()
+    bad_slot = next(iter(answers))
+    bad_marking["closed_answers"][bad_slot] = ["wrong", answers[bad_slot]]
+    assert not reconcile_solution(solution, bad_marking).passed
 
 
 def test_paper1_graph_credits_valid_alternatives_and_correct_matrix_cells():
@@ -513,7 +522,12 @@ def test_functional_list_export_uses_the_same_notation_as_printed_credit(seed):
         assert part.marking.closed_answers[key] == [printed_value]
 
 
-def test_truth_input_combination_preserves_all_valid_rows_without_mixing_them():
+def test_truth_input_combination_preserves_all_valid_rows_without_mixing_them(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        independent_solver, "_deterministic_subject_solution", lambda _: None
+    )
     style = next(s for s in QUESTION_STYLES if s.id == "truth_table_completion")
     question = build_question(style, 1, 7, random.Random(5))
     part = question.parts[1]

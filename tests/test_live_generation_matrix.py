@@ -12,13 +12,108 @@ from tools.live_generation_matrix import (
     REGISTRY_PATH,
     _request_identity,
     _resumable_result,
+    _runtime_sha256,
     _sha256,
     main,
     matrix_jobs,
     matrix_markdown,
     run_matrix,
+    verify_release_matrix,
 )
 from tools.live_process import BackendRun
+
+
+def test_runtime_digest_ignores_review_ledger_but_tracks_runtime(tmp_path, monkeypatch):
+    monkeypatch.setattr("tools.live_generation_matrix.ROOT", tmp_path)
+    (tmp_path / "bridge.py").write_text("# fixture")
+    (tmp_path / "requirements-build.txt").write_text("fixture")
+    resources = tmp_path / "Resources"
+    resources.mkdir()
+    ledger = resources / "implementation-audit-coverage.json"
+    ledger.write_text("{}")
+    before = _runtime_sha256()
+    ledger.write_text('{"fixture": true}')
+    assert _runtime_sha256() == before
+    (resources / "generator-registry.json").write_text("{}")
+    assert _runtime_sha256() != before
+
+
+@pytest.mark.parametrize(
+    "defect",
+    [None, "preview", "missing", "stale", "mixed", "receipt", "edited", "seed"],
+)
+def test_release_requires_all_current_live_routes_and_bound_receipts(
+    tmp_path, monkeypatch, defect
+):
+    import tools.live_generation_matrix as matrix
+
+    jobs = matrix_jobs(json.loads(REGISTRY_PATH.read_text()))
+    rows = []
+    for job in jobs:
+        identity = {
+            "version": 3,
+            "job": job.id,
+            "seed": 42 + job.seed_offset,
+            "preview": False,
+            "model": "fixture",
+            "provider": "ollama",
+            "runtime_sha256": "candidate",
+            "model_digest": "sha256:" + "a" * 64,
+            "expected_roles": list(job.expected_roles),
+        }
+        rows.append(
+            {
+                "id": job.id,
+                "family_id": job.family_id,
+                "backend_subject": job.backend_subject,
+                "paper": job.paper,
+                "seed": identity["seed"],
+                "preview": False,
+                "model": "fixture",
+                "provider": "ollama",
+                "model_digest": identity["model_digest"],
+                "request_identity": identity,
+                "status": "completed",
+                "passed": True,
+                "generation_passed": True,
+                "reference_demand_passed": True,
+                "artifact_sha256": {"fixture": job.id},
+            }
+        )
+    report = {
+        "schema_version": 1,
+        "preview": defect == "preview",
+        "complete": True,
+        "expected_jobs": len(jobs),
+        "excluded_jobs": [],
+        "results": rows,
+        "model": "fixture",
+        "provider": "ollama",
+    }
+    if defect == "missing":
+        rows.pop()
+    if defect == "stale":
+        rows[0]["request_identity"]["runtime_sha256"] = "old"
+    if defect == "mixed":
+        rows[1]["request_identity"]["model_digest"] = rows[1]["model_digest"] = "b" * 64
+    if defect == "seed":
+        rows[0]["request_identity"].pop("seed")
+
+    def retained(_path, *, request_identity):
+        if defect == "receipt":
+            return None
+        row = next(row for row in rows if row["id"] == request_identity["job"])
+        return {**row, "artifact_sha256": {}} if defect == "edited" else row
+
+    monkeypatch.setattr(matrix, "_runtime_sha256", lambda: "candidate")
+    monkeypatch.setattr(matrix, "_resumable_result", retained)
+    path = tmp_path / "matrix-report.json"
+    path.write_text(json.dumps(report))
+    if defect is None:
+        assert verify_release_matrix(path) == _sha256(path)
+    else:
+        with pytest.raises(ValueError):
+            verify_release_matrix(path)
 
 
 @pytest.mark.parametrize("resume", [False, True])
@@ -54,6 +149,143 @@ def test_fresh_live_attempt_does_not_inherit_failed_run_checkpoint(
     assert run_matrix([job], **options, resume=resume)["summary"]["passed"] == 0
     assert len(attempts) == 2 and attempts[0] != attempts[1]
     assert attempts[0].read_text() == '{"fixture":"retained item"}'
+
+
+def test_fresh_previews_use_distinct_attempts_and_resume_the_latest(
+    tmp_path, monkeypatch
+):
+    job = jobs()[0]
+    attempts: list[Path] = []
+
+    def backend(command, *, run_dir, **_kwargs):
+        attempt = Path(command[command.index("--output") + 1])
+        assert attempt.parent == run_dir
+        attempts.append(attempt)
+        files = published_files(attempt, job, provider="ollama", preview=True)
+        return BackendRun(0, False, file_event_stream(files), "", 1000)
+
+    monkeypatch.setattr("tools.live_generation_matrix.run_backend", backend)
+    arguments = dict(
+        output_root=tmp_path,
+        command_prefix=["backend"],
+        model="",
+        provider="ollama",
+        ollama_url="http://localhost:11434",
+        base_seed=42,
+        timeout_seconds=30,
+        dry_run=True,
+    )
+    first = run_matrix([job], resume=False, **arguments)["results"][0]
+    second = run_matrix([job], resume=False, **arguments)["results"][0]
+    assert len(attempts) == 2 and attempts[0] != attempts[1]
+    for result, attempt in zip((first, second), attempts, strict=True):
+        assert result["passed"]
+        assert result["generation_attempt"] == attempt.name
+        assert all(
+            Path(path).parent == attempt
+            and _sha256(Path(path)) == result["artifact_sha256"][role]
+            for role, path in result["files"].items()
+        )
+    run_dir = attempts[0].parent
+    stored = json.loads((run_dir / "matrix-result.json").read_text())
+    assert stored["files"] == second["files"]
+    assert _sha256(run_dir / "events.jsonl") == stored["events_sha256"]
+    resumed = run_matrix([job], resume=True, **arguments)["results"][0]
+    assert resumed["files"] == second["files"]
+    assert resumed["run_origin"] == "retained_run"
+    assert len(attempts) == 2
+
+
+@pytest.mark.parametrize("drift", ["none", "request", "events", "artifact", "not_flat"])
+def test_resume_verifies_legacy_flat_preview(tmp_path, drift):
+    job = jobs()[0]
+    request_identity = _request_identity(
+        job,
+        seed=42,
+        model="",
+        provider="ollama",
+        ollama_url="http://localhost:11434",
+        dry_run=True,
+        command_prefix=["backend"],
+        model_digest=None,
+    )
+    published_dir = tmp_path
+    if drift == "not_flat":
+        published_dir = tmp_path / "attempt-unbound"
+        published_dir.mkdir()
+    files = published_files(published_dir, job, provider="ollama", preview=True)
+    events = tmp_path / "events.jsonl"
+    events.write_text(file_event_stream(files), encoding="utf-8")
+    result = {
+        "passed": True,
+        "family_id": job.family_id,
+        "request_identity": request_identity,
+        "generation_attempt": None,
+        "files": files,
+        "artifact_sha256": {role: _sha256(Path(path)) for role, path in files.items()},
+        "events_sha256": _sha256(events),
+    }
+    retained = tmp_path / "matrix-result.json"
+    retained.write_text(json.dumps(result), encoding="utf-8")
+    if drift == "request":
+        request_identity["seed"] += 1
+    elif drift == "events":
+        events.write_text("unrelated", encoding="utf-8")
+    elif drift == "artifact":
+        Path(files["question_paper"]).write_bytes(b"not the recorded file")
+    resumed = _resumable_result(retained, request_identity=request_identity)
+    assert (resumed is not None) == (drift == "none")
+
+
+@pytest.mark.parametrize("schema_version", [2, 3])
+def test_preview_matrix_receipt_keeps_fixture_and_catalogue_evidence_separate(
+    tmp_path, monkeypatch, schema_version
+):
+    job = jobs()[0]
+
+    def backend(command, **_kwargs):
+        run_dir = Path(command[command.index("--output") + 1])
+        extra = {
+            "schema_version": schema_version,
+            "evidence": {
+                "qualification_levels"
+                if schema_version == 2
+                else "route_qualification": {
+                    "visually_calibrated": True,
+                    "empirically_calibrated": True,
+                }
+            },
+        }
+        if schema_version == 3:
+            extra["evidence"]["artifact_checks"] = {
+                "assessment_package": "passed",
+                "live_authoring": "not_run",
+            }
+        files = published_files(run_dir, job, preview=True, extra=extra)
+        return BackendRun(0, False, file_event_stream(files), "", 1000)
+
+    monkeypatch.setattr("tools.live_generation_matrix.run_backend", backend)
+    arguments = dict(
+        output_root=tmp_path,
+        command_prefix=["backend"],
+        model="",
+        provider="ollama",
+        ollama_url="http://localhost:11434",
+        base_seed=42,
+        timeout_seconds=30,
+        dry_run=True,
+    )
+    first = run_matrix([job], resume=False, **arguments)["results"][0]
+    original = Path(first["qualification_manifest"]).read_bytes()
+    gates = json.loads(original)["gate_results"]
+    assert gates["pdf"] == "passed"
+    assert gates["fixture_reference_demand"] == "passed"
+    assert gates["reference_demand"] == "not_run"
+    assert gates["visual"] == gates["student_calibration"] == "not_run"
+    assert gates.get("live_authoring") == ("not_run" if schema_version == 3 else None)
+    resumed = run_matrix([job], resume=True, **arguments)["results"][0]
+    assert resumed["run_origin"] == "retained_run"
+    assert Path(resumed["qualification_manifest"]).read_bytes() == original
 
 
 @pytest.mark.parametrize(

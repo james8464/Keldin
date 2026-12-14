@@ -35,6 +35,15 @@ CALCULATION_PLACES: dict[OCRCalculation, int] = {
     "signed_cross_price_elasticity": 2,
     "simple_expenditure_multiplier": 1,
 }
+OCR_CALCULATION_CHOICE_SCOPE = "ocr-economics-calculation-choice-v1"
+CALCULATION_INPUT_WORK = {
+    "consumer_price_inflation": "Identify the consumer rather than producer price index as the household series.",
+    "exchange_purchase_cost": "Identify the unit price, purchase quantity and euros available per pound.",
+    "unit_labour_cost_reduction": "Identify the unchanged hourly cost and the two hourly output rates.",
+    "four_firm_concentration": "Identify the four firms' sales and the whole-market denominator.",
+    "signed_cross_price_elasticity": "Identify the signed change in demand for Y and the signed change in price of X.",
+    "simple_expenditure_multiplier": "Identify the propensity to consume and the closed economy without taxes.",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +90,7 @@ def ocr_calculation_case(
                 f"The producer price index was {producer_before} and {producer_after} in those years. "
                 "What was the percentage change in prices paid by households? Give your answer to one decimal place."
             )
-            step = "Use the consumer series for household prices. Divide its increase by its previous value and multiply by 100."
+            step = "Divide the consumer index increase by its previous value and multiply by 100."
         case "exchange_purchase_cost":
             price, rate, quantity = _read(
                 inputs, "euro_price", "euros_per_pound", "quantity"

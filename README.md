@@ -1,15 +1,19 @@
 # Keldin
 
-Native macOS app and Python backend for unofficial A-level practice papers,
-with links to official UK admissions test preparation resources.
+Native macOS app and Python backend for unofficial A-level and university
+admissions practice papers.
 
 ## Follow a question through marking
 
-| [Generated question, page 2](showcase/question.png) | [Mark scheme, page 6](showcase/mark.png) |
-| --- | --- |
-| ![Software classification diagram with two missing labels](showcase/question.png) | ![Question 01.1 and the accepted answers for each blank](showcase/mark.png) |
+**Question 01.1 · 2 marks**
+Name the two missing categories in the software classification diagram.
 
-In this unofficial Computer Science Paper 2 example, the spreadsheet and image editor point to **application software**. Backup and scanning point to **utility software**. The first marking row awards one mark for each classification and gives alternatives a marker can accept. These are pages from the same December 2026 packaged baseline.
+| Evidence in the generated question | Accepted answer | Marks |
+| --- | --- | ---: |
+| Spreadsheet and image editor | Application software or applications | 1 |
+| Aster Backup and Lumen Scan under system software | Utility software | 1 |
+
+In this unofficial Computer Science Paper 2 example, the spreadsheet and image editor point to **application software**. Backup and scanning point to **utility software**. The first marking row awards one mark for each classification and gives alternatives a marker can accept. This example summarises page 2 of the generated paper and page 6 of its mark scheme from the same December 2026 packaged baseline.
 
 **What improved?** A separate OCR Computer Science preview at seed 270100 repeated a question and its marking points. Keldin now reserves the original syllabus points before selecting alternatives. Eight fixed seeds passed the same duplicate check after the repair. [Reproduction and limits](docs/quality/ocr-computer-science-preview-uniqueness-2026-11-02.md) · [Regression tests](tests/test_ocr_preview_uniqueness.py). This measures preview consistency. Live model output still needs independent review.
 
@@ -28,14 +32,17 @@ them as PDFs. The app covers:
 - AQA Accounting Papers 1–2, AQA Business Papers 1–3, AQA Computer Science Papers 1–2
   and topic banks, OCR Computer Science Papers 1–2, and AQA, OCR and Edexcel A
   Economics Papers 1–3.
+- Offline TMUA, historical Oxford TSA Section 1 and SAT practice. Each test
+  includes one original English-language form with worked answers and raw marks.
+  The SAT form is fixed and does not simulate adaptive routing or scaled scoring.
 - A question paper and mark scheme for each run, plus a source insert where the paper
   needs one.
 - A layout preview that paginates a paper without calling a model, so page furniture
   and answer space can be checked before spending compute.
 - Documents and History views for generated files, and a Mac Benchmark for hardware
   speed. Benchmark results describe the Mac, not paper quality.
-- A provider choice per run: two local routes, three hosted ones, and one on-device
-  model, listed below.
+- Four live generation routes, subject to setup: Ollama and MLX locally, or
+  OpenAI and Anthropic with a hosted account.
 
 Subjects and boards come from `Resources/generator-registry.json`. The catalogue also
 lists wider subjects that are not finished; the app shows only families marked
@@ -52,7 +59,14 @@ lists wider subjects that are not finished; the app shows only families marked
 | Apple Intelligence | On-device | Live paper generation is temporarily unavailable because the system model did not pass the current paper checks. Layout previews need no model. |
 
 The macOS app asks for consent before sending paper content to a hosted
-provider. See [Privacy](#privacy) for what each provider receives.
+provider. See [Privacy](#privacy) for what each provider receives. DeepSeek is
+limited to archived French NSI development workflows, not UK paper generation.
+
+Live generation uses the selected model to write questions in authoring slots.
+Paper blueprints set the marks, coverage, and response format. Some slots fix
+the printed task because its wording and source determine the answer or marking.
+The app validates both kinds of slot before export. When a slot requires model
+authorship and the retries fail, generation reports the error.
 
 ## Requirements
 
@@ -80,6 +94,7 @@ Active development, not an examiner-qualified or App Store-approved release.
 Build and automated checks do not establish identical appearance, originality
 across every generated paper, or empirically matched difficulty. Preview papers
 are not live AI qualification evidence. See the
+[release verification steps](docs/ASSESSMENT_QUALITY.md), the
 [teacher-feedback review](docs/quality/teacher-feedback-review-2026-09-27.md) and
 [open release gates](https://github.com/james8464/Keldin/issues/8).
 
@@ -99,14 +114,26 @@ sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
 ## First run
 
-1. Pick a subject and board in the sidebar, then a paper.
-2. Open Settings and choose a provider. For Ollama, run **Check this Mac** before
-   downloading a model.
-3. Optionally run a layout preview to check pagination without a model call.
-4. Generate the paper and open both PDFs from Documents. PDFs are written to the output
-   folder chosen in Settings (Downloads for a direct build).
-5. Read the question paper and mark scheme before using them. Automated checks do not
-   certify their content.
+For admissions practice, open **Admissions Tests**, select a test and choose
+**Create Practice Paper**. TMUA and SAT also offer individual papers or sections.
+Repeated exports use the same Form A questions. No model or account is required.
+**Official preparation resources** links to additional practice and the TSA archive.
+
+For A-level papers, follow these steps.
+
+1. Choose a subject and exam board in the sidebar. Select a paper or, where
+   available, choose **Topic Practice** and a topic.
+2. Select **Layout preview** and **Create Preview** to check page breaks and
+   answer space with sample questions. This works without a model or API key.
+3. For new questions, select **Live paper** and choose a provider. For Ollama,
+   use **Check this Mac** in Settings before downloading a model. Select the
+   installed model in the workspace.
+4. Use the create button or press **⌘Return**. In Documents, switch between the
+   question paper and its mark scheme. Review both before sharing them.
+   The output folder is set in Settings and defaults to Downloads for a direct build.
+5. Search **History** by subject, board, topic or model. **Duplicate Configuration**
+   restores your choices without starting a job. For a memory pause, use **Restore
+   for Retry** and keep the original settings to reuse saved progress.
 
 ## Build checks
 
@@ -131,6 +158,12 @@ does not copy credentials into the checkout. `SIGNING_STYLE=Manual` is available
 for a manually provisioned identity. Release uploads still require the appropriate
 distribution identity, provisioning, runtime testing and App Store review.
 
+For automated checks on a restricted worker, use
+`make build CONFIGURATION=Release HEADLESS_BUILD=YES` and
+`make preflight-app-store HEADLESS_BUILD=YES`. This mode builds into separate
+directories with the checked-in bitmap icon and ad-hoc signing. It checks the
+bundle and the Store sandbox configuration without producing a distributable artifact.
+
 ## Choosing an Ollama model
 
 In Settings, choose **Check this Mac** before downloading a model. Keldin
@@ -138,6 +171,21 @@ estimates fit using current memory pressure, available memory, and disk space.
 The estimate is not a guarantee, so generation checks memory again before it
 contacts the local model. Closing memory-heavy apps can help with available
 memory, but it cannot raise the Mac's physical memory limit.
+Single-worker Ollama authoring handles one question per request and saves
+accepted work before advancing. Leave parallel generation off when memory is
+tight. Status and model-guide checks do not load the PDF generation stack.
+Single-worker UK generation on a local Ollama server uses the compact profile
+for explicit model size tags up to 4B, including `qwen3.5:2b-q4_K_M` and
+`qwen3.5:4b-q4_K_M`. Aliases without a size and quantisation labels alone
+use the standard profile. Compact requests use at most 8,192 tokens, including
+the answer allowance. Keldin rejects silent prompt truncation. If local memory
+runs low, Keldin briefly waits and rechecks. If it has to stop, create the same paper again with unchanged
+settings to reuse any accepted work. Keldin does not switch to a hosted model.
+After relaunching, restore the paused run's configuration from History first.
+The compact profile asks Ollama to release the model after 30 seconds idle
+so a paused or completed job does not keep memory occupied for minutes.
+See the [local review comparison](docs/quality/compact-model-review-2026-12-13.md)
+for measured results, known limits and the checks applied to small-model drafts.
 
 The bundled guide offers five local choices, from the compact
 `qwen3.5:2b-q4_K_M` through `qwen3.5:4b-q4_K_M`, `qwen2.5:7b`,
@@ -199,9 +247,15 @@ provider. Apple Intelligence is currently blocked for live generation on every
 UK route, so a report with no failed jobs and no runs is not a pass.
 
 Use `--dry-run` for an offline layout preview that does not exercise the model.
+Every fresh matrix attempt saves its artifacts in a separate attempt folder.
+For a fidelity audit of those exact PDFs, pass
+`--matrix-report PATH/matrix-report.json` to `tools.paper_fidelity_audit`.
 French NSI has a separate assessment route and is not covered by this matrix.
 
 ## CLI
+
+The CLI saves the package directly in the requested folder. It does not replace
+existing artifacts. Use a new folder to create another version of the same paper.
 
 ```bash
 python bridge.py generate --subject economics --paper 1 --output ~/Downloads --dry-run

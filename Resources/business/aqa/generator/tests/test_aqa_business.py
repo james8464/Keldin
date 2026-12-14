@@ -3,7 +3,8 @@ from __future__ import annotations
 import random
 import re
 from copy import deepcopy
-from itertools import pairwise
+from dataclasses import replace
+from itertools import pairwise, permutations, product
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,8 +12,12 @@ import pymupdf as fitz
 import pytest
 from aqabizgen.cli import generate_package
 from aqabizgen.configs import RULES
-from aqabizgen.financials import FinancialPosition, format_number
-from aqabizgen.generator import _written_question, build_paper, validate_paper
+from aqabizgen.financials import (
+    FinancialPosition,
+    format_number,
+    restructuring_printed_rows,
+)
+from aqabizgen.generator import MARKETS, _written_question, build_paper, validate_paper
 from aqabizgen.render_pdf import (
     _chart,
     _cover_profile,
@@ -25,12 +30,15 @@ from pypdf import PdfReader
 from Backend.Core.ai_assessment import (
     GenerationPolicy,
     _candidate_question,
+    _checkpointed_review,
     _demand_item,
     _difficulty_candidate,
+    _independently_validate_candidate,
     _Task,
     _tasks,
 )
 from Backend.Core.assessment_package import _extract_items
+from Backend.Core.assessment_prompts import business_financial_source, task_source
 from Backend.Core.candidate_identity import candidate_review_content
 from Backend.Core.exam_blueprints import (
     resolve_question_rules,
@@ -44,10 +52,321 @@ from Backend.Core.model_review import (
     validate_saved_difficulty_evidence,
 )
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from Backend.Core.subjects.business_analysis import (
+    AQA_BUSINESS_CUSTOMER_RETENTION_SCOPE,
+    AQA_BUSINESS_FISCAL_SCOPE,
+    AQA_BUSINESS_INNOVATION_HR_SCOPE,
+    AQA_BUSINESS_MARKET_SHARE_SCOPE,
+    business_evaluation_work,
+)
 from Backend.Core.subjects.selected_response import solve_selected_response
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
+
+
+def test_fiscal_policy_uses_blind_conditional_analysis_and_checks_credit():
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26091805)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(task for task in tasks if task.question.number == "19")
+
+    class Editor:
+        compact_local_ollama = True
+
+        def __init__(self):
+            self.prompts = []
+
+        def generate_request(self, request):
+            assert request.operation == "review"
+            self.prompts.append(request.prompt)
+            if "profit margins rise or fall" in request.prompt:
+                direction = "rise" if "raising margins" in request.prompt else "fall"
+            else:
+                direction = "rise"
+            return {"direction": direction}
+
+    editor = Editor()
+    solution = _independently_validate_candidate(task, task.question, client=editor)
+    assert not editor.prompts
+    assert solution.verified_scope == AQA_BUSINESS_FISCAL_SCOPE
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert len(solution.steps) == 4
+    assert "fulfils the additional orders" in solution.answer
+    assert "taxable wage bill stays the same" in solution.answer
+    assert not solution.mark_points_exhaustive
+    result = _checkpointed_review(
+        task, task.question, editor, "AQA A-level Business", solution, None
+    )
+    assert result.approved
+    assert len(editor.prompts) == 4
+
+    rows = [
+        row.model_copy(
+            update={"text": row.text.replace("reducing margins", "raising margins")}
+        )
+        for row in task.question.structured_mark_scheme
+    ]
+    changed = task.question.model_copy(update={"structured_mark_scheme": rows})
+    result = _checkpointed_review(
+        task, changed, editor, "AQA A-level Business", solution, None
+    )
+    assert not result.approved
+    assert "raising margins" in result.marking_issues[0]
+
+    class DemandReviewer:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            assert request.operation == "difficulty"
+            assert all(step in request.prompt for step in solution.steps)
+            return {"verdict": "pass", "failed_checks": []}
+
+    target = build_item_demand_target(
+        _demand_item(task), profile_for("aqa/business", "1")
+    )
+    projection = _difficulty_candidate(task, task.question)
+    demand = require_difficulty_review(
+        DemandReviewer(),
+        item_id=task.id,
+        subject="AQA A-level Business",
+        target=target,
+        candidate=projection,
+        specification={},
+        canonical_solution=solution,
+    )
+    assert demand.approved and demand.reasoning_steps == 4
+    validate_saved_difficulty_evidence(
+        demand.model_dump(mode="json"), target, item_id=task.id, candidate=projection
+    )
+
+
+def test_customer_retention_evaluation_keeps_the_printed_outcome_and_evidence():
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=26094605)
+    task = next(
+        candidate
+        for candidate in _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+        if candidate.question.number == "21"
+    )
+    question = task.question
+    public = question.model_dump(
+        include={"prompt", "marks", "kind", "command_word", "assessment_objectives"}
+    )
+    public["subject"] = "business_aqa"
+    solver = IndependentSolver()
+    solution = solver.solve_if_deterministic(public, [])
+    assert solution is not None
+    assert len(solution.steps) == 6
+    assert "repeat orders" in solution.answer
+    assert "£14m" in solution.answer
+    assert "6.9%" in solution.answer
+    assert "5 years" in solution.answer
+    assert "workforce planning" in solution.answer.casefold()
+    assert "employee turnover" not in solution.answer.casefold()
+    assert question.authoring_context["preserve_prompt"] is True
+    assert reconcile_solution(solution, question).passed
+
+    class NoModel:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            pytest.fail("The live solver must derive this printed case without a model")
+
+    production_solution = _independently_validate_candidate(
+        task, question, client=NoModel()
+    )
+    assert production_solution.answer == solution.answer
+    assert production_solution.solution_source == "deterministic-candidate-inputs"
+
+    class Editor:
+        compact_local_ollama = True
+        outcome = "customer_retention"
+
+        def generate_request(self, request):
+            assert request.operation == "review"
+            if request.prompt.startswith("Which outcome"):
+                assert "motivation and engagement" in request.prompt
+                assert "workforce planning and objectives" in request.prompt
+                return {"outcome": self.outcome}
+            assert "Comparative judgement:" in request.prompt
+            return {"judging": "open"}
+
+    editor = Editor()
+    arguments = (
+        task,
+        question,
+        editor,
+        "AQA A-level Business",
+        production_solution,
+        None,
+    )
+    assert _checkpointed_review(*arguments).approved
+    editor.outcome = "staff_retention"
+    assert not _checkpointed_review(*arguments).approved
+
+    class DemandReviewer:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            assert request.operation == "difficulty"
+            assert "compare both printed strategies" in request.prompt
+            assert question.prompt in request.prompt
+            return {"verdict": "pass", "failed_checks": []}
+
+    target = build_item_demand_target(
+        _demand_item(task), profile_for("aqa/business", "1")
+    )
+    projection = _difficulty_candidate(task, question)
+    demand = require_difficulty_review(
+        DemandReviewer(),
+        item_id=task.id,
+        subject="AQA A-level Business",
+        target=target,
+        candidate=projection,
+        specification={},
+        canonical_solution=solution,
+    )
+    assert demand.approved and demand.reasoning_steps == 6
+    validate_saved_difficulty_evidence(
+        demand.model_dump(mode="json"), target, item_id=task.id, candidate=projection
+    )
+
+    changed = public | {
+        "prompt": public["prompt"].replace("customer retention", "staff retention")
+    }
+    assert solver.solve_if_deterministic(changed, []) is None
+
+
+@pytest.mark.parametrize(
+    ("number", "scope", "budget", "measure"),
+    [
+        ("22", AQA_BUSINESS_CUSTOMER_RETENTION_SCOPE, "£5m", "repeat purchases"),
+        ("23", AQA_BUSINESS_MARKET_SHARE_SCOPE, "£2m", "relative to the market"),
+        ("24", AQA_BUSINESS_CUSTOMER_RETENTION_SCOPE, "£10m", "repeat purchases"),
+    ],
+)
+def test_business_essay_routes_follow_each_printed_objective(
+    number, scope, budget, measure
+):
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=26094605)
+    task = next(
+        candidate
+        for candidate in _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+        if candidate.question.number == number
+    )
+    question = task.question
+
+    class NoModel:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            pytest.fail("Derive the essay routes using the printed question only")
+
+    solution = _independently_validate_candidate(task, question, client=NoModel())
+    assert solution.verified_scope == scope
+    assert budget in solution.answer
+    assert measure in solution.answer
+    assert question.authoring_context["preserve_prompt"] is True
+    assert reconcile_solution(solution, question).passed
+
+
+def test_business_essay_routes_cover_the_generated_case_space():
+    outcomes = (
+        "operating profit",
+        "market share",
+        "long-term cash flow",
+        "customer retention",
+    )
+    for topic in SYLLABUS.topics:
+        for (driver, comparator), market, outcome in product(
+            permutations(topic.points, 2), MARKETS, outcomes
+        ):
+            prompt = (
+                f"A business operating in {market} recorded revenue growth of −2.0% last year "
+                f"and has an investment budget of £12m. Evaluate whether prioritising {driver} "
+                f"rather than {comparator} is likely to be the better way to improve {outcome} "
+                "over the next 6 years."
+            )
+            work = business_evaluation_work(prompt)
+            assert work is not None, (driver, comparator, market, outcome)
+            _, steps = work
+            assert len(steps) == len(set(steps)) == 6
+            assert all(
+                value in " ".join(steps) for value in ("−2.0%", "£12m", "6 years")
+            )
+
+
+def test_accessible_tourism_essay_keeps_the_unnamed_case_and_profit_objective():
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=26094705)
+    task = next(
+        task
+        for task in _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+        if task.question.number == "21"
+    )
+    question = task.question
+    solution = _independently_validate_candidate(task, question, client=None)
+    assert question.authoring_context["preserve_prompt"] is True
+    assert "accessible transport" in solution.answer
+    assert "opportunity cost" in solution.answer
+    assert "operating profit" in solution.answer
+    assert "36.8%" in solution.answer and "£9m" in solution.answer
+
+    class Editor:
+        compact_local_ollama = True
+        outcome = "operating_profit"
+        judging = "open"
+
+        def generate_request(self, request):
+            if request.prompt.startswith("Which outcome"):
+                assert "improve operating profit" not in request.prompt
+                assert "link it to operating profit" in request.prompt
+                return {"outcome": self.outcome}
+            return {"judging": self.judging}
+
+    editor = Editor()
+    arguments = (task, question, editor, "AQA A-level Business", solution, None)
+    assert _checkpointed_review(*arguments).approved
+    editor.judging = "fixed"
+    assert not _checkpointed_review(*arguments).approved
+    editor.outcome = "market_share"
+    editor.judging = "open"
+    assert not _checkpointed_review(*arguments).approved
+
+
+def test_innovation_analysis_distinguishes_hiring_and_training_credit():
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26091805)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(task for task in tasks if task.question.number == "20")
+
+    class Editor:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            assert request.operation == "review"
+            if (
+                "training" in request.prompt.casefold()
+                or "retraining" in request.prompt.casefold()
+            ):
+                return {"action": "train"}
+            return {"action": "hire"}
+
+    editor = Editor()
+    solution = _independently_validate_candidate(task, task.question, client=editor)
+    assert solution.verified_scope == AQA_BUSINESS_INNOVATION_HR_SCOPE
+    assert len(solution.steps) == 4
+    assert not solution.mark_points_exhaustive
+    assert _checkpointed_review(
+        task, task.question, editor, "AQA A-level Business", solution, None
+    ).approved
+    mutated = [
+        row.model_copy(
+            update={"text": row.text.replace("recruit staff", "provide training")}
+        )
+        for row in task.question.structured_mark_scheme
+    ]
+    changed = task.question.model_copy(update={"structured_mark_scheme": mutated})
+    assert not _checkpointed_review(
+        task, changed, editor, "AQA A-level Business", solution, None
+    ).approved
 
 
 def test_fixed_business_calculation_reviewer_receives_its_printed_chart():
@@ -311,6 +630,76 @@ def test_paper_one_calculations_share_source_data_with_mark_scheme() -> None:
     assert roce.authoring_context["verified_answers"]["operating_profit"] == (
         financials.operating_profit_at_twelve_percent
     )
+
+
+@pytest.mark.parametrize("number", ["16", "17"])
+def test_paper_one_review_uses_the_printed_financial_statement(number):
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=26080105)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(item for item in tasks if item.question.number == number)
+    option = task.option
+    expected = FinancialPosition.from_chart_values(option.chart_values).printed_rows(
+        option.title
+    )
+    assert business_financial_source(task) == tuple(
+        " | ".join(cell for cell in row if cell) for row in expected if any(row)
+    )
+    changed = option.model_copy(
+        update={"chart_values": [value + 10 for value in option.chart_values]}
+    )
+    with pytest.raises(ValueError, match="printed financial statement"):
+        business_financial_source(replace(task, option=changed))
+
+    target = build_item_demand_target(
+        _demand_item(task), profile_for("aqa/business", "1")
+    )
+    evidence = require_difficulty_review(
+        SimpleNamespace(
+            compact_local_ollama=True,
+            generate_json=lambda _prompt: {"verdict": "pass", "failed_checks": []},
+        ),
+        item_id=task.id,
+        subject="AQA A-level Business",
+        target=target,
+        candidate=_difficulty_candidate(task, task.question),
+        specification={},
+        canonical_solution=IndependentSolver().solve(task.question, []),
+    )
+    extracted = _extract_items(
+        paper.model_dump(mode="json"), subject="business_aqa", paper_number="1"
+    )
+    item = next(item for item in extracted if item["prompt"] == task.question.prompt)
+    validate_saved_difficulty_evidence(
+        evidence.model_dump(),
+        target,
+        item_id=task.id,
+        candidate=item["difficulty_candidate_projection"],
+    )
+    assert evidence.reasoning_steps == 4
+    assert evidence.independent_solution_steps == 2
+
+
+def test_paper_one_analysis_uses_only_the_printed_source_for_each_question():
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed=26080105)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    sources = {
+        task.question.number: task_source(task)
+        for task in tasks
+        if task.question.number in {"18", "19", "20"}
+    }
+    assert sources["18"]["evidence"] == [
+        {
+            "id": "Restructuring table",
+            "text": "\n".join(
+                " | ".join(row)
+                for row in restructuring_printed_rows(
+                    paper.sections[1].options[0].chart_values
+                )
+            ),
+        }
+    ]
+    assert all("stimulus" not in source for source in sources.values())
+    assert all("evidence" not in sources[number] for number in ("19", "20"))
 
 
 def test_financial_position_is_balanced_from_displayed_source_values() -> None:
@@ -579,6 +968,58 @@ def test_paper_two_seed_twenty_percentage_change_reconciles() -> None:
     assert result.passed, result.issues
 
 
+@pytest.mark.parametrize("paper_id", ["paper_1", "paper_2", "paper_3"])
+def test_method_credit_is_reserved_for_business_calculations(paper_id: str) -> None:
+    paper = build_paper(RULES[paper_id], SYLLABUS, 20)
+    for section in paper.sections:
+        for option in section.options:
+            for question in option.questions:
+                if question.marks < 4:
+                    continue
+                calculation = question.kind == "calculation"
+                rules = question.authoring_context.get("follow_through_rules")
+                assert bool(rules) == calculation, question.number
+                printed = " ".join(question.mark_scheme)
+                assert ("later method marks" in printed) == calculation
+                assert "Do not award the same developed point twice" in printed
+                if not calculation:
+                    for ao, marks in question.assessment_objectives.items():
+                        assert f"{ao} = {marks}" in printed
+
+
+def test_paper_one_analysis_uses_the_printed_nine_mark_bands() -> None:
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 20)
+    tasks = paper.sections[1].options[0].questions[2:]
+    assert [q.number for q in tasks] == ["18", "19", "20"]
+    for question in tasks:
+        assert (
+            question.authoring_context["level_policy_id"]
+            == "aqa-business-9-mark-analysis"
+        )
+        assert [
+            line.split(":", 1)[0]
+            for line in question.mark_scheme
+            if line.startswith("Level ")
+        ] == ["Level 3 (7–9)", "Level 2 (4–6)", "Level 1 (1–3)", "Level 0 (0)"]
+
+
+@pytest.mark.parametrize(
+    ("paper_id", "revision"),
+    [
+        ("paper_2", "business-paper2-case-marking-v5"),
+        ("paper_3", "business-paper3-synoptic-marking-v3"),
+    ],
+)
+def test_saved_business_cases_keep_their_original_credit(
+    paper_id: str, revision: str
+) -> None:
+    paper = build_paper(RULES[paper_id], SYLLABUS, 20, case_revision=revision)
+    question = paper.sections[0].options[0].questions[1]
+    assert question.kind == "analysis"
+    assert "later method marks" in question.mark_scheme[-1]
+    assert question.authoring_context["follow_through_rules"]
+
+
 def test_business_typed_calculations_keep_only_item_specific_numeric_guidance() -> None:
     for paper_id in ("paper_1", "paper_2"):
         paper = build_paper(RULES[paper_id], SYLLABUS, 20)
@@ -587,7 +1028,12 @@ def test_business_typed_calculations_keep_only_item_specific_numeric_guidance() 
                 for question in option.questions:
                     scheme = " ".join(question.mark_scheme)
                     if question.kind != "calculation":
-                        if question.kind != "multiple_choice":
+                        if (
+                            question.kind != "multiple_choice"
+                            and not question.authoring_context.get(
+                                "item_specific_mark_scheme"
+                            )
+                        ):
                             assert "AO1:" in scheme
                         continue
                     assert (
@@ -729,7 +1175,8 @@ def test_business_line_chart_value_labels_clear_curve_axis_and_title(
         if isinstance(shape, String) and shape.text in value_texts
     ]
     assert len(labels) == len(points)
-    for index, label in enumerate(labels):
+    assert labels == sorted(labels, key=lambda label: (-label.y, label.x))
+    for index, label in enumerate(sorted(labels, key=lambda label: label.x)):
         width = stringWidth(label.text, label.fontName, label.fontSize)
         anchor = label.textAnchor
         left = label.x - (
@@ -1069,9 +1516,9 @@ def test_paper_two_mark_scheme_breaks_do_not_create_empty_body_pages(
 
 
 def test_packages_render_current_page_geometry(tmp_path: Path) -> None:
-    # Specific credit replaces repeated generic guidance on Paper 2.
-    # Fresh Paper 3 keeps its general guidance together on one page.
-    expected_scheme_pages = {"1": 23, "2": 17, "3": 12}
+    # Paper 2 gives each question its own credit table.
+    # Paper 3 separates each evaluation's bands from its indicative credit.
+    expected_scheme_pages = {"1": 23, "2": 20, "3": 14}
     for paper, expected_pages in (("1", 32), ("2", 24), ("3", 28)):
         paths = generate_package(
             paper=paper,
@@ -1101,12 +1548,14 @@ def test_packages_render_current_page_geometry(tmp_path: Path) -> None:
         assert len(scheme_pages) == expected_scheme_pages[paper]
         scheme_text = [page.extract_text() or "" for page in scheme_pages]
         assert all(text.strip() for text in scheme_text)
-        assert "Independent practice material" in scheme_text[-1]
         if paper == "3":
             assert len(PdfReader(paths["source_booklet"]).pages) == 8
-            assert "Application and analysis" in scheme_text[1]
-            assert "Evaluation" in scheme_text[1]
-            assert "Section A" in scheme_text[2]
+            assert "General marking guidance" in scheme_text[1]
+            assert "Selecting a level of response" in scheme_text[2]
+            assert "Assessment objectives by question" in scheme_text[3]
+            assert "Independent practice material" in scheme_text[3]
+        else:
+            assert "Independent practice material" in scheme_text[-1]
 
 
 def test_mark_schemes_print_task_owned_credit_once(tmp_path: Path) -> None:

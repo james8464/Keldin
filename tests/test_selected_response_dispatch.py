@@ -8,6 +8,37 @@ import pytest
 from Backend.Core.subjects import selected_response as solver
 
 
+@pytest.mark.parametrize(
+    ("products", "markets", "answer"),
+    [
+        ("existing", "existing", "Market penetration"),
+        ("existing", "new", "Market development"),
+        ("new", "existing", "Product development"),
+        ("new", "new", "Diversification"),
+    ],
+)
+def test_ansoff_choice_is_derived_from_the_printed_product_and_market(
+    products, markets, answer
+):
+    item = {
+        "kind": "multiple_choice",
+        "marks": 1,
+        "prompt": f"Which Ansoff option combines {products} products with {markets} markets?",
+        "choices": [
+            "Market development",
+            "Diversification",
+            "Product development",
+            "Market penetration",
+        ],
+    }
+    solution = solver.solve_business_concept_choice(item)
+    assert solution["answer"] == answer
+    assert len(solution["steps"]) == 2
+    item["choices"].remove(answer)
+    with pytest.raises(ValueError, match="one correct strategy"):
+        solver.solve_business_concept_choice(item)
+
+
 def test_dispatch_registry_names_every_declared_operation_once():
     assert set(solver._OPERATION_HANDLERS) == set(get_args(solver.SelectedOperation))
     assert set(solver._OPERATION_HANDLERS) == set(solver._OPERATION_FORMAT_POLICY)
@@ -17,21 +48,69 @@ def test_dispatch_registry_names_every_declared_operation_once():
 
 
 STEPS = {
-    "index_percentage_increase": "Multiply the candidate-visible base index by one plus the percentage rate.",
-    "index_percentage_decrease": "Multiply the candidate-visible base index by one minus the percentage rate.",
-    "index_percentage_change": "Divide the change in the candidate-visible index by its initial value.",
-    "economic_shift": "Infer the new equilibrium from the candidate-visible curve shift.",
-    "opportunity_cost_change": "Read the candidate-visible fall in product Y as the opportunity cost.",
-    "elastic_revenue_change": "Compare price multiplied by quantity before and after the change.",
-    "income_distribution_change": "Compare the candidate-visible gap between the richest and poorest shares.",
-    "interest_rate_demand_change": "Relate the candidate-visible interest-rate movement to borrowing costs.",
-    "trade_elasticity_effect": "Add the candidate-visible export and import elasticities and compare with one.",
-    "gross_profit": "Subtract the candidate-visible costs from revenue in the requested order.",
-    "after_tax_profit": "Subtract the candidate-visible costs from revenue in the requested order.",
-    "highest_productivity": "Divide each candidate-visible output by its employee count and compare.",
-    "performance_statements": "Compare each actual value with its target using the declared desirable direction.",
-    "break_even_change": "Compute fixed cost divided by contribution before and after the changes.",
-    "strategic_drift": "Identify the concept where strategy changes more slowly than the environment.",
+    "index_percentage_increase": [
+        "Read the initial index and the percentage rise from the question.",
+        "Multiply the candidate-visible base index by one plus the percentage rate.",
+    ],
+    "index_percentage_decrease": [
+        "Read the initial index and the percentage fall from the question.",
+        "Multiply the candidate-visible base index by one minus the percentage rate.",
+    ],
+    "index_percentage_change": [
+        "Subtract the initial index from the final index.",
+        "Divide the change by the initial index and express it as a percentage.",
+    ],
+    "economic_shift": [
+        "Identify which curve shifts and in which direction in the figure.",
+        "Compare the two equilibrium intersections on both labelled axes.",
+    ],
+    "opportunity_cost_change": [
+        "Identify product Y, whose production falls, as the output "
+        "forgone to make more product X.",
+        "Subtract the later quantity of product Y from its earlier quantity.",
+    ],
+    "elastic_revenue_change": [
+        "Multiply price by quantity to find expenditure before and after the change.",
+        "Compare the expenditure totals to decide how spending changed.",
+    ],
+    "income_distribution_change": [
+        "Identify the poorest and richest groups' shares at each point in time.",
+        "Compare the gap between the two shares before and after the change.",
+    ],
+    "interest_rate_demand_change": [
+        "Relate the candidate-visible interest-rate movement to borrowing costs.",
+        "Apply the change in borrowing costs to credit-financed "
+        "consumption and investment.",
+    ],
+    "trade_elasticity_effect": [
+        "Add the absolute demand elasticities for exports and imports.",
+        "Compare their sum with one to infer the likely trade-balance "
+        "effect of depreciation.",
+    ],
+    "gross_profit": [
+        "Identify revenue and the relevant deductions in the stated financial data.",
+        "Subtract the costs covered by the requested profit measure.",
+    ],
+    "after_tax_profit": [
+        "Identify revenue and the relevant deductions in the stated financial data.",
+        "Subtract the costs covered by the requested profit measure.",
+    ],
+    "highest_productivity": [
+        "Divide each factory's output by its employee count.",
+        "Compare the outputs per employee to identify the highest productivity.",
+    ],
+    "performance_statements": [
+        "Compare actual labour turnover with its target. A higher figure is worse.",
+        "Compare actual capacity utilisation with its target and combine the two conclusions.",
+    ],
+    "break_even_change": [
+        "Compare the revenue and total cost slopes and locate both break-even intersections.",
+        "Use the steeper revenue line and shallower cost line to explain the earlier intersection.",
+    ],
+    "strategic_drift": [
+        "Compare the observed rates of environmental change and strategic change.",
+        "Identify the concept that describes the relationship between the two rates.",
+    ],
 }
 
 CASES = [
@@ -280,7 +359,7 @@ def task(case):
 def expected(case):
     operation, _, _, _, answer, numeric = case
     return {
-        "steps": [STEPS[operation]],
+        "steps": STEPS[operation],
         "answer": answer,
         "mark_points": [answer],
         "evidence_ids": [],
@@ -512,7 +591,7 @@ def test_remaining_categorical_outcomes(index, updates, answer):
     result = solver.solve_selected_response(item)
     assert result["answer"] == answer
     assert result["mark_points"] == [answer]
-    assert result["steps"] == [STEPS[CASES[index][0]]]
+    assert result["steps"] == STEPS[CASES[index][0]]
     if index == 5:
         assert result["numeric_results"] == {
             "expenditure_before": 100.0,

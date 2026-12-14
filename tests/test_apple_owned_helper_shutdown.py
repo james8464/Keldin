@@ -11,7 +11,10 @@ import pytest
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX termination contract")
-def test_cancel_reaps_term_ignoring_helper_before_native_force_deadline(tmp_path):
+@pytest.mark.parametrize("phase", ["communicate", "launch"])
+def test_cancel_reaps_term_ignoring_helper_before_native_force_deadline(
+    tmp_path, phase
+):
     pid_file = tmp_path / "owned-helper.pid"
     child_code = """
 import os, signal, sys, time
@@ -22,12 +25,19 @@ while True:
     time.sleep(0.1)
 """
     parent_code = """
-import signal, subprocess, sys
+import signal, subprocess, sys, time
 from pathlib import Path
 from Backend.Core import apple_intelligence as service
 original_popen = subprocess.Popen
 def launch_owned(_command, **kwargs):
-    return original_popen([sys.executable, '-c', sys.argv[2], sys.argv[1]], **kwargs)
+    child = original_popen([sys.executable, '-c', sys.argv[2], sys.argv[1]], **kwargs)
+    if sys.argv[3] == 'launch':
+        # The child can become ready before Popen returns to the caller.
+        ready = Path(sys.argv[1])
+        while not ready.exists() or not ready.read_text():
+            time.sleep(0.005)
+        signal.raise_signal(signal.SIGTERM)
+    return child
 def cancel(_signal, _frame):
     raise RuntimeError('controlled cancellation')
 service.helper_path = lambda: Path(sys.executable)
@@ -35,11 +45,14 @@ service.subprocess.Popen = launch_owned
 signal.signal(signal.SIGTERM, cancel)
 try:
     service.roundtrip({'request_id': 'owned-cancel-test'})
-except RuntimeError:
-    pass
+except RuntimeError as error:
+    assert str(error) == 'controlled cancellation'
+    assert signal.getsignal(signal.SIGTERM) is cancel
+else:
+    raise AssertionError('cancellation was lost')
 """
     parent = subprocess.Popen(
-        [sys.executable, "-c", parent_code, str(pid_file), child_code],
+        [sys.executable, "-c", parent_code, str(pid_file), child_code, phase],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -55,7 +68,8 @@ except RuntimeError:
                 pytest.fail(f"probe parent exited early: {parent.communicate()!r}")
             time.sleep(0.01)
         assert child_pid is not None, "owned helper did not start"
-        parent.terminate()
+        if phase == "communicate":
+            parent.terminate()
         try:
             # Native shutdown force-stops the backend after two seconds. Keep
             # half a second of margin rather than competing for that deadline.

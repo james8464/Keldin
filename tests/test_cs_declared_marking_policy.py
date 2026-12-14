@@ -68,6 +68,11 @@ def test_all_declared_points_questions_marks_and_reference_solutions_survive(
     assert_declared_credit(blueprint, text)
     for number in (4, 9, 10, 11, 12):
         assert f"Question {number:02d}: Example Python 3 solution" in text
+    assert text.count("Checking the solution") == 5
+    assert text.count("Expected behaviour") == 5
+    assert "Both means are 2 s." in text
+    assert "No record is appended." in text
+    assert "Show C with total 0 and no leader." in text
     assert "Completed adjacency matrix" in text
     assert "visited on entry" in text
 
@@ -253,3 +258,19 @@ def test_explicit_declared_levels_are_preserved_without_invented_bands(paper, tm
     )
     assert "Complete, logically structured solution" not in text
     assert normalise(target.marking.levels[0]) in text
+
+
+def test_programming_paper_prints_fair_timing_instructions_with_the_task(tmp_path):
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26081608)
+    path = tmp_path / "timing.pdf"
+    render_question_paper(paper, path)
+    with pymupdf.open(path) as document:
+        page = next(
+            normalise(p.get_text())
+            for p in document
+            if "Comparing the algorithms" in p.get_text()
+        )
+    assert "Do not implement either algorithm" in page
+    assert "Do not include the time taken to make or copy the data" in page
+    assert "run_X(data)" in page and "run_Y(data)" in page and "report a tie" in page
+    assert [part.marks for part in paper.questions[3].parts] == [12, 1]

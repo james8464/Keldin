@@ -165,9 +165,18 @@ publication:
    collision, page-density, and role-specific typography checks;
 5. the package manifest records hashes and evidence.
 
-Only after all checks pass does `os.replace` atomically move every artifact into
-the selected folder. A failure removes staging output and leaves no partial
-paper.
+Only after all checks pass does the bridge publish through an output-folder
+lease. Each artifact is installed without replacing an existing name. The
+package manifest is installed last and marks completion. On a handled
+failure or cancellation, rollback removes only names published by that
+transaction. A force-killed process can leave files without a manifest, so
+these do not count as a complete package. The native app uses a unique
+working folder and exports the user documents as a separate directory.
+
+The package manifest records catalogue qualification and observed artifact
+checks separately. A preview can pass PDF validation without running live
+authoring, visual qualification, expert review, or empirical calibration.
+Historical catalogue flags are not promoted to passes for individual files.
 
 Family rendering completion does not complete the bridge job. While the
 bridge validates and publishes documents, the app shows “Checking documents

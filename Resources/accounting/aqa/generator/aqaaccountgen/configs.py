@@ -59,9 +59,20 @@ def q(
     )
 
 
-def mcqs(calculation_numbers: frozenset[int] = frozenset()) -> list[QuestionRule]:
+def mcqs(
+    calculation_numbers: frozenset[int] = frozenset(),
+    *,
+    recall_numbers: frozenset[int] = frozenset(),
+) -> list[QuestionRule]:
     questions = [
-        q(f"mcq_{index}", 1, "multiple_choice", "Select", AO1=1)
+        q(
+            f"mcq_{index}",
+            1,
+            "multiple_choice",
+            "Select",
+            source_dependency="none" if index in recall_numbers else None,
+            AO1=1,
+        )
         for index in range(1, 11)
     ]
     for number in calculation_numbers:
@@ -90,7 +101,9 @@ RULES = {
                 answer_options=1,
                 option_marks=30,
                 questions=[
-                    *mcqs(frozenset({6, 7, 8, 9})),
+                    *mcqs(
+                        frozenset({6, 7, 8, 9}), recall_numbers=frozenset({2, 3, 5, 10})
+                    ),
                     q(
                         "explain_trade",
                         6,
@@ -220,7 +233,7 @@ RULES = {
                 answer_options=1,
                 option_marks=30,
                 questions=[
-                    *mcqs(),
+                    *mcqs(recall_numbers=frozenset({1, 2, 3, 7, 8, 9, 10})),
                     q("frc", 3, "analysis", "Explain", source_dependency="none", AO1=3),
                     q("contribution", 6, "calculation", "Calculate", AO1=6),
                     q("limitation", 3, "analysis", "Explain", AO1=3),

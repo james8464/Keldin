@@ -38,9 +38,7 @@ def audit_computer_science_blueprint(blueprint: dict[str, Any]) -> dict[str, Any
                     if isinstance(source, SumTrace) and (
                         option.get("chart_values") != source.values
                         or source.code() not in option.get("stimulus", [])
-                        or f"Trace all {len(source.values)} iterations"
-                        not in question.get("prompt", "")
-                        or "single final output" not in question.get("prompt", "")
+                        or question.get("prompt") != source.prompt()
                     ):
                         raise ValueError(
                             "CS trace source differs from its typed candidate-input contract"

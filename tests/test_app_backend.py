@@ -63,6 +63,29 @@ def run_bridge_raw(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+@pytest.mark.parametrize(
+    ("provider", "name"), [("openai", "OpenAI"), ("anthropic", "Anthropic")]
+)
+def test_missing_hosted_key_names_the_provider(
+    tmp_path: Path, provider: str, name: str
+):
+    result = run_bridge_raw(
+        "generate",
+        "--subject",
+        "accounting_aqa",
+        "--provider",
+        provider,
+        "--api-key",
+        "",
+        "--output",
+        str(tmp_path),
+    )
+    terminal = json.loads(result.stdout.splitlines()[-1])
+    assert result.returncode == 2
+    assert terminal["code"] == "invalid_request"
+    assert terminal["message"] == f"Enter an {name} API key or use preview mode."
+
+
 def test_relative_output_is_resolved_from_callers_working_directory(
     tmp_path: Path,
 ) -> None:
@@ -102,6 +125,82 @@ def test_checkpoint_path_is_stable_and_outside_transaction_staging(
     assert first.parent == tmp_path / ".keldin-checkpoints"
     assert first.suffix == ".json"
     assert "gemma4" not in first.name
+
+
+def test_offline_checkpoint_reuses_accepted_work_in_a_new_attempt(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    from Backend.Core import cli, generation
+    from Backend.Core.ollama_admission import (
+        LocalReadinessReason,
+        ResourceAdmissionError,
+    )
+
+    def stage(_capability, args, directory, *, checkpoint_path):
+        assert directory.parent == Path(args.output)
+        if directory.parent.name == "first":
+            checkpoint_path.write_text("accepted fixture", encoding="utf-8")
+            error = ResourceAdmissionError(
+                "Low headroom",
+                reason_code=LocalReadinessReason.HEADROOM_LOW,
+                memory={"runner_reusable": True},
+            )
+            error.operation = "review"
+            error.context_tokens = 8192
+            raise error
+        assert checkpoint_path.read_text() == "accepted fixture"
+        return {}
+
+    monkeypatch.setattr(generation, "_invoke_plugin", stage)
+    monkeypatch.setattr(generation, "finalize_generated_documents", lambda **_: {})
+    monkeypatch.setattr(
+        generation, "emit_generated_files", lambda _: generation.emit("done")
+    )
+    command = [
+        "generate",
+        "--subject",
+        "computer_science",
+        "--paper",
+        "bank-4.2",
+        "--seed",
+        "123",
+        "--model",
+        "qwen3.5:2b-q4_K_M",
+        "--checkpoint-root",
+        str(tmp_path / "private"),
+    ]
+    assert cli.main([*command, "--output", str(tmp_path / "first")]) == 1
+    failure = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert failure["code"] == "local_memory_paused"
+    assert failure["memory_reason"] == "headroom_low"
+    assert failure["operation"] == "review"
+    assert failure["context_tokens"] == 8192
+    assert failure["runner_reusable"] is True
+    diagnostic_path = Path(failure["diagnostic_path"])
+    assert diagnostic_path.parent.parent == tmp_path / "private"
+    diagnostic = json.loads(diagnostic_path.read_text())
+    assert diagnostic["details"]["memory_reason"] == "headroom_low"
+    assert diagnostic["details"]["operation"] == "review"
+    assert list((tmp_path / "first").iterdir()) == []
+    assert cli.main([*command, "--output", str(tmp_path / "second")]) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["type"] == "done"
+    assert not list((tmp_path / "private" / ".keldin-checkpoints").glob("*.json"))
+
+
+def test_cs_authoring_does_not_import_pdf_libraries_before_rendering():
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; import Backend.Core.generation; import cspapergen.cli; "
+            "assert not {'pymupdf', 'reportlab'}.intersection(sys.modules)",
+        ],
+        cwd=ROOT,
+        timeout=30,
+        check=True,
+    )
 
 
 def test_structured_item_progress_emits_truthful_units(
@@ -160,6 +259,26 @@ def test_ollama_status_emits_json() -> None:
     assert events
     assert events[-1]["type"] == "ollama_status"
     assert "installed" in events[-1]
+
+
+def test_model_status_does_not_load_generation_runtime() -> None:
+    script = """
+import sys
+from bridge import main
+assert main(['ollama-status']) == 0
+assert 'Backend.Core.generation' not in sys.modules
+assert 'Backend.Core.ai_assessment' not in sys.modules
+assert 'pymupdf' not in sys.modules
+from bridge import parse_json_object
+assert parse_json_object('{"ready":true}') == {"ready": True}
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        timeout=15,
+    )
 
 
 def test_bundle_check_loads_every_advertised_generator() -> None:
@@ -334,15 +453,26 @@ def test_economics_dry_run_generates_expected_files(tmp_path: Path) -> None:
     assert complete == [len(events) - 2]
     assert max(file_indices) < complete[0]
     manifest = json.loads(files["package_manifest"].read_text(encoding="utf-8"))
-    assert manifest["schema_version"] == 2
+    assert manifest["schema_version"] == 3
     assert manifest["generator"]["content_mode"] == "ai-assisted"
     assert manifest["request"]["seed"] == 22
-    assert manifest["evidence"]["difficulty_independently_verified"] is False
-    assert manifest["evidence"]["qualification_levels"] == {
-        "engineering_validated": True,
-        "visually_calibrated": True,
-        "empirically_calibrated": False,
+    qualification = manifest["evidence"]["route_qualification"]
+    assert qualification["engineering_validated"] is True
+    assert qualification["visually_calibrated"] is True
+    assert qualification["empirically_calibrated"] is False
+    assert manifest["evidence"]["artifact_checks"] == {
+        "assessment_package": "passed",
+        "pdf": "passed",
+        "live_authoring": "not_run",
+        "within_paper_duplicates": "not_run",
+        "originality_against_history": "not_run",
+        "fixture_reference_demand": "passed",
+        "reference_demand": "not_run",
+        "visual": "not_run",
+        "expert_review": "not_run",
+        "student_calibration": "not_run",
     }
+    assert manifest["evidence"]["novelty_validation"]["passed"] is None
     assessment = json.loads(files["assessment_package"].read_text(encoding="utf-8"))
     assert assessment["form_id"].startswith("economics-1-")
     assert (

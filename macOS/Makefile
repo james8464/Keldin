@@ -10,12 +10,25 @@ DISTRIBUTION_MODE ?= direct
 APP_SANDBOX_ENABLED ?= NO
 CODE_SIGN_ENTITLEMENTS_FILE ?= Keldin/KeldinDirect.entitlements
 CODE_SIGN_INJECT_BASE_ENTITLEMENTS ?= YES
+HEADLESS_BUILD ?= NO
 # Leave Xcode's normal signing selection intact unless a release operator supplies
 # an identity and team. The backend build uses Xcode's expanded identity as well.
 SIGNING_IDENTITY ?=
 SIGNING_TEAM ?=
 SIGNING_STYLE ?=
 SIGNING_BUILD_SETTINGS = $(if $(strip $(SIGNING_IDENTITY)),CODE_SIGN_IDENTITY="$(SIGNING_IDENTITY)") $(if $(strip $(SIGNING_TEAM)),DEVELOPMENT_TEAM="$(SIGNING_TEAM)") $(if $(strip $(SIGNING_STYLE)),CODE_SIGN_STYLE="$(SIGNING_STYLE)")
+override HEADLESS_BUILD_SETTINGS :=
+ifeq ($(HEADLESS_BUILD),YES)
+ifneq ($(filter-out file,$(origin SIGNING_BUILD_SETTINGS))$(filter-out -,$(strip $(SIGNING_IDENTITY)))$(strip $(SIGNING_TEAM))$(filter-out Manual,$(strip $(SIGNING_STYLE))),)
+$(error HEADLESS_BUILD=YES is for ad-hoc verification only; remove distribution signing settings)
+endif
+override SIGNING_BUILD_SETTINGS := CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual
+# Xcode can compile the checked-in AppIcon.appiconset without Icon Composer.
+# Leave the project and the normal build's asset catalog inputs untouched.
+override HEADLESS_BUILD_SETTINGS := KELDIN_HEADLESS_BUILD=YES EXCLUDED_SOURCE_FILE_NAMES='$$(inherited) AppIcon.icon' DEBUG_INFORMATION_FORMAT=dwarf COMPILER_INDEX_STORE_ENABLE=NO
+else ifneq ($(HEADLESS_BUILD),NO)
+$(error HEADLESS_BUILD must be YES or NO)
+endif
 TARGET_PREFIX :=
 SCRIPTS_DIR := ./scripts
 
@@ -42,16 +55,18 @@ AGENT_NAME := $(shell $(SCRIPTS_DIR)/resolve_agent_name.sh)
 endif
 
 DERIVED_BASE := build/DerivedData
-DERIVED := $(DERIVED_BASE)/$(AGENT_NAME)
-LOG_DIR := build/logs/$(AGENT_NAME)
-CACHE_ROOT := /tmp/keldin-build/$(AGENT_NAME)/cache
-TMPDIR_PATH := /tmp/keldin-build/$(AGENT_NAME)/tmp
+build_label = $(AGENT_NAME)$(if $(filter YES,$(HEADLESS_BUILD)),-headless-$(1))
+BUILD_LABEL := $(call build_label,$(DISTRIBUTION_MODE))
+DERIVED := $(DERIVED_BASE)/$(BUILD_LABEL)
+LOG_DIR := build/logs/$(BUILD_LABEL)
+CACHE_ROOT := /tmp/keldin-build/$(BUILD_LABEL)/cache
+TMPDIR_PATH := /tmp/keldin-build/$(BUILD_LABEL)/tmp
 
 DESTINATION := platform=macOS,arch=arm64
 
 BUILD_PRODUCTS := $(DERIVED)/Build/Products/$(CONFIGURATION)
 APP_PATH := $(BUILD_PRODUCTS)/$(APP_SCHEME).app
-APP_STORE_APP_PATH := $(DERIVED)/Build/Products/Release/$(APP_SCHEME).app
+APP_STORE_APP_PATH := $(DERIVED_BASE)/$(call build_label,app-store)/Build/Products/Release/$(APP_SCHEME).app
 APP_STORE_HELPER_PATH := $(APP_STORE_APP_PATH)/Contents/Resources/KeldinBackend/KeldinBackend
 APP_STORE_APPLE_HELPER_PATH := $(APP_STORE_APP_PATH)/Contents/Helpers/KeldinAppleIntelligence
 
@@ -76,7 +91,8 @@ $(TARGET_PREFIX)help:
 		"  make $(TARGET_PREFIX)preflight-app-store      Lint plist files and build App Store mode" \
 		"  make $(TARGET_PREFIX)backend-env              Create the standalone-backend build environment" \
 		"  make $(TARGET_PREFIX)clean                    Clean derived data + logs" \
-		"  make $(TARGET_PREFIX)agent-verify             Build and test"
+		"  make $(TARGET_PREFIX)agent-verify             Build and test" \
+		"  HEADLESS_BUILD=YES                           Use bitmap icon and ad-hoc signing for local verification"
 
 $(TARGET_PREFIX)diagnose:
 	@APP_PROJECT="$(PROJECT)" \
@@ -86,13 +102,13 @@ $(TARGET_PREFIX)diagnose:
 		APP_PLATFORM="macos" \
 		APP_GENERATOR="$(APP_GENERATOR)" \
 		APP_DESTINATION="$(DESTINATION)" \
-		AGENT_NAME="$(AGENT_NAME)" \
+		AGENT_NAME="$(BUILD_LABEL)" \
 		CACHE_ROOT="$(CACHE_ROOT)" \
 		TMPDIR="$(TMPDIR_PATH)" \
 		$(SCRIPTS_DIR)/diagnose.sh
 
 $(TARGET_PREFIX)build:
-	@LOG_DIR="$(LOG_DIR)" CACHE_ROOT="$(CACHE_ROOT)" TMPDIR="$(TMPDIR_PATH)" $(XCBUILD) --label "$(AGENT_NAME)" --action build -- \
+	@LOG_DIR="$(LOG_DIR)" CACHE_ROOT="$(CACHE_ROOT)" TMPDIR="$(TMPDIR_PATH)" $(XCBUILD) --label "$(BUILD_LABEL)" --action build -- \
 		$(BUILD_FILE_FLAG) \
 		-scheme $(APP_SCHEME) \
 		-configuration $(CONFIGURATION) \
@@ -106,10 +122,11 @@ $(TARGET_PREFIX)build:
 		CODE_SIGN_ENTITLEMENTS_FILE=$(CODE_SIGN_ENTITLEMENTS_FILE) \
 		CODE_SIGN_INJECT_BASE_ENTITLEMENTS=$(CODE_SIGN_INJECT_BASE_ENTITLEMENTS) \
 		$(SIGNING_BUILD_SETTINGS) \
+		$(HEADLESS_BUILD_SETTINGS) \
 		build
 
 $(TARGET_PREFIX)test:
-	@LOG_DIR="$(LOG_DIR)" CACHE_ROOT="$(CACHE_ROOT)" TMPDIR="$(TMPDIR_PATH)" $(XCBUILD) --label "$(AGENT_NAME)" --action test -- \
+	@LOG_DIR="$(LOG_DIR)" CACHE_ROOT="$(CACHE_ROOT)" TMPDIR="$(TMPDIR_PATH)" $(XCBUILD) --label "$(BUILD_LABEL)" --action test -- \
 		$(BUILD_FILE_FLAG) \
 		-scheme $(APP_SCHEME) \
 		-configuration $(CONFIGURATION) \
@@ -123,6 +140,7 @@ $(TARGET_PREFIX)test:
 		CODE_SIGN_ENTITLEMENTS_FILE=$(CODE_SIGN_ENTITLEMENTS_FILE) \
 		CODE_SIGN_INJECT_BASE_ENTITLEMENTS=$(CODE_SIGN_INJECT_BASE_ENTITLEMENTS) \
 		$(SIGNING_BUILD_SETTINGS) \
+		$(HEADLESS_BUILD_SETTINGS) \
 		test
 
 $(TARGET_PREFIX)run:
@@ -155,7 +173,7 @@ $(TARGET_PREFIX)backend-env:
 	@$(SCRIPTS_DIR)/bootstrap_backend.sh
 
 $(TARGET_PREFIX)clean:
-	@$(SCRIPTS_DIR)/clean.sh
+	@AGENT_NAME="$(BUILD_LABEL)" $(SCRIPTS_DIR)/clean.sh
 
 $(TARGET_PREFIX)agent-verify:
 	@$(MAKE) --no-print-directory $(TARGET_PREFIX)build

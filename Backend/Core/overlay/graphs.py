@@ -3,12 +3,13 @@ from __future__ import annotations
 import math
 import os
 import tempfile
+from functools import cache
+from typing import TYPE_CHECKING
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
+
+if TYPE_CHECKING:
+    import matplotlib.pyplot as plt
 
 GRAPH_WIDTH = 4.2
 GRAPH_HEIGHT = 3.0
@@ -16,40 +17,48 @@ GRAPH_DPI = 350
 LINEWIDTH = 1.6
 FONTSIZE = 10
 
-_cleared = False
 
+@cache
+def _pyplot():
+    # Font discovery is expensive on macOS. Text and table papers need no plots.
+    import matplotlib
 
-def _ensure_style() -> None:
-    global _cleared
-    if not _cleared:
-        plt.rcdefaults()
-        plt.rc("font", size=FONTSIZE, family="Helvetica")
-        plt.rc("axes", labelsize=FONTSIZE, titlesize=FONTSIZE, linewidth=0.6)
-        plt.rc("xtick", labelsize=8)
-        plt.rc("ytick", labelsize=8)
-        plt.rc("lines", linewidth=LINEWIDTH)
-        plt.rc("legend", fontsize=7.5, frameon=False)
-        _cleared = True
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcdefaults()
+    plt.rc("font", size=FONTSIZE, family="Helvetica")
+    plt.rc("axes", labelsize=FONTSIZE, titlesize=FONTSIZE, linewidth=0.6)
+    plt.rc("xtick", labelsize=8)
+    plt.rc("ytick", labelsize=8)
+    plt.rc("lines", linewidth=LINEWIDTH)
+    plt.rc("legend", fontsize=7.5, frameon=False)
+    return plt
 
 
 def _save() -> str:
+    plt = _pyplot()
     fd, path = tempfile.mkstemp(suffix=".png", prefix="graph_")
     os.close(fd)
-    plt.savefig(
-        path,
-        dpi=GRAPH_DPI,
-        bbox_inches="tight",
-        pad_inches=0.08,
-        transparent=False,
-        facecolor="white",
-    )
-    plt.close()
-    return path
+    try:
+        plt.savefig(
+            path,
+            dpi=GRAPH_DPI,
+            bbox_inches="tight",
+            pad_inches=0.08,
+            transparent=False,
+            facecolor="white",
+        )
+        return path
+    except BaseException:
+        os.unlink(path)
+        raise
+    finally:
+        plt.close()
 
 
 def _ax() -> plt.Axes:
-    _ensure_style()
-    _, ax = plt.subplots(figsize=(GRAPH_WIDTH, GRAPH_HEIGHT))
+    _, ax = _pyplot().subplots(figsize=(GRAPH_WIDTH, GRAPH_HEIGHT))
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
     ax.spines["bottom"].set_position(("outward", 6))
@@ -834,29 +843,6 @@ def consumer_producer_surplus(
     return _save()
 
 
-def circular_flow_diagram(
-    title: str = "Circular flow of income",
-) -> str:
-    ax = _ax()
-    ax.set_xlim(0, 10)
-    ax.set_ylim(0, 10)
-    ax.axis("off")
-    _label(ax, "Firms", 5, 8, fontsize=11)
-    _label(ax, "Households", 5, 2, fontsize=11)
-    ax.annotate(
-        "", xy=(5, 6.5), xytext=(5, 3.5), arrowprops=dict(arrowstyle="->", lw=1.2)
-    )
-    ax.annotate(
-        "", xy=(5, 3.5), xytext=(5, 6.5), arrowprops=dict(arrowstyle="->", lw=1.2)
-    )
-    _label(ax, "Goods & services", 7.5, 5.5, fontsize=8)
-    _label(ax, "Factor payments", 2.5, 5, fontsize=8)
-    _label(ax, "Spending (G+S)", 5, 6.2, fontsize=8)
-    _label(ax, "Factor incomes", 5, 3.8, fontsize=8)
-    ax.set_title(title, fontsize=10, pad=8)
-    return _save()
-
-
 def keynesian_ad_as_diagram(
     title: str = "Keynesian AS",
     eq_price: float = 110,
@@ -881,14 +867,3 @@ def keynesian_ad_as_diagram(
     _arrow_axes(ax, q_max, y_max)
     ax.legend(fontsize=7.5, loc="lower center", bbox_to_anchor=(0.5, 1.08), ncol=2)
     return _save()
-
-
-def subsidy_diagram(
-    title: str = "Subsidy diagram",
-    subsidy_amount: float = 12,
-    params: dict[str, object] | None = None,
-) -> str:
-    subsidy_amount = _gp(params, "subsidy_amount", subsidy_amount)
-    return tax_subsidy_diagram(
-        title=title, kind="subsidy", tax_amount=subsidy_amount, params=params
-    )

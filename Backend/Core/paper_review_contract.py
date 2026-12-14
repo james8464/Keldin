@@ -13,6 +13,8 @@ class BoundedStagedReview:
     payload_bytes: int
     numbered_references: bool = False
     compact_owner_ids: bool = False
+    verify_same_item_findings: bool = False
+    verify_cross_item_findings: bool = False
 
     def __post_init__(self) -> None:
         if (

@@ -638,7 +638,7 @@ final class CoordinatorTests: XCTestCase {
         let store = RecentDocumentStore(directory: temporaryDirectory, retentionLimit: 10)
         try store.load()
 
-        XCTAssertEqual(store.records.first?.schemaVersion, 1)
+        XCTAssertEqual(store.records.first?.schemaVersion, GenerationJobRecord.currentSchemaVersion)
         XCTAssertEqual(store.records.first?.configuration, record.configuration)
         XCTAssertEqual(store.quarantinedRecordCount, 0)
     }
@@ -743,6 +743,33 @@ final class CoordinatorTests: XCTestCase {
         let restored = CatalogStore(subjects: ExamCatalog.subjects, defaults: defaults)
         XCTAssertEqual(restored.favoriteIDs, [board.id])
         XCTAssertEqual(restored.recentConfigurationIDs.first, "\(board.id)::\(board.papers[0].id)")
+    }
+
+    @MainActor
+    func testBoardShortcutChangesWorkspaceWithoutSelectingTheCatalogueRow() throws {
+        let suite = Self.catalogSuiteName()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CatalogStore(subjects: ExamCatalog.subjects, defaults: defaults)
+        let target = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.id != store.selectedBoardID })
+        let recent = SidebarItem.boardShortcut(target.id, .recent)
+        let favourite = SidebarItem.boardShortcut(target.id, .favourite)
+
+        XCTAssertEqual(Set([recent, favourite, .board(target.id)]).count, 3)
+        XCTAssertEqual(recent.boardID, target.id)
+        store.show(recent)
+        XCTAssertTrue(store.selectBoard(target, isLocked: false))
+        XCTAssertEqual(store.selectedBoardID, target.id)
+        XCTAssertEqual(store.sidebarSelection, recent)
+        XCTAssertEqual(defaults.string(forKey: AppStorageKey.sidebarSelection), "board:\(target.id)")
+
+        let restored = CatalogStore(subjects: ExamCatalog.subjects, defaults: defaults)
+        XCTAssertEqual(restored.sidebarSelection, .board(target.id))
+
+        store.toggleFavourite(target.id)
+        store.show(favourite)
+        store.toggleFavourite(target.id)
+        XCTAssertEqual(store.sidebarSelection, .board(target.id))
     }
 
     @MainActor
@@ -1277,13 +1304,13 @@ final class CoordinatorTests: XCTestCase {
     func testCopiedProvenanceIdentifiesConfigurationAndQualification() {
         let record = GenerationJobRecord.fixture(state: .completed)
 
-        let summary = record.provenanceSummary
+        let summary = record.provenanceSummary(locale: Locale(identifier: "en"))
 
         XCTAssertTrue(summary.contains("economics-aqa · Paper 1"))
         XCTAssertTrue(summary.contains("Ollama · gemma4:12b · Seed 42"))
-        XCTAssertTrue(summary.contains("Engineering: passed"))
-        XCTAssertTrue(summary.contains("Visual: pending"))
-        XCTAssertTrue(summary.contains("Empirical: pending"))
+        XCTAssertTrue(summary.contains("Catalogue qualification\nEngineering: Qualified"))
+        XCTAssertTrue(summary.contains("Visual qualification of this file: Not recorded"))
+        XCTAssertTrue(summary.contains("Empirical demand: Not qualified"))
     }
 }
 

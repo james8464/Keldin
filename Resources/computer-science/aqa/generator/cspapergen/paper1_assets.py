@@ -31,6 +31,18 @@ def write_paper1_supporting_files(
     context: Paper1Context,
     output_dir: Path,
 ) -> dict[str, Path]:
+    for question in blueprint.questions:
+        if (
+            question.stimulus is not None
+            and question.stimulus.kind == "external-skeleton"
+            and (
+                question.stimulus.code != context.skeleton_program
+                or question.stimulus.lines != [blueprint.questions[8].stem]
+            )
+        ):
+            raise ValueError(
+                "reviewed Skeleton Program source differs from the supporting export"
+            )
     preliminary = output_dir / "cs-paper-1-preliminary-material.pdf"
     electronic_answer = output_dir / "cs-paper-1-electronic-answer-document.pdf"
     skeleton = output_dir / "cs-paper-1-skeleton-program.py"
@@ -142,7 +154,23 @@ def render_preliminary_material(
     pdf.drawString(
         70,
         y,
-        "Example structure only; use the unique supplied data file for calculations.",
+        "Use the supplied data file for calculations.",
+    )
+    pdf.setFont(FONT_BOLD, 13)
+    pdf.drawString(55, y - 45, "Working with the Skeleton Program")
+    y = _paragraph(
+        pdf,
+        y - 73,
+        "Keep the program and data file in the same folder. Run the program and "
+        "enter BEST to check the data loads, then QUIT to finish. ADD and REPORT "
+        "are incomplete until you implement them in Section D.",
+    )
+    _paragraph(
+        pdf,
+        y - 12,
+        "For Section B, copy the imports and supplied sorting functions into a "
+        "separate Python file. Keep your timing program separate from the command "
+        "loop used for Section D.",
     )
     _page_footer(pdf, 2, blueprint.paper_code)
     pdf.save()
@@ -170,14 +198,31 @@ def render_electronic_answer_document(
     pdf.setFont(FONT, 10)
     pdf.drawString(55, 678, formatted_generation_date())
     pdf.setFont(FONT, 10)
-    pdf.drawString(55, 640, "Candidate name")
-    pdf.line(150, 638, 500, 638)
-    pdf.drawString(55, 605, "Candidate number")
-    pdf.line(160, 603, 310, 603)
+    for key, label, y, width in (
+        ("candidate_name", "Candidate name", 640, 350),
+        ("candidate_number", "Candidate number", 605, 150),
+    ):
+        pdf.drawString(55, y, label)
+        pdf.acroForm.textfield(
+            name=key,
+            tooltip=label,
+            x=160,
+            y=y - 6,
+            width=width,
+            height=22,
+            fontSize=11,
+            maxlen=None,
+            borderColor=colors.HexColor("#6f6f6f"),
+            fillColor=colors.white,
+            textColor=colors.black,
+            forceBorder=True,
+        )
     _paragraph(
         pdf,
         550,
-        "Type or write each response in the matching numbered area. For programming tasks, include your final code and concise test evidence. This is an unofficial practice document.",
+        "Save a working copy before you begin. Type each answer in its numbered box. "
+        "Include your code and test evidence for programming tasks. Save regularly. "
+        "Scroll inside a box to review a long answer before submitting the PDF.",
     )
     _page_footer(pdf, page, blueprint.paper_code)
     pdf.showPage()
@@ -216,7 +261,12 @@ def render_electronic_answer_document(
                     textColor=colors.black,
                     borderWidth=1,
                     borderStyle="solid",
-                    fontName="Helvetica",
+                    # ReportLab otherwise truncates a response after 100 characters.
+                    maxlen=None,
+                    fontName="Courier"
+                    if part.task_operation == "program"
+                    or (question.style_id == "skeleton_analysis" and part.label == "1")
+                    else "Helvetica",
                     fontSize=10,
                     forceBorder=True,
                     fieldFlags="multiline",

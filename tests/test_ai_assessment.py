@@ -27,7 +27,6 @@ from Backend.Core.ai_assessment import (
     _requires_model_review,
     _review_batch,
     _review_prompt,
-    _seeded_fallback_allowed,
     _Task,
     _task_source,
     _upgrade_checkpoint_metadata,
@@ -148,42 +147,7 @@ def test_family_prompt_word_limit_rejects_layout_breaking_text() -> None:
 
 
 @pytest.mark.parametrize("provider", ["ollama", "apple"])
-def test_local_seeded_fallback_is_limited_to_safe_stem_failures(provider) -> None:
-    assert _seeded_fallback_allowed(
-        provider=provider,
-        failure="calculation changed the required precision instruction",
-    )
-    assert _seeded_fallback_allowed(
-        provider=provider,
-        failure="question 7 is only a paraphrase of the draft (1.000)",
-    )
-    assert _seeded_fallback_allowed(
-        provider=provider,
-        failure="question 8 prompt has 27 words; maximum is 20",
-    )
-    assert _seeded_fallback_allowed(
-        provider=provider,
-        failure="question 9 omitted a required source or visual term",
-    )
-    assert _seeded_fallback_allowed(
-        provider=provider,
-        failure=(
-            "mcq changed immutable numeric data: expected Counter(), "
-            "got Counter({'2016': 1})"
-        ),
-    )
-    assert not _seeded_fallback_allowed(
-        provider="openai",
-        failure="calculation changed the required precision instruction",
-    )
-    assert not _seeded_fallback_allowed(
-        provider=provider,
-        failure="mark scheme has incorrect causal reasoning",
-    )
-
-
-@pytest.mark.parametrize("provider", ["ollama", "apple"])
-def test_local_precision_drift_uses_independently_reviewed_seeded_stem(
+def test_local_precision_drift_cannot_export_the_seeded_draft(
     provider,
 ) -> None:
     point = MarkSchemePoint(
@@ -242,18 +206,23 @@ def test_local_precision_drift_uses_independently_reviewed_seeded_stem(
 
     client = Client()
     client.provider = provider
-    result = _generate_item_transaction(
-        task,
-        client=client,
-        subject="Economics",
-        seed=1,
-        policy=GenerationPolicy(attempts=3),
-        progress=None,
-        accepted_prompts=[],
+    stored_draft = question.model_copy(
+        update={"provenance": f"reviewed-seeded-fallback:{provider}"}
     )
-
-    assert result.prompt == question.prompt
-    assert result.provenance == f"reviewed-seeded-fallback:{provider}"
+    with pytest.raises(ValueError, match="seeded draft"):
+        _validate_checkpoint_item(task, stored_draft)
+    with pytest.raises(
+        RuntimeError, match="changed the required precision instruction"
+    ):
+        _generate_item_transaction(
+            task,
+            client=client,
+            subject="Economics",
+            seed=1,
+            policy=GenerationPolicy(attempts=3),
+            progress=None,
+            accepted_prompts=[],
+        )
 
 
 class _Client:
@@ -266,6 +235,12 @@ def test_local_generation_uses_smaller_structured_output_batches() -> None:
 
     assert _effective_batch_size(_Client(parallel=False), policy) == 3
     assert _effective_batch_size(_Client(parallel=True), policy) == 6
+    serial = _Client(parallel=False)
+    serial.provider = "ollama"
+    serial.parallel_generation_workers = 1
+    assert _effective_batch_size(serial, policy) == 1
+    serial.parallel_generation_workers = 2
+    assert _effective_batch_size(serial, policy) == 3
 
 
 def test_generated_prompt_drops_renderer_owned_number_and_mark_label() -> None:
@@ -3086,3 +3061,54 @@ def test_levels_scheme_adds_missing_objective_rubric_row() -> None:
     assert any(point.alternatives for point in normalised)
     assert any(point.do_not_accept for point in normalised)
     _validate_mark_points(question, normalised)
+
+
+def test_levels_scheme_preserves_late_indicative_credit_and_limits() -> None:
+    question = GeneratedQuestion(
+        rule_id="q1",
+        number="1",
+        marks=25,
+        kind="evaluate",
+        command_word="evaluate",
+        topic_id="topic",
+        prompt="Evaluate the decision.",
+        mark_scheme=["Levels-based marking"],
+        assessment_objectives={"AO2": 5, "AO3": 20},
+        scheme_mode="levels",
+    )
+    level_rows = [
+        MarkSchemePoint(text=f"Band {index}", marks=0, credit_type="level")
+        for index in range(6)
+    ]
+    indicative = [
+        MarkSchemePoint(
+            text=f"Specific criterion {index}", marks=1, assessment_objective="AO3"
+        )
+        for index in range(4)
+    ]
+    indicative[-1] = indicative[-1].model_copy(
+        update={
+            "alternatives": ["Use a comparison of the two supplied estimates."],
+            "do_not_accept": ["A bare assertion about the final outcome."],
+            "depends_on": ["A supported comparison of the evidence."],
+        }
+    )
+    normalised = _normalise_level_allocations(question, [*level_rows, *indicative])
+    _validate_mark_points(question, normalised)
+    final = normalised[-1]
+    assert final.credit_type == "guidance"
+    assert final.marks == 0
+    assert final.text == indicative[-1].text
+    assert final.alternatives == indicative[-1].alternatives
+    assert final.do_not_accept == indicative[-1].do_not_accept
+    assert final.depends_on == indicative[-1].depends_on
+
+    extra = [
+        MarkSchemePoint(text=f"Excess criterion {i}", marks=0, credit_type="guidance")
+        for i in range(5)
+    ]
+    over_budget = _normalise_level_allocations(
+        question, [*level_rows, *indicative, *extra]
+    )
+    with pytest.raises(ValueError, match="excessive zero-mark guidance"):
+        _validate_mark_points(question, over_budget)

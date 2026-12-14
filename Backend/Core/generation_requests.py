@@ -16,6 +16,7 @@ REQUEST_VERSION = "trusted-generation-request-v1"
 OPERATIONS = {
     "solver",
     "authoring",
+    "authoring_component",
     "batch_review",
     "review",
     "difficulty",

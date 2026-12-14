@@ -12,6 +12,7 @@ import time
 from copy import deepcopy
 from datetime import UTC
 from email.utils import parsedate_to_datetime
+from itertools import pairwise
 from typing import Any
 from urllib.parse import urlparse
 
@@ -29,15 +30,131 @@ from Backend.Core.mlx_batching import (
 from Backend.Core.mlx_batching import (
     output_budget as mlx_output_budget,
 )
-from Backend.Core.mlx_setup import ensure_mlx_memory_capacity, resolve_local_mlx_model
+from Backend.Core.mlx_setup import (
+    MLXRuntimeError,
+    MLXRuntimeStatus,
+    ensure_mlx_memory_capacity,
+    probe_mlx_runtime,
+    resolve_local_mlx_model,
+)
 from Backend.Core.model_review import CANONICAL_COGNITIVE_OPERATIONS
 from Backend.Core.ollama_admission import (
     PAPER_OLLAMA_CONTEXT_TOKENS,
+    ResourceAdmissionError,
+    _is_cloud_model,
+    _is_local_endpoint,
     declared_local_context,
     require_local_ollama_capacity,
     require_local_ollama_route,
 )
 from Backend.Core.ollama_thinking import structured_thinking_policy
+
+COMPACT_OLLAMA_MODEL = "qwen3.5:2b-q4_K_M"
+COMPACT_OLLAMA_CONTEXT = 8_192
+COMPACT_OLLAMA_IDLE_SECONDS = 30
+
+
+def _small_ollama_model(model: str) -> bool:
+    """Only opt in on an explicit parameter count, never a quantisation or alias."""
+    name, _, tag = model.rpartition(":")
+    if not name or _is_cloud_model(model):
+        return False
+    size = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)([bm])(?:[-_].+)?", tag.lower())
+    if not size:
+        return False
+    return 0 < float(size[1]) <= (4 if size[2] == "b" else 4000)
+
+
+def _check_compact_draft(draft: dict, schema: dict) -> None:
+    """Give one actionable structural correction without echoing model output."""
+    from jsonschema import Draft202012Validator
+
+    error = next(Draft202012Validator(schema).iter_errors(draft), None)
+    if error is None:
+        return
+    # Paths into a response and validation messages can include arbitrary text.
+    # Only use known property names from the decoder grammar.
+    names = [
+        key
+        for parent, key in pairwise(error.absolute_schema_path)
+        if parent == "properties"
+        and isinstance(key, str)
+        and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]{0,48}", key)
+    ]
+    field = ".".join(names[-3:]) or "root object"
+    constraint = error.validator
+    expected = error.validator_value
+    if constraint == "required":
+        missing = [
+            k
+            for k in expected
+            if k not in error.instance
+            and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]{0,48}", k)
+        ]
+        hint = (
+            "include the required fields " + ", ".join(missing[:8])
+            if missing
+            else "include all required fields"
+        )
+    elif constraint in {"minItems", "maxItems"}:
+        bound = "at least" if constraint == "minItems" else "at most"
+        hint = f"return {bound} {expected} items"
+    elif constraint == "type" and expected in (
+        "string",
+        "integer",
+        "number",
+        "array",
+        "boolean",
+        "object",
+    ):
+        hint = f"use JSON type {expected}"
+    elif constraint == "additionalProperties":
+        hint = "omit fields outside the schema"
+    else:
+        hint = "follow the supplied schema exactly"
+    raise GenerationEvidenceError(
+        f"The local draft does not match the output schema at {field}.",
+        details={"kind": "local_draft_schema", "repair": f"For {field}, {hint}."},
+    )
+
+
+def _admit_ollama_request(
+    base_url: str,
+    model: str,
+    context: int,
+    *,
+    operation: str | None = None,
+    wait_for_memory: bool = False,
+    wait_for_idle_release: bool = False,
+) -> None:
+    """Re-sample transient pressure before sending any model request."""
+    delays: tuple[float | None, ...]
+    if wait_for_idle_release:
+        # The previous compact request can leave its runner resident for 30 s.
+        # Let that lease expire naturally before giving up, but keep sampling
+        # and fail immediately if anything besides transient pressure changes.
+        delays = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 8.0, 8.0, None)
+    elif wait_for_memory:
+        delays = (0.25, 0.5, 1.0, 2.0, 4.0, None)
+    else:
+        delays = (0.25, 0.5, None)
+    for index, delay in enumerate(delays):
+        try:
+            require_local_ollama_capacity(base_url, model, context)
+            return
+        except ResourceAdmissionError as error:
+            error.operation = operation
+            error.context_tokens = context
+            if delay is None or not error.is_transient:
+                raise
+            if (wait_for_memory or wait_for_idle_release) and index == 0:
+                emit(
+                    "progress",
+                    stage="waiting_for_local_memory",
+                    message="Waiting for enough memory to continue local generation.",
+                    **error.diagnostic_fields(),
+                )
+            time.sleep(delay)
 
 
 def normalized_provider_key(value: object) -> str:
@@ -76,6 +193,7 @@ class HostedLLMClient:
         self._apple_model: Any | None = None
         self._apple_tokenizer: Any | None = None
         self._apple_structured_model: Any | None = None
+        self._apple_model_path: str | None = None
         self._apple_lock = threading.Lock()
         self._apple_batcher_lock = threading.Lock()
         self._ollama_policy_lock = threading.Lock()
@@ -85,7 +203,15 @@ class HostedLLMClient:
             CoalescingRunner[tuple[str, dict] | tuple[str, dict, int], str] | None
         ) = None
 
-    # Whether independent prompts may safely share this client.
+    @property
+    def compact_local_ollama(self) -> bool:
+        return (
+            self.provider == "ollama"
+            and _small_ollama_model(self.model)
+            and self.parallel_review_workers == 1
+            and _is_local_endpoint(self.base_url)
+        )
+
     @property
     def supports_parallel_generation(self) -> bool:
 
@@ -120,6 +246,14 @@ class HostedLLMClient:
         ):
             # The French pipeline owns its one recorded structural regeneration.
             retries = 1
+        validate_draft = (
+            request is not None
+            and self.compact_local_ollama
+            and request.operation
+            in {"authoring", "authoring_component", "edexcel", "aqa_cs", "solver"}
+        )
+        if validate_draft:
+            _require_local_schema_references(request.schema)
         current_prompt = prompt
         last_error: ValueError | None = None
         for attempt in range(retries):
@@ -134,18 +268,22 @@ class HostedLLMClient:
                     return self._deepseek(request)
                 if self.provider == "ollama":
                     if request is not None:
-                        return self._ollama(
+                        result = self._ollama(
                             current_prompt,
                             schema=request.schema,
                             output_budget=request.output_budget,
                             seed=request.seed,
                             temperature=0 if attempt else request.temperature,
+                            operation=request.operation,
                             **(
                                 {"french_nsi": True}
                                 if request.operation == "french_nsi_authoring"
                                 else {}
                             ),
                         )
+                        if validate_draft:
+                            _check_compact_draft(result, request.schema)
+                        return result
                     return self._ollama(current_prompt)
                 if self.provider == "openai":
                     if request is not None:
@@ -201,6 +339,15 @@ class HostedLLMClient:
                     "and no omitted closing brackets."
                 )
                 if (
+                    isinstance(error, GenerationEvidenceError)
+                    and error.details.get("kind") == "local_draft_schema"
+                ):
+                    current_prompt = prompt + (
+                        "\n\nREPAIR INSTRUCTION: "
+                        + error.details["repair"]
+                        + " Return the complete JSON object. Preserve the supplied facts and identifiers."
+                    )
+                elif (
                     isinstance(error, GenerationEvidenceError)
                     and error.details.get("kind") == "provider_batch_contract"
                 ):
@@ -313,6 +460,7 @@ class HostedLLMClient:
         temperature: float | None = None,
         french_nsi: bool = False,
         respect_model_context: bool = True,
+        operation: str | None = None,
     ) -> dict[str, object]:
         schema = _ollama_json_schema(prompt) if schema is None else schema
         budget = (
@@ -327,7 +475,9 @@ class HostedLLMClient:
         require_local_ollama_route(self.base_url, self.model)
         use_model_context = respect_model_context
         if not use_model_context:
-            require_local_ollama_capacity(self.base_url, self.model)
+            _admit_ollama_request(
+                self.base_url, self.model, PAPER_OLLAMA_CONTEXT_TOKENS
+            )
         thinking_policy = self._ollama_thinking_policy(request_function)
         context = (
             PAPER_OLLAMA_CONTEXT_TOKENS
@@ -336,6 +486,17 @@ class HostedLLMClient:
                 self.model, PAPER_OLLAMA_CONTEXT_TOKENS
             )
         )
+        serial_local_authoring = (
+            operation is not None
+            and not french_nsi
+            and self.parallel_review_workers == 1
+            and _is_local_endpoint(self.base_url)
+        )
+        compact_profile = (
+            use_model_context and serial_local_authoring and self.compact_local_ollama
+        )
+        if compact_profile:
+            context = min(context, COMPACT_OLLAMA_CONTEXT)
         reduced_context = context < PAPER_OLLAMA_CONTEXT_TOKENS
         checked_context = french_nsi or reduced_context
         if reduced_context and (type(budget) is not int or not 1 <= budget < context):
@@ -350,10 +511,15 @@ class HostedLLMClient:
                     "output_budget": budget,
                 },
             )
-        if reduced_context:
-            require_local_ollama_capacity(self.base_url, self.model, context)
-        elif use_model_context:
-            require_local_ollama_capacity(self.base_url, self.model)
+        if use_model_context:
+            _admit_ollama_request(
+                self.base_url,
+                self.model,
+                context,
+                operation=operation,
+                wait_for_memory=serial_local_authoring,
+                wait_for_idle_release=compact_profile,
+            )
         payload = json.dumps(
             {
                 "model": self.model,
@@ -362,6 +528,13 @@ class HostedLLMClient:
                 "think": thinking_policy["requested"],
                 "format": schema,
                 **({"truncate": False, "shift": False} if checked_context else {}),
+                # Let the shared server reclaim idle memory. Do not stop or
+                # restart Ollama, or shorten a running inference.
+                **(
+                    {"keep_alive": COMPACT_OLLAMA_IDLE_SECONDS}
+                    if compact_profile
+                    else {}
+                ),
                 "options": {
                     "temperature": _ollama_temperature(prompt)
                     if temperature is None
@@ -370,7 +543,9 @@ class HostedLLMClient:
                     "num_ctx": context,
                     "num_predict": budget,
                     "repeat_last_n": 256,
-                    "repeat_penalty": 1.0 if french_nsi else 1.15,
+                    "repeat_penalty": 1.0
+                    if french_nsi or (compact_profile and operation == "difficulty")
+                    else 1.15,
                     "seed": _ollama_seed(prompt) if seed is None else seed,
                 },
             }
@@ -495,11 +670,14 @@ class HostedLLMClient:
                 "Ollama returned no generated JSON text.", details=diagnostic
             )
         try:
-            if strict_json or french_nsi:
+            if strict_json or french_nsi or compact_profile:
                 if len(response_text.encode("utf-8")) > 1_048_576:
                     raise ValueError("Model response exceeded the 1 MB JSON limit.")
                 parsed = json.loads(
-                    response_text, object_pairs_hook=_unique_json_fields
+                    response_text,
+                    object_pairs_hook=_unique_json_fields,
+                    parse_constant=_reject_json_constant,
+                    parse_float=_finite_json_float,
                 )
                 if not isinstance(parsed, dict):
                     raise ValueError("Model returned JSON, but not an object.")
@@ -594,19 +772,34 @@ class HostedLLMClient:
                 ) from error
         return parsed
 
-    def _load_apple_model(self) -> None:
-        try:
-            from mlx_lm import load
-        except ImportError:
-            raise RuntimeError(
-                "Apple MLX support is not ready. Open Settings, choose Apple "
-                "MLX, then run the guided setup and try again."
-            ) from None
-        if self._apple_model is None or self._apple_tokenizer is None:
+    def _prepare_apple_model(self) -> str:
+        if self._apple_model_path is None:
             model_path = resolve_local_mlx_model(self.model)
             ensure_mlx_memory_capacity(
                 model_path, workers=self.parallel_generation_workers
             )
+            status = probe_mlx_runtime()
+            if status is not MLXRuntimeStatus.READY:
+                raise MLXRuntimeError(status)
+            # A successful startup check is owned by this job's provider only.
+            self._apple_model_path = model_path
+        return self._apple_model_path
+
+    def _load_apple_model(self) -> None:
+        if self._apple_model is None or self._apple_tokenizer is None:
+            model_path = self._apple_model_path
+            if model_path is None:
+                model_path = self._prepare_apple_model()
+            else:
+                # The CLI may have probed before scheduling its authoring
+                # workers. Recheck the files and headroom at the cold load.
+                ensure_mlx_memory_capacity(
+                    model_path, workers=self.parallel_generation_workers
+                )
+            try:
+                from mlx_lm import load
+            except (ImportError, OSError):
+                raise MLXRuntimeError(MLXRuntimeStatus.UNAVAILABLE) from None
             self._apple_model, self._apple_tokenizer = load(
                 model_path,
                 tokenizer_config={"trust_remote_code": False, "local_files_only": True},
@@ -1105,12 +1298,17 @@ def hosted_client(
         stage="provider",
         progress=0.04,
     )
-    return HostedLLMClient(
+    client = HostedLLMClient(
         provider=provider,
         model=model,
         api_key=api_key,
         base_url=ollama_url,
     )
+    if provider == "apple":
+        # Run the short-lived probe on the CLI's cancellation-aware thread,
+        # not on an authoring worker that can outlive a cancelled job.
+        client._prepare_apple_model()
+    return client
 
 
 def provider_title(provider: str) -> str:
@@ -1267,7 +1465,9 @@ def _require_local_schema_references(value: object) -> None:
             if name in {"$ref", "$dynamicRef"} and (
                 not isinstance(child, str) or not child.startswith("#")
             ):
-                raise ValueError("DeepSeek schema references must remain local.")
+                raise ValueError(
+                    "Structured output schema references must remain local."
+                )
             _require_local_schema_references(child)
     elif isinstance(value, list):
         for child in value:

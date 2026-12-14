@@ -6,7 +6,9 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
 
+from Backend.Core.pdf_validation import _reading_order_score
 from Backend.Core.reportlab_theme import OCRAnswerLines, OCRComputerScienceAnswerLines
+from tools.paper_fidelity_audit import load_print_profile
 
 
 @pytest.mark.parametrize(
@@ -77,3 +79,27 @@ def test_end_of_question_page_does_not_instruct_candidate_to_turn_over(
     assert len(final) == 1
     assert "Turn over" not in final[0]
     assert any("Turn over" in text for text in pages[2:5])
+
+
+@pytest.mark.parametrize("seed", [26091816, 26094616])
+def test_ocr_macroeconomics_chart_and_essay_tariffs_follow_printed_order(
+    tmp_path, seed
+):
+    from ocregen import configs, generator, render_pdf, syllabus
+
+    root = Path("Resources/economics/ocr/generator")
+    paper = generator.build_paper(
+        configs.RULES["paper_2"],
+        syllabus.load_syllabus(root / "data/syllabus.json"),
+        seed,
+    )
+    output = tmp_path / "question-paper.pdf"
+    render_pdf.render_question_paper(paper, output)
+    profile = load_print_profile(Path("Resources/print-profiles.json"), "qualification")
+    with pymupdf.open(output) as pdf:
+        flagged_pages = [
+            index
+            for index, page in enumerate(pdf, start=1)
+            if _reading_order_score(page) < profile.minimum_reading_order_score
+        ]
+    assert flagged_pages == []

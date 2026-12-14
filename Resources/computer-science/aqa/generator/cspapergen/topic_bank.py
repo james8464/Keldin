@@ -6,6 +6,15 @@ from __future__ import annotations
 
 import random
 
+from Backend.Core.subjects.aqa_sql_derivation import AQA_DATABASE_DESIGN_STEM
+from Backend.Core.subjects.computer_science_contracts import (
+    AQA_CIRCULAR_DEQUEUE_TASK,
+    AQA_CIRCULAR_QUEUE_STEM,
+    AQA_CIRCULAR_REUSE_TASK,
+    AQA_HASH_LOAD_TASK,
+    AQA_HASH_STEM,
+    AQA_LINEAR_PROBING_TASK,
+)
 from cspapergen.models import MarkingGuidance, Question, QuestionPart, Stimulus
 
 
@@ -70,12 +79,12 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                 topic,
                 "data_structures_stack_queue",
                 "Circular queues",
-                "A fixed-capacity circular queue uses an array, a front pointer and a count.",
+                AQA_CIRCULAR_QUEUE_STEM,
                 [
                     _part(
                         1,
                         4,
-                        "Describe a safe dequeue operation for this circular queue, including how an empty queue is handled.",
+                        AQA_CIRCULAR_DEQUEUE_TASK,
                         [
                             "Check whether count is zero; report underflow without reading/removing an item.",
                             "Otherwise return the item at the front index.",
@@ -87,7 +96,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         2,
                         2,
-                        "Explain why a circular queue can use a fixed array more effectively than a linear queue.",
+                        AQA_CIRCULAR_REUSE_TASK,
                         [
                             "Positions freed at the beginning can be reused after the rear wraps.",
                             "This avoids a false full condition at the final index or shifting existing items.",
@@ -101,12 +110,12 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                 topic,
                 "data_structures_hash",
                 "Hash-table insertion and load",
-                "Integer keys are stored in a fixed-size hash table with linear probing.",
+                AQA_HASH_STEM,
                 [
                     _part(
                         1,
                         4,
-                        "Describe how to insert a new key into a hash table using linear probing. Include collision handling and the full-table case.",
+                        AQA_LINEAR_PROBING_TASK,
                         [
                             "Apply the hash function to obtain the initial index.",
                             "If occupied, inspect successive indices with wraparound until an empty slot is found.",
@@ -118,7 +127,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         2,
                         2,
-                        "Explain why a hash table that is almost full can have slow insertion and search operations.",
+                        AQA_HASH_LOAD_TASK,
                         [
                             "Collisions produce long clusters of occupied slots.",
                             "Many probes may be needed, approaching linear rather than expected constant-time access.",
@@ -235,7 +244,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                         "Explain how to reverse this same queue using a stack.",
                         [
                             "Dequeue each item and push it onto the stack.",
-                            "Pop each item and enqueue it in the same queue; LIFO reverses the original order.",
+                            "Once the queue is empty, pop each item from the stack and enqueue it in the same queue. The last item removed is the first put back.",
                         ],
                         "explain",
                     ),
@@ -354,7 +363,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                 topic,
                 "database_extended",
                 "Relational design and concurrent access",
-                "A workshop provider records clients and their registrations. A client has a unique ClientID, name and email. Each registration has a unique RegistrationID, one client, and a booking date. A registration may include several workshops; each workshop has a unique WorkshopID and title. Record the number of places reserved on each registration/workshop combination.",
+                AQA_DATABASE_DESIGN_STEM,
                 [
                     _part(
                         1,

@@ -43,9 +43,23 @@ def build_liquidity_choice(rng: random.Random) -> AccountingChoiceScenario:
         "liquidity_ratio_definition",
         {"inventory_treatment": rng.choice(LIQUIDITY_INVENTORY_TREATMENTS)},
     )
+    return _fixed_classification_choice(rng, contract)
+
+
+def build_accounting_recall_choice(
+    rng: random.Random, operation: AccountingOperation, inputs: dict[str, str]
+) -> AccountingChoiceScenario:
+    return _fixed_classification_choice(
+        rng, accounting_selected_response_contract(operation, inputs)
+    )
+
+
+def _fixed_classification_choice(
+    rng: random.Random, contract: dict[str, Any]
+) -> AccountingChoiceScenario:
     working = derive_accounting_choice(contract)
     if working.paper_one_prompt is None:
-        raise ValueError("Accounting liquidity choice lacks its public wording")
+        raise ValueError("Accounting classification choice lacks its public wording")
     choices = list(working.classification_choices)
     rng.shuffle(choices)
     return AccountingChoiceScenario(

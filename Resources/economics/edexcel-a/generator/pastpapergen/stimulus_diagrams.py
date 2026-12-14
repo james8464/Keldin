@@ -154,35 +154,6 @@ def _quantity_guide(ax, quantity, price, label, *, offset=9):
     )
 
 
-def poverty_trap_diagram(params=None):
-    values = _parameters(params, kind="poverty_trap_diagram")
-    if set(values) - {"kind"}:
-        raise ValueError("The development poverty cycle has no numeric axes")
-    ax = _axes("", "")
-    ax.figure.set_size_inches(6, 2.7)
-    ax.set_axis_off()
-    labels = ["Low income", "Low savings", "Low investment", "Low productivity"]
-    points = [(0.18, 0.78), (0.82, 0.78), (0.82, 0.22), (0.18, 0.22)]
-    for label, point in zip(labels, points, strict=True):
-        ax.text(*point, label, ha="center", va="center", fontsize=12)
-    for index, point in enumerate(points):
-        ax.annotate(
-            "",
-            xy=points[(index + 1) % 4],
-            xytext=point,
-            arrowprops={
-                "arrowstyle": "->",
-                "color": "black",
-                "lw": 1.2,
-                "shrinkA": 52 if index % 2 == 0 else 13,
-                "shrinkB": 52 if index % 2 == 0 else 13,
-            },
-        )
-    ax.set_xlim(0, 1)
-    ax.set_ylim(0, 1)
-    return _save()
-
-
 def shifted_market_diagram(params=None, *, demand):
     values, price, quantity = _market(
         params, kind="demand_shift_graph" if demand else "supply_shift_graph"
@@ -396,7 +367,7 @@ _PRINTED_PLOT_RELATIONSHIPS = {
     "market_diagram": "The downward D and upward S curves meet at the marked equilibrium with Pe and Qe guides.",
     "ad_as_diagram": "The downward AD and rising AS curves meet at the marked price level and real GDP.",
     "keynesian_as_diagram": "The downward AD curve crosses AS (Keynesian), where supply is flatter at lower output and steeper at higher output.",
-    "phillips_curve": "The downward SRPC is shown against the dashed vertical LRPC, labelled U*=5.0% by default.",
+    "phillips_curve": "Unemployment is on the horizontal axis and inflation on the vertical axis. The SRPC slopes down and the dashed LRPC is vertical.",
     "lorenz_curve": "The Lorenz curve lies beneath the dashed equality line; the gap is shaded.",
     "laffer_curve": "Tax revenue rises and then falls as the tax rate increases; the peak has a T*=50% guide.",
     "externality_diagram": "MPB, MPC, MSC and MSB curves with two marked intersections and shaded DWL.",

@@ -1,6 +1,5 @@
-// Wrap the clock, workspace and credential store so tests can supply replacements.
+// Wrap the clock and credential store so tests can supply replacements.
 
-import AppKit
 import Foundation
 
 protocol AppClock {
@@ -9,26 +8,6 @@ protocol AppClock {
 
 struct SystemAppClock: AppClock {
     var now: Date { Date() }
-}
-
-protocol WorkspaceOpening {
-    @MainActor
-    func open(_ url: URL)
-
-    @MainActor
-    func reveal(_ url: URL)
-}
-
-struct SystemWorkspaceOpener: WorkspaceOpening {
-    @MainActor
-    func open(_ url: URL) {
-        NSWorkspace.shared.open(url)
-    }
-
-    @MainActor
-    func reveal(_ url: URL) {
-        NSWorkspace.shared.activateFileViewerSelecting([url])
-    }
 }
 
 protocol SecretStoring {

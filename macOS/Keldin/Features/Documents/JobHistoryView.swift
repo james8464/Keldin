@@ -7,39 +7,67 @@ struct JobHistoryView: View {
     @EnvironmentObject private var application: ApplicationCoordinator
     @Bindable var store: RecentDocumentStore
     @State private var selection: GenerationJobRecord.ID?
+    @State private var search = ""
+    @State private var filter = HistoryFilter.all
+    @State private var showsArtifactChecks = false
+    @State private var showsCatalogueQualification = false
 
     var body: some View {
+        let visibleRecords = store.records.filter { filter.includes($0, search: search, locale: locale) }
+        let selectedRecord = selection.flatMap { id in visibleRecords.first { $0.id == id } }
         VStack(alignment: .leading, spacing: 0) {
             if store.records.isEmpty {
                 ContentUnavailableView {
                     Label("No generation history", systemImage: "clock.arrow.circlepath")
                 } description: {
                     Text("Completed, cancelled, and interrupted jobs will appear here.")
+                } actions: {
+                    Button("New Paper", action: application.showCreationWorkspace)
+                        .nativePrimaryActionStyle()
                 }
             } else {
-                Table(store.records, selection: $selection) {
-                    TableColumn("Paper") { record in
-                        VStack(alignment: .leading) {
-                            Text(boardTitle(record.configuration.boardID))
-                            Group {
-                                if record.configuration.boardID == "fr-national-nsi" {
-                                    Text("Written assessment")
-                                } else {
-                                    Text("Paper \(record.configuration.paperID)")
-                                }
-                            }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                HStack(spacing: 14) {
+                    TextField("Search papers, boards and models", text: $search)
+                        .textFieldStyle(.roundedBorder)
+                    Picker("Filter", selection: $filter) {
+                        ForEach(HistoryFilter.allCases, id: \.self) { option in
+                            Text(option.title).tag(option)
                         }
                     }
+                    .labelsHidden()
+                    .fixedSize()
+                    Text(visibleRecords.count, format: .number)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(.bar)
+                Divider()
+
+                Table(visibleRecords, selection: $selection) {
+                    TableColumn("Paper") { record in
+                        VStack(alignment: .leading) {
+                            Text(record.historyBoardTitle(locale: locale))
+                                .fontWeight(.medium)
+                                .lineLimit(1)
+                            Text(record.historyPaperTitle(locale: locale))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .width(min: 140, ideal: 220)
                     TableColumn("State") { record in
-                        Label { Text(InterfaceText.localizedResource(record.state.titleResource, locale: locale)) } icon: { Image(systemName: record.state.systemImage) }
+                        Label { Text(InterfaceText.localizedResource(record.historyStateTitle, locale: locale)) } icon: { Image(systemName: record.failureKind == .memoryPaused ? "pause.circle" : record.state.systemImage) }
                     }
                     TableColumn("Created") { record in
                         Text(record.createdAt, format: .dateTime.day().month().hour().minute())
                     }
                     TableColumn("Model") { record in
-                        if record.configuration.dryRun {
+                        if record.isAdmissionsPractice {
+                            Text("Form A · Offline")
+                        } else if record.configuration.dryRun {
                             Text("Layout preview")
                         } else {
                             Text(record.configuration.model)
@@ -48,8 +76,23 @@ struct JobHistoryView: View {
                         }
                     }
                 }
+                .overlay {
+                    if visibleRecords.isEmpty {
+                        ContentUnavailableView {
+                            Label("No matching papers", systemImage: "magnifyingglass")
+                        } actions: {
+                            Button("Clear filters") {
+                                search = ""
+                                filter = .all
+                            }
+                        }
+                    }
+                }
+                .onChange(of: visibleRecords.map(\.id)) { _, ids in
+                    if let selection, !ids.contains(selection) { self.selection = nil }
+                }
                 .contextMenu(forSelectionType: GenerationJobRecord.ID.self) { selected in
-                    if let record = selectedRecord(from: selected) {
+                    if let record = self.selectedRecord(from: selected) {
                         openPDFAction(for: record)
                         Divider()
                         Button("Duplicate Configuration") {
@@ -64,7 +107,7 @@ struct JobHistoryView: View {
                         Button("Remove from History", role: .destructive) {
                             application.removeHistory(record)
                         }
-                        .disabled(application.isImportingPreviousData)
+                        .disabled(application.isImportingPreviousData || application.generationCoordinator.activeJob?.id == record.id)
                     }
                 } primaryAction: { selected in
                     application.openHistoryPDF(from: selected)
@@ -73,7 +116,15 @@ struct JobHistoryView: View {
             if let record = selectedRecord, let detail = record.failureDetailResource {
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Failure details").font(.headline)
+                    HStack {
+                        Text(record.failureKind == .memoryPaused ? "Paused" : "Failure details")
+                            .font(.headline)
+                        Spacer()
+                        if record.failureKind == .memoryPaused {
+                            Button("Restore for Retry") { application.duplicateConfiguration(record) }
+                                .disabled(!canReuse(record))
+                        }
+                    }
                     if let stage = record.failureKind?.stageResource {
                         Text(InterfaceText.localizedResource(stage, locale: locale))
                             .font(.subheadline)
@@ -84,6 +135,38 @@ struct JobHistoryView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
+            }
+            if let record = selectedRecord, record.isAdmissionsPractice {
+                Divider()
+                Label("Original practice form with worked answers. Raw marks do not predict an official score.", systemImage: "info.circle")
+                    .font(.callout)
+                    .padding()
+            } else if let record = selectedRecord {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        DisclosureGroup("Saved artifact checks", isExpanded: $showsArtifactChecks) {
+                            ForEach(ArtifactCheck.displayed(forPreview: record.configuration.dryRun), id: \.self) { check in
+                                LabeledContent {
+                                    Text(InterfaceText.localizedResource(check.status(in: record.savedArtifactChecks), locale: locale))
+                                } label: {
+                                    Text(InterfaceText.localizedResource(check.title, locale: locale))
+                                }
+                            }
+                        }
+                        DisclosureGroup("Catalogue qualification", isExpanded: $showsCatalogueQualification) {
+                            ForEach(CatalogueQualificationLevel.allCases, id: \.self) { level in
+                                LabeledContent {
+                                    Text(InterfaceText.localizedResource(CatalogueQualificationLevel.status(record.qualification[level]), locale: locale))
+                                } label: {
+                                    Text(InterfaceText.localizedResource(level.title, locale: locale))
+                                }
+                            }
+                        }
+                    }
+                    .padding()
+                }
+                .frame(height: showsArtifactChecks || showsCatalogueQualification ? 180 : 72)
             }
             if !store.retentionFailureIDs.isEmpty {
                 Divider()
@@ -114,13 +197,9 @@ struct JobHistoryView: View {
         }
     }
 
-    private var selectedRecord: GenerationJobRecord? {
-        store.records.first { $0.id == selection }
-    }
-
     private func canReuse(_ record: GenerationJobRecord?) -> Bool {
-        guard let record, !application.isImportingPreviousData else { return false }
-        return record.configuration.assessmentID != FrenchAssessmentRequest.assessmentID
+        guard let record else { return false }
+        return application.canReuseConfiguration(record)
     }
 
     private func openPDFAction(for record: GenerationJobRecord?) -> some View {
@@ -149,10 +228,65 @@ struct JobHistoryView: View {
         return store.records.first { $0.id == id }
     }
 
-    private func boardTitle(_ id: String) -> String {
-        if id == "fr-national-nsi" { return "Baccalauréat · NSI" }
-        guard let board = ExamCatalog.board(id: id) else { return id }
-        return "\(board.subjectTitle) · \(board.shortTitle)"
+}
+
+enum HistoryFilter: CaseIterable {
+    case all, live, admissions, previews, unfinished
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .all: "All jobs"
+        case .live: "Live papers"
+        case .admissions: "Admissions Tests"
+        case .previews: "Layout previews"
+        case .unfinished: "Needs attention"
+        }
+    }
+
+    func includes(_ record: GenerationJobRecord, search: String, locale: Locale) -> Bool {
+        switch self {
+        case .all: break
+        case .live: guard !record.configuration.dryRun, !record.isAdmissionsPractice else { return false }
+        case .admissions: guard record.isAdmissionsPractice else { return false }
+        case .previews: guard record.configuration.dryRun else { return false }
+        case .unfinished:
+            guard [.cancelled, .failed, .interrupted, .missingArtifacts].contains(record.state) else { return false }
+        }
+        let terms = search.split(whereSeparator: \.isWhitespace)
+        guard !terms.isEmpty else { return true }
+        let configuration = record.configuration
+        let text = [
+            record.historyBoardTitle(locale: locale), configuration.boardID,
+            record.historyPaperTitle(locale: locale), configuration.paperID,
+            configuration.dryRun ? "" : configuration.model,
+            configuration.dryRun ? "" : configuration.provider,
+            String(localized: InterfaceText.localizedResource(record.historyStateTitle, locale: locale)),
+        ].joined(separator: " ")
+        return terms.allSatisfy { text.localizedStandardContains(String($0)) }
+    }
+}
+
+extension GenerationJobRecord {
+    func historyBoardTitle(locale: Locale) -> String {
+        if configuration.boardID == "fr-national-nsi" { return "Baccalauréat · NSI" }
+        guard let board = ExamCatalog.board(id: configuration.boardID) else { return configuration.boardID }
+        return SidebarBoardLabel.title(board, locale: locale)
+    }
+
+    func historyPaperTitle(locale: Locale) -> String {
+        if isAdmissionsPractice {
+            return String(localized: InterfaceText.localizedResource(LocalizedStringResource(stringLiteral: configuration.paperID), locale: locale))
+        }
+        let paper = ExamCatalog.board(id: configuration.boardID)?.papers.first { $0.id == configuration.paperID }
+        let resource: LocalizedStringResource
+        if configuration.boardID == "fr-national-nsi" {
+            resource = "Written assessment"
+        } else if let paper {
+            resource = LocalizedStringResource(stringLiteral: paper.title)
+        } else {
+            resource = "Paper \(configuration.paperID)"
+        }
+        return String(localized: InterfaceText.localizedResource(resource, locale: locale))
     }
 }
 

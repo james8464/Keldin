@@ -153,7 +153,7 @@ def test_invalid_or_unrelated_parameters_refuse_before_render(monkeypatch, param
 
 def test_poverty_cycle_refuses_unprinted_numeric_axes():
     with pytest.raises(ValueError, match="no numeric axes"):
-        diagrams.poverty_trap_diagram(params={"eq_price": 80})
+        diagrams.diagram_description("poverty_trap_diagram", {"eq_price": 80})
 
 
 def test_printed_ppf_marks_point_a_on_the_frontier_away_from_intercepts(monkeypatch):
@@ -353,31 +353,38 @@ def test_admitted_aliases_render_the_declared_model(
         path.unlink(missing_ok=True)
 
 
-def test_development_poverty_trap_is_a_causal_cycle(monkeypatch):
-    captured = {}
+def test_development_poverty_trap_is_a_printable_vector_cycle(tmp_path, monkeypatch):
+    import pymupdf
+    from reportlab.pdfgen.canvas import Canvas
 
-    def inspect(*args, **kwargs):
-        ax = plt.gca()
-        captured["text"] = [text.get_text() for text in ax.texts]
-        captured["arrows"] = [
-            text for text in ax.texts if getattr(text, "arrow_patch", None) is not None
-        ]
-        captured["axes"] = (ax.get_xlabel(), ax.get_ylabel())
+    def unexpected_plot(*args, **kwargs):
+        pytest.fail("A four-node cycle must not start a plotting backend")
 
-    monkeypatch.setattr(plt, "savefig", inspect)
-    path = Path(render_pdf._GRAPH_FUNCS["poverty_trap_diagram"]())
-    try:
-        assert {
+    monkeypatch.setattr(diagrams, "_axes", unexpected_plot)
+    path = tmp_path / "cycle.pdf"
+    pdf = Canvas(str(path))
+    assert (
+        render_pdf._draw_economics_graph(pdf, 100, 640, "poverty_trap_diagram") == 442
+    )
+    pdf.save()
+    with pymupdf.open(path) as document:
+        page = document[0]
+        assert page.get_images() == []
+        assert page.get_text().splitlines() == [
             "Low income",
             "Low savings",
             "Low investment",
             "Low productivity",
-        } <= set(captured["text"])
-        assert len(captured["arrows"]) == 4
-        assert captured["axes"] == ("", "")
-        assert not any("Tax" in text or "T*" in text for text in captured["text"])
-    finally:
-        path.unlink(missing_ok=True)
+        ]
+        lines = [
+            item
+            for shape in page.get_drawings()
+            for item in shape["items"]
+            if item[0] == "l"
+        ]
+        shafts = [(b.x - a.x, b.y - a.y) for _, a, b in lines if abs(b - a) > 10]
+        assert shafts == [(88, 0), (0, 64), (-88, 0), (0, -64)]
+        assert len(lines) == 12  # Each connector has two arrowhead strokes.
 
 
 def test_public_labour_adapter_prints_exact_projected_equilibrium(monkeypatch):

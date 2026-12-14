@@ -87,7 +87,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command])
                 .disabled(!canNavigate)
 
-            Button(localized("Create Paper"), action: createPaper)
+            Button(localized(application.creationActionTitle), action: createPaper)
                 .keyboardShortcut(.return, modifiers: [.command])
                 .disabled(!canCreate)
 
@@ -130,7 +130,8 @@ struct AppCommands: Commands {
 
             Button(localized("Copy Provenance")) {
                 guard canCopyProvenance else { return }
-                documentActions?.copyProvenance()
+                let locale = interfaceLanguage == "system" ? Locale.current : Locale(identifier: interfaceLanguage)
+                documentActions?.copyProvenance(locale: locale)
             }
                 .disabled(!canCopyProvenance)
 

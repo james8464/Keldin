@@ -27,6 +27,23 @@ def item():
     }
 
 
+def test_solver_prompt_only_gives_choice_instructions_to_choice_items():
+    candidate = {
+        "kind": "constructed_response",
+        "prompt": "Describe how a circular queue handles an empty dequeue.",
+    }
+    written = build_solver_prompt(candidate, [], [])
+    assert "distinct concrete facts or actions" in written
+    assert "exactly one string" not in written
+    assert "creditable point" not in written
+    closed = build_solver_prompt(candidate, [], ["front"])
+    assert "EVERY supplied slot ID" in closed
+    assert "distinct concrete facts or actions" not in closed
+    choice = build_solver_prompt(item(), [], [])
+    assert "exactly one string" in choice
+    assert "has_single_valid_choice" in choice
+
+
 def response(**changes):
     return complete_solver_response(
         {

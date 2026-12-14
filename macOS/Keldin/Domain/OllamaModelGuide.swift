@@ -8,11 +8,63 @@ struct LocalModelGuidance: Decodable, Equatable, Sendable {
         let estimatedFitNow: Bool
     }
 
+    enum ReasonCode: String, CaseIterable, Sendable {
+        case memorySensorUnavailable = "memory_sensor_unavailable"
+        case memoryPressureHigh = "memory_pressure_high"
+        case headroomUnavailable = "headroom_unavailable"
+        case storageUnavailable = "storage_unavailable"
+        case noModelFits = "no_model_fits"
+
+        var actionResource: LocalizedStringResource {
+            switch self {
+            case .memorySensorUnavailable:
+                "Mac memory readings are unavailable. Restart this Mac and check again, or choose another provider in Settings."
+            case .memoryPressureHigh:
+                "Memory pressure is high. Close memory-heavy apps, then check this Mac again."
+            case .headroomUnavailable:
+                "Available memory could not be estimated. Try checking again, or choose another provider in Settings."
+            case .storageUnavailable:
+                "Available space on the Ollama model volume could not be checked. Make sure the volume is mounted and accessible, then try again."
+            case .noModelFits:
+                "None of the checked models is estimated to fit. Free up memory or disk space and check again, or choose another provider in Settings."
+            }
+        }
+    }
+
     let conditionsVerified: Bool
     let recommendations: [Recommendation]
+    private let rawReasonCode: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case conditionsVerified, recommendations
+        case rawReasonCode = "reasonCode"
+    }
+
+    init(conditionsVerified: Bool, recommendations: [Recommendation], reasonCode: ReasonCode? = nil) {
+        self.conditionsVerified = conditionsVerified
+        self.recommendations = recommendations
+        self.rawReasonCode = reasonCode?.rawValue
+    }
+
+    var reasonCode: ReasonCode? { rawReasonCode.flatMap(ReasonCode.init(rawValue:)) }
 
     var fittingModels: [String] {
-        conditionsVerified ? recommendations.filter(\.estimatedFitNow).map(\.model) : []
+        // A refusal (including an unknown code from a newer helper) must not
+        // authorise downloads even if the remaining fields claim a fit.
+        conditionsVerified && rawReasonCode == nil
+            ? recommendations.filter(\.estimatedFitNow).map(\.model) : []
+    }
+
+    static var unverifiedResource: LocalizedStringResource {
+        "Current memory and disk space could not be verified."
+    }
+
+    var unavailableResource: LocalizedStringResource {
+        if let reasonCode { return reasonCode.actionResource }
+        if rawReasonCode == nil, conditionsVerified {
+            return "None of the checked local models is estimated to fit right now."
+        }
+        return Self.unverifiedResource
     }
 }
 
