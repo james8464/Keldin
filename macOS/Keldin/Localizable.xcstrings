@@ -59,7 +59,7 @@
     "%lld characters": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"%lld caractères"}}}},
     "Passage": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Extrait"}}}},
     "Term to hide": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Terme à masquer"}}}},
-    "Keep 12–520 characters and enter a complete term that occurs once.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Conservez de 12 à 520 caractères et saisissez un terme entier qui n’apparaît qu’une fois."}}}},
+    "Keep 12 to 520 characters and enter a complete term that occurs once.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Conservez de 12 à 520 caractères et saisissez un terme entier qui n’apparaît qu’une fois."}}}},
     "Score %lld / %lld": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Note %lld / %lld"}}}},
     "Question %lld of %lld": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Question %lld sur %lld"}}}},
     "Discard this attempt?": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Abandonner cette tentative ?"}}}},

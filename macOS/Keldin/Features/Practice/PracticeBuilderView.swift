@@ -78,7 +78,7 @@ struct PracticeBuilderView: View {
                 Button("Study") { session = Session(timed: false) }
                     .disabled(form.items.isEmpty)
                 Button("Timed practice") { session = Session(timed: true) }
-                    .buttonStyle(.borderedProminent).disabled(form.items.isEmpty)
+                    .nativePrimaryActionStyle().disabled(form.items.isEmpty)
             }
             .padding()
         }

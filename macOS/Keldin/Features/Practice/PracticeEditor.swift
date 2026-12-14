@@ -93,7 +93,7 @@ struct PracticeSourceView: View {
             let item = try? PracticeItem.gapFill(passage: passage, term: term)
             ScrollView {
                 if let item { Text(verbatim: item.prompt).frame(maxWidth: .infinity, alignment: .leading) }
-                else { Text("Keep 12–520 characters and enter a complete term that occurs once.").foregroundStyle(.secondary) }
+                else { Text("Keep 12 to 520 characters and enter a complete term that occurs once.").foregroundStyle(.secondary) }
             }.frame(height: 110)
             HStack {
                 Spacer()

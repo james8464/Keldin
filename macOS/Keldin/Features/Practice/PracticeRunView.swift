@@ -129,7 +129,7 @@ struct PracticeRunView: View {
                 }.fixedSize()
                 Button("Next") { index += 1 }.disabled(index == run.answers.count - 1)
                 Spacer()
-                Button("Submit") { confirmSubmit = true }.buttonStyle(.borderedProminent)
+                Button("Submit") { confirmSubmit = true }.nativePrimaryActionStyle()
             }
         }
         .onChange(of: index) { _, _ in hint = false; typing = true }

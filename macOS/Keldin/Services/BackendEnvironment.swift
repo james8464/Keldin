@@ -19,8 +19,10 @@ enum BackendEnvironment {
     /// Apply to the final, merged environment so inherited keys and proxies
     /// cannot override an offline run, including status and benchmark commands.
     static func restrictToOffline(_ environment: inout [String: String]) {
-        for key in ["KELDIN_API_KEY", "PAPER_CREATOR_API_KEY", "OPENAI_API_KEY",
-                    "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "HF_TOKEN",
+        for key in environment.keys where key.uppercased().hasSuffix("_API_KEY") {
+            environment.removeValue(forKey: key)
+        }
+        for key in ["HF_TOKEN",
                     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
                     "http_proxy", "https_proxy", "all_proxy"] {
             environment.removeValue(forKey: key)

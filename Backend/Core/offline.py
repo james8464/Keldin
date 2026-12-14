@@ -82,15 +82,9 @@ def _local_sockets_only(event: str, args: tuple[object, ...]) -> None:
 
 def restrict_bridge_process() -> None:
     """Apply before importing any model runtime in this single-command process."""
-    for key in (
-        "KELDIN_API_KEY",
-        "PAPER_CREATOR_API_KEY",
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "DEEPSEEK_API_KEY",
-        "HF_TOKEN",
-    ):
-        os.environ.pop(key, None)
+    for key in tuple(os.environ):
+        if key.upper().endswith("_API_KEY") or key == "HF_TOKEN":
+            os.environ.pop(key, None)
     os.environ.update(
         KELDIN_OFFLINE="1",
         HF_HUB_OFFLINE="1",
