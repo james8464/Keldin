@@ -120,12 +120,14 @@ _ADJUSTED_VALUE = ast.dump(
 
 
 @dataclass(frozen=True)
-class _Skeleton:
+class PaperOneSkeleton:
     record_name: str
     categories: tuple[str, ...]
+    threshold: int
+    multiplier: int
 
 
-def _printed_skeleton(source: Any) -> _Skeleton:
+def read_paper_one_skeleton(source: Any) -> PaperOneSkeleton:
     code = source.get("code") if isinstance(source, dict) else None
     if (
         not isinstance(code, str)
@@ -192,7 +194,7 @@ def _printed_skeleton(source: Any) -> _Skeleton:
         ]
     ):
         raise ValueError("Skeleton Program does not match the printed task contract")
-    return _Skeleton(record.name, tuple(categories))
+    return PaperOneSkeleton(record.name, tuple(categories), threshold, multiplier)
 
 
 def _literal_constants(nodes: list[ast.stmt], name: str) -> list[Any]:
@@ -229,7 +231,7 @@ def solve_paper_one_skeleton(item: dict[str, Any]) -> dict[str, Any] | None:
     source = item.get("stimulus") or {}
     if scope is None or source.get("kind") != "external-skeleton":
         return None
-    skeleton = _printed_skeleton(source)
+    skeleton = read_paper_one_skeleton(source)
     first, second, _ = sorted(skeleton.categories)
     (remaining,) = set(skeleton.categories) - {first, second}
     steps = {

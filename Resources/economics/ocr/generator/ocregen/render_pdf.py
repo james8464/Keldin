@@ -63,6 +63,7 @@ from Backend.Core.fonts import register_fonts
 from Backend.Core.reportlab_theme import OCRAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
 from Backend.Core.shared_source_scope import bound_extract_scope
+from Backend.Core.subjects.ocr_economics_choices import ocr_calculation_case
 from ocregen.investment_scenario import validate_investment_scenario
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.market_structure_scenario import validate_market_structure_scenario
@@ -1853,13 +1854,144 @@ def _choice_prompts(section) -> list[Flowable]:
     return result
 
 
+def _comparison_chart(
+    title: str, values: list[tuple[str, str]], unit: str = ""
+) -> Drawing:
+    """A common zero baseline and exact labels keep even small changes readable."""
+    height = 39 + 22 * len(values)
+    chart = Drawing(400, height)
+    chart.add(String(0, height - 16, title, fontName=FONT_BOLD, fontSize=10))
+    numbers = [float(value) for _, value in values]
+    low, high = min(0.0, *numbers), max(0.0, *numbers)
+    scale = 200 / (high - low)
+    zero = 153 - low * scale
+    for i, (label, value) in enumerate(values):
+        y = height - 38 - i * 22
+        end = zero + numbers[i] * scale
+        chart.add(String(0, y - 3, label, fontName=FONT, fontSize=10))
+        chart.add(
+            Rect(
+                min(zero, end),
+                y - 6,
+                abs(end - zero),
+                12,
+                fillColor=colors.HexColor("#cacaca"),
+                strokeWidth=0.65,
+            )
+        )
+        chart.add(
+            String(
+                end + (5 if end >= zero else -5),
+                y - 3,
+                value + unit,
+                textAnchor="start" if end >= zero else "end",
+                fontName=FONT,
+                fontSize=10,
+            )
+        )
+    chart.add(Line(zero, 10, zero, height - 26, strokeWidth=0.8))
+    chart.add(String(zero, 0, "0", fontName=FONT, fontSize=9, textAnchor="middle"))
+    return chart
+
+
+def _mcq_stem(question: GeneratedQuestion) -> list[Flowable]:
+    """Project the verified numerical context into a printed data source once."""
+    body = STYLES["body"]
+    contract = question.authoring_context.get("selected_response_contract") or {}
+    operation = contract.get("operation")
+    if operation not in {
+        "consumer_price_inflation",
+        "exchange_purchase_cost",
+        "unit_labour_cost_reduction",
+        "four_firm_concentration",
+        "signed_cross_price_elasticity",
+    }:
+        return [Paragraph(escape(question.prompt), body)]
+    data = contract["inputs"]
+    case = ocr_calculation_case(operation, data)
+    if question.prompt != case.prompt:
+        raise ValueError("OCR calculation source does not match the candidate prompt")
+    source: Flowable
+    if operation == "four_firm_concentration":
+        intro = f"Total market sales are {data['total']} thousand units."
+        source = _comparison_chart(
+            "Sales of the four largest firms (thousand units)",
+            [
+                (f"Firm {name}", data[field])
+                for name, field in zip(
+                    "ABCD", ("first", "second", "third", "fourth"), strict=True
+                )
+            ],
+        )
+    elif operation == "signed_cross_price_elasticity":
+        intro = "The diagram shows changes in two markets, other things being equal."
+        source = _comparison_chart(
+            "Percentage change",
+            [
+                ("Price of good X", "+" + data["price_increase_percent"]),
+                ("Quantity of Y demanded", "-" + data["demand_decrease_percent"]),
+            ],
+            "%",
+        )
+    else:
+        if operation == "consumer_price_inflation":
+            intro = "The table shows two price indices."
+            rows = [
+                ["Price index", "Last year", "This year"],
+                ["Consumer", data["consumer_previous"], data["consumer_current"]],
+                ["Producer", data["producer_previous"], data["producer_current"]],
+            ]
+        elif operation == "exchange_purchase_cost":
+            intro = (
+                "A UK retailer orders identical items from abroad. There are no fees."
+            )
+            rows = [
+                ["Number of items", "Price per item", "Exchange rate"],
+                [
+                    data["quantity"],
+                    f"€{data['euro_price']}",
+                    f"£1 = €{data['euros_per_pound']}",
+                ],
+            ]
+        else:
+            intro = "The table shows how a worker’s hourly output changes."
+            wage = f"£{data['hourly_wage']}"
+            rows = [
+                ["", "Hourly wage", "Units per hour"],
+                ["Before", wage, data["before_output"]],
+                ["After", wage, data["after_output"]],
+            ]
+        source = Table(
+            rows,
+            colWidths=[116] * 3,
+            rowHeights=22,
+            style=TableStyle(
+                [
+                    ("FONTNAME", (0, 0), (-1, -1), FONT),
+                    ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
+                    ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ]
+            ),
+        )
+    return [
+        Paragraph(intro, body),
+        Spacer(1, 6),
+        source,
+        Spacer(1, 10),
+        Paragraph(escape(case.task), body),
+    ]
+
+
 def _mcq_table(question: GeneratedQuestion, gap: float) -> Table:
     """One written letter per item, with the mark beside its response box."""
     body = STYLES["body"]
     rows = [
         [
             Paragraph(f"<b>{question.number}</b>", body),
-            Paragraph(escape(question.prompt), body),
+            _mcq_stem(question),
             "",
             "",
             "",

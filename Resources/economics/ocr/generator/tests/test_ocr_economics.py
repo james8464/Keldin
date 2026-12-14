@@ -949,9 +949,9 @@ def test_paper_three_numeric_mcq_reserves_a_clear_tariff_gutter(tmp_path: Path) 
         page = next(
             page
             for page in document
-            if "The consumer price index was" in page.get_text()
+            if "The table shows two price indices" in page.get_text()
         )
-        (stem,) = page.search_for("The consumer price index was")
+        (stem,) = page.search_for("The table shows two price indices")
         assert any(
             word[4] == "5" and word[2] < stem.x0 and abs(word[1] - stem.y0) < 2
             for word in page.get_text("words")
@@ -1416,3 +1416,43 @@ def test_credit_table_terminates_when_generated_points_are_exhausted() -> None:
     flowables = _scheme_block(question)
 
     assert flowables
+
+
+@pytest.mark.parametrize("seed", [42, 123, 26094618])
+def test_mcq_data_sources_preserve_exact_inputs_and_scale(tmp_path, seed):
+    from Backend.Core.subjects.ocr_economics_choices import ocr_calculation_case
+
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+    output = tmp_path / "sources.pdf"
+    render_question_paper(paper, output)
+    with fitz.open(output) as pdf:
+        for index, page_no in ((5, 3), (10, 6), (15, 8), (20, 11), (25, 13)):
+            question = paper.sections[0].options[index - 1].questions[0]
+            contract = question.authoring_context["selected_response_contract"]
+            data = contract["inputs"]
+            case = ocr_calculation_case(contract["operation"], data)
+            page = pdf[page_no - 1]
+            text = " ".join(page.get_text().split())
+            assert case.task in text and case.context not in text
+            for value in data.values():
+                assert value in text
+            assert question.choices[question.correct_choice] == case.choices[0]
+            if index in (20, 25):
+                bars = [
+                    d["rect"]
+                    for d in page.get_drawings()
+                    if abs(d["rect"].height - 12) < 0.1 and d["fill"]
+                ]
+                fields = (
+                    ("first", "second", "third", "fourth")
+                    if index == 20
+                    else ("price_increase_percent", "demand_decrease_percent")
+                )
+                assert len(bars) == len(fields)
+                for bar, key in zip(bars, fields, strict=True):
+                    assert bar.width / bars[0].width == pytest.approx(
+                        float(data[key]) / float(data[fields[0]]), abs=0.0001
+                    )
+                if index == 25:
+                    assert abs(bars[0].x0 - bars[1].x1) < 0.01
+                    assert f"-{data['demand_decrease_percent']}%" in text

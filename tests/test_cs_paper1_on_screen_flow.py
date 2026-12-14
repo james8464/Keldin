@@ -186,3 +186,69 @@ def test_question_body_text_does_not_escape_printable_page_area(rendered):
                             page.number + 1,
                             span,
                         )
+
+
+def test_graph_edges_and_blank_workspaces_follow_the_printed_list(rendered):
+    from Backend.Core.subjects.computer_science_contracts import aqa_graph_adjacency
+
+    blueprint, _, _, path = rendered
+    source = blueprint.questions[2].stimulus
+    adjacency = aqa_graph_adjacency(render_pdf.candidate_stimulus_data(source))
+    with pymupdf.open(path) as document:
+        page = next(p for p in document if "def reachable(" in p.get_text())
+        nodes = [
+            d["rect"]
+            for d in page.get_drawings()
+            if abs(d["rect"].width - 30) < 0.1 and abs(d["rect"].height - 30) < 0.1
+        ]
+        assert len(nodes) == 6
+        labels = {int(page.get_textbox(box).strip()): box for box in nodes}
+        assert set(labels) == set(adjacency)
+        by_centre = {
+            (round((b.x0 + b.x1) / 2), round((b.y0 + b.y1) / 2)): v
+            for v, b in labels.items()
+        }
+        edges = set()
+        for drawing in page.get_drawings():
+            for kind, a, b, *_ in drawing["items"]:
+                if kind == "l":
+                    pair = tuple(
+                        by_centre.get((round(p.x), round(p.y))) for p in (a, b)
+                    )
+                    if None not in pair:
+                        edges.add(tuple(sorted(pair)))
+        assert edges == {(i, j) for i in adjacency for j in adjacency[i] if i < j}
+        work = document[page.number + 1]
+        cells = [
+            d["rect"]
+            for d in work.get_drawings()
+            if abs(d["rect"].width - 22) < 0.1 and abs(d["rect"].height - 22) < 0.1
+        ]
+        assert len(cells) == 49
+        for i, cell in enumerate(cells):
+            r, c = divmod(i, 7)
+            assert work.get_textbox(cell).strip() == (
+                str(r or c) if bool(r) != bool(c) else ""
+            )
+        assert "Change to visited" in work.get_text()
+        assert "Return value of the initial call" in work.get_text()
+
+
+def test_program_examples_use_each_papers_own_constants(rendered):
+    from Backend.Core.subjects.aqa_paper_one_skeleton import read_paper_one_skeleton
+
+    blueprint, context, _, path = rendered
+    program = read_paper_one_skeleton(
+        render_pdf.candidate_stimulus_data(blueprint.questions[10].stimulus)
+    )
+    with pymupdf.open(path) as document:
+        text = normalized(" ".join(page.get_text() for page in document))
+        assert (
+            f"THRESHOLD = {program.threshold} and MULTIPLIER = {program.multiplier}"
+            in text
+        )
+        first, second, empty = context.category_names
+        total = 16 + (program.threshold + 5) * program.multiplier
+        assert f"{first} {total} 703 {second} 27 702 {empty} 0" in text
+        assert "0.00011 0.01220 X" in text
+        assert len(document) == 16

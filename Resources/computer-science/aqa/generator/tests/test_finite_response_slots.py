@@ -87,7 +87,7 @@ def solve(question, part, answers):
         ("erd_keys", 0, {"cardinality": "one-to-many"}),
         ("fibonacci_recursion", 1, {"result": "8"}),
         ("floating_point", 0, {"direction": "right"}),
-        ("floating_point", 2, {"normalised": "yes", "leading-mantissa-bits": "10"}),
+        ("floating_point", 1, {"normalised": "yes", "leading-mantissa-bits": "10"}),
         ("floating_point", 5, {"error": "underflow"}),
         ("binary_arithmetic_short", 0, {"8-bit-result": "01111111"}),
     ],

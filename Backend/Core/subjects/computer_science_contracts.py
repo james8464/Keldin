@@ -971,6 +971,12 @@ def _printed_paper_graph(
     return adjacency, traversal
 
 
+def aqa_graph_adjacency(stimulus: dict[str, object]) -> dict[int, tuple[int, ...]]:
+    """Read the same six-vertex graph for the drawing and for marking."""
+    adjacency, _ = _printed_paper_graph({"stimulus": stimulus})
+    return adjacency
+
+
 def _paper_matrix_cells(item: dict[str, Any]) -> dict[str, str] | None:
     if (
         item.get("subject") != "AQA Computer Science"

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from itertools import groupby
 
+from Backend.Core.subjects.aqa_floating_point import SIGNED_SENSOR_STEM
 from Backend.Core.subjects.sql_contracts import (
     fitness_centre_sql_contract,
     render_sql_intent_prompt,
@@ -1761,18 +1762,6 @@ def _floating_point_question(
             ),
             (
                 "2",
-                3,
-                "Convert the floating point number into denary. The mantissa and exponent are both stored in two's complement, the binary point is immediately after the mantissa sign bit, and value = mantissa × 2^exponent. Show your working.",
-                [
-                    f"1 mark: interpret the signed mantissa as {mantissa};",
-                    f"1 mark: interpret the signed exponent as {exponent};",
-                    f"1 mark: apply the exponent and give the denary result: {scaled};",
-                ],
-                "",
-                5,
-            ),
-            (
-                "3",
                 1,
                 "State whether the floating point number in Figure 1 is normalised. Give a reason for your answer.",
                 [
@@ -1782,7 +1771,7 @@ def _floating_point_question(
                 2,
             ),
             (
-                "4",
+                "3",
                 1,
                 "State how adding two bits to the mantissa while leaving the exponent unchanged affects precision.",
                 [
@@ -1792,7 +1781,7 @@ def _floating_point_question(
                 3,
             ),
             (
-                "5",
+                "4",
                 2,
                 "Explain the trade-off if a fixed-length floating point format assigns more bits to the exponent and fewer bits to the mantissa.",
                 [
@@ -1801,6 +1790,18 @@ def _floating_point_question(
                 ],
                 "",
                 4,
+            ),
+            (
+                "5",
+                3,
+                "Convert the floating point number into denary. The mantissa and exponent are both stored in two's complement, the binary point is immediately after the mantissa sign bit, and value = mantissa × 2^exponent. Show your working.",
+                [
+                    f"1 mark: interpret the signed mantissa as {mantissa};",
+                    f"1 mark: interpret the signed exponent as {exponent};",
+                    f"1 mark: apply the exponent and give the denary result: {scaled};",
+                ],
+                "",
+                5,
             ),
             (
                 "6",
@@ -1813,28 +1814,53 @@ def _floating_point_question(
         ]
     )
     parts[0].set_closed_answers({"direction": [shift, f"to the {shift}"]})
-    parts[2].set_closed_answers(
+    parts[1].set_closed_answers(
         {
             "normalised": ["yes", "normalised", "normalized"],
             "leading-mantissa-bits": [value[:2]],
         }
     )
     parts[5].set_closed_answers({"error": ["underflow"]})
-    parts[1].response_slots = ["result"]
-    parts[1].marking.closed_answers = {"result": [result]}
+    parts[4].response_slots = ["result"]
+    parts[4].marking.closed_answers = {"result": [result]}
     return _question(
         style,
         number,
         "Floating point representation",
-        "A scientific sensor stores readings using the fixed-length floating point format shown.",
+        SIGNED_SENSOR_STEM,
         stimulus,
         _fit_parts(parts, total),
     )
 
 
+# Each set exercises both states of every input, and includes at least one
+# pair that differs only in C and changes the output. The solver independently
+# parses the expression in the candidate prompt.
+_CIRCUIT_CASES = {
+    "(A · B) + C": ("010", "011", "100", "110"),
+    "A · (B + C̅)": ("000", "100", "101", "111"),
+    "(A ⊼ B) + C": ("010", "100", "110", "111"),
+    "(A ⊽ B) ⊕ C": ("000", "010", "100", "101"),
+    "(A ⊕ B) · C": ("011", "100", "101", "111"),
+}
+
+
+def _gate_result(expr: str, bits: str) -> str:
+    a, b, c = map(int, bits)
+    result = {
+        "(A · B) + C": (a & b) | c,
+        "A · (B + C̅)": a & (b | (1 - c)),
+        "(A ⊕ B) · C": (a ^ b) & c,
+        "(A ⊼ B) + C": (1 - (a & b)) | c,
+        "(A ⊽ B) ⊕ C": (1 - (a | b)) ^ c,
+    }[expr]
+    return str(result)
+
+
 def _logic_question(
     style: QuestionStyle, number: int, total: int, rng: random.Random
 ) -> Question:
+    # Keep the existing seeded order for the eight-row drawing task.
     expr = rng.choice(
         ["(A · B) + C", "A · (B + C̅)", "(A ⊕ B) · C", "(A ⊼ B) + C", "(A ⊽ B) ⊕ C"]
     )
@@ -1875,17 +1901,9 @@ def _logic_question(
             ),
         ]
     )
-    answers = {}
-    for inputs in range(8):
-        a, b, c = map(int, f"{inputs:03b}")
-        result = {
-            "(A · B) + C": (a & b) | c,
-            "A · (B + C̅)": a & (b | (1 - c)),
-            "(A ⊕ B) · C": (a ^ b) & c,
-            "(A ⊼ B) + C": (1 - (a & b)) | c,
-            "(A ⊽ B) ⊕ C": (1 - (a | b)) ^ c,
-        }[expr]
-        answers[f"{inputs:03b}"] = [str(result)]
+    answers = {
+        f"{inputs:03b}": [_gate_result(expr, f"{inputs:03b}")] for inputs in range(8)
+    }
     parts[1].set_closed_answers(answers)
     parts[1].marking.points.extend(
         f"ABC={inputs}: output {values[0]};" for inputs, values in answers.items()
@@ -1954,40 +1972,10 @@ def _boolean_question(
 def _truth_table_question(
     style: QuestionStyle, number: int, total: int, rng: random.Random
 ) -> Question:
-    expression, rows, outputs = rng.choice(
-        [
-            (
-                "(A · B) + C",
-                [
-                    ["0", "0", "0", ""],
-                    ["0", "1", "1", ""],
-                    ["1", "0", "0", ""],
-                    ["1", "1", "1", ""],
-                ],
-                ["0", "1", "0", "1"],
-            ),
-            (
-                "A · (B + C̅)",
-                [
-                    ["0", "0", "0", ""],
-                    ["0", "1", "0", ""],
-                    ["1", "0", "1", ""],
-                    ["1", "1", "0", ""],
-                ],
-                ["0", "0", "0", "1"],
-            ),
-            (
-                "(A ⊕ B) · C",
-                [
-                    ["0", "1", "1", ""],
-                    ["1", "0", "1", ""],
-                    ["1", "1", "1", ""],
-                    ["0", "0", "1", ""],
-                ],
-                ["1", "1", "0", "0"],
-            ),
-        ]
-    )
+    expression = rng.choice(tuple(_CIRCUIT_CASES))
+    inputs = _CIRCUIT_CASES[expression]
+    rows = [[*bits, ""] for bits in inputs]
+    outputs = [_gate_result(expression, bits) for bits in inputs]
     valid_rows = [
         row[:3] for row, output in zip(rows, outputs, strict=True) if output == "1"
     ]

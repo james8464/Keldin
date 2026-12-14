@@ -178,14 +178,14 @@ def test_aqa_current_or_saved_blueprints_fail_closed_on_invalid_policy(mutation)
 
 def test_sql_credit_matches_six_mark_query_and_independent_row_analysis():
     question = build_paper2_blueprint(AQA, 26083125).questions[5]
-    assert [p.marks for p in question.parts] == [1, 6, 2, 2, 1]
-    assert question.parts[1].assessment_objectives == {"AO2": 4, "AO3": 2}
+    assert [p.marks for p in question.parts] == [1, 1, 2, 6, 2]
+    assert question.parts[3].assessment_objectives == {"AO2": 4, "AO3": 2}
     assert question.parts[2].assessment_objectives == {"AO3": 2}
-    assert question.parts[3].marking.closed_answers == {
+    assert question.parts[4].marking.closed_answers == {
         "first-booking": ["(1842,27)", "1842,27"],
         "second-booking": ["(1842,28)", "1842,28"],
     }
-    assert question.parts[4].marking.closed_answers == {
+    assert question.parts[1].marking.closed_answers == {
         "removed-booking": ["(1844,27)", "1844,27"]
     }
     assert "independently" in question.stem
@@ -930,7 +930,7 @@ def test_sql_insert_is_absent_key_and_scheme_has_complete_nonadditive_query():
     assert "1900" in insert.prompt and "1900" in " ".join(insert.marking.points)
     assert "1900 is not yet used" in question.stem
     assert "1842" not in insert.prompt
-    exemplar = " ".join(question.parts[1].marking.accept)
+    exemplar = " ".join(question.parts[3].marking.accept)
     assert all(
         word in exemplar
         for word in ("SELECT", "JOIN", "GROUP BY", "HAVING", "ORDER BY")

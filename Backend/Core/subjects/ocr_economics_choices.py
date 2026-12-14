@@ -48,9 +48,14 @@ CALCULATION_INPUT_WORK = {
 
 @dataclass(frozen=True, slots=True)
 class CalculationCase:
-    prompt: str
+    context: str
+    task: str
     step: str
     choices: tuple[str, ...]
+
+    @property
+    def prompt(self) -> str:
+        return f"{self.context} {self.task}"
 
 
 def _read(inputs: Mapping[str, str | Decimal], *fields: str) -> tuple[Decimal, ...]:
@@ -85,11 +90,11 @@ def ocr_calculation_case(
                 100 * change / after,
                 change,
             )
-            prompt = (
+            context = (
                 f"The consumer price index was {before} last year and {after} this year. "
-                f"The producer price index was {producer_before} and {producer_after} in those years. "
-                "What was the percentage change in prices paid by households? Give your answer to one decimal place."
+                f"The producer price index was {producer_before} and {producer_after} in those years."
             )
+            task = "What was the percentage change in prices paid by households? Give your answer to one decimal place."
             step = "Divide the consumer index increase by its previous value and multiply by 100."
         case "exchange_purchase_cost":
             price, rate, quantity = _read(
@@ -99,11 +104,11 @@ def ocr_calculation_case(
                 raise ValueError("invalid public calculation inputs")
             total = price * quantity
             values = total / rate, total, total * rate, price / rate
-            prompt = (
+            context = (
                 f"A UK retailer orders {quantity} identical items at €{price} each. "
-                f"The exchange rate is £1 = €{rate}. There are no fees. "
-                "What is the total cost in pounds, to two decimal places?"
+                f"The exchange rate is £1 = €{rate}. There are no fees."
             )
+            task = "What is the total cost in pounds, to two decimal places?"
             step = (
                 "Multiply the euro price by the quantity and divide by euros per pound."
             )
@@ -117,11 +122,11 @@ def ocr_calculation_case(
             # One division preserves exact half-penny boundaries.
             reduction = wage * (after - before) / (before * after)
             values = reduction, -reduction, old_cost, new_cost
-            prompt = (
+            context = (
                 f"A worker earns £{wage} per hour. Their output rises from "
-                f"{before} to {after} units per hour and their hourly wage is unchanged. "
-                "By how many pounds does the labour cost per unit fall? Give your answer to two decimal places."
+                f"{before} to {after} units per hour and their hourly wage is unchanged."
             )
+            task = "By how many pounds does the labour cost per unit fall? Give your answer to two decimal places."
             step = "Subtract the new hourly wage per unit of hourly output from the old value."
         case "four_firm_concentration":
             a, b, c, d, total = _read(
@@ -136,11 +141,11 @@ def ocr_calculation_case(
                 a * 100 / total,
                 leaders / total,
             )
-            prompt = (
+            context = (
                 f"The four largest firms in a market sell {a}, {b}, {c} and {d} thousand units. "
-                f"Total market sales are {total} thousand units. "
-                "What percentage of total sales do the four largest firms account for, to one decimal place?"
+                f"Total market sales are {total} thousand units."
             )
+            task = "What percentage of total sales do the four largest firms account for, to one decimal place?"
             step = "Add the sales of the four largest firms, divide by total sales and multiply by 100."
         case "signed_cross_price_elasticity":
             price, demand = _read(
@@ -150,28 +155,29 @@ def ocr_calculation_case(
                 raise ValueError("invalid public calculation inputs")
             ratio, inverse = -demand / price, price / demand
             values = ratio, -ratio, -inverse, inverse
-            prompt = (
+            context = (
                 f"The price of good X rises by {price}%. The quantity demanded of good Y "
-                f"falls by {demand}%, other things being equal. "
-                "What is the cross-price elasticity of demand for Y with respect to X, to two decimal places?"
+                f"falls by {demand}%, other things being equal."
             )
+            task = "What is the cross-price elasticity of demand for Y with respect to X, to two decimal places?"
             step = "Divide the negative percentage change in quantity demanded by the positive percentage change in price."
         case "simple_expenditure_multiplier":
             (mpc,) = _read(inputs, "marginal_propensity_to_consume")
             if not 0 < mpc < 1:
                 raise ValueError("invalid public calculation inputs")
             values = 1 / (1 - mpc), 1 / mpc, mpc, 1 - mpc
-            prompt = (
+            context = (
                 "In a closed economy with no taxes, the marginal propensity to consume "
-                f"is {mpc}. What is the simple expenditure multiplier, to one decimal place?"
+                f"is {mpc}."
             )
+            task = "What is the simple expenditure multiplier, to one decimal place?"
             step = "Subtract the marginal propensity to consume from one, then take the reciprocal."
 
     quantum = Decimal(1).scaleb(-CALCULATION_PLACES[operation])
     choices = tuple(
         str(value.quantize(quantum, rounding=ROUND_HALF_UP)) for value in values
     )
-    return CalculationCase(prompt, step, choices)
+    return CalculationCase(context, task, step, choices)
 
 
 def seeded_calculation_inputs(operation: OCRCalculation, seed: int) -> dict[str, str]:
