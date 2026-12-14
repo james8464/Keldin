@@ -175,7 +175,7 @@ def test_mark_scheme_has_subquestion_tables_mcq_explanations_and_levels(tmp_path
     assert "KAA 1-4 marks:" in text
     assert "KAA 13-16 marks:" in text
     assert "Evaluation 7-9 marks:" in text
-    assert "0 for no relevant" in text
+    assert "0 for no relevant" in " ".join(text.split())
     assert "Level 5" not in text
 
 
@@ -202,6 +202,16 @@ def test_levels_have_separate_measured_kaa_and_evaluation_grids(tmp_path, paper)
             words = page.get_text("words")
             headers = [w for w in words if w[4] == "Descriptor"]
             assert len(headers) == 2
+            zero_rows = [w for w in words if w[4] == "0"]
+            assert len(zero_rows) == 2
+            for zero, header in zip(zero_rows, headers, strict=True):
+                assert zero[0] < header[0] and zero[1] > header[1]
+                assert any(
+                    w[4] == "for"
+                    and abs(w[1] - zero[1]) < 2
+                    and abs(w[0] - header[0]) < 1
+                    for w in words
+                )
             for header in headers:
                 row = [w for w in words if abs(w[1] - header[1]) < 1]
                 assert [w[4] for w in row] == ["Level", "Mark", "Descriptor"]

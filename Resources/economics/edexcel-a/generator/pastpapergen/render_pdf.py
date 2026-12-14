@@ -3535,38 +3535,50 @@ def _paper_two_extended_mark_scheme_lines(question, topic) -> list[str]:
 def _source_marking_rows(number: str, item) -> list[dict[str, object]]:
     lines = _source_backed_mark_scheme_lines(item)
     mark = f"({item.marks})"
-    if item.scheme_mode == "levels":
-        # Indicative answers first, then the two scales together on a continuation.
-        end = next(
-            (
-                i
-                for i, line in enumerate(lines)
-                if line.startswith("● Indicative content:")
-            ),
-            0,
-        )
-        if end and lines[2].startswith("● Levels-based credit:"):
-            scales = lines[2:end]
-            continuation = f"{number} cont."
-            grid = _level_grid(continuation, scales)
-            _, height = grid.wrap(MS_RIGHT - MS_LEFT, MS_MAX_ROW_HEIGHT)
-            if height <= MS_MAX_ROW_HEIGHT:
-                rows = _split_mark_scheme_row(number, mark, lines[:2] + lines[end:])
-                rows.append(
-                    {
-                        "number": continuation,
-                        "answer_lines": scales,
-                        "grid": grid,
-                        "height": height,
-                        "force_page_break": True,
-                    }
-                )
-                return rows
-    return _split_mark_scheme_row(number, mark, lines)
+    if (
+        item.scheme_mode != "levels"
+        or len(lines) < 3
+        or not lines[2].startswith("● Levels-based credit:")
+    ):
+        return _split_mark_scheme_row(number, mark, lines)
+
+    # Keep both scales together after the indicative credit. Older or unfamiliar
+    # contracts retain the complete, paginated list of marking points.
+    end = next(
+        (i for i, line in enumerate(lines) if line.startswith("● Indicative content:")),
+        0,
+    )
+    scales = lines[2:end]
+    continuation = f"{number} cont."
+    grid = _level_grid(continuation, scales)
+    if grid is None:
+        return _split_mark_scheme_row(number, mark, lines)
+    _, height = grid.wrap(MS_RIGHT - MS_LEFT, MS_MAX_ROW_HEIGHT)
+    if height > MS_MAX_ROW_HEIGHT:
+        return _split_mark_scheme_row(number, mark, lines)
+    rows = _split_mark_scheme_row(number, mark, lines[:2] + lines[end:])
+    rows.append(
+        {
+            "number": continuation,
+            "answer_lines": scales,
+            "grid": grid,
+            "height": height,
+            "force_page_break": True,
+        }
+    )
+    return rows
 
 
-def _level_grid(number: str, lines: list[str]) -> Table:
-    """Keep the original contract text together while separating the two best-fit scales."""
+def _level_grid(number: str, lines: list[str]) -> Table | None:
+    """Project the two authored scales, including their zero-credit rules."""
+    points = [line.removeprefix("● ") for line in lines]
+    headings = [
+        i
+        for i, line in enumerate(points)
+        if line.startswith(("Knowledge (AO1)", "Evaluation (AO4)"))
+    ]
+    if len(headings) != 2 or headings[0] != 1:
+        return None
     body = ParagraphStyle("descriptor", fontName=MS_FONT, fontSize=11, leading=13.5)
     title = ParagraphStyle("scale", parent=body, fontName=MS_FONT_BOLD)
     rows = []
@@ -3580,45 +3592,40 @@ def _level_grid(number: str, lines: list[str]) -> Table:
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
     ]
-    level = 0
-    for i, line in enumerate(lines):
-        text = line.removeprefix("● ")
-        if i == 0:
-            rows.append([number, Paragraph(escape(text), body), ""])
-            rules.append(("SPAN", (1, i), (2, i)))
-        elif text.startswith(("Knowledge (AO1)", "Evaluation (AO4)")):
-            level = 0
-            rows.append(["", "", ""])
-            start = len(rows)
-            rows.extend(
-                [
-                    [Paragraph(escape(text), title), "", ""],
-                    ["Level", "Mark", "Descriptor"],
-                ]
-            )
-            rules.extend(
-                [
-                    ("LEADING", (0, start - 1), (2, start - 1), 4),
-                    ("SPAN", (0, start), (2, start)),
-                    (
-                        "BACKGROUND",
-                        (0, start),
-                        (2, start + 1),
-                        colors.HexColor("#e6e6e6"),
-                    ),
-                    ("GRID", (0, start), (2, start + 1), 0.45, colors.black),
-                ]
-            )
-        else:
-            level += 1
-            marks, _, descriptor = text.partition(": ")
-            row = len(rows)
+    rows.append([number, Paragraph(escape(points[0]), body), ""])
+    rules.append(("SPAN", (1, 0), (2, 0)))
+    for first, stop in pairwise([*headings, len(points)]):
+        heading, _, zero = points[first].partition(": 0 ")
+        if not zero or stop <= first + 1:
+            return None
+        rows.append(["", "", ""])
+        start = len(rows)
+        rows.extend(
+            [
+                ["Level", "Mark", "Descriptor"],
+                [Paragraph(escape(heading) + ":", title), "", ""],
+                ["", "0", Paragraph(escape(zero), body)],
+            ]
+        )
+        for level, line in enumerate(points[first + 1 : stop], 1):
+            marks, _, descriptor = line.partition(": ")
+            if not descriptor or not marks.startswith(("KAA ", "Evaluation ")):
+                return None
             rows.append(
                 [f"Level {level}", marks + ":", Paragraph(escape(descriptor), body)]
             )
-            rules.append(("GRID", (0, row), (2, row), 0.45, colors.black))
+        rules.extend(
+            [
+                ("LEADING", (0, start - 1), (2, start - 1), 4),
+                ("SPAN", (0, start + 1), (2, start + 1)),
+                ("BACKGROUND", (0, start), (2, start + 1), colors.HexColor("#e6e6e6")),
+                ("GRID", (0, start), (2, len(rows) - 1), 0.45, colors.black),
+            ]
+        )
     return Table(
-        rows, colWidths=[76, 134, MS_RIGHT - MS_LEFT - 210], style=TableStyle(rules)
+        rows,
+        colWidths=[MS_NUMBER_W, 134, MS_RIGHT - MS_LEFT - MS_NUMBER_W - 134],
+        style=TableStyle(rules),
     )
 
 
