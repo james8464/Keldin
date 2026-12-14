@@ -171,7 +171,7 @@ extension AdmissionsVariants {
 
     private mutating func problem(_ stem: String, _ key: Int, _ working: String, step: Int = 1) -> AdmissionsItem {
         // Vary the rank of the correct value as well as the order of the choices.
-        let lower = min(1 + draw(4), max(0, key / step))
+        let lower = draw(1 + min(5, max(0, key / step)))
         let offsets = (-lower...(5 - lower)).filter { $0 != 0 }.map { $0 * step }
         return numeric(stem, key, offsets, working + " This gives \(key).")
     }
@@ -227,7 +227,7 @@ extension AdmissionsVariants {
 
         // MM5 to MM8. Logarithms, calculus and graphs
         let m = 2 + draw(5), n = 2 + draw(6)
-        items.append(problem("Find x if 2ˣ × 4^(\(m)) = 8^(\(m+n)).",
+        items.append(problem("If 2ˣ × 4ᵐ = 8ⁿ, where m = \(m) and n = \(m+n), find x.",
             m+3*n, "Equate powers of 2. Subtract \(2*m) from \(3*(m+n))."))
         items.append(problem("If log₂ x = \(m) and log₂ y = \(n), find log₂(x²y).",
             2*m+n, "Apply the product rule and bring down the power of two."))

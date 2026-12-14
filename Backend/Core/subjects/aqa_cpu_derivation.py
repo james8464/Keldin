@@ -65,10 +65,12 @@ _CPU_TASKS = {
     AQA_STORE_TASK: (
         _STORE_SCOPE,
         [
-            "Fetch: copy PC to MAR and signal a read at that address.",
-            "Receive the instruction via the data bus into MDR and copy it to CIR. Advance PC.",
-            "Decode STORE and transfer the operand address into MAR.",
-            "Place the accumulator contents in MDR and signal a write with the address and data on their respective buses.",
+            "Copy the address of the next instruction from PC into MAR.",
+            "Send that address over the address bus and request a read on the control bus.",
+            "Receive the instruction on the data bus into MDR and copy it to CIR.",
+            "Advance PC for the next fetch and decode the STORE opcode in CIR.",
+            "Copy the operand address to MAR and the accumulator contents to MDR.",
+            "Signal a write on the control bus with the destination on the address bus and the value on the data bus.",
         ],
         [
             "The program counter supplies the instruction address to the memory address register",

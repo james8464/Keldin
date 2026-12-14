@@ -86,10 +86,19 @@ def test_mark_scheme_cover_uses_shared_measured_title_grid(tmp_path):
         document.close()
 
 
-def test_paper_2_mark_scheme_contains_each_question_without_padding(tmp_path):
+@pytest.mark.parametrize(
+    "seed,cycle_point",
+    [
+        (2, "The control unit sends a memory-read signal"),
+        (42, "A write signal causes the value on the data bus to be stored"),
+    ],
+)
+def test_paper_2_mark_scheme_contains_each_question_without_padding(
+    tmp_path, seed, cycle_point
+):
     import pymupdf as fitz
 
-    blueprint = build_paper2_blueprint(load_syllabus(), seed=42)
+    blueprint = build_paper2_blueprint(load_syllabus(), seed=seed)
     output = tmp_path / "ms.pdf"
 
     render_mark_scheme(blueprint, output)
@@ -100,7 +109,7 @@ def test_paper_2_mark_scheme_contains_each_question_without_padding(tmp_path):
         for question in blueprint.questions:
             assert f"{question.number:02d}" in text
         assert "Indicative content continued" not in text
-        assert text.count("The control unit sends a memory-read signal") == 1
+        assert text.count(cycle_point) == 1
         assert text.count("Final answer =") >= 1
     finally:
         document.close()

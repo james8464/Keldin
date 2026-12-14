@@ -463,7 +463,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                         2,
                         f"Two concurrent users both read {capacity} places remaining. One books {first} and the other books {last}. Each saves a new count, in that order. Describe the lost update, giving the final and correct counts.",
                         [
-                            f"The second write leaves {capacity - last} places because both users read {capacity}.",
+                            f"The second write overwrites the first, leaving {capacity - last} places because both users read {capacity}.",
                             f"The first booking is lost from the count. The correct number remaining is {capacity - first - last}.",
                         ],
                         "describe",

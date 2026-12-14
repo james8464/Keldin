@@ -419,7 +419,7 @@ def solve_workshop_database(item: dict[str, Any]) -> dict[str, Any] | None:
         start, first, last = map(int, bookings.groups())
         final = start - last
         points = [
-            f"The second write leaves {final} places because both users read {start}.",
+            f"The second write overwrites the first, leaving {final} places because both users read {start}.",
             f"The first booking is lost from the count. The correct number remaining is {final - first}.",
         ]
         return {

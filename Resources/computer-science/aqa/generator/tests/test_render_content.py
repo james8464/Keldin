@@ -98,7 +98,7 @@ def test_paper1_cover_rules_meet_the_print_minimum(tmp_path):
 
 
 def test_paper1_prints_the_rehash_rule_and_credits_its_full_table_case(tmp_path):
-    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=2)
     question = paper.questions[0]
     assert question.total_marks == 11
     assert [part.marks for part in question.parts[:3]] == [1, 4, 1]

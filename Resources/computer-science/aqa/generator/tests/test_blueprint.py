@@ -138,7 +138,7 @@ def test_paper1_algorithms_preserve_self_contained_parts_and_solve_without_a_mod
         _solve_and_reconcile_part,
     )
 
-    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=2)
     question = paper.questions[0]
     assert question.stimulus is None
     assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
@@ -1559,7 +1559,7 @@ def test_assumption_bound_legal_and_queue_templates_reject_a_model_rewrite():
     from Backend.Core.computer_science_authoring import authoring_route
 
     syllabus = load_syllabus()
-    legal = build_paper2_blueprint(syllabus, seed=1602249284).questions[3]
+    legal = build_paper2_blueprint(syllabus, seed=2).questions[3]
     queue = build_topic_question_bank(
         syllabus, topic_id="4.2", seed=674489137
     ).questions[0]
@@ -1758,7 +1758,7 @@ def test_skeleton_program_task_is_reviewed_without_rewriting_its_contract() -> N
 
 
 def test_paper_two_floating_point_convention_and_marks_are_unambiguous() -> None:
-    blueprint = build_paper2_blueprint(load_syllabus(), seed=26080116)
+    blueprint = build_paper2_blueprint(load_syllabus(), seed=57)
     question = blueprint.questions[11]
 
     assert [part.marks for part in question.parts] == [1, 1, 1, 2, 3, 1]
@@ -1768,6 +1768,7 @@ def test_paper_two_floating_point_convention_and_marks_are_unambiguous() -> None
         "binary point is immediately after the mantissa sign bit"
         in question.parts[4].prompt
     )
+    assert question.stimulus.rows == [["101010", "0010"]]
     conversion = question.parts[4].marking.points
     assert len(conversion) == 3
     assert all(point.startswith("1 mark:") for point in conversion)
@@ -2245,7 +2246,7 @@ def test_paper2_legal_explanation_keeps_the_named_technology() -> None:
         _solve_and_reconcile_part,
     )
 
-    question = build_paper2_blueprint(load_syllabus(), seed=1602249284).questions[3]
+    question = build_paper2_blueprint(load_syllabus(), seed=2).questions[3]
     part = question.parts[0]
     projection = _part_solver_projection(question, part)
     solution = IndependentSolver().solve_if_deterministic(projection.item, [])
@@ -2288,13 +2289,14 @@ def test_paper2_network_explanation_needs_central_management_requirements() -> N
         )
 
 
-def test_paper2_processor_tasks_check_each_printed_marking_point() -> None:
+@pytest.mark.parametrize("seed", [2, 1602249284])
+def test_paper2_processor_tasks_check_each_printed_marking_point(seed) -> None:
     from cspapergen.ollama_client import (
         _part_solver_projection,
         _solve_and_reconcile_part,
     )
 
-    question = build_paper2_blueprint(load_syllabus(), seed=1602249284).questions[6]
+    question = build_paper2_blueprint(load_syllabus(), seed=seed).questions[6]
 
     class NoModel:
         def generate_json(self, _prompt):
@@ -2526,7 +2528,14 @@ def test_database_bank_erd_requires_two_verified_cardinalities() -> None:
         object(), retry_part, _part_solver_projection(question, retry_part)
     )
     assert retry.steps == retry_workload.steps
-    assert "both attempts have the same composite key" in retry.answer
+    assert (
+        "Member 1850 has made 3 successive booking attempts for session 97"
+        in retry_part.prompt
+    )
+    assert (
+        "All 3 attempts have key (1850, 97), so only one can be stored" in retry.answer
+    )
+    assert "attempt number in the composite key" in retry.answer
 
 
 def test_database_bank_workshop_tasks_have_independent_answers() -> None:
@@ -2604,14 +2613,23 @@ def test_boolean_questions_use_exam_notation_instead_of_programming_punctuation(
         )
 
 
-def test_stored_program_question_has_exact_command_and_mark_coverage() -> None:
-    blueprint = build_paper2_blueprint(load_syllabus(), seed=26080116)
+@pytest.mark.parametrize("seed,store", [(2, False), (26080116, True)])
+def test_stored_program_question_has_exact_command_and_mark_coverage(
+    seed, store
+) -> None:
+    blueprint = build_paper2_blueprint(load_syllabus(), seed=seed)
     question = blueprint.questions[6]
 
     assert [part.marks for part in question.parts] == [2, 6, 1, 1]
-    assert question.parts[1].prompt.startswith("Describe how one instruction")
-    assert "Cover all three stages" in question.parts[1].prompt
-    assert "program counter is advanced" in question.parts[1].prompt
+    if store:
+        assert "STORE instruction copies the accumulator value" in question.stem
+        assert "fetches, decodes and executes STORE" in question.parts[1].prompt
+        assert "both memory transfers" in question.parts[1].prompt
+        assert "write signal" in question.parts[1].marking.points[-1]
+    else:
+        assert question.parts[1].prompt.startswith("Describe how one instruction")
+        assert "Cover all three stages" in question.parts[1].prompt
+        assert "program counter is advanced" in question.parts[1].prompt
     from cspapergen.ollama_client import _uses_review_only_generation
 
     assert _uses_review_only_generation(question)

@@ -148,7 +148,7 @@ extension AdmissionsESATTests {
         case (.mathematics2, 14): return n[0] * n[1] / 4
         case (.mathematics2, 15): return n[0] * n[0] + n[1] * n[1] - n[0] * n[1]
         case (.mathematics2, 16): return n[2] * 2
-        case (.mathematics2, 17): return 3 * n[4] - 2 * n[2]
+        case (.mathematics2, 17): return 3 * n[4] - 2 * n[3]
         case (.mathematics2, 18): return 2 * n[0] + n[1]
         case (.mathematics2, 19): return 3 * n[1] * n[1] - n[0]
         case (.mathematics2, 20): return n[0] / 2
