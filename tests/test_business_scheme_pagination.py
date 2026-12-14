@@ -38,6 +38,39 @@ from Backend.Core.preview_presentation import preview_presentation
 SYLLABUS = Path("Resources/business/aqa/generator/data/syllabus.json")
 
 
+@pytest.mark.parametrize("number", ["2", "3"])
+def test_each_business_level_and_range_align_across_the_descriptor(tmp_path, number):
+    paper = build_paper(load_rule(number), load_syllabus(SYLLABUS), 129)
+    path = tmp_path / "scheme.pdf"
+    render_mark_scheme(paper, path)
+    questions = [
+        q
+        for section in paper.sections
+        for option in section.options
+        for q in option.questions
+        if q.scheme_mode == "levels"
+    ]
+    with fitz.open(path) as pdf:
+        pages = [page for page in pdf if "Levels-based marking" in page.get_text()]
+        assert len(pages) == len(questions) == (7 if number == "2" else 6)
+        for page, question in zip(pages, questions, strict=True):
+            assert question.number in page.get_text()
+            words = page.get_text("words")
+            ranges = [w for w in words if w[0] > 495 and ("–" in w[4] or w[4] == "0")]
+            if question.marks == 9:
+                assert [w[4] for w in ranges] == ["7–9", "4–6", "1–3", "0"]
+            if question.marks == 16:
+                assert [w[4] for w in ranges] == ["13–16", "9–12", "5–8", "1–4", "0"]
+            bands = [line for line in question.mark_scheme if line.startswith("Level ")]
+            for band, mark in zip(bands, ranges, strict=True):
+                label, descriptor = band.split(": ", 1)
+                left = " ".join(
+                    w[4] for w in words if w[0] < 110 and abs(w[1] - mark[1]) < 1
+                )
+                assert f"{left} ({mark[4]})" == label
+                assert descriptor in " ".join(page.get_text().split())
+
+
 def test_business_credit_conditions_are_printed_and_checked(tmp_path):
     from aqabizgen import render_pdf as renderer
 

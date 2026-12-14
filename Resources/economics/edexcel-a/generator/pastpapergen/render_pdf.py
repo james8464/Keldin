@@ -10,12 +10,15 @@ import os
 import re
 import sys
 from functools import partial
+from html import escape
 from itertools import pairwise
 from pathlib import Path
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfgen import canvas
+from reportlab.platypus import Paragraph, Table, TableStyle
 
 _PROJECT_ROOT = str(Path(__file__).resolve().parents[5])
 if _PROJECT_ROOT not in sys.path:
@@ -168,10 +171,8 @@ SECTION_A_INSTRUCTION_LINES = [
 ]
 
 
-_rf(FONT_REGULAR, FONT_BOLD, default_fallback="Times-Roman")
-_rf(FONT_ITALIC, default_fallback="Times-Italic")
-_rf(MS_FONT, MS_FONT_BOLD, default_fallback="Times-Roman")
-_rf(MS_FONT_ITALIC, default_fallback="Times-Italic")
+_rf(FONT_REGULAR, FONT_BOLD, FONT_ITALIC, default_fallback="Times-Roman")
+_rf(MS_FONT, MS_FONT_BOLD, MS_FONT_ITALIC, default_fallback="Times-Roman")
 _rf(SERIF_FONT, SERIF_BOLD_ITALIC, default_fallback="Times-Roman")
 
 
@@ -359,7 +360,7 @@ def _draw_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
         31,
         f"Keldin. Unofficial practice material, {economics_exam_schedule(blueprint.paper_id).date.year}.",
     )
-    _draw_fake_barcode(pdf, width / 2 - 105, 32, barcode_text)
+    _draw_practice_code(pdf, barcode_text, cover=True)
 
 
 def _draw_turn_over(pdf: canvas.Canvas, right_x: float, y: float) -> None:
@@ -453,19 +454,25 @@ def _encode_barcode(barcode_text: str) -> list[int]:
     return encoded
 
 
-def _draw_fake_barcode(pdf: canvas.Canvas, x: float, y: float, caption: str) -> None:
-    module = 2.7
+def _draw_practice_code(
+    pdf: canvas.Canvas, caption: str, *, cover: bool = False
+) -> None:
+    # Decorative page identifier. Keep the whole strip below the response frame.
+    pattern = _encode_barcode(caption)
+    repetitions = 5
+    width = 210
+    module = width / (sum(pattern) * repetitions)
     draw_barcode(
         pdf,
-        x=x,
-        y=y,
+        x=(A4[0] - width) / 2,
+        y=32 if cover else 17,
         caption=caption,
         style=CanvasBarcodeStyle(
-            widths=tuple(width * module for width in _encode_barcode(caption)),
-            repetitions=1,
-            height=28,
-            bar_y_offset=13,
-            gap=module,
+            widths=tuple(units * module for units in pattern),
+            repetitions=repetitions,
+            height=24 if cover else 19,
+            bar_y_offset=8,
+            gap=0,
             font=FONT_REGULAR,
             font_size=6.5,
             caption_center_offset=0,
@@ -666,7 +673,7 @@ def _draw_paper_3_source_page(
     y: float,
 ) -> None:
     width, _ = A4
-    margin = 76
+    margin = 42.5
     y = min(y, ANSWER_FRAME_Y + ANSWER_FRAME_H - 42)
     case_title = questions[0].source_title if questions else "Economic context"
     printed_extracts = paper_three_extracts(
@@ -714,14 +721,7 @@ def _draw_paper_3_source_page(
                 y = _draw_case_source_figure(
                     pdf, margin, y, 3, questions[0].source_instance
                 )
-                _draw_paper_3_extract(
-                    pdf,
-                    margin,
-                    y - 25,
-                    "Extract D",
-                    "Recent changes in the case-study market",
-                    printed_extracts["Extract D"],
-                )
+                _draw_paper_3_extracts(pdf, margin, y - 25, printed_extracts, "D")
             return
 
         if section == "A":
@@ -757,119 +757,90 @@ def _draw_paper_3_source_page(
             f"Selected indicators for {case_title.lower()}",
             questions[0].source_text,
         )
-        _draw_paper_3_extract(
-            pdf,
-            margin,
-            y - 185,
-            "Extract D",
-            "Recent changes in the case-study market",
-            printed_extracts["Extract D"],
-        )
-        return
-
-    if section == "A" and source_page == 1:
-        y = _draw_paper_3_extract(
-            pdf,
-            margin,
-            y,
-            "Extract A",
-            "Prices, incentives and market adjustment",
-            printed_extracts["Extract A"],
-        )
-        _draw_paper_3_extract(
-            pdf,
-            margin,
-            y - 12,
-            "Extract B",
-            "Effects on firms, workers and consumers",
-            printed_extracts["Extract B"],
-        )
+        _draw_paper_3_extracts(pdf, margin, y - 185, printed_extracts, "D")
         return
 
     if section == "A":
-        _draw_paper_3_extract(
-            pdf,
-            margin,
-            y,
-            "Extract C",
-            "The wider economic debate",
-            printed_extracts["Extract C"],
-        )
-        return
-
-    if source_page == 1:
-        _draw_paper_3_extract(
-            pdf,
-            margin,
-            y,
-            "Extract E",
-            "Growth, costs and policy constraints",
-            printed_extracts["Extract E"],
-        )
-        return
-
-    _draw_paper_3_extract(
-        pdf,
-        margin,
-        y,
-        "Extract F",
-        "Long-run opportunities and risks",
-        printed_extracts["Extract F"],
-    )
+        labels = "AB" if source_page == 1 else "C"
+    else:
+        labels = "E" if source_page == 1 else "F"
+    _draw_paper_3_extracts(pdf, margin, y, printed_extracts, labels)
 
 
 # Draw figures from source cells so the chart matches the printed data.
 def _draw_case_source_figure(pdf, x, y, number, source):
-    pdf.setFont(FONT_BOLD, 10)
+    pdf.setFont(FONT_BOLD, BODY_FONT_SIZE_PT)
     pdf.drawString(x, y, case_figure_title(number))
     y -= 20
     if source.rows:
         for label, value in source.printed_case_rows():
-            pdf.setFont(FONT_REGULAR, 9)
+            pdf.setFont(FONT_REGULAR, 11)
             pdf.rect(x, y - 24, 430, 24, stroke=1, fill=0)
             pdf.line(x + 310, y, x + 310, y - 24)
             pdf.drawString(x + 6, y - 16, label)
             pdf.drawString(x + 318, y - 16, value)
             y -= 24
     else:
-        pdf.setFont(FONT_REGULAR, 9)
-        for line in _wrap(source.context, 84):
+        pdf.setFont(FONT_REGULAR, 11)
+        for line in _wrap_measured_text(
+            source.context, font=FONT_REGULAR, size=11, width=430
+        ):
             pdf.drawString(x, y, line)
-            y -= 12
-    pdf.setFont(FONT_REGULAR, 8)
+            y -= 14
+    pdf.setFont(FONT_REGULAR, 9)
     pdf.drawString(x, y - 15, "Illustrative assumptions; not official statistics.")
     return y - 25
 
 
-def _draw_paper_3_extract(
-    pdf: canvas.Canvas,
-    x: float,
-    y: float,
-    label: str,
-    heading: str,
-    text: str,
-) -> float:
-    width, _ = A4
-    pdf.setFont(FONT_BOLD, BODY_FONT_SIZE_PT)
-    pdf.drawString(x, y, label)
-    y -= 15
-    pdf.drawString(x, y, heading)
-    y -= 18
-    pdf.setFont(FONT_REGULAR, 9)
-    for line_number, line in enumerate(_wrap(text, 82), start=1):
-        if y < 92:
-            raise ValueError(
-                "Candidate source does not fit its printed page; refusing to truncate it"
+_EXTRACT_HEADINGS = {
+    "A": "Prices, incentives and market adjustment",
+    "B": "Effects on firms, workers and consumers",
+    "C": "The wider economic debate",
+    "D": "Recent changes in the case-study market",
+    "E": "Growth, costs and policy constraints",
+    "F": "Long-run opportunities and risks",
+}
+
+
+def _draw_paper_3_extracts(
+    pdf: canvas.Canvas, x: float, y: float, extracts: dict[str, str], labels: str
+) -> None:
+    """Size the complete page before drawing, keeping line numbers outside the prose."""
+    right = A4[0] - 90
+    for size in (12, 11, 10, 9):
+        leading = size + 3
+        blocks = [
+            _wrap_measured_text(
+                extracts[f"Extract {label}"],
+                font=FONT_REGULAR,
+                size=size,
+                width=right - x - 24,
             )
-        pdf.drawString(x, y, line)
-        if line_number % 5 == 0:
-            pdf.setFont(FONT_REGULAR, 7.5)
-            pdf.drawRightString(width - 90, y + 1, str(line_number))
-            pdf.setFont(FONT_REGULAR, 9)
-        y -= 11
-    pdf.setFont(FONT_REGULAR, 7.5)
-    pdf.drawRightString(width - 82, y - 2, GENERIC_SOURCE_ATTRIBUTION)
-    return y - 24
+            for label in labels
+        ]
+        if y - sum(40 + leading * len(lines) + 32 for lines in blocks) >= 60:
+            break
+    else:
+        raise ValueError(
+            "Candidate source does not fit its printed page; refusing to truncate it"
+        )
+
+    for label, lines in zip(labels, blocks, strict=True):
+        pdf.setFont(FONT_BOLD, BODY_FONT_SIZE_PT)
+        pdf.drawString(x, y, f"Extract {label}")
+        pdf.drawString(x, y - 20, _EXTRACT_HEADINGS[label])
+        y -= 40
+        pdf.setFont(FONT_REGULAR, size)
+        for index, line in enumerate(lines, start=1):
+            pdf.drawString(x, y, line)
+            if index % 5 == 0:
+                pdf.setFont(FONT_REGULAR, 7.5)
+                pdf.drawRightString(right, y, str(index))
+                pdf.setFont(FONT_REGULAR, size)
+            y -= leading
+        pdf.setFont(FONT_REGULAR, 9)
+        pdf.drawRightString(right, y - 3, GENERIC_SOURCE_ATTRIBUTION)
+        y -= 32
 
 
 def _paper_3_values(text: str, count: int, low: int, high: int) -> list[int]:
@@ -1437,7 +1408,7 @@ def _draw_do_not_write_rail(pdf: canvas.Canvas, page_number: int) -> None:
     is_left = page_number % 2 == 1
     # Keep the labels inside the print-safe area without moving the answer frame.
     rail_x, rail_width = (8, 22) if is_left else (width - 36.8, 21)
-    # Read the margin warning from the head of the frame downwards.
+    # Left and right margin labels face the response area.
     label_positions = (716, 430, 144)
     pdf.setFillColor(colors.HexColor("#f0f0f0"))
     pdf.rect(rail_x, RAIL_Y, rail_width, RAIL_H, stroke=0, fill=1)
@@ -1446,8 +1417,8 @@ def _draw_do_not_write_rail(pdf: canvas.Canvas, page_number: int) -> None:
     pdf.setFont(FONT_BOLD, 12)
     for y in label_positions:
         pdf.saveState()
-        pdf.translate(rail_x + 10, y)
-        pdf.rotate(270)
+        pdf.translate(rail_x + (18 if is_left else 10), y)
+        pdf.rotate(90 if is_left else 270)
         pdf.drawCentredString(0, 0, "DO NOT WRITE IN THIS AREA")
         pdf.restoreState()
     _draw_staple_marks(pdf, page_number)
@@ -1501,7 +1472,7 @@ def _draw_question_footer(
         pdf.setFont(FONT_REGULAR, 9)
         pdf.drawRightString(width - 58, 22, "Turn over  >")
     paper_code = blueprint.paper_code.partition("/")[0]
-    _draw_fake_barcode(pdf, width / 2 - 105, 26, f"{paper_code}{page_number:02d}")
+    _draw_practice_code(pdf, f"{paper_code}{page_number:02d}")
     # Registration marks are shapes, not characters in the text stream.
     pdf.saveState()
     pdf.setLineWidth(0.6)
@@ -2984,7 +2955,7 @@ def _draw_source_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
         31,
         f"Keldin. Unofficial practice material, {economics_exam_schedule(blueprint.paper_id).date.year}.",
     )
-    _draw_fake_barcode(pdf, width / 2 - 80, 32, barcode_text)
+    _draw_practice_code(pdf, barcode_text, cover=True)
 
 
 def _source_sections(paper_id: str) -> list[str]:
@@ -3103,13 +3074,18 @@ def render_mark_scheme(
         elif row.get("force_page_break") and y < height - grid_top:
             pdf.showPage()
             y = height - grid_top
-        row_height = _ms_row_height(row["answer_lines"])
+        grid = row.get("grid")
+        row_height = row["height"] if grid else _ms_row_height(row["answer_lines"])
         if y - row_height < MS_CONTENT_BOTTOM:
             pdf.showPage()
             y = height - grid_top
         pdf.saveState()
         pdf.translate(grid_left - MS_LEFT, 0)
-        y = _draw_ms_row(pdf, y, row["number"], row["answer_lines"], row["mark"])
+        if grid:
+            y -= row_height
+            grid.drawOn(pdf, MS_LEFT, y)
+        else:
+            y = _draw_ms_row(pdf, y, row["number"], row["answer_lines"], row["mark"])
         pdf.restoreState()
         y -= 24
     if blueprint.paper_id == "paper_3":
@@ -3240,13 +3216,7 @@ def _mark_scheme_rows(
                     if question.parts
                     else question.number
                 )
-                rows.extend(
-                    _split_mark_scheme_row(
-                        number,
-                        f"({item.marks})",
-                        _source_backed_mark_scheme_lines(item),
-                    )
-                )
+                rows.extend(_source_marking_rows(number, item))
             continue
         topic = syllabus.get_topic(question.topic_id)
         if question.parts:
@@ -3560,6 +3530,103 @@ def _paper_two_extended_mark_scheme_lines(question, topic) -> list[str]:
         "Reaches an informed judgement that answers the precise question.",
         "Credit any other valid, developed and context-supported evaluation.",
     ]
+
+
+def _source_marking_rows(number: str, item) -> list[dict[str, object]]:
+    lines = _source_backed_mark_scheme_lines(item)
+    mark = f"({item.marks})"
+    if (
+        item.scheme_mode != "levels"
+        or len(lines) < 3
+        or not lines[2].startswith("● Levels-based credit:")
+    ):
+        return _split_mark_scheme_row(number, mark, lines)
+
+    # Keep both scales together after the indicative credit. Older or unfamiliar
+    # contracts retain the complete, paginated list of marking points.
+    end = next(
+        (i for i, line in enumerate(lines) if line.startswith("● Indicative content:")),
+        0,
+    )
+    scales = lines[2:end]
+    continuation = f"{number} cont."
+    grid = _level_grid(continuation, scales)
+    if grid is None:
+        return _split_mark_scheme_row(number, mark, lines)
+    _, height = grid.wrap(MS_RIGHT - MS_LEFT, MS_MAX_ROW_HEIGHT)
+    if height > MS_MAX_ROW_HEIGHT:
+        return _split_mark_scheme_row(number, mark, lines)
+    rows = _split_mark_scheme_row(number, mark, lines[:2] + lines[end:])
+    rows.append(
+        {
+            "number": continuation,
+            "answer_lines": scales,
+            "grid": grid,
+            "height": height,
+            "force_page_break": True,
+        }
+    )
+    return rows
+
+
+def _level_grid(number: str, lines: list[str]) -> Table | None:
+    """Project the two authored scales, including their zero-credit rules."""
+    points = [line.removeprefix("● ") for line in lines]
+    headings = [
+        i
+        for i, line in enumerate(points)
+        if line.startswith(("Knowledge (AO1)", "Evaluation (AO4)"))
+    ]
+    if len(headings) != 2 or headings[0] != 1:
+        return None
+    body = ParagraphStyle("descriptor", fontName=MS_FONT, fontSize=11, leading=13.5)
+    title = ParagraphStyle("scale", parent=body, fontName=MS_FONT_BOLD)
+    rows = []
+    rules = [
+        ("FONTNAME", (0, 0), (-1, -1), MS_FONT),
+        ("FONTNAME", (0, 0), (0, 0), MS_FONT_BOLD),
+        ("FONTSIZE", (0, 0), (-1, -1), 11),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]
+    rows.append([number, Paragraph(escape(points[0]), body), ""])
+    rules.append(("SPAN", (1, 0), (2, 0)))
+    for first, stop in pairwise([*headings, len(points)]):
+        heading, _, zero = points[first].partition(": 0 ")
+        if not zero or stop <= first + 1:
+            return None
+        rows.append(["", "", ""])
+        start = len(rows)
+        rows.extend(
+            [
+                ["Level", "Mark", "Descriptor"],
+                [Paragraph(escape(heading) + ":", title), "", ""],
+                ["", "0", Paragraph(escape(zero), body)],
+            ]
+        )
+        for level, line in enumerate(points[first + 1 : stop], 1):
+            marks, _, descriptor = line.partition(": ")
+            if not descriptor or not marks.startswith(("KAA ", "Evaluation ")):
+                return None
+            rows.append(
+                [f"Level {level}", marks + ":", Paragraph(escape(descriptor), body)]
+            )
+        rules.extend(
+            [
+                ("LEADING", (0, start - 1), (2, start - 1), 4),
+                ("SPAN", (0, start + 1), (2, start + 1)),
+                ("BACKGROUND", (0, start), (2, start + 1), colors.HexColor("#e6e6e6")),
+                ("GRID", (0, start), (2, len(rows) - 1), 0.45, colors.black),
+            ]
+        )
+    return Table(
+        rows,
+        colWidths=[MS_NUMBER_W, 134, MS_RIGHT - MS_LEFT - MS_NUMBER_W - 134],
+        style=TableStyle(rules),
+    )
 
 
 def _split_mark_scheme_row(
@@ -4217,7 +4284,9 @@ def _ms_text_layout(line: str) -> tuple[str, float, bool, tuple[str, ...]]:
 
 
 def _ms_centered_line(line: str) -> bool:
-    return bool(re.match(r"^Knowledge \d, Application \d", line))
+    return line.startswith("Allocation:") or bool(
+        re.match(r"^Knowledge \d, Application \d", line)
+    )
 
 
 def _ms_italic_line(line: str) -> bool:
@@ -4227,6 +4296,7 @@ def _ms_italic_line(line: str) -> bool:
 
 def _ms_bold_line(line: str) -> bool:
     prefixes = (
+        "Allocation:",
         "Knowledge",
         "Application",
         "Analysis",

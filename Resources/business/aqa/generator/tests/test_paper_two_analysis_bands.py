@@ -31,8 +31,10 @@ def test_paper_two_nine_mark_analysis_uses_board_band_cutoffs(number: str) -> No
     assert bands == ["Level 3 (7–9)", "Level 2 (4–6)", "Level 1 (1–3)"]
 
 
-def test_paper_two_prints_the_same_nine_mark_bands(tmp_path: Path) -> None:
-    paper = build_paper(RULES["paper_2"], SYLLABUS, 140)
+def test_saved_paper_two_keeps_inline_nine_mark_bands(tmp_path: Path) -> None:
+    paper = build_paper(
+        RULES["paper_2"], SYLLABUS, 140, case_revision="business-paper2-case-marking-v6"
+    )
     scheme = tmp_path / "scheme.pdf"
     render_mark_scheme(paper, scheme)
     with pymupdf.open(scheme) as document:

@@ -550,6 +550,38 @@ def test_multi_seed_validity_and_uniqueness() -> None:
         assert first.model_dump() != different.model_dump()
 
 
+def _response_labels(page):
+    # A calculation stem may itself contain the words "your answer".
+    return [
+        r
+        for r in page.search_for("Your answer")
+        if page.get_textbox(r).strip() == "Your answer"
+    ]
+
+
+@pytest.mark.parametrize("seed", [42, 123, 26094618])
+def test_paper_three_has_one_square_letter_box_beside_each_tariff(tmp_path, seed):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+    output = tmp_path / "paper.pdf"
+    render_question_paper(paper, output)
+    with fitz.open(output) as pdf:
+        for index, count in enumerate([3] + [2] * 12 + [3], start=1):
+            page = pdf[index]
+            labels = _response_labels(page)
+            tariffs = page.search_for("[1]")
+            edges = [
+                d["rect"]
+                for d in page.get_drawings()
+                if 28 < d["rect"].width < 29 and d["rect"].height < 1
+            ]
+            assert len(labels) == len(tariffs) == count
+            assert len(edges) == 2 * count
+            for label, tariff in zip(labels, tariffs, strict=True):
+                top, bottom = sorted(e.y0 for e in edges if abs(e.y0 - label.y0) < 24)
+                assert top < label.y0 < tariff.y1 < bottom
+                assert bottom - top == pytest.approx(28.35, abs=0.1)
+
+
 def test_mcq_choices_are_distinct_and_contextual() -> None:
     for seed in (123, 26090101, 26090103):
         paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
@@ -919,14 +951,21 @@ def test_paper_three_numeric_mcq_reserves_a_clear_tariff_gutter(tmp_path: Path) 
             for page in document
             if "The consumer price index was" in page.get_text()
         )
-        blocks = page.get_text("blocks")
-        stem = next(block for block in blocks if block[4].startswith("5 The consumer"))
-        tariff = next(
-            block
-            for block in blocks
-            if block[4].strip() == "[1]" and abs(block[1] - stem[1]) < 2
+        (stem,) = page.search_for("The consumer price index was")
+        assert any(
+            word[4] == "5" and word[2] < stem.x0 and abs(word[1] - stem.y0) < 2
+            for word in page.get_text("words")
         )
-        assert tariff[0] - stem[2] >= 15 * 72 / 25.4
+        # OCR puts the tariff on the response line, below the numeric choices.
+        label = next(r for r in _response_labels(page) if r.y0 > stem.y1)
+        tariff = next(r for r in page.search_for("[1]") if r.y0 > stem.y1)
+        assert abs(tariff.y0 - label.y0) < 2
+        assert tariff.x0 - label.x1 >= 15 * 72 / 25.4
+        assert all(
+            r.y0 >= label.y1 or r.y1 <= stem.y0
+            for r in page.search_for("[1]")
+            if r != tariff
+        )
 
 
 def test_extra_answer_page_uses_open_ocr_rule_grammar(tmp_path: Path) -> None:

@@ -123,10 +123,16 @@ def test_aqa_question_footer_follows_body_without_repainting_cover_or_answer_lea
         page = document[2]
         lines = page.get_text(sort=False).splitlines()
         assert lines[0] == "3"
-        assert lines[-2:] == ["Turn over >", legacy_footer]
         footer = page.search_for(legacy_footer)[0]
-        expected_y = 816.19 if subject == "economics" else 810.52
-        assert (footer.x0, footer.y0) == pytest.approx((39.69, expected_y), abs=0.3)
+        if subject == "economics" and number == 3:
+            assert lines[-3:] == ["Turn over >", "03", legacy_footer]
+            assert (footer.x1, footer.y0) == pytest.approx((527.24, 815.74), abs=0.3)
+            caption = page.search_for("03")[-1]
+            assert (caption.x0, caption.y0) == pytest.approx((72.55, 816.68), abs=0.3)
+        else:
+            assert lines[-2:] == ["Turn over >", legacy_footer]
+            expected_y = 816.19 if subject == "economics" else 810.52
+            assert (footer.x0, footer.y0) == pytest.approx((39.69, expected_y), abs=0.3)
         if marker_page is not None:
             marker_lines = document[marker_page - 1].get_text(sort=False).splitlines()
             assert marker_lines[-2:] == ["END OF QUESTIONS", legacy_footer]

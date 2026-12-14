@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from reportlab.graphics.shapes import Drawing, Line, PolyLine, Rect, String
+from reportlab.graphics.shapes import Drawing, Ellipse, Line, PolyLine, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -32,8 +32,11 @@ from aqaecongen.configs import (
 from aqaecongen.level_policy import level_guidance, level_rows
 from Backend.Core.document_dsl import (
     AQAQuestionHeaderFactory,
+    CanvasBarcodeStyle,
     DocumentRole,
     SingleCellPanelFactory,
+    aqa_lozenge,
+    draw_barcode,
     flowable_question_block,
     renderer_contract,
 )
@@ -68,6 +71,16 @@ AQA_A4 = (595.32, 841.92)
 PAGE_WIDTH, PAGE_HEIGHT = AQA_A4
 FONT = "AQAArial"
 FONT_BOLD = "AQAArial-Bold"
+ANSWER_PAGE_CODE = CanvasBarcodeStyle(
+    widths=(2, 1, 1, 1, 3, 1, 1, 2, 2, 1, 1, 2),
+    repetitions=2,
+    height=25,
+    bar_y_offset=9,
+    gap=0.8,
+    font=FONT,
+    font_size=8,
+    caption_center_offset=27,
+)
 register_fonts(FONT, FONT_BOLD)
 Table = themed_table_class(Table, FONT)
 RENDERER_CONTRACT = renderer_contract(
@@ -993,6 +1006,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
         flowables.append(PageBreak())
         if page_index == 0:
             flowables.extend(_section_intro(mcq_section.id, mcq_section.instructions))
+            flowables.extend([_response_guide(), Spacer(1, 6 * mm)])
         for option in mcq_section.options[cursor : cursor + question_count]:
             question_number = int(option.questions[0].number)
             flowables.extend(
@@ -1202,6 +1216,50 @@ def _option_questions(option: GeneratedOption) -> list[Flowable]:
     return [item for question in option.questions for item in _question_block(question)]
 
 
+def _response_guide() -> Drawing:
+    guide = Drawing(464, 116)
+    guide.add(
+        Rect(
+            0,
+            0,
+            464,
+            116,
+            rx=16,
+            ry=16,
+            strokeColor=BLACK,
+            strokeWidth=0.6,
+            fillColor=None,
+        )
+    )
+    for y, instruction in (
+        (94, "Fill the oval beside your chosen answer completely in black ink."),
+        (65, "Chosen answer"),
+        (
+            39,
+            "To change your answer, cross out the whole box and fill a different oval.",
+        ),
+        (14, "To choose a crossed-out answer again, circle the whole box."),
+    ):
+        guide.add(
+            String(12, y, instruction, fontName=FONT, fontSize=11, fillColor=BLACK)
+        )
+    for state, x, y in (
+        ("chosen", 98, 61),
+        ("cancelled", 409, 35),
+        ("restored", 409, 10),
+    ):
+        box = aqa_lozenge(BLACK)
+        box.add(Ellipse(12, 7.5, 4, 2.2, fillColor=BLACK, strokeColor=None))
+        if state != "chosen":
+            box.add(Line(0, 0, 24, 15, strokeColor=BLACK))
+            box.add(Line(0, 15, 24, 0, strokeColor=BLACK))
+        if state == "restored":
+            box.add(Ellipse(12, 7.5, 17, 11, fillColor=None, strokeColor=BLACK))
+        box.translate(x, y)
+        guide.add(box)
+    return guide
+
+
 def _mcq_block(
     option: GeneratedOption,
     *,
@@ -1223,11 +1281,11 @@ def _mcq_choice_table(question: GeneratedQuestion) -> Table:
         [
             Paragraph(f"<b>{letter}</b>", STYLES["mcq_choices"]),
             Paragraph(choice, STYLES["mcq_choices"]),
-            Paragraph("○", STYLES["mcq_answer"]),
+            aqa_lozenge(BLACK),
         ]
         for letter, choice in zip("ABCD", question.choices, strict=True)
     ]
-    table = Table(rows, colWidths=[10 * mm, 142 * mm, 9 * mm])
+    table = Table(rows, colWidths=[10 * mm, 136 * mm, 11 * mm])
     table.setStyle(
         TableStyle(
             [
@@ -1235,10 +1293,8 @@ def _mcq_choice_table(question: GeneratedQuestion) -> Table:
                 ("LEFTPADDING", (0, 0), (-1, -1), 2),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 2),
                 ("RIGHTPADDING", (1, 0), (1, -1), 12 * mm),
-                ("TOPPADDING", (0, 0), (-1, -1), 5.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5.5),
-                ("BOX", (2, 0), (2, -1), 0.45, BLACK),
-                ("INNERGRID", (2, 0), (2, -1), 0.45, BLACK),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
                 ("ALIGN", (2, 0), (2, -1), "CENTER"),
             ]
         )
@@ -1650,22 +1706,18 @@ def _page_chrome(
         if paper_code == "7136/3":
             frame_x = 14 * mm
             frame_y = 27 * mm
-            frame_width = 172 * mm
-            frame_height = 244 * mm
+            frame_width = 177 * mm
+            frame_height = 249 * mm
             canvas.setStrokeColor(colors.HexColor("#777777"))
             canvas.setLineWidth(0.45)
             canvas.rect(frame_x, frame_y, frame_width, frame_height)
-            canvas.setFont(FONT, 5.2)
-            canvas.drawString(
-                frame_x + frame_width + 1 * mm,
-                frame_y + frame_height + 4 * mm,
-                "Do not write",
-            )
-            canvas.drawString(
-                frame_x + frame_width + 1 * mm,
-                frame_y + frame_height + 1 * mm,
-                "outside the box",
-            )
+            canvas.setFont(FONT, 6)
+            for i, line in enumerate(("Do not write", "outside the", "box")):
+                canvas.drawCentredString(
+                    frame_x + frame_width + 10,
+                    frame_y + frame_height + 19 - 7 * i,
+                    line,
+                )
         else:
             canvas.setStrokeColor(colors.HexColor("#777777"))
             canvas.setLineWidth(0.45)
@@ -1696,8 +1748,15 @@ def _page_footer(canvas, doc, paper_code: str, document_type: str) -> None:
                 canvas.drawRightString(PAGE_WIDTH - 15 * mm, 10 * mm, "Turn over >")
             elif doc.page < 44:
                 canvas.drawRightString(186 * mm, 19 * mm, "Turn over >")
-        canvas.setFont(FONT, 6.5)
-        canvas.drawString(14 * mm, 7 * mm, f"PRACTICE/{paper_code}")
+        if paper_code == "7136/3":
+            draw_barcode(
+                canvas, x=50, y=18, caption=f"{doc.page:02d}", style=ANSWER_PAGE_CODE
+            )
+            canvas.setFont(FONT, 7)
+            canvas.drawRightString(186 * mm, 7 * mm, f"PRACTICE/{paper_code}")
+        else:
+            canvas.setFont(FONT, 6.5)
+            canvas.drawString(14 * mm, 7 * mm, f"PRACTICE/{paper_code}")
         canvas.restoreState()
         return
     if doc.page > 1:
@@ -1799,17 +1858,9 @@ STYLES = {
         "MCQChoices",
         parent=_sample["BodyText"],
         fontName=FONT,
-        fontSize=10.5,
+        fontSize=11,
         leading=14,
         leftIndent=24,
-    ),
-    "mcq_answer": ParagraphStyle(
-        "MCQAnswer",
-        parent=_sample["BodyText"],
-        fontName=FONT_BOLD,
-        fontSize=10,
-        leading=13,
-        alignment=TA_RIGHT,
     ),
     "scheme": ParagraphStyle(
         "Scheme",

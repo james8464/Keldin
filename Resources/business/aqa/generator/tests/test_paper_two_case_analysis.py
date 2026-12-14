@@ -585,10 +585,12 @@ def test_prior_case_revision_replays_original_excerpts_and_guidance(
     assert result["complete_printed_credit"] and result["actual_page_count"] == 17
 
 
-def test_case_evaluation_prints_and_exports_the_business_sixteen_mark_bands(
+def test_saved_case_evaluation_prints_and_exports_inline_sixteen_mark_bands(
     tmp_path: Path,
 ) -> None:
-    paper = build_paper(load_rule("2"), SYLLABUS, 129)
+    paper = build_paper(
+        load_rule("2"), SYLLABUS, 129, case_revision="business-paper2-case-marking-v6"
+    )
     scheme = tmp_path / "scheme.pdf"
     render_mark_scheme(paper, scheme)
     with pymupdf.open(scheme) as document:

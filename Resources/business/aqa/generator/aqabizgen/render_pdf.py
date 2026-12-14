@@ -36,9 +36,11 @@ from aqabizgen.source_figures import (
 )
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_GRID_REVISIONS,
     BUSINESS_PAPER_THREE_FULL_MARKING,
     BUSINESS_PAPER_TWO_FULL_MARKING,
     business_ao_summary,
+    business_level_cells,
     business_printed_credit_lines,
     business_scheme_generation_series,
     is_business_level_line,
@@ -416,10 +418,12 @@ def _synoptic_mark_scheme(paper: GeneratedPaper) -> list[Flowable]:
         credit = business_printed_credit_lines(question)
         story.append(PageBreak())
         if question.command_word == "Evaluate":
-            bands = [line for line in credit if is_business_level_line(line)]
-            story.extend(_scheme_block(question, credit=bands))
+            last_band = max(
+                i for i, line in enumerate(credit) if is_business_level_line(line)
+            )
+            story.extend(_scheme_block(question, credit=credit[: last_band + 1]))
             story.append(PageBreak())
-            credit = [line for line in credit if not is_business_level_line(line)]
+            credit = credit[last_band + 1 :]
         story.extend(_scheme_block(question, credit=credit))
     return story
 
@@ -1301,9 +1305,89 @@ def _mcq_block(question: GeneratedQuestion) -> list[Flowable]:
     ]
 
 
+def _case_marking_table(question: GeneratedQuestion, credit: list[str]) -> Table:
+    """Keep the tariff and its question together, ruling only the level descriptors."""
+    style = STYLES["scheme_full"]
+    right = ParagraphStyle("tariff", parent=style, alignment=TA_RIGHT)
+    rows = [
+        [
+            Paragraph(f"<b>{question.number}</b> {escape(question.prompt)}", style),
+            "",
+            Paragraph(f"<b>{question.marks}</b>", right),
+        ]
+    ]
+    rules = [
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("SPAN", (0, 0), (1, 0)),
+        ("BOX", (0, 0), (-1, 0), 0.6, INK),
+        ("LINEBEFORE", (2, 0), (2, 0), 0.45, INK),
+        ("TOPPADDING", (0, 0), (-1, 0), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+    ]
+    for index, line in enumerate(credit, 1):
+        cells = business_level_cells(line)
+        if cells:
+            level, descriptor, marks = cells
+            heading = level == "Level"
+            rows.append(
+                [
+                    Paragraph(f"<b>{level}</b>", style),
+                    Paragraph(
+                        f"<b>{descriptor}</b>" if heading else escape(descriptor), style
+                    ),
+                    Paragraph(f"<b>{marks}</b>", right),
+                ]
+            )
+            rules.extend(
+                [
+                    ("GRID", (0, index), (-1, index), 0.5, INK),
+                    ("VALIGN", (0, index), (-1, index), "MIDDLE"),
+                    ("TOPPADDING", (0, index), (-1, index), 8),
+                    ("BOTTOMPADDING", (0, index), (-1, index), 8),
+                ]
+            )
+            continue
+        rules.append(("SPAN", (0, index), (2, index)))
+        text = escape(line)
+        if line.startswith("Marks for this question:"):
+            summary, _, boundary = text.partition(". ")
+            text = f"<b>{summary}.</b> {boundary}"
+            rules.extend(
+                [
+                    ("TOPPADDING", (0, index), (-1, index), 12),
+                    ("BOTTOMPADDING", (0, index), (-1, index), 12),
+                ]
+            )
+        else:
+            if (
+                line.startswith(("AO", "Marker check:", "Method:", "Answer:"))
+                and ": " in line
+            ):
+                label, body = text.split(": ", 1)
+                text = f"<b>{label}:</b> {body}"
+            text = "• " + text
+            if index == 1 or credit[index - 2].startswith("Level "):
+                rules.append(("TOPPADDING", (0, index), (-1, index), 14))
+        rows.append([Paragraph(text, style), "", ""])
+    return Table(
+        rows,
+        colWidths=[22 * mm, 128 * mm, 20 * mm],
+        repeatRows=1,
+        hAlign="LEFT",
+        style=TableStyle(rules),
+    )
+
+
 def _scheme_block(
     question: GeneratedQuestion, *, credit: list[str] | None = None
 ) -> list[Flowable]:
+    if credit is None:
+        credit = business_printed_credit_lines(question)
+    if (
+        question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+        in BUSINESS_GRID_REVISIONS
+    ):
+        return [_case_marking_table(question, credit)]
     case_marking = question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION) in {
         *BUSINESS_PAPER_TWO_FULL_MARKING,
         *BUSINESS_PAPER_THREE_FULL_MARKING,
@@ -1318,8 +1402,6 @@ def _scheme_block(
             str(question.marks),
         ]
     ]
-    if credit is None:
-        credit = business_printed_credit_lines(question)
     authored = set(question.mark_scheme)
     rows.extend(
         [
