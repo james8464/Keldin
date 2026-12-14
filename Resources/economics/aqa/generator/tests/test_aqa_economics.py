@@ -394,7 +394,7 @@ def test_printed_four_mark_explanation_awards_one_mark_per_criterion(tmp_path) -
 
     assert len(matching_pages) == 1
     for point in question.structured_mark_scheme:
-        assert f"{point.text} (1 mark)" in matching_pages[0]
+        assert f"1 mark: {point.text}" in matching_pages[0]
 
 
 def test_aqa_economics_level_policy_matches_published_tariff_bands() -> None:
@@ -1840,7 +1840,12 @@ def test_each_package_renders_readable_pdfs(tmp_path: Path) -> None:
             11 if paper == "3" else 19
         )
         if paper == "3":
-            assert len(PdfReader(paths["source_booklet"]).pages) == 8
+            insert = PdfReader(paths["source_booklet"]).pages
+            assert len(insert) == 8
+            for page in insert:
+                text = page.extract_text()
+                assert "MARK SCHEME" not in text
+                assert "7136/3" in text and "Insert" in text
             final_page = (
                 PdfReader(paths["question_paper"]).pages[-1].extract_text() or ""
             )
@@ -1858,7 +1863,15 @@ def test_each_package_renders_readable_pdfs(tmp_path: Path) -> None:
         else:
             blueprint = build_paper(RULES[f"paper_{paper}"], SYLLABUS, seed=123)
             question_pages = PdfReader(paths["question_paper"]).pages
-            assert "Highest recorded index" in (question_pages[1].extract_text() or "")
+            context = blueprint.sections[0].options[0]
+            text = " ".join((question_pages[1].extract_text() or "").split())
+            assert "Total for this context: 40 marks" in text
+            assert "Highest recorded index" not in text
+            assert "Year " + " ".join(context.chart_labels) in text
+            assert (
+                "Activity index " + " ".join(f"{v:.1f}" for v in context.chart_values)
+                in text
+            )
             assert "Extract C" in (question_pages[2].extract_text() or "")
             assert "continued" in (question_pages[2].extract_text() or "").casefold()
             assert "source insert" not in (question_pages[2].extract_text() or "")

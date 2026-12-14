@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import secrets
+from typing import Literal
 
 from Backend.Core.exam_blueprints import (
     GeneratedOption,
@@ -33,6 +34,21 @@ from Backend.Core.subjects.ocr_case_discussion import (
     OCR_CONTACT_RECORDS_CASE,
     OCR_CONTACT_RECORDS_STEM,
     OCR_CONTACT_RECORDS_WORK,
+    delayed_record_discussion_example,
+    discussion_instruction,
+    discussion_subject,
+)
+from Backend.Core.subjects.ocr_programming_recall import (
+    RECALL_TERMS_BY_POINT,
+    construct_definition_points,
+    construct_example_points,
+    construct_recall_stem,
+)
+from Backend.Core.subjects.ocr_structure_recall import (
+    algorithm_recall_options,
+    structure_aspects,
+    structure_recall_points,
+    structure_recall_stem,
 )
 from ocrcsgen.configs import SECTION_TOPICS
 from ocrcsgen.syllabus import Syllabus, Topic
@@ -290,9 +306,91 @@ def _task_operation(prompt: str) -> str:
         raise ValueError(f"unsupported OCR task command: {command}") from error
 
 
+# The live author writes these open recall items freely. When a repeated
+# topic is replaced, the offline preview still needs a concrete key.
+_OPEN_RECALL = {
+    "object-oriented programming": (
+        "State the difference between a class and an object. Refer to both terms.",
+        [
+            "A class defines the attributes and methods of its instances.",
+            "An object is an instance of a class with its own attribute values.",
+        ],
+    ),
+    "file handling and validation": (
+        "State two checks a program could make before accepting a file record containing a percentage score.",
+        [
+            "Check that the score field contains a numeric value.",
+            "Check that the score lies between 0 and 100 inclusive.",
+        ],
+    ),
+}
+
+
+def _preview_questions(sections: list[GeneratedSection], rng: random.Random) -> None:
+    """Choose from the same syllabus-bound stems and keys as the live author."""
+    used: set[str] = set()
+    for section in sections:
+        option = section.options[0]
+        for question in option.questions:
+            context = question.authoring_context
+            if subject := discussion_subject(question.prompt):
+                prompt = discussion_instruction(*subject, "delayed")
+                if example := delayed_record_discussion_example(
+                    prompt, option.stimulus[0]
+                ):
+                    question.prompt = prompt
+                    question.mark_scheme = [
+                        "Indicative content: other justified solutions are valid.",
+                        *example,
+                        *question.mark_scheme[2:],
+                    ]
+                continue
+            if question.kind != "short_answer" or context.get("preserve_prompt"):
+                continue
+            point = context["authoring_syllabus_point"]
+            marks = question.marks
+            terms = RECALL_TERMS_BY_POINT.get((point, marks))
+            if point in _OPEN_RECALL and marks == 2:
+                prompt, answers = _OPEN_RECALL[point]
+            elif terms:
+                # A second item on control flow should test recognition in code.
+                examples = "sequence" in terms and point in used
+                chosen = rng.sample(terms, marks)
+                prompt = construct_recall_stem(chosen, examples=examples)
+                if prompt in used:
+                    chosen[-1] = next(term for term in terms if term not in chosen)
+                    prompt = construct_recall_stem(chosen, examples=examples)
+                answers = (
+                    construct_example_points
+                    if examples
+                    else construct_definition_points
+                )(prompt)
+            elif marks == 1:
+                options = algorithm_recall_options(point, question.prompt)
+                prompt, answer = rng.choice(list(options.values()))
+                answers = [answer]
+            else:
+                aspect = rng.choice(structure_aspects(point))
+                prompt = structure_recall_stem(point, aspect)
+                answers = structure_recall_points(prompt)
+            if not answers or len(answers) != marks or prompt in used:
+                raise ValueError(
+                    f"{question.number}: no distinct OCR recall key for {point}"
+                )
+            used.update((point, prompt))
+            question.prompt = prompt
+            question.mark_scheme = list(answers)
+            context.update(preserve_prompt=True, preserve_mark_scheme=True)
+
+
 def build_paper(
-    rule: PaperRule, syllabus: Syllabus, seed: int | None = None, *, live: bool = False
+    rule: PaperRule,
+    syllabus: Syllabus,
+    seed: int | None = None,
+    *,
+    mode: Literal["draft", "preview", "live"] = "draft",
 ) -> GeneratedPaper:
+    """Retain the base draft for calibration. Only exported previews fill the author slots."""
     run_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(run_seed)
     topics = {topic.id: topic for topic in syllabus.topics}
@@ -316,7 +414,7 @@ def build_paper(
             threshold=threshold,
             mode=(
                 "add-or-subtract"
-                if live and rule.id == "paper_1" and section_rule.id == "8"
+                if mode == "live" and rule.id == "paper_1" and section_rule.id == "8"
                 else "add-qualifying"
             ),
         )
@@ -338,14 +436,14 @@ def build_paper(
                     case_id,
                     rng,
                     trace,
-                    live=live,
+                    live=mode != "draft",
                 )
                 for question_index, question_rule in enumerate(
                     section_rule.questions, start=1
                 )
             ],
         )
-        if live and rule.id == "paper_1" and section_rule.id == "7":
+        if mode != "draft" and rule.id == "paper_1" and section_rule.id == "7":
             option.stimulus[0] = OCR_CONTACT_RECORDS_CASE
         if rule.id == "paper_2":
             for index, (question, question_rule) in enumerate(
@@ -370,6 +468,8 @@ def build_paper(
             )
         )
     _distinct_short_answer_points(short_tasks)
+    if mode == "preview":
+        _preview_questions(sections, rng)
     paper = GeneratedPaper(
         paper_id=rule.id,
         paper_code=rule.code,

@@ -129,7 +129,7 @@ private struct SettingsActionHost: ViewModifier {
     }
 }
 
-private enum SettingsPaneID: String {
+enum SettingsPaneID: String {
     case ai
     case output
     case privacy

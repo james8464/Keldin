@@ -23,8 +23,47 @@ from pastpapergen.credit_contracts import (
     short_credit,
 )
 from pastpapergen.extended_scenarios import concrete_fallback
-from pastpapergen.selection_contracts import selection_contract
+from pastpapergen.selection_contracts import DIAGRAM_TASKS, selection_contract
 from pastpapergen.stimulus_data import LINE_CHART_SERIES, TABLE_ROWS, line_chart_data
+
+# Give the generic index plots an economic meaning and a matching causal task.
+_INDEX_MEASURES = {
+    "1.2.2": "household incomes for buyers of a normal good",
+    "1.2.3": "the price of a raw material used by manufacturers",
+    "1.2.4": "the number of buyers in a market with unchanged supply",
+    "2.1": "real aggregate demand in an economy with unchanged productive capacity",
+    "2.5": "labour productivity following investment in training",
+    "3.1": "the output of a firm expanding its scale of production",
+    "3.3": "a firm's average total cost at a constant selling price",
+    "3.4": "the cost of entering an industry",
+    "3.5": "job vacancies in a market with unchanged labour supply",
+    "4.1": "the external value of the domestic currency",
+    "4.2": "transfer payments to lower-income households",
+}
+
+_EFFECT_PROMPTS = {
+    "1.1": "Explain how a rational consumer decides whether to buy one more unit of a good.",
+    "1.2.2": "Explain the likely effect of higher incomes on the equilibrium price of a normal good.",
+    "1.2.3": "Explain one likely effect of a rise in input costs on the equilibrium price of the finished good.",
+    "1.2.4": "Explain how a rise in demand affects the equilibrium price when supply is unchanged.",
+    "1.3": "Explain why this market may produce more than the socially efficient output.",
+    "1.4": "Explain how an indirect tax could reduce external costs.",
+    "2.1": "Explain one likely effect of a fall in aggregate demand on employment.",
+    "2.3": "Explain how higher labour productivity may affect aggregate supply.",
+    "2.4": "Explain how the multiplier may affect national income following this increase in spending.",
+    "2.5": "Explain how an increase in labour productivity could raise potential output.",
+    "2.6": "Explain how this change in interest rates could help reduce demand-pull inflation.",
+    "3.1": "Explain one way in which a larger scale of production could reduce average costs.",
+    "3.2": "Explain one likely effect on profit of the change in the firm's objective.",
+    "3.3": "Explain how a rise in average total cost affects profit at an unchanged price and output.",
+    "3.4": "Explain how high entry costs could affect the pricing power of established firms.",
+    "3.5": "Explain how increased demand for labour could affect the equilibrium wage rate.",
+    "3.6": "Explain one likely effect of this subsidy on consumers.",
+    "4.1": "Explain one likely effect of an appreciation of the currency on export volumes.",
+    "4.2": "Explain how these transfers may affect income inequality.",
+    "4.3": "Explain how improved transport infrastructure could promote economic development.",
+    "4.4": "Explain one likely effect of this expansion of bank lending on business investment.",
+}
 
 
 def source_instance(question, seed: int) -> EconomicsSource:
@@ -35,6 +74,21 @@ def source_instance(question, seed: int) -> EconomicsSource:
         kind=kind,
         context=question.source_text,
     )
+    if kind in {"line_graph", "index_number_chart"}:
+        measure = _INDEX_MEASURES[question.topic_id]
+        source = source.model_copy(
+            update={
+                "context": f"The chart shows an index of {measure} over four years."
+            }
+        )
+    elif kind == "data_table":
+        source = source.model_copy(
+            update={
+                "context": "More buyers entered the market between 2021 and 2023. Supply conditions were unchanged."
+            }
+        )
+    if kind in DIAGRAM_TASKS:
+        return source.model_copy(update={"context": DIAGRAM_TASKS[kind].context})
     if kind == "aggregate_demand_spending_table":
         initial_investment = 42 + seed % 13
         initial_consumption = 125 + seed % 17
@@ -492,8 +546,30 @@ def bind_question(question, seed: int):
                 ]
             elif part.command_word == "draw":
                 prompt, scheme = drawing_contract(question, part)
+            elif (
+                source.kind in DIAGRAM_TASKS
+                and part.command_word == "explain"
+                and part.marks == 4
+            ):
+                task = DIAGRAM_TASKS[source.kind]
+                prompt = task.explain
+                scheme = [
+                    f"AO1 (2 marks): {task.knowledge}",
+                    f"AO2 (1 mark): {task.application}",
+                    f"AO3 (1 mark): {task.analysis}",
+                    "Accept an equivalent explanation that uses the diagram.",
+                ]
             elif part.command_word != "mcq":
                 scheme = short_credit(question, part, source)
+                if source.kind in {
+                    "context_extract",
+                    "line_graph",
+                    "index_number_chart",
+                    "data_table",
+                }:
+                    prompt = _EFFECT_PROMPTS.get(question.topic_id, prompt)
+                    if source.values or source.rows:
+                        prompt = f"Refer to {question.source_reference}. {prompt}"
                 if source.kind == "investment_line_chart":
                     prompt = f"Using {source.labels[3]} and {source.labels[6]}, explain one likely effect of the fall in investment on aggregate demand."
                 if source.kind == "unemployment_rate_bar_chart":

@@ -50,6 +50,7 @@ struct KeldinApp: App {
         } defaultValue: {
             MainWindowIdentity.primary
         }
+        .defaultSize(width: 1160, height: 760)
         .defaultLaunchBehavior(AppLaunchPolicy.presentsMainWindow() ? .presented : .suppressed)
         .commands {
             AppCommands(application: application)

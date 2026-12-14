@@ -105,15 +105,19 @@ def test_existing_five_and_higher_tariffs_are_byte_identical(marks, expected):
         assert result[1]["kaa_marks"] + result[1]["evaluation_marks"] == marks
 
 
-def test_existing_actual_four_mark_part_and_authored_eight_routes_are_unchanged():
+def test_productivity_chart_four_mark_credit_and_unchanged_authored_eight_mark_route():
     question = next(q for q in paper(2, 0).questions if q.number == "2")
     part = next(p for p in question.parts if p.label == "b")
     assert part.marks == 4 and sum(part.assessment_objectives.values()) == 4
     assert question.source_instance is not None
     assert question.source_instance.context == question.source_text
-    assert "includes evidence on causes of growth, costs and benefits of growth" in (
-        question.source_text
+    assert (
+        "index of labour productivity following investment in training"
+        in question.source_text
     )
+    assert "increase in labour productivity" in part.prompt
+    assert "Year 1: 74.2 Index" in part.mark_scheme[1]
+    assert "Year 4: 88.0 Index" in part.mark_scheme[1]
     part_payload = part.model_dump(mode="json")
     # Preserve every credit and task field. Bind the digest to the actual
     # declared context rather than the revision notes used by old checkouts.
@@ -122,7 +126,7 @@ def test_existing_actual_four_mark_part_and_authored_eight_routes_are_unchanged(
         == question.source_instance.fingerprint()
     )
     assert digest(part_payload) == (
-        "3a48f1c68213e864ff7ed0c10f7dee8739f175e43cd4562ae7b894d38a4e83c4"
+        "2a3a0e9e451396148d430b9fd1a9c9623c63dff449f37576cfa38411f0d4adbe"
     )
     authored = next(q for q in paper(3, 1).questions if q.number == "1(b)")
     assert authored.marks == 8 and authored.topic_id == "3.1"

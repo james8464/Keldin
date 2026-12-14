@@ -58,6 +58,7 @@ struct QualificationSnapshot: Codable, Equatable {
 // Saved failure details contain only app-owned categories, never backend text.
 enum GenerationFailureKind: String, Codable, CaseIterable, Hashable {
     case generationFailed = "generation-failed"
+    case memoryPaused = "memory-paused"
     case frenchPaperFailed = "french-paper-failed"
     case qualityChecksFailed = "quality-checks-failed"
     case modelSetupRequired = "model-setup-required"
@@ -66,6 +67,7 @@ enum GenerationFailureKind: String, Codable, CaseIterable, Hashable {
     var stageResource: LocalizedStringResource {
         switch self {
         case .generationFailed: "Generation"
+        case .memoryPaused: "Waiting for memory"
         case .frenchPaperFailed: "French assessment"
         case .qualityChecksFailed: "Paper checks"
         case .modelSetupRequired: "Model setup"
@@ -77,6 +79,8 @@ enum GenerationFailureKind: String, Codable, CaseIterable, Hashable {
         switch self {
         case .generationFailed:
             "The paper could not be completed."
+        case .memoryPaused:
+            "Keldin paused to protect this Mac’s memory. Close other apps, restore the configuration and create the paper again to reuse any saved work."
         case .frenchPaperFailed:
             "The French paper could not be completed. No successful French paper was recorded for this run."
         case .qualityChecksFailed:
@@ -165,6 +169,12 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         }
     }
 
+    var isAdmissionsPractice: Bool { configuration.educationSystem == "admissions" }
+
+    var historyStateTitle: LocalizedStringResource {
+        state == .failed && failureKind == .memoryPaused ? "Paused" : state.titleResource
+    }
+
     var failureDetailResource: LocalizedStringResource? {
         guard state == .failed else { return nil }
         return failureKind?.detailResource ?? "Failure details were not recorded for this run."
@@ -186,6 +196,13 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
     func provenanceSummary(locale: Locale) -> String {
         func text(_ resource: LocalizedStringResource) -> String {
             String(localized: InterfaceText.localizedResource(resource, locale: locale))
+        }
+        if isAdmissionsPractice {
+            return [
+                "\(configuration.boardID) · \(historyPaperTitle(locale: locale)) · \(text("Form A · Offline"))",
+                text("Original practice form with worked answers. Raw marks do not predict an official score."),
+                "Keldin \(provenance.appVersion)",
+            ].joined(separator: "\n")
         }
         let provider = AIProvider(backendID: configuration.provider)?.title
             ?? configuration.provider
@@ -313,10 +330,15 @@ final class RecentDocumentStore {
                 record.state = .interrupted
                 record.updatedAt = clock.now
                 needsWrite = true
-            } else if record.state == .completed, record.missingArtifactCount > 0 {
-                record.state = .missingArtifacts
-                record.updatedAt = clock.now
-                needsWrite = true
+            } else if (record.state == .completed || record.state == .missingArtifacts),
+                      !record.artifacts.isEmpty {
+                // External volumes and folder permissions can return between launches.
+                let current: GenerationJobState = record.missingArtifactCount > 0 ? .missingArtifacts : .completed
+                if current != record.state {
+                    record.state = current
+                    record.updatedAt = clock.now
+                    needsWrite = true
+                }
             }
             if needsWrite { try write(record) }
             loaded.append(record)

@@ -58,7 +58,7 @@ def test_ocr_memory_read_credit_distinguishes_the_buses():
     from Backend.Core import ai_assessment
     from Backend.Core.independent_solver import reconcile_solution
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
     answer = ai_assessment._independently_validate_candidate(
         task, task.question, client=object()
@@ -75,7 +75,7 @@ def test_ocr_processor_trace_uses_the_printed_array_and_code():
     from Backend.Core import ai_assessment
     from Backend.Core.model_review import _verified_source_workload
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[3]
     answer = ai_assessment._independently_validate_candidate(
         task, task.question, client=object()
@@ -93,7 +93,7 @@ def test_ocr_processor_trace_uses_the_printed_array_and_code():
 def test_ocr_processor_design_checks_the_marking_without_rewriting():
     from Backend.Core import ai_assessment
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[4]
     assert task.question.authoring_context["preserve_prompt"]
     assert task.question.authoring_context["preserve_mark_scheme"]
@@ -114,7 +114,7 @@ def test_ocr_parallel_processing_recall_aligns_model_focus_and_credit(
     from Backend.Core.independent_solver import reconcile_solution
 
     seed = 26094613
-    paper = build_paper(RULES["paper_1"], SYLLABUS, seed, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed, mode="live")
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[6]
     stem_request = compact_recall_stem_prompt(task, "")
     assert stem_request is not None
@@ -172,7 +172,7 @@ def test_ocr_processor_analysis_checks_the_required_operations(
     from Backend.Core.independent_solver import reconcile_solution
     from Backend.Core.model_review import _verified_source_workload
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[task_index]
     answer = ai_assessment._independently_validate_candidate(
         task, task.question, client=object()
@@ -196,7 +196,7 @@ def test_ocr_processor_table_requires_application_to_the_controller():
         _verified_source_workload,
     )
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[13]
     candidate = ai_assessment._difficulty_candidate(task, task.question)
     workload = _verified_source_workload(candidate)
@@ -224,7 +224,7 @@ def test_ocr_representation_calculation_checks_printed_inputs(
         _verified_source_workload,
     )
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(task for task in tasks if task.question.number == number)
     answer = ai_assessment._independently_validate_candidate(
@@ -250,7 +250,7 @@ def test_live_ocr_paper_one_trace_tests_a_distinct_signed_update():
     from Backend.Core.model_review import _verified_source_workload
     from Backend.Core.subjects.computer_science_contracts import SumTrace
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     original = next(task for task in tasks if task.question.number == "1(d)")
     changed = next(task for task in tasks if task.question.number == "8(b)")
@@ -277,7 +277,7 @@ def test_live_ocr_contact_records_require_the_printed_outage_and_access_case():
         worked_discussion_case,
     )
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(task for task in tasks if task.question.number == "7(a)")
     assert task.option.stimulus[0] == OCR_CONTACT_RECORDS_CASE
@@ -296,7 +296,7 @@ def test_ocr_normal_forms_check_partial_and_transitive_dependencies():
     from Backend.Core.independent_solver import reconcile_solution
     from Backend.Core.model_review import _verified_source_workload
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(task for task in tasks if task.question.number == "6(b)")
     answer = ai_assessment._independently_validate_candidate(
@@ -328,7 +328,7 @@ def test_ocr_fixed_programming_checks_the_required_branch(
     from Backend.Core.independent_solver import reconcile_solution
     from Backend.Core.model_review import _verified_source_workload
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(task for task in tasks if task.question.number == number)
     answer = ai_assessment._independently_validate_candidate(
@@ -349,7 +349,7 @@ def test_ocr_warning_circuit_implements_both_printed_conditions():
     from Backend.Core.independent_solver import reconcile_solution
     from Backend.Core.model_review import _verified_source_workload
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(task for task in tasks if task.question.number == "5(a)")
     solution = ai_assessment._independently_validate_candidate(
@@ -372,7 +372,7 @@ def test_ocr_hex_workload_uses_the_printed_denary_input():
         _verified_source_workload,
     )
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, live=True)
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094613, mode="live")
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(task for task in tasks if task.question.number == "4(a)")
     answer = ai_assessment._independently_validate_candidate(
@@ -403,7 +403,7 @@ def test_ocr_long_mark_scheme_rows_preserve_pdf_reading_order(
         discussion_subject,
     )
 
-    paper = build_paper(RULES["paper_2"], SYLLABUS, seed, live=True)
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed, mode="live")
     question = paper.sections[8].options[0].questions[8]
     task = discussion_subject(question.prompt)
     assert task is not None
@@ -680,12 +680,11 @@ def test_packages_render_current_page_geometry(tmp_path: Path) -> None:
             for index in (2, -1):
                 page = document[index]
                 lines = page.get_text(sort=False).splitlines()
-                folio = f"Page {page.number + 1}"
-                assert lines[0] == f"H446/0{paper} · Mark scheme"
-                assert lines[-1] == folio
-                bounds = page.search_for(folio)[0]
-                assert bounds.x1 == pytest.approx(page.rect.width - 48.19, abs=0.3)
-                assert bounds.y0 == pytest.approx(page.rect.height - 40.81, abs=0.3)
+                assert lines[:3] == [f"H446/0{paper}", "Mark Scheme", "Practice"]
+                assert lines[-1] == str(page.number + 1)
+                x0, y0, x1, *_ = page.get_text("words")[-1]
+                assert (x0 + x1) / 2 == pytest.approx(page.rect.width / 2, abs=0.3)
+                assert y0 == pytest.approx(page.rect.height - 37, abs=1)
 
 
 def test_extra_answer_page_uses_open_ocr_rule_grammar(tmp_path: Path) -> None:
@@ -943,7 +942,7 @@ def test_processor_design_item_has_architecture_specific_mark_scheme() -> None:
 
 @pytest.mark.parametrize("paper_id", ["paper_1", "paper_2"])
 def test_generic_short_answers_are_drafts_for_live_authoring(paper_id: str) -> None:
-    paper = build_paper(RULES[paper_id], SYLLABUS, 137)
+    paper = build_paper(RULES[paper_id], SYLLABUS, 137, mode="live")
     draft_items = [
         question
         for section in paper.sections
@@ -1213,7 +1212,7 @@ def test_ocr_fixed_operations_have_independent_evidence(index, fragment, step_co
     from Backend.Core.independent_solver import reconcile_solution
     from Backend.Core.subjects.ocr_analysis_tasks import ANALYSIS_TASKS
 
-    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614, live=True)
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614, mode="live")
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[index]
     contract = ANALYSIS_TASKS[task.question.prompt]
     solution = ai_assessment._independently_validate_candidate(
@@ -1235,7 +1234,7 @@ def test_ocr_record_constructor_creates_independent_bookings() -> None:
     from Backend.Core import ai_assessment
     from Backend.Core.independent_solver import reconcile_solution
 
-    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614, live=True)
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26094614, mode="live")
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[35]
     assert task.question.number == "9(e)"
     solution = ai_assessment._independently_validate_candidate(

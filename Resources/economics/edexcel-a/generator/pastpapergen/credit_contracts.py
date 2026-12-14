@@ -393,10 +393,20 @@ def short_credit(question, part, source) -> list[str]:
     evidence = source.context
     if source.rows:
         evidence = "; ".join(
-            " | ".join(cell.printed() for cell in row) for row in source.rows[:3]
+            " | ".join(cell.printed() for cell in row)
+            for row in (source.rows if source.kind == "data_table" else source.rows[:3])
         )
     elif source.values:
-        evidence = f"{source.labels[0]}: {source.values[0]} {source.y_label}; {source.labels[-1]}: {source.values[-1]} {source.y_label}"
+        # Use the same observation pair as the question and its selected response.
+        indices = (3, 6) if source.kind == "investment_line_chart" else (0, -1)
+        if (
+            source.kind in {"line_graph", "index_number_chart"}
+            and question.topic_id == "2.1"
+        ):
+            indices = (1, 2)  # The observed decline in demand.
+        evidence = "; ".join(
+            f"{source.labels[i]}: {source.values[i]} {source.y_label}" for i in indices
+        )
     if source.kind == "financial_market_context":
         return [
             "AO1 (1 mark): Market rigging means deliberately manipulating a market price or the information used to set it.",

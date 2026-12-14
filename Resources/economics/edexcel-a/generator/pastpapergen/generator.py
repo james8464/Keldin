@@ -21,6 +21,7 @@ from pastpapergen.models import (
     Syllabus,
     SyllabusTopic,
 )
+from pastpapergen.selection_contracts import DIAGRAM_TASKS
 from pastpapergen.source_cases import data_response_extract, section_c_extract
 
 _SHORT_ANSWER_TOPIC_IDS = frozenset({"1.1", "1.2.1"})
@@ -1703,7 +1704,7 @@ def _build_part(
 ) -> QuestionPart:
     topic_title = topic.title
     if command == "mcq":
-        options = _mcq_options(topic_title, stimulus_kind)
+        prompt, options = _mcq_task(topic, stimulus_kind)
         correct_text = options[0].text
         if len(options) >= 2:
             labels = [opt.label for opt in options]
@@ -1717,7 +1718,7 @@ def _build_part(
             label=label,
             marks=marks,
             command_word=command,
-            prompt=_mcq_prompt(topic_title, stimulus_kind),
+            prompt=prompt,
             options=options,
             correct_option=correct_label,
             mark_breakdown="1 mark",
@@ -2464,68 +2465,145 @@ def _part_prompt(
     )
 
 
-def _mcq_options(
-    topic_title: str, stimulus_kind: str = ""
-) -> list[MultipleChoiceOption]:
-    stimulus_options = _STIMULUS_MCQ_OPTIONS.get(stimulus_kind)
-    if stimulus_options:
-        return [
-            MultipleChoiceOption(label=label, text=text)
-            for label, text in stimulus_options
-        ]
-    if (
-        stimulus_kind == "ad_as_diagram"
-        and topic_title.casefold() == "macroeconomic objectives and policies"
-    ):
-        return [
-            MultipleChoiceOption(label=label, text=text)
-            for label, text in zip(
-                "ABCD",
-                [
-                    "Fund vocational training to raise worker productivity",
-                    "Increase the central bank's policy interest rate",
-                    "Reduce public investment in transport infrastructure",
-                    "Increase unemployment benefits to support current household spending",
-                ],
-                strict=True,
-            )
-        ]
-    topic = _topic_phrase(topic_title)
-    topic_key = topic_title.lower()
-    topic_options = _TOPIC_MCQ_OPTIONS.get(topic_key)
-    if topic_options:
-        return [
-            MultipleChoiceOption(label=label, text=text)
-            for label, text in topic_options
-        ]
-    sentence_topic = topic[0].upper() + topic[1:]
-    return [
-        MultipleChoiceOption(
-            label="A",
-            text=f"Changes in {topic} can alter incentives and resource allocation",
+# Follow-ups to the topic scenarios. Existing data-reading tasks replace these
+# with the figures and working from their bound source before publication.
+_CONTEXT_CHOICES = {
+    "1.1": (
+        "The next unit costs £6 and brings a benefit of £8. What is the net marginal benefit?",
+        ("£2", "£6", "£8", "£14"),
+    ),
+    "1.2.4": (
+        "What occurs at the original price immediately after this rise in demand?",
+        (
+            "Excess demand",
+            "Excess supply",
+            "A contraction of demand",
+            "A fall in the quantity supplied",
         ),
-        MultipleChoiceOption(
-            label="B",
-            text=f"{sentence_topic} means economic agents no longer face trade-offs",
+    ),
+    "1.4": (
+        "Which factor would increase the proportion of this tax paid by consumers, other things being equal?",
+        (
+            "Less elastic demand",
+            "More elastic demand",
+            "Less elastic supply",
+            "Perfectly inelastic supply",
         ),
-        MultipleChoiceOption(
-            label="C",
-            text=f"{sentence_topic} only affects consumers and never affects firms",
+    ),
+    "2.1": (
+        "Which type of unemployment is most likely to increase as a direct result of this change?",
+        ("Cyclical", "Frictional", "Seasonal", "Structural"),
+    ),
+    "2.2": (
+        "Which component of aggregate demand includes purchases of new machinery by firms?",
+        ("Investment", "Consumption", "Government expenditure", "Net exports"),
+    ),
+    "2.3": (
+        "If output per worker increases by 10% and wages are unchanged, what happens to unit labour costs?",
+        (
+            "They fall by about 9.1%",
+            "They fall by 10%",
+            "They rise by 10%",
+            "They remain unchanged",
         ),
-        MultipleChoiceOption(
-            label="D", text=f"{sentence_topic} always leaves market price unchanged"
+    ),
+    "2.4": (
+        "Which of the following would reduce the size of the multiplier?",
+        (
+            "A higher marginal propensity to import",
+            "A lower marginal propensity to save",
+            "A lower marginal rate of income tax",
+            "A higher marginal propensity to consume domestic output",
         ),
+    ),
+    "2.5": (
+        "Which of the following best represents the change in productive potential?",
+        (
+            "An outward shift of the production possibility frontier",
+            "A movement along the existing frontier",
+            "A movement from the frontier to a point inside it",
+            "An inward shift of the production possibility frontier",
+        ),
+    ),
+    "2.6": (
+        "Which group is most likely to experience a direct fall in disposable income after mortgage payments?",
+        (
+            "Borrowers on tracker mortgages",
+            "Savers with variable-rate deposits",
+            "Borrowers on fixed-rate loans within the fixed term",
+            "Households with no borrowing or savings",
+        ),
+    ),
+    "3.3": (
+        "Price remains at £12 and average total cost rises from £8 to £10. What is the new profit per unit?",
+        ("£2", "£4", "£10", "£22"),
+    ),
+    "4.1": (
+        "Which change would represent an appreciation of sterling against the US dollar?",
+        (
+            "£1 buys $1.30 instead of $1.20",
+            "£1 buys $1.10 instead of $1.20",
+            "$1 buys £0.90 instead of £0.80",
+            "$1 continues to buy £0.80",
+        ),
+    ),
+    "4.2": (
+        "If these transfers make disposable incomes more equal, which change is most likely?",
+        (
+            "A fall in the Gini coefficient",
+            "A rise in the Gini coefficient",
+            "A Lorenz curve further from the equality line",
+            "A fall in the poorest fifth's share of income",
+        ),
+    ),
+    "4.3": (
+        "Which is a direct example of investment in physical infrastructure?",
+        (
+            "Building a rail freight terminal",
+            "Training new apprentices",
+            "Paying an export subsidy",
+            "Reducing corporation tax",
+        ),
+    ),
+    "4.4": (
+        "When a commercial bank accepts short-term deposits and makes long-term loans, which function is it performing?",
+        (
+            "Maturity transformation",
+            "Quantitative easing",
+            "Fiscal expansion",
+            "Exchange rate targeting",
+        ),
+    ),
+    "4.5": (
+        "Which type of public spending is most likely to increase the stock of human capital?",
+        ("Vocational education", "Debt interest", "State pensions", "Export rebates"),
+    ),
+}
+
+
+def _mcq_task(
+    topic: SyllabusTopic, stimulus_kind: str
+) -> tuple[str, list[MultipleChoiceOption]]:
+    diagram = DIAGRAM_TASKS.get(stimulus_kind)
+    if diagram:
+        prompt, choices = diagram.question, diagram.choices
+    else:
+        options = _STIMULUS_MCQ_OPTIONS.get(stimulus_kind) or _TOPIC_MCQ_OPTIONS.get(
+            topic.title.lower()
+        )
+        if options:
+            prompt = _mcq_prompt(topic.title, stimulus_kind)
+            return prompt, [
+                MultipleChoiceOption(label=label, text=text) for label, text in options
+            ]
+        prompt, choices = _CONTEXT_CHOICES[topic.id]
+    return prompt, [
+        MultipleChoiceOption(label=label, text=text)
+        for label, text in zip("ABCD", choices, strict=True)
     ]
 
 
 def _mcq_prompt(topic_title: str, stimulus_kind: str = "") -> str:
-    if (
-        stimulus_kind == "ad_as_diagram"
-        and topic_title.casefold() == "macroeconomic objectives and policies"
-    ):
-        return (
-            "Which policy is most directly aimed at raising long-run aggregate supply?"
-        )
     stimulus_prompt = _STIMULUS_MCQ_PROMPTS.get(stimulus_kind)
     if stimulus_prompt:
         return stimulus_prompt

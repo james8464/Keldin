@@ -189,6 +189,9 @@ def verify_ocr_scheme_content(
                     if (
                         114 <= word[0] < 775
                         and anchor[1] - 1 <= word[1] < bottom
+                        # The top of a centred folio can extend into the
+                        # body. Its baseline is always below the table.
+                        and word[3] <= page.rect.height - 35
                         and not any(abs(word[1] - y) < 0.5 for y in table_header_y)
                     ):
                         lines.setdefault(word[5:7], []).append(word)

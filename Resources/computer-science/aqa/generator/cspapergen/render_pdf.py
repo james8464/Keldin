@@ -15,6 +15,9 @@ from reportlab.pdfgen import canvas
 from Backend.Core.branding import PDF_WORDMARK, PDF_WORDMARK_DETAIL
 from Backend.Core.computer_science_authoring import aqa_cs_solver_item
 from Backend.Core.computer_science_reference_solutions import (
+    PAPER1_PROGRAM_CHECKS,
+)
+from Backend.Core.computer_science_reference_solutions import (
     paper1_reference_code as _paper1_reference_code,
 )
 from Backend.Core.document_dsl import (
@@ -337,6 +340,65 @@ def _draw_question_continuation(
     state.y = 160
 
 
+# Candidate instructions concern the supplied environment and evidence only.
+# Keep solution methods and expected outputs in the separate marking document.
+_PROGRAM_TASKS = {
+    4: (
+        "Comparing the algorithms",
+        "Use the supplied functions at the start of the Skeleton Program. "
+        "Both algorithms sort a list in place. Do not implement either algorithm or run "
+        "the command loop. Do not include the time taken to make or copy the data.",
+        "Include your program and an example run showing the input size and the output.",
+    ),
+    9: (
+        "Checking an entry",
+        "Write a separate function that takes two strings. Use the categories listed "
+        "in the Preliminary Material for this version of the program.",
+        "Include your function and the test data and expected result requested below.",
+    ),
+    10: (
+        "Processing a value",
+        "Use the constants from your copy of the Skeleton Program. Keep the existing "
+        "adjusted_value function so that the other commands continue to work.",
+        "Include your completed function and the input and result for your test.",
+    ),
+    11: (
+        "Adding a record",
+        "Work on a copy of the program. The input rules for the ADD command are "
+        "given in Question 09. The supplied data file must remain unchanged.",
+        "Include the changed code and the starting data, inputs and expected list "
+        "for your test.",
+    ),
+    12: (
+        "Producing a report",
+        "Use the REPORT command in your working copy. You may use a separate set of "
+        "records when testing the program.",
+        "Include your changes, including any new functions, and the test data and "
+        "output order requested below.",
+    ),
+}
+
+
+def _draw_program_instructions(
+    pdf: canvas.Canvas,
+    state: _QuestionRenderState,
+    number: int,
+) -> None:
+    title, setup, evidence = _PROGRAM_TASKS[number]
+    for heading, paragraph in ((title, setup), ("Evidence to provide", evidence)):
+        pdf.setFont(FONT_BOLD, 11)
+        pdf.drawString(118, state.y, heading)
+        state.y -= 21
+        pdf.setFont(FONT, 11)
+        for line in _wrap(paragraph, 72):
+            pdf.drawString(118, state.y, line)
+            state.y -= 15
+        state.y -= 16
+    pdf.setFont(FONT_BOLD, 11)
+    pdf.drawString(118, state.y, "What you need to do")
+    state.y -= 26
+
+
 def _render_paper1_question_pages(
     pdf: canvas.Canvas,
     blueprint: PaperBlueprint,
@@ -345,12 +407,24 @@ def _render_paper1_question_pages(
     if [question.number for question in blueprint.questions] != list(range(1, 13)):
         raise ValueError("Paper 1 question paper requires Questions 1 to 12")
     for question in blueprint.questions:
+        # A new source or programming task gets a clean page. Keep short
+        # linked tasks together when the remaining space can hold both.
+        if question.number != 1 and (
+            question.number in PAPER1_SECTIONS
+            or question.number in _PROGRAM_TASKS
+            or question.number == 3
+            or (
+                state.y < 560
+                and (question.stimulus is not None or question.total_marks >= 6)
+            )
+        ):
+            state = _new_question_page(pdf, state)
         if question.number in PAPER1_SECTIONS:
-            if question.number != 1:
-                state = _new_question_page(pdf, state)
             _draw_paper1_compact_section_heading(
                 pdf, state, *PAPER1_SECTIONS[question.number]
             )
+        if question.number in _PROGRAM_TASKS:
+            _draw_program_instructions(pdf, state, question.number)
         state = _render_question(
             pdf, question, state, show_answer_space=False, allow_current_page=True
         )
@@ -482,6 +556,17 @@ def _render_paper1_mark_scheme_pages(
 
     y = _mark_scheme_table_header(pdf, blueprint)
     for question in blueprint.questions:
+        # Keep each question's credit, trace and diagrams on the same spread
+        # where possible. Avoid stranding the first row below a different task.
+        if question.number > 1:
+            heights = [
+                _mark_scheme_part_height(part)
+                + _mark_scheme_artifact_height(question, part)
+                for part in question.parts
+            ]
+            if y - min(sum(heights), 620) < 70:
+                _finish_mark_scheme_page(pdf)
+                y = _mark_scheme_table_header(pdf, blueprint)
         for part in question.parts:
             needed = _mark_scheme_part_height(part) + _mark_scheme_artifact_height(
                 question, part
@@ -496,7 +581,7 @@ def _render_paper1_mark_scheme_pages(
             y = _render_mark_scheme_part(pdf, question, part, y)
 
     question_by_number = {question.number: question for question in blueprint.questions}
-    for question_number in (4, 9, 10, 11, 12):
+    for question_number in _PROGRAM_TASKS:
         _finish_mark_scheme_page(pdf)
         _draw_paper1_reference_solution_page(
             pdf,
@@ -513,6 +598,33 @@ def _mark_scheme_artifact_height(question: Question, part: QuestionPart) -> floa
     if question.style_id == "finite_state_machine" and part.label == "1":
         return 124
     return 0
+
+
+def _draw_program_checks(pdf: canvas.Canvas, number: int, y: float) -> None:
+    pdf.setFont(FONT_BOLD, 11)
+    pdf.drawString(55, y, "Checking the solution")
+    pdf.setFont(FONT, 10)
+    pdf.drawString(
+        55,
+        y - 16,
+        "These examples illustrate the marking points. Accept equivalent valid tests.",
+    )
+    y -= 30
+    rows = (("Test data", "Expected behaviour"), *PAPER1_PROGRAM_CHECKS[number])
+    for index, row in enumerate(rows):
+        lines = [_wrap(text, 43) for text in row]
+        height = 12 * max(map(len, lines)) + 12
+        if y - height < 70:
+            raise ValueError(
+                f"Question {number} solution checks exceed the printable area"
+            )
+        pdf.setFont(FONT if index else FONT_BOLD, 10)
+        pdf.rect(55, y - height, 490, height, stroke=1, fill=0)
+        pdf.line(300, y, 300, y - height)
+        for column, cell in enumerate(lines):
+            for i, line in enumerate(cell):
+                pdf.drawString(62 + column * 245, y - 15 - i * 12, line)
+        y -= height
 
 
 def _draw_paper1_reference_solution_page(
@@ -536,8 +648,11 @@ def _draw_paper1_reference_solution_page(
     )
     pdf.setFont(FONT_MONO, 10)
     for line in code.splitlines():
-        pdf.drawString(62, y, line[:86])
+        if pdfmetrics.stringWidth(line, FONT_MONO, 10) > 490:
+            raise ValueError("Reference program line exceeds the marking column")
+        pdf.drawString(62, y, line)
         y -= 13
+    _draw_program_checks(pdf, question.number, y - 18)
 
 
 def _render_paper2_mark_scheme_pages(
@@ -645,7 +760,10 @@ def _cover_page(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     pdf.setFont(FONT_BOLD, 10)
     pdf.drawString(40, 752, preview_copy(PDF_WORDMARK_DETAIL))
     pdf.setFont(FONT, 11)
-    if not on_screen:
+    if on_screen:
+        pdf.setLineWidth(0.9)
+        pdf.line(40, 722, 545, 722)
+    else:
         pdf.rect(40, 564, 504, 166, stroke=1, fill=0)
         pdf.drawString(55, 708, "Please write clearly in block capitals.")
         _candidate_fields(pdf)
@@ -732,9 +850,25 @@ def _cover_page(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
             "\u2022 If you wish to return to an answer previously crossed out, ring the answer you now wish to select.",
         ]
     )
-    _cover_section(pdf, y - 8, "Advice", advice)
+    y = _cover_section(pdf, y - 8, "Advice", advice)
 
     if on_screen:
+        y = _cover_section(
+            pdf,
+            y - 8,
+            "Suggested timings",
+            [
+                "Section A: 40 min     Section B: 20 min     Section C: 20 min     Section D: 70 min"
+            ],
+        )
+        _cover_section(
+            pdf,
+            y - 8,
+            "At the end of the examination",
+            [
+                "Check that your Electronic Answer Document contains your final answers and any required program code and test evidence. Save it before closing your files."
+            ],
+        )
         pdf.setStrokeColor(colors.HexColor("#cccccc"))
         pdf.setLineWidth(0.35)
         pdf.line(38.6, AQA_A4[1] - 773.95, 541.4, AQA_A4[1] - 773.95)
@@ -900,23 +1034,34 @@ def _render_question(
         first = question.parts[0]
         prompt = first.prompt.replace("{q}", f"{question.number:02d}")
         first_height = 14 * len(_wrap(prompt, 58 if len(question.parts) != 1 else 70))
-        first_height += 18 + 20 * len(first.options) if first.options else 30
+        first_height += 60 + 20 * len(first.options)
         start_height += max(92, first_height)
+        if question.number in _PROGRAM_TASKS and start_height > state.y - BOTTOM:
+            raise ValueError(
+                "On-screen programming prompt must fit with its instructions"
+            )
         if start_height > 724 - BOTTOM:
             raise ValueError(
                 "On-screen initial question source/prompt exceeds one page"
             )
     state = _ensure_space(pdf, state, start_height)
-    _draw_question_ref(pdf, 52, state.y + 1, question.number)
+    offset = 12 if not show_answer_space else 1
+    _draw_question_ref(pdf, 52, state.y + offset, question.number)
     pdf.setFont(FONT, 11)
-    for line in _wrap(question.stem, 78):
-        pdf.drawString(118, state.y, line)
-        state.y -= 14
-    state.y -= 8
+    single_part = len(question.parts) == 1
+    if (
+        question.stem.strip()
+        or show_answer_space
+        or not single_part
+        or question.stimulus
+    ):
+        for line in _wrap(question.stem, 78):
+            pdf.drawString(118, state.y, line)
+            state.y -= 14
+        state.y -= 8
     if question.stimulus:
         state = _render_stimulus(pdf, question.stimulus, state)
         state.y -= 8
-    single_part = len(question.parts) == 1
     for part in question.parts:
         state = _render_part(
             pdf,
@@ -927,12 +1072,15 @@ def _render_question(
             show_answer_space=show_answer_space,
         )
     written_bank = _is_written_topic_bank(state.blueprint)
+    if state.blueprint.delivery_mode == "on-screen":
+        # The last part already reserved the end marker. Do not start a
+        # separate page for a written-paper totals box that is never drawn.
+        return state
     if not written_bank:
         state = _ensure_space(pdf, state, 34)
-    if state.blueprint.delivery_mode != "on-screen":
-        # The bank total box can move up the empty rail without crossing the rules.
-        mark_box_y = max(state.y, BOTTOM + 42) if written_bank else state.y
-        _mark_total_box(pdf, question.total_marks, mark_box_y)
+    # The bank total box can move up the empty rail without crossing the rules.
+    mark_box_y = max(state.y, BOTTOM + 42) if written_bank else state.y
+    _mark_total_box(pdf, question.total_marks, mark_box_y)
     state.y -= 42
     return state
 
@@ -968,19 +1116,25 @@ def _render_part(
             minimum_space,
             14 * len(prompt_lines) + 12 + LINE_GAP + ANSWER_RULE_FOOTER_RESERVE,
         )
+    if not show_answer_space:
+        # Prompt, choices, inter-part space and the final end label.
+        minimum_space = 14 * len(prompt_lines) + 60 + 20 * len(part.options)
     state = _ensure_space(pdf, state, minimum_space)
     if draw_reference:
-        _draw_question_ref(pdf, 52, state.y + 1, question.number, part.label)
+        offset = 12 if not show_answer_space else 1
+        _draw_question_ref(pdf, 52, state.y + offset, question.number, part.label)
     pdf.setFont(FONT, 11)
     prompt_y = state.y
     for line in prompt_lines:
         pdf.drawString(118, prompt_y, line)
         prompt_y -= 14
     pdf.setFont(FONT_BOLD, 10)
+    # On-screen marks sit below the prompt, clear of long code identifiers.
+    mark_y = prompt_y + 14 if show_answer_space else prompt_y - 2
     pdf.drawRightString(
-        534, prompt_y + 14, f"[{part.marks} mark{'s' if part.marks != 1 else ''}]"
+        534, mark_y, f"[{part.marks} mark{'s' if part.marks != 1 else ''}]"
     )
-    state.y = prompt_y - 12
+    state.y = mark_y - 26
     continuation_label = None
     if written_bank:
         reference = f"{question.number:02d}"
@@ -998,13 +1152,8 @@ def _render_part(
     elif response_is_in_stimulus:
         state.y -= 8
     elif not show_answer_space:
-        pdf.setFont(FONT, 7.4)
-        pdf.drawString(
-            118,
-            state.y,
-            "Respond in the Electronic Answer Document or development environment.",
-        )
-        state.y -= 12
+        # The section heading states the response location once.
+        state.y -= 20
     elif part.answer_unit:
         state = _answer_lines_paginated(
             pdf, state, line_count, continuation_label=continuation_label

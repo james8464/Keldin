@@ -4,6 +4,71 @@ from __future__ import annotations
 
 import keyword
 
+PAPER1_PROGRAM_CHECKS = {
+    4: (
+        (
+            "Five recorded durations for X in seconds: 1, 2, 1, 2, 4. For Y: 2, 2, 3, 4, 4.",
+            "The means are 2 s and 3 s. X is faster in this run.",
+        ),
+        (
+            "X takes 1, 3, 2, 2, 2 seconds. Y takes 2 seconds on each trial.",
+            "Both means are 2 s. Report a tie regardless of individual trial results.",
+        ),
+    ),
+    9: (
+        (
+            "A listed category in lower case with surrounding spaces, and the text 100.",
+            "True. The upper endpoint is included.",
+        ),
+        (
+            "A listed category with the text 101, then with the text 4.5.",
+            "False in both cases. One value is too large and the other is not an integer.",
+        ),
+        (
+            "A category absent from CATEGORIES with the text 42.",
+            "False even though the number is valid.",
+        ),
+    ),
+    10: (
+        (
+            "Pass the text representation of THRESHOLD minus one.",
+            "Return the converted integer unchanged.",
+        ),
+        (
+            "Pass the text representation of THRESHOLD.",
+            "Return THRESHOLD multiplied by MULTIPLIER. Equality triggers the adjustment.",
+        ),
+        (
+            "Use None, then the text twelve.",
+            "Return None on each call without an exception.",
+        ),
+    ),
+    11: (
+        (
+            "Start with identifier 8, the first listed category and value 35. Enter 8, the second category and 42.",
+            "No record is appended. The original object and list order are unchanged.",
+        ),
+        (
+            "Repeat with a new identifier 9, the second category in lower case and value 0.",
+            "Append one record with integer identifier 9, the stored category name and integer value 0.",
+        ),
+        (
+            "Enter a new identifier with a listed category and value 101.",
+            "Leave the list unchanged. No partially created record is stored.",
+        ),
+    ),
+    12: (
+        (
+            "Label three categories A, B and C in alphabetical order. A has records 1 and 2 worth 5 and 7. B has record 3 worth 12. C is empty.",
+            "A and B both total 12. Show A before B with leaders 2 and 3 respectively. Show C with total 0 and no leader.",
+        ),
+        (
+            "A has one record at THRESHOLD. B has one record one unit below THRESHOLD. C is empty.",
+            "A leads with THRESHOLD multiplied by MULTIPLIER. B retains its raw value. C still appears.",
+        ),
+    ),
+}
+
 
 def paper1_reference_code(
     question_number: int, *, record_name: str = "Observation"

@@ -121,3 +121,60 @@ def test_paper_3_uses_coherent_synoptic_case_studies():
                 for question in questions
                 if question.marks == 25
             )
+
+
+def test_all_diagram_questions_and_mark_schemes_use_their_own_source():
+    from pastpapergen.selection_contracts import DIAGRAM_TASKS
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    seen = set()
+    for name in ("paper_1", "paper_2"):
+        config = load_builtin_paper_config(name)
+        for seed in range(60):
+            paper = build_paper_blueprint(config, syllabus, seed)
+            for question in paper.questions[:5]:
+                part = next(p for p in question.parts if p.command_word == "mcq")
+                choices = {option.label: option.text for option in part.options}
+                assert len(set(choices.values())) == 4
+                assert choices[part.correct_option] in part.mark_scheme[0]
+                assert all(
+                    "no longer face trade-offs" not in text for text in choices.values()
+                )
+                kind = question.stimulus_kind
+                if kind not in DIAGRAM_TASKS:
+                    continue
+                seen.add(kind)
+                task = DIAGRAM_TASKS[kind]
+                assert question.source_text == task.context
+                assert choices[part.correct_option] == task.choices[0]
+                explanation = next(
+                    p for p in question.parts if p.command_word == "explain"
+                )
+                assert explanation.prompt == task.explain
+                assert (
+                    explanation.marks
+                    == sum(explanation.assessment_objectives.values())
+                    == 4
+                )
+                assert task.application in explanation.mark_scheme[1]
+    assert seen == set(DIAGRAM_TASKS)
+
+
+def test_extended_discussion_prompt_accepts_singular_and_plural_subjects():
+    for topic, event in (
+        ("3.5", "persistent labour shortages"),
+        ("4.1", "a reduction in trade barriers"),
+    ):
+        question = QuestionBlueprint(
+            section="B",
+            number="6(d)",
+            marks=12,
+            command_word="Discuss",
+            topic_id=topic,
+            prompt="Discuss the effects.",
+            source_reference="Extract C",
+            mark_scheme=["Correctly identifies or defines the change."],
+        )
+        result = concrete_fallback(question)
+        assert f"discuss whether the effects of {event} on " in result.prompt
+        assert result.prompt.endswith("are likely to be mainly beneficial.")

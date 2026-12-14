@@ -154,14 +154,17 @@ def test_conflicting_output_aliases_refuse_before_creating_axes(monkeypatch):
         graphs.ad_as_diagram(params={"eq_output": 90, "eq_quantity": 120})
 
 
-def test_numeric_source_parameters_survive_an_empty_optional_kind(monkeypatch):
+def test_numeric_source_parameters_survive_an_empty_optional_kind(
+    monkeypatch, tmp_path
+):
+    image = tmp_path / "figure.png"
+    image.touch()
     calls = []
     monkeypatch.setitem(
         render_pdf._GRAPH_FUNCS,
         "ad_as_diagram",
-        lambda params=None: calls.append(params) or "owned-placeholder.png",
+        lambda params=None: calls.append(params) or str(image),
     )
-    monkeypatch.setattr(render_pdf, "_GRAPH_IMG_CACHE", [])
     parameters = GraphParams(eq_price=80, eq_quantity=120)
     render_pdf._draw_economics_graph(
         SimpleNamespace(drawImage=lambda *_args, **_kwargs: None),
@@ -172,6 +175,7 @@ def test_numeric_source_parameters_survive_an_empty_optional_kind(monkeypatch):
     )
     expected = {"eq_price": 80, "eq_quantity": 120}
     assert calls == [expected]
+    assert not image.exists()
     source = SimpleNamespace(
         source_instance=None,
         stimulus_kind="ad_as_diagram",

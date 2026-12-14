@@ -172,7 +172,10 @@ def verify_cs_paper1_questions(
                 or abs(page.rect.height - 841.92) > 1
             ):
                 raise LayoutConformanceError("CS1 requires unrotated A4 pages")
-            text = page.get_text()
+            # Reuse the parsed page for full-page reads. Clipped reads below
+            # require their own extraction because textpage overrides clip.
+            textpage = page.get_textpage(flags=pymupdf.TEXTFLAGS_WORDS)
+            text = page.get_text(textpage=textpage)
             if (
                 not text.strip()
                 or "There are no questions printed on this page" in text
@@ -194,7 +197,7 @@ def verify_cs_paper1_questions(
                         "CS1 cover identity differs from its source"
                     )
                 continue  # Identified, nonempty cover; no assessed rows live here.
-            words = page.get_text("words")
+            words = page.get_text("words", textpage=textpage)
             anchors = _markers(words)
             for _y, number, label in anchors:
                 if number not in owners:
@@ -225,10 +228,11 @@ def verify_cs_paper1_questions(
                 )
             spans = [
                 s
-                for b in page.get_text("dict")["blocks"]
+                for b in page.get_text("dict", textpage=textpage)["blocks"]
                 for line in b.get("lines", [])
                 for s in line["spans"]
             ]
+            drawings = page.get_drawings()
             boundaries = [
                 (70.0, current),
                 *[(y, number) for y, number, _label in anchors],
@@ -254,7 +258,7 @@ def verify_cs_paper1_questions(
                     and abs(s["size"] - 8.5) < 0.1
                     and s["text"].strip()
                 )
-                for drawing in page.get_drawings():
+                for drawing in drawings:
                     rect = drawing["rect"]
                     if (
                         top <= rect.y0 < bottom
@@ -302,15 +306,16 @@ def verify_cs_paper1_questions(
     for timing, count in Counter(t for _title, t in PAPER1_SECTIONS.values()).items():
         if whole.count(timing) != count:
             raise LayoutConformanceError("CS1 section timing differs")
+    prompt_texts = {
+        _normalise(value)
+        for values in expected_prompts.values()
+        for value in values
+        if value.strip()
+    }
     for question in blueprint.questions:
         text = _normalise(" ".join(printed[question.number]))
         # A copied prompt cannot be hidden under another valid question owner.
-        for prompt in {
-            value for values in expected_prompts.values() for value in values
-        }:
-            value = _normalise(prompt)
-            if not value:  # Single-part questions may have no separate stem.
-                continue
+        for value in prompt_texts:
             expected_count = sum(
                 component.count(value) for component in source_text[question.number]
             )

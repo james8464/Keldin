@@ -879,6 +879,7 @@ final class KeldinTests: XCTestCase {
             "qwen3.5:9b-q4_K_M", "gemma4:12b"
         ])
         XCTAssertEqual(eightGB.model, "qwen3.5:2b-q4_K_M")
+        XCTAssertEqual(eightGB.appContextWindow, "8K")
         XCTAssertEqual(sixteenGB.model, "qwen2.5:7b")
         XCTAssertEqual(sixteenGB.contextWindow, "32K")
         XCTAssertEqual(sixteenGB.appContextWindow, "16K")

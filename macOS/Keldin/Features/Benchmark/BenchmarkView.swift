@@ -46,9 +46,14 @@ struct BenchmarkWorkspace: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                BenchmarkOverviewPanel()
-                BenchmarkLiveCharts()
-                BenchmarkMetricGrid()
+                if benchmark.isRunning || benchmark.verdict != nil || benchmark.errorMessage != nil
+                    || !benchmark.samples.isEmpty || !benchmark.metrics.isEmpty {
+                    BenchmarkOverviewPanel()
+                    if !benchmark.samples.isEmpty { BenchmarkLiveCharts() }
+                    if !benchmark.metrics.isEmpty { BenchmarkMetricGrid() }
+                } else {
+                    BenchmarkIntroduction()
+                }
             }
             .padding(.horizontal, 32)
             .padding(.vertical, 24)
@@ -71,10 +76,42 @@ struct BenchmarkWorkspace: View {
                         )
                     }
                     .nativePrimaryActionStyle()
-                    .disabled(application.isRunning || application.isImportingPreviousData)
+                    .disabled(application.isRunning || application.isImportingPreviousData || application.isObservingCustomPage)
                 }
             }
         }
+    }
+}
+
+private struct BenchmarkIntroduction: View {
+    @EnvironmentObject private var application: ApplicationCoordinator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Image(systemName: "gauge.with.dots.needle.67percent")
+                .font(.system(size: 42, weight: .medium))
+                .foregroundStyle(Color("ForegroundAccent"))
+                .accessibilityHidden(true)
+            Text("Mac Benchmark")
+                .font(.largeTitle.bold())
+            Text("Measure this Mac’s performance before creating a paper. Results describe the hardware and cannot predict question quality.")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Label("Processor speed, memory and thermal limits", systemImage: "cpu")
+            Label("Disk performance and PDF rendering", systemImage: "doc.richtext")
+            Label("Network latency and Ollama availability", systemImage: "network")
+            Divider()
+            Button(action: application.startBenchmark) {
+                Label("Run \(Int(AppDefaults.benchmarkDurationSeconds)) Second Test", systemImage: "play.fill")
+            }
+            .nativePrimaryActionStyle()
+            .controlSize(.large)
+            .disabled(application.isRunning || application.isImportingPreviousData || application.isObservingCustomPage)
+        }
+        .frame(maxWidth: 500, alignment: .leading)
+        .padding(.vertical, 36)
     }
 }
 
@@ -108,12 +145,12 @@ private struct BenchmarkOverviewPanel: View {
                         Text(benchmark.outputFolder.path).font(.caption.monospaced()).textSelection(.enabled)
                     }
                     Button("Try Again", action: application.startBenchmark)
-                        .disabled(application.isRunning || application.isImportingPreviousData)
+                        .disabled(application.isRunning || application.isImportingPreviousData || application.isObservingCustomPage)
                 }
             } else if let verdict = benchmark.verdict {
                 BenchmarkVerdictSummary(verdict: verdict)
             } else {
-                Text("Run the benchmark to calibrate ETA and check whether this Mac is ready for local generation.")
+                Text("The benchmark stopped before a final score was available.")
                     .foregroundStyle(.secondary)
             }
         } label: {

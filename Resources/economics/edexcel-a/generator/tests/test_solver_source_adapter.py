@@ -525,3 +525,107 @@ def test_reordered_choice_resolves_one_key_and_wrong_key_still_fails_reconciliat
         require_solution_matches_scheme(
             solution, wrong, expected_choice=projection.expected_choice
         )
+
+
+def test_investment_share_answer_uses_the_printed_quarters_and_survives_choice_shuffle():
+    from Backend.Core.subjects.edexcel_source_reasoning import INVESTMENT_FALL_SCOPE
+
+    question = forced_part("investment_line_chart", "mcq", 1, "2.2")
+    part = question.parts[0]
+    projection = subject._question_solver_projection(question, part)
+    solver = IndependentSolver()
+    solution = solver.solve(projection.item, projection.evidence)
+    assert solution.verified_scope == INVESTMENT_FALL_SCOPE
+    assert solution.answer == projection.expected_choice == "3.4 percentage points"
+    assert solution.evidence_ids == [projection.evidence[0].id]
+    assert len(solution.steps) == 2
+
+    shuffled = {
+        **projection.item,
+        "choices": list(reversed(projection.item["choices"])),
+    }
+    assert solver.solve(shuffled, projection.evidence).answer == solution.answer
+    with pytest.raises(ValueError, match="disagrees"):
+        require_solution_matches_scheme(
+            solution, {}, expected_choice="14.0 percentage points"
+        )
+
+    target = build_item_demand_target(
+        subject._question_demand_items(question)[0],
+        profile_for("pearson-edexcel/economics-a-2015", "2"),
+    )
+    client = Replay({"verdict": "pass", "failed_checks": []})
+    client.compact_local_ollama = True
+    args = dict(
+        item_id="1(a)",
+        subject="Edexcel A-level Economics A",
+        target=target,
+        candidate=subject._difficulty_candidate(question, part),
+        specification={},
+    )
+    receipt = require_difficulty_review(client, canonical_solution=solution, **args)
+    assert receipt.reasoning_steps == 2 and "Quarter 7" in client.prompts[0]
+    assert "contextualise" in receipt.public_task_operation_evidence.verified_operations
+    with pytest.raises(ValueError, match="verified workload trace"):
+        require_difficulty_review(
+            client,
+            canonical_solution=solution.model_copy(update={"steps": ["guess"]}),
+            **args,
+        )
+    client.response = {"verdict": "reject", "failed_checks": ["context"]}
+    with pytest.raises(ValueError, match="context check failed"):
+        require_difficulty_review(client, canonical_solution=solution, **args)
+
+
+def test_quarter_comparison_declines_ambiguous_or_unrelated_sources_and_recomputes_values():
+    from Backend.Core.subjects.edexcel_source_reasoning import printed_reasoning
+
+    question = forced_part("investment_line_chart", "mcq", 1, "2.2")
+    original = subject._question_solver_projection(question, question.parts[0]).item
+    for first, last in [(28.5, 23.3), (30.4, 17.1), (21.4, 21.3)]:
+        item = copy.deepcopy(original)
+        source = item["stimulus"]
+        source["values"][3], source["values"][6] = first, last
+        answer = f"{first - last:.1f} percentage points"
+        assert printed_reasoning(item) is None
+        index = item["choices"].index("3.4 percentage points")
+        item["choices"][index] = answer
+        assert printed_reasoning(item).answer == answer
+        for changes in [
+            {"values": [first] * 11},
+            {"values": source["values"][:6]},
+            {"point_labels": list(reversed(source["point_labels"]))},
+            {"unit": "£"},
+            {"y_label": "growth"},
+        ]:
+            assert (
+                printed_reasoning({**item, "stimulus": {**source, **changes}}) is None
+            )
+        assert printed_reasoning({**item, "choices": [answer] * 4}) is None
+        assert (
+            printed_reasoning({**item, "prompt": item["prompt"].replace("7", "8")})
+            is None
+        )
+
+
+def test_investment_application_credit_uses_the_same_quarters_as_the_prompt():
+    question = forced_part("investment_line_chart", "explain", 4, "2.2")
+    part = question.parts[0]
+    application = next(line for line in part.mark_scheme if line.startswith("AO2"))
+    source = question.source_instance
+    for index in (3, 6):
+        assert source.labels[index] in part.prompt
+        assert f"{source.labels[index]}: {source.values[index]} % GDP" in application
+    assert "Quarter 1:" not in application and "Quarter 11:" not in application
+    projection = subject._question_solver_projection(question, part)
+    solution = IndependentSolver().solve(projection.item, projection.evidence)
+    assert "Quarter 4 as 24.2% of GDP and Quarter 7 as 20.8%" in solution.steps[0]
+    assert "aggregate demand to the left" in solution.answer
+    assert "21.6%" not in solution.answer
+    changed = {
+        **projection.item,
+        "prompt": part.prompt.replace("Quarter 4", "Quarter 3"),
+    }
+    assert (
+        IndependentSolver().solve_if_deterministic(changed, projection.evidence) is None
+    )

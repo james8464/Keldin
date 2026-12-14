@@ -634,12 +634,18 @@ def test_paper_two_mark_scheme_reads_footer_after_guidance(tmp_path):
     )
     with fitz.open(paths["mark_scheme"]) as document:
         assert "Page 1" not in document[0].get_text().splitlines()
-        page = document[1]
-        lines = page.get_text().splitlines()
-        assert lines[-1] == "Page 2"
-        footer = page.search_for("Page 2")[0]
-        assert footer.y0 > page.rect.height - 35
-        assert lines.index("Marking guidance") < lines.index("Page 2")
+        assert document[0].get_text().splitlines()[-1] != "1"
+        # The scheme uses a bare folio, alternating on the outside edge.
+        for index in (1, 2):
+            page = document[index]
+            lines = page.get_text().splitlines()
+            assert lines[-1] == str(index + 1)
+            x0, y0, x1, _, number, *_ = page.get_text("words")[-1]
+            assert number == lines[-1]
+            assert y0 == pytest.approx(page.rect.height - 44, abs=1)
+            outside_margin = x0 if index == 1 else page.rect.width - x1
+            assert outside_margin == pytest.approx(42.5, abs=1)
+        assert "Marking guidance" in document[1].get_text().splitlines()[:-1]
 
 
 def test_income_inequality_investigation_has_two_relevant_comparisons():

@@ -1,7 +1,7 @@
 # Keldin
 
-Native macOS app and Python backend for unofficial A-level practice papers,
-with links to official UK admissions test preparation resources.
+Native macOS app and Python backend for unofficial A-level and university
+admissions practice papers.
 
 ## Follow a question through marking
 
@@ -32,6 +32,9 @@ them as PDFs. The app covers:
 - AQA Accounting Papers 1–2, AQA Business Papers 1–3, AQA Computer Science Papers 1–2
   and topic banks, OCR Computer Science Papers 1–2, and AQA, OCR and Edexcel A
   Economics Papers 1–3.
+- Offline TMUA, historical Oxford TSA Section 1 and SAT practice. Each test
+  includes one original English-language form with worked answers and raw marks.
+  The SAT form is fixed and does not simulate adaptive routing or scaled scoring.
 - A question paper and mark scheme for each run, plus a source insert where the paper
   needs one.
 - A layout preview that paginates a paper without calling a model, so page furniture
@@ -111,14 +114,26 @@ sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
 ## First run
 
-1. Pick a subject and board in the sidebar, then a paper.
-2. Open Settings and choose a provider. For Ollama, run **Check this Mac** before
-   downloading a model.
-3. Optionally run a layout preview to check pagination without a model call.
-4. Generate the paper and open both PDFs from Documents. PDFs are written to the output
-   folder chosen in Settings (Downloads for a direct build).
-5. Read the question paper and mark scheme before using them. Automated checks do not
-   certify their content.
+For admissions practice, open **Admissions Tests**, select a test and choose
+**Create Practice Paper**. TMUA and SAT also offer individual papers or sections.
+Repeated exports use the same Form A questions. No model or account is required.
+**Official preparation resources** links to additional practice and the TSA archive.
+
+For A-level papers, follow these steps.
+
+1. Choose a subject and exam board in the sidebar. Select a paper or, where
+   available, choose **Topic Practice** and a topic.
+2. Select **Layout preview** and **Create Preview** to check page breaks and
+   answer space with sample questions. This works without a model or API key.
+3. For new questions, select **Live paper** and choose a provider. For Ollama,
+   use **Check this Mac** in Settings before downloading a model. Select the
+   installed model in the workspace.
+4. Use the create button or press **⌘Return**. In Documents, switch between the
+   question paper and its mark scheme. Review both before sharing them.
+   The output folder is set in Settings and defaults to Downloads for a direct build.
+5. Search **History** by subject, board, topic or model. **Duplicate Configuration**
+   restores your choices without starting a job. For a memory pause, use **Restore
+   for Retry** and keep the original settings to reuse saved progress.
 
 ## Build checks
 
@@ -159,14 +174,18 @@ memory, but it cannot raise the Mac's physical memory limit.
 Single-worker Ollama authoring handles one question per request and saves
 accepted work before advancing. Leave parallel generation off when memory is
 tight. Status and model-guide checks do not load the PDF generation stack.
-With the compact `qwen3.5:2b-q4_K_M` model, single-worker UK generation uses
-an 8,192-token context, or a smaller limit declared by the model. It does not
-permit silent prompt truncation. If local memory runs low, Keldin briefly waits
-and rechecks. If it has to stop, create the same paper again with unchanged
+Single-worker UK generation on a local Ollama server uses the compact profile
+for explicit model size tags up to 4B, including `qwen3.5:2b-q4_K_M` and
+`qwen3.5:4b-q4_K_M`. Aliases without a size and quantisation labels alone
+use the standard profile. Compact requests use at most 8,192 tokens, including
+the answer allowance. Keldin rejects silent prompt truncation. If local memory
+runs low, Keldin briefly waits and rechecks. If it has to stop, create the same paper again with unchanged
 settings to reuse any accepted work. Keldin does not switch to a hosted model.
 After relaunching, restore the paused run's configuration from History first.
 The compact profile asks Ollama to release the model after 30 seconds idle
 so a paused or completed job does not keep memory occupied for minutes.
+See the [local review comparison](docs/quality/compact-model-review-2026-12-13.md)
+for measured results, known limits and the checks applied to small-model drafts.
 
 The bundled guide offers five local choices, from the compact
 `qwen3.5:2b-q4_K_M` through `qwen3.5:4b-q4_K_M`, `qwen2.5:7b`,

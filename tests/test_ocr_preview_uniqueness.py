@@ -95,6 +95,34 @@ def test_noncolliding_seed_preserves_the_complete_blueprint(
     )
 
 
+@pytest.mark.parametrize(
+    "number,seed", [(1, 123), (2, 123), (2, 2), (2, 30), (2, 270100)]
+)
+def test_exported_previews_have_distinct_short_answer_keys(
+    number: int, seed: int
+) -> None:
+    paper = build_paper(RULES[f"paper_{number}"], SYLLABUS, seed, mode="preview")
+    items = _extract_items(
+        paper.model_dump(mode="json"),
+        subject="computer_science_ocr",
+        paper_number=str(number),
+    )
+    validate_cross_paper_quality(items)
+    for section in paper.sections:
+        for question in section.options[0].questions:
+            if question.kind == "short_answer":
+                points = question.authoring_context["observable_mark_points"]
+                assert len(set(points)) >= question.marks
+                assert not any(
+                    "One mark for each accurate" in point for point in points
+                )
+            elif question.kind == "extended_response":
+                assert len(question.mark_scheme) >= 9
+                assert "Consider correctness, performance" not in " ".join(
+                    question.mark_scheme
+                )
+
+
 def test_renaming_an_item_does_not_bypass_the_duplicate_guard() -> None:
     first = _items(build_paper(RULES["paper_2"], SYLLABUS, 123))[0]
     with pytest.raises(ValueError, match="cross-paper duplication"):

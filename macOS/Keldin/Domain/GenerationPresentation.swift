@@ -170,6 +170,7 @@ enum GenerationPresentation {
     static func failureKind(for message: String, code: String?) -> GenerationFailureKind {
         if isGenerationQualityFailure(message, code: code) { return .qualityChecksFailed }
         switch code {
+        case "local_memory_paused": return .memoryPaused
         case "mlx_setup_required": return .modelSetupRequired
         case "french_generation_failed", "french_model_context_unavailable": return .frenchPaperFailed
         default: return .generationFailed

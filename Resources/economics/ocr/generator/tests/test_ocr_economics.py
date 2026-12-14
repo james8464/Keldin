@@ -420,7 +420,7 @@ def test_macro_mark_scheme_starts_each_essay_option_on_a_new_page(tmp_path: Path
             starts = [index for index, page in enumerate(pages) if heading in page]
             assert len(starts) == 1
             opening, continuation = pages[starts[0] : starts[0] + 2]
-            assert opening.startswith(f"H460/02 · Mark scheme {heading}")
+            assert opening.startswith(f"H460/02 Mark Scheme Practice {heading}")
             assert question.prompt in opening
             assert "Develop a counter-effect" in opening
             assert (
@@ -797,6 +797,18 @@ def test_all_packages_render_reference_page_geometry(tmp_path: Path) -> None:
         assert "A Level Economics" in cover
         if paper in {"1", "2"}:
             question_pages = PdfReader(paths["question_paper"]).pages
+            with fitz.open(paths["question_paper"]) as pdf:
+                words = pdf[3].get_text("words")
+                prompts = [w[1] for w in words if w[4].startswith("1(")]
+                lines = [w[1] for w in words if w[4].startswith("..........")]
+                assert len(prompts) == 3
+                for top, bottom in zip(
+                    prompts, [*prompts[1:], pdf[3].rect.height], strict=True
+                ):
+                    assert sum(top < y < bottom for y in lines) >= 3
+                if paper == "1":
+                    # Leave unruled working space for the supply and demand diagram.
+                    assert min(y for y in lines if y > prompts[1]) - prompts[1] > 125
             assert ("Figure 2" if paper == "1" else "Table 1") in (
                 question_pages[2].extract_text() or ""
             )
@@ -852,12 +864,11 @@ def test_all_packages_render_reference_page_geometry(tmp_path: Path) -> None:
             for index in (2, -1):
                 page = document[index]
                 lines = page.get_text(sort=False).splitlines()
-                folio = f"Page {page.number + 1}"
-                assert lines[0] == f"H460/0{paper} · Mark scheme"
-                assert lines[-1] == folio
-                bounds = page.search_for(folio)[0]
-                assert bounds.x1 == pytest.approx(page.rect.width - 48.19, abs=0.3)
-                assert bounds.y0 == pytest.approx(page.rect.height - 32.30, abs=0.3)
+                assert lines[:3] == [f"H460/0{paper}", "Mark Scheme", "Practice"]
+                assert lines[-1] == str(page.number + 1)
+                x0, y0, x1, *_ = page.get_text("words")[-1]
+                assert (x0 + x1) / 2 == pytest.approx(page.rect.width / 2, abs=0.3)
+                assert y0 == pytest.approx(page.rect.height - 37, abs=1)
 
 
 def test_paper_three_finishes_on_the_reference_page_roles(tmp_path: Path) -> None:
@@ -1289,8 +1300,9 @@ def test_mark_scheme_uses_dense_ocr_tables_and_guidance_pages(tmp_path: Path) ->
     assert diagram_text.splitlines().count("s") == 2
     assert "s1" in diagram_text.splitlines()
     # This is a two-panel appendix; it no longer shares the short item's table.
-    # The thirteen graph lines and the page header must all be present.
-    assert len(diagram.get_drawings()) >= 14
+    # The OCR header is text only. Count the thirteen graph lines separately.
+    assert "Mark Scheme" in diagram.get_text()
+    assert len(diagram.get_drawings()) >= 13
 
 
 def test_business_objectives_use_cost_and_revenue_diagrams(tmp_path: Path) -> None:

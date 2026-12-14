@@ -73,6 +73,8 @@ from Backend.Core.exam_pages import (
     ExamPage,
     ExamPageProfile,
     draw_aqa_gutter_warning,
+    draw_aqa_scheme_folio,
+    draw_aqa_scheme_header,
     use_standalone_exam_page_template,
 )
 from Backend.Core.fonts import register_fonts
@@ -144,34 +146,37 @@ def render_mark_scheme(
             story.extend(
                 [PageBreak(), _banner(f"Section {section.id}"), Spacer(1, 4 * mm)]
             )
-            for question in section.options[0].questions:
+            for index, question in enumerate(section.options[0].questions):
+                # Keep the objective key together. Give each worked response
+                # a fresh page so a new calculation does not start in a footer.
+                if index and question.kind != "multiple_choice":
+                    story.append(PageBreak())
                 rows, levels = question_rows(question)
-                source = question.authoring_context.get("candidate_source")
-                compact_shareholder_scheme = (
-                    question.rule_id == "decision_2"
-                    and isinstance(source, dict)
-                    and ShareholderCase.from_candidate_source(
-                        source
-                    ).discloses_price_basis
-                )
                 for heading, content, award_label in (
                     (question_heading(question), rows, str(question.marks)),
                     (f"Question {question.number}: levels grid", levels, "Band"),
                 ):
                     if not content:
                         continue
+                    if content is levels:
+                        story.extend(
+                            [
+                                PageBreak(),
+                                Paragraph(
+                                    escape(question_heading(question)), STYLES["body"]
+                                ),
+                                Spacer(1, 4 * mm),
+                            ]
+                        )
                     table = _scheme_grid(
                         [escape(heading), escape(award_label)],
                         [[escape(cell) for cell in row] for row in content],
                         [151 * mm, 16 * mm],
                         paragraph_style=STYLES["body"],
-                        row_padding=3 if compact_shareholder_scheme else 4,
+                        row_padding=6 if content is levels else 4,
                     )
                     table.spaceAfter = 4 * mm
-                    if compact_shareholder_scheme and content is levels:
-                        story.append(KeepTogether([table]))
-                    else:
-                        story.append(table)
+                    story.append(table)
         doc.build(story)
         return
     if paper.paper_id == "paper_1":
@@ -2604,31 +2609,21 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
 
 
 def _chrome(canvas, doc, code: str, kind: str, *, standalone: bool = False) -> None:
-    if kind == "Question paper" and doc.page == 1:
-        # The cover owns its own identifier and does not inherit body page chrome.
+    if doc.page == 1:
+        return
+    if kind == "Mark scheme":
+        draw_aqa_scheme_header(canvas, "ACCOUNTING", code)
         return
     canvas.saveState()
-    if kind == "Question paper" and doc.page > 1:
-        if not standalone:
-            canvas.setStrokeColor(colors.HexColor("#666666"))
-            canvas.setLineWidth(0.45)
-            canvas.rect(14 * mm, 15 * mm, 184 * mm, 267 * mm, stroke=1, fill=0)
-        canvas.setFillColor(INK)
-        canvas.setFont(FONT, 9)
-        canvas.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 10 * mm, str(doc.page))
-        if not standalone:
-            draw_aqa_gutter_warning(
-                canvas, width=PAGE_WIDTH, height=PAGE_HEIGHT, font=FONT
-            )
-        canvas.restoreState()
-        return
-    canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
-    canvas.line(
-        18 * mm, PAGE_HEIGHT - 13 * mm, PAGE_WIDTH - 17 * mm, PAGE_HEIGHT - 13 * mm
-    )
-    canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(colors.HexColor("#666666"))
-    canvas.drawString(18 * mm, PAGE_HEIGHT - 10 * mm, f"{code} · {kind}")
+    if not standalone:
+        canvas.setStrokeColor(colors.HexColor("#666666"))
+        canvas.setLineWidth(0.45)
+        canvas.rect(14 * mm, 15 * mm, 184 * mm, 267 * mm, stroke=1, fill=0)
+    canvas.setFillColor(INK)
+    canvas.setFont(FONT, 9)
+    canvas.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 10 * mm, str(doc.page))
+    if not standalone:
+        draw_aqa_gutter_warning(canvas, width=PAGE_WIDTH, height=PAGE_HEIGHT, font=FONT)
     canvas.restoreState()
 
 
@@ -2649,12 +2644,8 @@ def _page_footer(canvas, doc, code: str, kind: str) -> None:
         canvas.drawString(14 * mm, 9 * mm, f"PRACTICE/{code}")
         canvas.restoreState()
         return
-    # Do not place the footer ahead of candidate or marking instructions.
-    canvas.saveState()
-    canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(colors.HexColor("#666666"))
-    canvas.drawRightString(PAGE_WIDTH - 17 * mm, 9 * mm, f"Page {doc.page}")
-    canvas.restoreState()
+    if doc.page > 1:
+        draw_aqa_scheme_folio(canvas, doc.page)
 
 
 _base = getSampleStyleSheet()

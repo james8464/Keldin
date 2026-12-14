@@ -49,7 +49,16 @@ from Backend.Core.exam_cover import (
     mark_scheme_cover,
     ocr_question_cover,
 )
-from Backend.Core.exam_pages import ExamPage, ExamPageProfile
+from Backend.Core.exam_pages import (
+    ExamPage,
+    ExamPageProfile,
+)
+from Backend.Core.exam_pages import (
+    draw_ocr_footer as _page_footer,
+)
+from Backend.Core.exam_pages import (
+    draw_ocr_header as _page_header,
+)
 from Backend.Core.fonts import register_fonts
 from Backend.Core.reportlab_theme import OCRAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
@@ -670,6 +679,14 @@ def _economics_diagram_pair(
             shifted=index == 1,
             compact=False,
         )
+    # Paint the curves first. Then read both titles, axes and annotations
+    # in page order, keeping the labels above any intersecting lines.
+    labels = [shape for shape in drawing.contents if isinstance(shape, String)]
+    drawing.contents[:] = [
+        shape for shape in drawing.contents if not isinstance(shape, String)
+    ]
+    for label in sorted(labels, key=lambda item: (-item.y, item.x)):
+        drawing.add(label)
     return drawing
 
 
@@ -1250,12 +1267,18 @@ def _paper_one_two_pages(paper: GeneratedPaper) -> list[Flowable]:
         [
             _banner("Question 1"),
             Spacer(1, 3 * mm),
-            *[
-                flowable
-                for question in data.questions[:3]
-                for flowable in _question_block(question)
-            ],
-            AnswerLines(10),
+            *_question_with_answer_lines(data.questions[0], 3, spacing_mm=9.2),
+            *_question_with_answer_lines(
+                data.questions[1],
+                3,
+                spacing_mm=9.2,
+                diagram_space=45 * mm if paper.paper_id == "paper_1" else 0,
+            ),
+            *_question_with_answer_lines(
+                data.questions[2],
+                3 if paper.paper_id == "paper_1" else 7,
+                spacing_mm=9.2,
+            ),
         ],
         [
             _banner("Question 1 continued"),
@@ -1835,10 +1858,11 @@ def _question_with_answer_lines(
     line_count: int,
     *,
     spacing_mm: float = 6.0,
+    diagram_space: float = 0,
 ) -> list[Flowable]:
     return [
         _question_table(question, show_marks=False),
-        Spacer(1, 2 * mm),
+        Spacer(1, 2 * mm + diagram_space),
         AnswerLines(line_count, spacing_mm=spacing_mm),
         _answer_mark(question),
         Spacer(1, 4 * mm),
@@ -1970,8 +1994,20 @@ def _scheme_block(
                     continue
                 seen_labelled_guidance.add(identity)
                 guidance.append(f"{prefix}: {value}")
-    if not (macro_essay and case_evaluation):
+    if question.kind != "multiple_choice" and not (macro_essay and case_evaluation):
         guidance.extend(_question_guidance(question))
+    # OCR prints the award against each independently earned point. A
+    # levels allocation or a one-letter key is already scored as a whole.
+    if question.scheme_mode == "points" and question.marks > 1:
+        awards = {
+            point.text: point.marks
+            for point in question.structured_mark_scheme
+            if point.marks
+        }
+        answers = [
+            f"{answer} ({awards[answer]})" if answer in awards else answer
+            for answer in answers
+        ]
     rows = [
         [cell(""), cell(answer), cell(""), cell(note)]
         for answer, note in zip_longest(answers, guidance, fillvalue="")
@@ -2212,51 +2248,6 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
         )
     doc.addPageTemplates(templates)
     return doc
-
-
-def _page_header(canvas, doc, code: str, kind: str) -> None:
-    if doc.page == 1:
-        return
-    canvas.saveState()
-    page_width, page_height = canvas._pagesize
-    if kind == "Question paper":
-        canvas.setFillColor(INK)
-        canvas.setFont(FONT, 11)
-        canvas.drawCentredString(page_width / 2, page_height - 18.8 * mm, str(doc.page))
-    else:
-        canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
-        canvas.line(
-            18 * mm,
-            page_height - 13 * mm,
-            page_width - 17 * mm,
-            page_height - 13 * mm,
-        )
-        canvas.setFont(FONT, 7.5)
-        canvas.setFillColor(colors.HexColor("#666666"))
-        canvas.drawString(18 * mm, page_height - 10 * mm, f"{code} · {kind}")
-    canvas.restoreState()
-
-
-def _page_footer(canvas, doc, code: str, kind: str) -> None:
-    if doc.page == 1:
-        return
-    canvas.saveState()
-    page_width, _ = canvas._pagesize
-    if kind == "Question paper":
-        canvas.setFillColor(INK)
-        canvas.setFont(FONT, 6)
-        canvas.drawString(21.5 * mm, 20.2 * mm, code)
-        if (
-            doc.page % 2 == 1
-            and getattr(doc, "_question_paper_end_page", None) != doc.page
-        ):
-            canvas.setFont(FONT_BOLD, 10)
-            canvas.drawRightString(page_width - 23 * mm, 21.2 * mm, "Turn over")
-    else:
-        canvas.setFont(FONT, 7.5)
-        canvas.setFillColor(colors.HexColor("#666666"))
-        canvas.drawRightString(page_width - 17 * mm, 9 * mm, f"Page {doc.page}")
-    canvas.restoreState()
 
 
 _base = getSampleStyleSheet()

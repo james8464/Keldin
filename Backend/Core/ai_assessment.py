@@ -270,7 +270,7 @@ from Backend.Core.subjects.ocr_programming_recall import (
     RECALL_TERMS_BY_POINT,
     construct_definition_points,
     construct_example_points,
-    construct_example_stem,
+    construct_recall_stem,
     named_programming_constructs,
 )
 from Backend.Core.subjects.ocr_structure_recall import (
@@ -1103,16 +1103,7 @@ def _author_construct_recall_stem(
         or len(set(constructs)) != count
     ):
         raise ValueError(f"choose {count} distinct terms from the syllabus point")
-    if count == 1:
-        term = constructs[0]
-        label = f"a {term}" if term != "recursion" else term
-        return f"State the definition of {label} in programming."
-    first, second = constructs
-    if examples:
-        return construct_example_stem(first, second)
-    if first in {"function", "procedure", "recursion"}:
-        return f"State 2 definitions in programming, one for the term {first} and one for the term {second}."
-    return f"State 2 definitions: one for {first} and one for {second} as programming constructs."
+    return construct_recall_stem(constructs, examples=examples)
 
 
 def _author_recall_item(
@@ -3111,6 +3102,7 @@ def _checkpointed_review(
     stage_id: str | None = None,
 ) -> ReviewResult:
     def review() -> ReviewResult:
+        compact = getattr(client, "compact_local_ollama", False) is True
         key = candidate.correct_choice
         schema = candidate.authoring_context.get("cs_input_contract") or {}
         if (
@@ -3118,7 +3110,7 @@ def _checkpointed_review(
             and canonical_solution.verified_scope == "declared-numeric-outputs-only"
             and task.paper_code == "H446/01"
             and schema.get("kind") == "boolean-evaluation"
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_boolean_operation(
                 client, stem=candidate.prompt, expression=schema["expression"]
@@ -3128,7 +3120,7 @@ def _checkpointed_review(
             and canonical_solution.verified_scope == "declared-numeric-outputs-only"
             and task.paper_code == "H446/01"
             and schema.get("kind") in {"unsigned-sum", "floating-encode"}
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_binary_representation(
                 client, stem=candidate.prompt, inputs=schema
@@ -3138,7 +3130,7 @@ def _checkpointed_review(
             and canonical_solution.verified_scope == "declared-numeric-outputs-only"
             and task.paper_code == "H446/01"
             and schema.get("kind") in {"bitmap-bytes", "sound-bytes"}
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_media_size(client, stem=candidate.prompt, inputs=schema)
         if (
@@ -3146,7 +3138,7 @@ def _checkpointed_review(
             and canonical_solution.verified_scope == "declared-numeric-outputs-only"
             and task.paper_code == "H446/01"
             and schema.get("kind") == "denary-hex"
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_hex_input(
                 client, stem=candidate.prompt, denary_input=schema["value"]
@@ -3158,13 +3150,13 @@ def _checkpointed_review(
             and candidate.kind == "trace"
             and (candidate.authoring_context.get("cs_input_contract") or {}).get("kind")
             == "bounded-sum-trace"
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_sum_trace(client, code=task.option.stimulus[1])
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope in ANALYSIS_SCOPES
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_fixed_analysis(
                 client,
@@ -3173,7 +3165,7 @@ def _checkpointed_review(
             )
         if (
             canonical_solution is not None
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
             and task.paper_code in {"H446/01", "H446/02"}
             and (
                 case := printed_discussion_case(candidate.prompt, task.option.stimulus)
@@ -3189,26 +3181,26 @@ def _checkpointed_review(
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_FIRST_ABOVE_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_search_function(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_CYCLE_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_recursion_cycle(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_MATCH_SUMMARY_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_match_summary(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope
             in {OCR_STRUCTURE_RECALL_SCOPE, OCR_ALGORITHM_RECALL_SCOPE}
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_structure_recall(
                 client,
@@ -3220,7 +3212,7 @@ def _checkpointed_review(
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_BOUNDARY_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_threshold_boundary(
                 client,
@@ -3236,7 +3228,7 @@ def _checkpointed_review(
                 OCR_SUBROUTINE_DEFINITION_SCOPE,
                 OCR_SUBROUTINE_PAIR_SCOPE,
             }
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_programming_construct_definitions(
                 client,
@@ -3271,7 +3263,7 @@ def _checkpointed_review(
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_MARKET_COST_DIAGRAM_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             extract = next(
                 record["text"]
@@ -3288,25 +3280,25 @@ def _checkpointed_review(
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_POLLUTION_OUTPUT_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_pollution_output(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_AUTOMATIC_STABILISER_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_automatic_stabiliser(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_CIRCULAR_FLOW_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_circular_flow(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_VALUE_JUDGEMENT_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
             and type(key) is int
         ):
             return review_ocr_value_judgement(
@@ -3318,31 +3310,31 @@ def _checkpointed_review(
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_MONOPSONY_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_monopsony(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_INTEREST_RATE_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_interest_rate(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_INVESTMENT_CHANGE_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_investment_change(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_PROFIT_COMPARISON_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_profit_cost(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_MARGINAL_COST_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_marginal_premise(
                 client,
@@ -3352,13 +3344,13 @@ def _checkpointed_review(
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_TRADE_ADJUSTMENT_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_trade_adjustment(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_TRADE_ELASTICITY_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_trade_elasticity(client, stem=candidate.prompt)
         if (
@@ -3368,7 +3360,7 @@ def _checkpointed_review(
                 OCR_RESOURCE_TRANSFER_SCOPE,
                 OCR_INCOME_ELASTICITY_SCOPE,
             }
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
             and type(key) is int
         ):
             return review_printed_choice(
@@ -3380,7 +3372,7 @@ def _checkpointed_review(
         if (
             canonical_solution is not None
             and _assessment_prompts.is_ocr_definition_task(task)
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_economics_definition(
                 client,
@@ -3395,13 +3387,13 @@ def _checkpointed_review(
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_ELASTICITY_SPENDING_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_elasticity_spending(client, stem=candidate.prompt)
         if (
             canonical_solution is not None
             and canonical_solution.verified_scope == OCR_ACTIVITY_COMPARISON_SCOPE
-            and getattr(client, "compact_local_ollama", False) is True
+            and compact
         ):
             return review_ocr_index_comparison(client, stem=candidate.prompt)
         if canonical_solution is not None and canonical_solution.verified_scope in {
@@ -3421,7 +3413,7 @@ def _checkpointed_review(
         ):
             return review_index_wording(client, stem=candidate.prompt)
         if (
-            getattr(client, "compact_local_ollama", False) is True
+            compact
             and canonical_solution is not None
             and canonical_solution.solution_source == "deterministic-candidate-inputs"
             and task.paper_code == "7132/2"
@@ -3449,7 +3441,7 @@ def _checkpointed_review(
                 ],
             )
         if (
-            getattr(client, "compact_local_ollama", False) is True
+            compact
             and canonical_solution is not None
             and canonical_solution.solution_source == "deterministic-candidate-inputs"
             and (
@@ -3478,7 +3470,7 @@ def _checkpointed_review(
                 .replace(" ", "_"),
             )
         if (
-            getattr(client, "compact_local_ollama", False) is True
+            compact
             and canonical_solution is not None
             and _assessment_prompts.is_business_paper_one_analysis(task)
         ):
@@ -3506,7 +3498,7 @@ def _checkpointed_review(
                 indicative_content=indicative_content,
             )
         if (
-            getattr(client, "compact_local_ollama", False) is True
+            compact
             and task.paper_code == "H460/03"
             and candidate.task_operation == "retrieve"
             and canonical_solution is not None
@@ -3520,7 +3512,7 @@ def _checkpointed_review(
                 credited_index=key,
             )
         if (
-            getattr(client, "compact_local_ollama", False) is True
+            compact
             and _is_aqa_recall_choice(task)
             and canonical_solution is not None
             and canonical_solution.is_choice
@@ -3534,7 +3526,7 @@ def _checkpointed_review(
                 calculation=False,
             )
         if (
-            getattr(client, "compact_local_ollama", False) is True
+            compact
             and task.paper_code == "H460/03"
             and canonical_solution is not None
             and canonical_solution.solution_source == "deterministic-candidate-inputs"
@@ -3553,7 +3545,7 @@ def _checkpointed_review(
                 operation=choice_contract["operation"],
             )
         if (
-            getattr(client, "compact_local_ollama", False) is True
+            compact
             and task.paper_code in {"7136/3", "7132/1"}
             and candidate.kind == "multiple_choice"
             and canonical_solution is not None
@@ -3655,7 +3647,7 @@ def _checkpointed_review(
                 ],
             )
         if (
-            getattr(client, "compact_local_ollama", False) is True
+            compact
             and _is_aqa_extract_explanation(task)
             and canonical_solution is not None
         ):
@@ -3682,7 +3674,7 @@ def _checkpointed_review(
                 ],
             )
         if (
-            getattr(client, "compact_local_ollama", False) is True
+            compact
             and _is_aqa_index_calculation(task)
             and canonical_solution is not None
             and canonical_solution.solution_source == "deterministic-candidate-inputs"
@@ -3704,9 +3696,7 @@ def _checkpointed_review(
             and canonical_solution is not None
             and canonical_solution.solution_source == "deterministic-candidate-inputs"
         )
-        compact_accounting = getattr(
-            client, "compact_local_ollama", False
-        ) is True and subject.casefold().endswith("accounting")
+        compact_accounting = compact and subject.casefold().endswith("accounting")
         if (
             compact_accounting
             and canonical_solution is not None

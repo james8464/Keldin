@@ -36,6 +36,16 @@ _CASE_PAGES = {
 }
 
 
+def _scheme_body(text: str) -> str:
+    # Accept both the original and the current running heads on archived jobs.
+    body = re.sub(
+        r"^(?:MARK SCHEME – A-LEVEL ACCOUNTING – 7127/[12] – PRACTICE|7127/[12]\s*·\s*Mark scheme)\s*",
+        "",
+        text,
+    )
+    return re.sub(r"(?:^|\n)(?:Page )?\d+\s*$", "", body).strip()
+
+
 def _compact(text: str) -> str:
     return re.sub(r"\s+", "", html.unescape(text)).replace("−", "-")
 
@@ -484,7 +494,7 @@ def verify_accounting_scheme(
             "01–10",
         )
         for text in texts:
-            body = re.sub(r"7127/1\s*·\s*Mark scheme|Page\s+\d+", "", text).strip()
+            body = _scheme_body(text)
             if not body:
                 raise LayoutConformanceError(
                     "Accounting scheme contains a body-empty page"
@@ -676,9 +686,7 @@ def verify_accounting_paper_two_scheme(
             )
         tables: list[list[list[str | None]]] = []
         for index, page in enumerate(document):
-            body = re.sub(
-                r"7127/2\s*·\s*Mark scheme|Page\s+\d+", "", page.get_text()
-            ).strip()
+            body = _scheme_body(page.get_text())
             if not body:
                 raise LayoutConformanceError(
                     "Accounting Paper 2 scheme contains a body-empty page"

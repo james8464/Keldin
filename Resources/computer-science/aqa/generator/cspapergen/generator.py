@@ -752,12 +752,44 @@ def _build_paper1_context(rng: random.Random) -> Paper1Context:
     command_names = ["ADD", "REPORT", "BEST", "QUIT"]
     threshold = rng.choice([40, 50, 60, 75])
     multiplier = rng.choice([2, 3, 4])
-    data_rows = [
-        f"{rng.randint(100, 999)},{rng.choice(categories)},{rng.randint(12, 95)}"
-        for _ in range(8)
-    ]
+    data_rows = []
+    identifiers: set[int] = set()
+    for _ in range(8):
+        identifier = rng.randint(100, 999)
+        # Keep the existing seeded sequence for datasets that already satisfy
+        # the unique-key contract. Resolve collisions without drawing new rows.
+        while identifier in identifiers:
+            identifier = 100 if identifier == 999 else identifier + 1
+        identifiers.add(identifier)
+        data_rows.append(f"{identifier},{rng.choice(categories)},{rng.randint(12, 95)}")
     program = f"""from dataclasses import dataclass
+from pathlib import Path
+from random import Random
+from time import perf_counter as timer
 
+
+# Section B. These supplied algorithms sort their argument in place.
+def make_data(n):
+    values = list(range(n))
+    Random(7517).shuffle(values)
+    return values
+
+
+def run_X(data):
+    data.sort()
+
+
+def run_Y(data):
+    for i in range(1, len(data)):
+        value = data[i]
+        j = i
+        while j > 0 and data[j - 1] > value:
+            data[j] = data[j - 1]
+            j -= 1
+        data[j] = value
+
+
+# Section D
 CATEGORIES = {categories!r}
 THRESHOLD = {threshold}
 MULTIPLIER = {multiplier}
@@ -772,7 +804,8 @@ class {record_name}:
 
 def load_records(filename):
     records = []
-    with open(filename, encoding="utf-8") as source:
+    path = Path(__file__).resolve().parent / filename
+    with path.open(encoding="utf-8") as source:
         for line in source:
             identifier, category, value = line.strip().split(",")
             records.append({record_name}(int(identifier), category, int(value)))

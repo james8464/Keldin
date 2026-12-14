@@ -29,7 +29,10 @@ from Backend.Core.computer_science_question_content import (
     AQA_CS_PAPER1_QUESTION_PAGINATION,
     verify_cs_paper1_questions,
 )
-from Backend.Core.computer_science_reference_solutions import paper1_reference_code
+from Backend.Core.computer_science_reference_solutions import (
+    PAPER1_PROGRAM_CHECKS,
+    paper1_reference_code,
+)
 from Backend.Core.json_io import read_json
 from Backend.Core.layout_master import (
     LayoutConformanceError,
@@ -170,7 +173,7 @@ def _aqa_cs_printed_credit(
                 )
                 question = int(match[1]) if match else None
                 if (
-                    question not in {4, 9, 10, 11, 12}
+                    question not in PAPER1_PROGRAM_CHECKS
                     or question in appendix_questions
                     or text.count("Example Python 3 solution") != 1
                     or len(text.splitlines()) < 10
@@ -205,6 +208,16 @@ def _aqa_cs_printed_credit(
                 if [line for line in code_lines if line] != expected_code:
                     raise LayoutConformanceError(
                         "Content-driven CS scheme omits or changes a reference solution"
+                    )
+                # Use drawing order here. Sorting would interleave the two columns.
+                cases = "".join(
+                    "".join(cell.split())
+                    for row in PAPER1_PROGRAM_CHECKS[question]
+                    for cell in row
+                )
+                if cases not in "".join(word[4] for word in words):
+                    raise LayoutConformanceError(
+                        "CS reference solution omits or changes its test data or expected results"
                     )
                 appendix_questions.add(question)
                 continue

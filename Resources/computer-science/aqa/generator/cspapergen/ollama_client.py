@@ -317,12 +317,12 @@ def improve_questions_with_ollama(
                         candidate,
                         (
                             f"Resumed reviewed question {display_index}/{total}: "
-                            f"0 {question.number:02d}"
+                            f"{question.number:02d}"
                         ),
                     )
         if _uses_review_only_generation(question):
             emit(
-                f"Reviewing fixed question {display_index}/{total}: 0 {question.number:02d} ({topic.title})"
+                f"Reviewing fixed question {display_index}/{total}: {question.number:02d} ({topic.title})"
             )
             review_view = question.model_dump(mode="json")
             if (
@@ -373,12 +373,12 @@ def improve_questions_with_ollama(
                 candidate,
                 (
                     f"Reviewed fixed question {display_index}/{total}: "
-                    f"0 {question.number:02d}"
+                    f"{question.number:02d}"
                 ),
             )
         if local_workers == 1:
             emit(
-                f"Generating question {display_index}/{total}: 0 {question.number:02d} ({topic.title})"
+                f"Generating question {display_index}/{total}: {question.number:02d} ({topic.title})"
             )
         base_prompt = (
             _compact_authoring_prompt(question, topic.title)
@@ -456,7 +456,7 @@ def improve_questions_with_ollama(
             candidate,
             (
                 f"Generated and reviewed question {display_index}/{total}: "
-                f"0 {question.number:02d}"
+                f"{question.number:02d}"
             ),
         )
 
@@ -625,7 +625,7 @@ def review_blueprint_difficulty(
             item = _part_demand_item(question, part)
             emit(
                 f"Checking reference demand {item_index}/{item_count}: "
-                f"0 {question.number:02d}({part.label})"
+                f"{question.number:02d}({part.label})"
             )
             projection = _part_solver_projection(question, part)
             stage = f"aqa-cs-reference-v1:question-{question.number}-{part.label}"

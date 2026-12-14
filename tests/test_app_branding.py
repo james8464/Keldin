@@ -337,7 +337,7 @@ def test_segmented_pickers_use_the_safe_native_control_fill():
             if line.strip() == ".pickerStyle(.segmented)":
                 assert lines[index + 1].strip() == '.tint(Color("ControlAccent"))', path
                 count += 1
-    assert count == 2
+    assert count == 3  # Includes the TMUA, TSA and SAT picker.
     # Six provider names no longer fit a segmented control at Settings' minimum width.
     settings = (APP / "Features/Settings/SettingsPane.swift").read_text()
     provider = settings.split('Section("Provider")', 1)[1].split("providerSettings", 1)[
@@ -357,7 +357,7 @@ def test_external_links_use_the_text_tint_without_retinting_native_controls():
                     == '.foregroundStyle(Color("ForegroundAccent"))'
                 ), path
                 count += 1
-    assert count == 5
+    assert count == 6  # Includes the list of official admissions resources.
 
 
 def test_benchmark_data_stroke_uses_the_foreground_role_not_the_control_fill():

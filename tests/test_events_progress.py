@@ -114,3 +114,27 @@ def test_family_emits_real_whole_paper_counts_without_claiming_publication(
     assert lines[0]["progress"] == lines[1]["progress"] < 1
     assert all(event["type"] == "progress" for event in events)
     assert not list(tmp_path.rglob("*.pdf"))
+
+
+def test_review_only_and_resumed_questions_advance_before_demand_review(capsys):
+    progress = progress_emitter()
+    messages = [
+        "Reviewing fixed question 1/5: 01",
+        "Reviewed fixed question 1/5: 01",
+        "Resumed reviewed question 2/5: 02",
+        "Reviewing fixed question 3/5: 03",
+        "Reviewed immutable question 3/5: 03",
+        "Generated and reviewed question 4/5: 04",
+        "Generating question 8/5",
+        "Generated question 1/0",
+        "Generating question 5/5",
+        "Generated and reviewed question 5/5: 05",
+        "Checking reference demand 1/12: 01(a)",
+    ]
+    for message in messages:
+        progress(message)
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [event["message"] for event in events] == messages
+    assert [event["progress"] for event in events] == pytest.approx(
+        [0.08, 0.22, 0.36, 0.36, 0.50, 0.64, 0.64, 0.64, 0.64, 0.78, 0.78]
+    )

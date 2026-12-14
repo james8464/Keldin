@@ -310,11 +310,8 @@
     {
       "path": "Backend/Core/computer_science_reference_solutions.py",
       "classification": "maintained-source",
-      "status": "reviewed",
-      "reason": "Complete EOF static review recorded; dependencies and runtime/model/qualification limits remain explicit.",
-      "source_sha256": "bbad51a13cfb258502560ee849d7b342b16a8dbe6af64c87243bbe01ff103496",
-      "review_evidence": "docs/quality/model-download-and-packaging-input-review-2026-11-02.md",
-      "review_evidence_sha256": "9f13e6fbd83877c17dbad7659d266ce11619458437938f95242ecd585565908e"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "Backend/Core/credit_policy.py",
@@ -3773,6 +3770,12 @@
       "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
     },
     {
+      "path": "docs/quality/compact-model-review-2026-12-13.md",
+      "classification": "historical-evidence",
+      "status": "excluded",
+      "reason": "Retained diagnostic/review evidence, not maintained executable implementation; exclusion does not certify its claims."
+    },
+    {
       "path": "docs/quality/compact-navigation-review-2026-11-02.md",
       "classification": "historical-evidence",
       "status": "excluded",
@@ -6044,6 +6047,30 @@
       "review_evidence_sha256": "ad8cc62a31b706b0dcf8ac96da0e2a5521779475634dbd237fbcd0871f806b08"
     },
     {
+      "path": "macOS/Keldin/Features/Admissions/AdmissionsFormA.json",
+      "classification": "configuration-or-runtime-data",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "macOS/Keldin/Features/Admissions/AdmissionsPDF.swift",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "macOS/Keldin/Features/Admissions/AdmissionsPaper.swift",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "macOS/Keldin/Features/Admissions/AdmissionsWorkspace.swift",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "macOS/Keldin/Features/Benchmark/BenchmarkView.swift",
       "classification": "maintained-source",
       "status": "pending",
@@ -6096,6 +6123,12 @@
     },
     {
       "path": "macOS/Keldin/Features/Generation/GeneratorWorkspaceView.swift",
+      "classification": "maintained-source",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "macOS/Keldin/Features/Generation/PaperSummary.swift",
       "classification": "maintained-source",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
@@ -6347,6 +6380,12 @@
       "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
+      "path": "macOS/Tests/AdmissionsPracticeTests.swift",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
       "path": "macOS/Tests/AppTests.swift",
       "classification": "test",
       "status": "pending",
@@ -6567,6 +6606,12 @@
     },
     {
       "path": "macOS/Tests/UKArtifactPublisherTests.swift",
+      "classification": "test",
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
+    },
+    {
+      "path": "macOS/Tests/WorkspaceWorkflowTests.swift",
       "classification": "test",
       "status": "pending",
       "reason": "No file-level semantic implementation review recorded in this ledger."
@@ -7075,11 +7120,8 @@
     {
       "path": "tests/test_cs1_answer_response_flow.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Complete 182-line regression suite read by root and independent reviewer; genuine red failures and green continuation, geometry, source-order, field-tree/AP, atomic replacement and width/capacity controls checked. No live educational-quality inference from owned stress fixtures.",
-      "source_sha256": "ec3fef237a89e1dfd02252255959329a4da16f41b56ea59342159e650284c3d9",
-      "review_evidence": "docs/quality/cs1-answer-response-flow-review.md",
-      "review_evidence_sha256": "f0b04dbaed30b6132fcb755c4ac8b4c036fa3e5dae491c7ee6fcc88c815a102d"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_cs_declared_marking_policy.py",
@@ -8467,11 +8509,8 @@
     {
       "path": "tests/test_macro_graph_geometry.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Complete 198-line EOF read at exact unchanged source hash in the bounded overlay/solver review. Review is limited to these test assertions and scoped caller context, not all dependencies, runtime capability or bug-free source proof.",
-      "source_sha256": "0eb5bfc243d95699117fba6bdd0928a46b7d6184e9ad576fb89efa8eef053d79",
-      "review_evidence": "docs/quality/overlay-market-geometry-review.md",
-      "review_evidence_sha256": "78a70a2bbbc9f2c9da6406f6c6c4c9ec4d23392ff8260fae2e939b05a0a81eaf"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_mark_scheme_enrichment.py",

@@ -12,6 +12,7 @@ import time
 from copy import deepcopy
 from datetime import UTC
 from email.utils import parsedate_to_datetime
+from itertools import pairwise
 from typing import Any
 from urllib.parse import urlparse
 
@@ -40,6 +41,7 @@ from Backend.Core.model_review import CANONICAL_COGNITIVE_OPERATIONS
 from Backend.Core.ollama_admission import (
     PAPER_OLLAMA_CONTEXT_TOKENS,
     ResourceAdmissionError,
+    _is_cloud_model,
     _is_local_endpoint,
     declared_local_context,
     require_local_ollama_capacity,
@@ -50,6 +52,70 @@ from Backend.Core.ollama_thinking import structured_thinking_policy
 COMPACT_OLLAMA_MODEL = "qwen3.5:2b-q4_K_M"
 COMPACT_OLLAMA_CONTEXT = 8_192
 COMPACT_OLLAMA_IDLE_SECONDS = 30
+
+
+def _small_ollama_model(model: str) -> bool:
+    """Only opt in on an explicit parameter count, never a quantisation or alias."""
+    name, _, tag = model.rpartition(":")
+    if not name or _is_cloud_model(model):
+        return False
+    size = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)([bm])(?:[-_].+)?", tag.lower())
+    if not size:
+        return False
+    return 0 < float(size[1]) <= (4 if size[2] == "b" else 4000)
+
+
+def _check_compact_draft(draft: dict, schema: dict) -> None:
+    """Give one actionable structural correction without echoing model output."""
+    from jsonschema import Draft202012Validator
+
+    error = next(Draft202012Validator(schema).iter_errors(draft), None)
+    if error is None:
+        return
+    # Paths into a response and validation messages can include arbitrary text.
+    # Only use known property names from the decoder grammar.
+    names = [
+        key
+        for parent, key in pairwise(error.absolute_schema_path)
+        if parent == "properties"
+        and isinstance(key, str)
+        and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]{0,48}", key)
+    ]
+    field = ".".join(names[-3:]) or "root object"
+    constraint = error.validator
+    expected = error.validator_value
+    if constraint == "required":
+        missing = [
+            k
+            for k in expected
+            if k not in error.instance
+            and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]{0,48}", k)
+        ]
+        hint = (
+            "include the required fields " + ", ".join(missing[:8])
+            if missing
+            else "include all required fields"
+        )
+    elif constraint in {"minItems", "maxItems"}:
+        bound = "at least" if constraint == "minItems" else "at most"
+        hint = f"return {bound} {expected} items"
+    elif constraint == "type" and expected in (
+        "string",
+        "integer",
+        "number",
+        "array",
+        "boolean",
+        "object",
+    ):
+        hint = f"use JSON type {expected}"
+    elif constraint == "additionalProperties":
+        hint = "omit fields outside the schema"
+    else:
+        hint = "follow the supplied schema exactly"
+    raise GenerationEvidenceError(
+        f"The local draft does not match the output schema at {field}.",
+        details={"kind": "local_draft_schema", "repair": f"For {field}, {hint}."},
+    )
 
 
 def _admit_ollama_request(
@@ -137,12 +203,11 @@ class HostedLLMClient:
             CoalescingRunner[tuple[str, dict] | tuple[str, dict, int], str] | None
         ) = None
 
-    # Whether independent prompts may safely share this client.
     @property
     def compact_local_ollama(self) -> bool:
         return (
             self.provider == "ollama"
-            and self.model == COMPACT_OLLAMA_MODEL
+            and _small_ollama_model(self.model)
             and self.parallel_review_workers == 1
             and _is_local_endpoint(self.base_url)
         )
@@ -181,6 +246,14 @@ class HostedLLMClient:
         ):
             # The French pipeline owns its one recorded structural regeneration.
             retries = 1
+        validate_draft = (
+            request is not None
+            and self.compact_local_ollama
+            and request.operation
+            in {"authoring", "authoring_component", "edexcel", "aqa_cs", "solver"}
+        )
+        if validate_draft:
+            _require_local_schema_references(request.schema)
         current_prompt = prompt
         last_error: ValueError | None = None
         for attempt in range(retries):
@@ -195,7 +268,7 @@ class HostedLLMClient:
                     return self._deepseek(request)
                 if self.provider == "ollama":
                     if request is not None:
-                        return self._ollama(
+                        result = self._ollama(
                             current_prompt,
                             schema=request.schema,
                             output_budget=request.output_budget,
@@ -208,6 +281,9 @@ class HostedLLMClient:
                                 else {}
                             ),
                         )
+                        if validate_draft:
+                            _check_compact_draft(result, request.schema)
+                        return result
                     return self._ollama(current_prompt)
                 if self.provider == "openai":
                     if request is not None:
@@ -263,6 +339,15 @@ class HostedLLMClient:
                     "and no omitted closing brackets."
                 )
                 if (
+                    isinstance(error, GenerationEvidenceError)
+                    and error.details.get("kind") == "local_draft_schema"
+                ):
+                    current_prompt = prompt + (
+                        "\n\nREPAIR INSTRUCTION: "
+                        + error.details["repair"]
+                        + " Return the complete JSON object. Preserve the supplied facts and identifiers."
+                    )
+                elif (
                     isinstance(error, GenerationEvidenceError)
                     and error.details.get("kind") == "provider_batch_contract"
                 ):
@@ -408,9 +493,7 @@ class HostedLLMClient:
             and _is_local_endpoint(self.base_url)
         )
         compact_profile = (
-            use_model_context
-            and serial_local_authoring
-            and self.model == COMPACT_OLLAMA_MODEL
+            use_model_context and serial_local_authoring and self.compact_local_ollama
         )
         if compact_profile:
             context = min(context, COMPACT_OLLAMA_CONTEXT)
@@ -460,7 +543,9 @@ class HostedLLMClient:
                     "num_ctx": context,
                     "num_predict": budget,
                     "repeat_last_n": 256,
-                    "repeat_penalty": 1.0 if french_nsi else 1.15,
+                    "repeat_penalty": 1.0
+                    if french_nsi or (compact_profile and operation == "difficulty")
+                    else 1.15,
                     "seed": _ollama_seed(prompt) if seed is None else seed,
                 },
             }
@@ -585,11 +670,14 @@ class HostedLLMClient:
                 "Ollama returned no generated JSON text.", details=diagnostic
             )
         try:
-            if strict_json or french_nsi:
+            if strict_json or french_nsi or compact_profile:
                 if len(response_text.encode("utf-8")) > 1_048_576:
                     raise ValueError("Model response exceeded the 1 MB JSON limit.")
                 parsed = json.loads(
-                    response_text, object_pairs_hook=_unique_json_fields
+                    response_text,
+                    object_pairs_hook=_unique_json_fields,
+                    parse_constant=_reject_json_constant,
+                    parse_float=_finite_json_float,
                 )
                 if not isinstance(parsed, dict):
                     raise ValueError("Model returned JSON, but not an object.")
@@ -1377,7 +1465,9 @@ def _require_local_schema_references(value: object) -> None:
             if name in {"$ref", "$dynamicRef"} and (
                 not isinstance(child, str) or not child.startswith("#")
             ):
-                raise ValueError("DeepSeek schema references must remain local.")
+                raise ValueError(
+                    "Structured output schema references must remain local."
+                )
             _require_local_schema_references(child)
     elif isinstance(value, list):
         for child in value:

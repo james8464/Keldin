@@ -107,7 +107,21 @@ extension SavedGenerationMode {
 }
 
 extension GeneratedFile {
-    var titleResource: LocalizedStringResource {
+    static func symbol(for role: String) -> String {
+        switch role {
+        case "question_paper": "doc.text"
+        case "mark_scheme": "checkmark.rectangle"
+        case "source_booklet", "preliminary_material": "book"
+        case "electronic_answer_document": "square.and.pencil"
+        case "skeleton_program": "chevron.left.forwardslash.chevron.right"
+        case "data_file": "tablecells"
+        default: "doc"
+        }
+    }
+
+    var titleResource: LocalizedStringResource { Self.titleResource(for: role) }
+
+    static func titleResource(for role: String) -> LocalizedStringResource {
         switch role {
         case "question_paper": "Question Paper"
         case "source_booklet": "Source Booklet"
@@ -118,7 +132,7 @@ extension GeneratedFile {
         case "electronic_answer_document": "Electronic Answer Document"
         case "skeleton_program": "Skeleton Program"
         case "data_file": "Practice Data"
-        default: "\(title)"
+        default: "\(role.replacingOccurrences(of: "_", with: " ").capitalized)"
         }
     }
 }

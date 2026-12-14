@@ -47,10 +47,10 @@ def test_supplied_diagram_is_bound_to_each_question_part_without_private_paramet
 
 
 def test_every_rendered_edexcel_stimulus_diagram_has_visible_review_evidence():
-    from pastpapergen.render_pdf import _GRAPH_FUNCS
+    from pastpapergen.render_pdf import _GRAPH_KINDS
     from pastpapergen.stimulus_diagrams import printed_diagram_review_context
 
-    for kind in _GRAPH_FUNCS:
+    for kind in _GRAPH_KINDS:
         context = printed_diagram_review_context(kind)
         assert len(context) >= 2, kind
         assert all(line.strip() for line in context), kind
@@ -388,3 +388,58 @@ def test_retained_v1_blueprint_and_package_replay_without_rebinding(
         model=None,
     )
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed", "kind", "expected"),
+    [
+        ("1", 1, "index_number_chart", "13.8"),
+        ("1", 3, "data_table", "6.7"),
+        ("2", 0, "line_graph", "13.8"),
+        (
+            "2",
+            8,
+            "poverty_trap_diagram",
+            "Providing equipment loans funded by overseas lenders",
+        ),
+        ("2", 17, "phillips_curve", "It remains unchanged"),
+    ],
+)
+def test_source_choice_uses_only_the_printed_evidence(paper, seed, kind, expected):
+    from pastpapergen.cli import ADAPTER
+    from pastpapergen.ollama_client import _question_solver_projection
+
+    from Backend.Core.independent_solver import IndependentSolver
+    from Backend.Core.subjects.edexcel_source_reasoning import printed_reasoning
+
+    syllabus = ADAPTER.load_syllabus(
+        Path("Resources/economics/edexcel-a/generator/data/syllabus_seed.json")
+    )
+    blueprint = ADAPTER.build(ADAPTER.load_rule(paper), syllabus, seed).assessment
+    q = next(q for q in blueprint.questions if q.stimulus_kind == kind)
+    part = next(p for p in q.parts if p.command_word == "mcq")
+    projection = _question_solver_projection(q, part)
+    item = projection.item
+    solution = IndependentSolver().solve_if_deterministic(item, projection.evidence)
+    assert solution is not None
+    assert solution.answer == projection.expected_choice == expected
+    assert solution.evidence_ids == [item["stimulus"]["source_id"]]
+    assert expected in part.mark_scheme[0]
+
+    blind = {k: item[k] for k in ("marks", "prompt", "choices", "stimulus")}
+    blind["choices"] = list(reversed(item["choices"]))
+    assert printed_reasoning(blind).answer == expected
+    assert (
+        printed_reasoning({**blind, "prompt": "Identify another relationship."}) is None
+    )
+    source = blind["stimulus"]
+    if kind == "data_table":
+        source["rows"][-1][2] = "91.0"
+    elif kind in {"line_graph", "index_number_chart"}:
+        # Keep the choices and key fixed. Reversing the observations must reverse the result.
+        source["values"].reverse()
+        assert printed_reasoning(blind).answer == "-13.8"
+        source["point_labels"].reverse()
+    else:
+        source["diagram"]["relationships"].clear()
+    assert printed_reasoning(blind) is None

@@ -151,23 +151,27 @@ def progress_emitter() -> Callable[[str | GenerationUpdate], None]:
             )
             return
         progress = render_progress.get(message)
-        question_match = re.search(r"Generating question\s+(\d+)/(\d+)", message)
-        generated_match = re.search(r"Generated question\s+(\d+)/(\d+)", message)
-        review_match = re.search(
-            r"(?:Calibrating difficulty|Checking reference demand)\s+(\d+)/(\d+)",
+        # Families report fixed, authored and restored questions through the
+        # same callback. Count a start only up to the previous completed item.
+        match = re.match(
+            r"(Generating question|Reviewing fixed question|Generated(?: and reviewed)? question|"
+            r"Reviewed (?:fixed|immutable) question|Resumed reviewed question|"
+            r"Calibrating difficulty|Checking reference demand)\s+(\d+)/(\d+)\b",
             message,
         )
-        if question_match:
-            index, total = map(int, question_match.groups())
-            progress = 0.08 + ((index - 1) / max(total, 1)) * 0.70
-        elif generated_match:
-            index, total = map(int, generated_match.groups())
-            progress = 0.08 + (index / max(total, 1)) * 0.70
-        elif review_match:
-            index, total = map(int, review_match.groups())
+        if match:
+            operation, current, count = match.groups()
+            index, total = int(current), int(count)
             if 1 <= index <= total:
-                # This message starts item i; only its predecessors are complete.
-                progress = 0.78 + ((index - 1) / total) * 0.04
+                if operation in {"Calibrating difficulty", "Checking reference demand"}:
+                    progress = 0.78 + ((index - 1) / total) * 0.04
+                else:
+                    starting = operation in {
+                        "Generating question",
+                        "Reviewing fixed question",
+                    }
+                    completed = index - 1 if starting else index
+                    progress = 0.08 + (completed / total) * 0.70
         if progress is not None:
             last_progress = max(last_progress, progress)
         emit_progress(message, progress=last_progress)

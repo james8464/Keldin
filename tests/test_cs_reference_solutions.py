@@ -94,6 +94,48 @@ def test_report_example_is_one_pass_and_preserves_empty_categories_and_ties(caps
     assert records[0].value == 10
 
 
+def test_timing_task_works_with_supplied_skeleton_and_unrelated_working_directory(
+    tmp_path, capsys
+):
+    import subprocess
+    import sys
+
+    from cspapergen.generator import build_paper1_blueprint
+    from cspapergen.syllabus import load_syllabus
+
+    _, context = build_paper1_blueprint(load_syllabus(), seed=42)
+    folder = tmp_path / "Practice files"
+    folder.mkdir()
+    program = folder / "cs-paper-1-skeleton-program.py"
+    program.write_text(context.skeleton_program)
+    (folder / "cs-paper-1-practice-data.txt").write_text(context.data_file)
+    result = subprocess.run(
+        [sys.executable, str(program)],
+        cwd=tmp_path,
+        input="BEST\nQUIT\n",
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=15,
+    )
+    assert context.record_name in result.stdout
+    ns = {"__name__": __name__, "input": lambda _: "25"}
+    exec(context.skeleton_program, ns)
+    data = ns["make_data"](25)
+    assert len(data) == 25 and data != sorted(data)
+    assert ns["make_data"](25) == data
+    for name in ("run_X", "run_Y"):
+        trial = data.copy()
+        ns[name](trial)
+        assert trial == sorted(data)
+        repeated = [5, 3, 5, 2]
+        ns[name](repeated)
+        assert repeated == [2, 3, 5, 5]
+    exec(paper1_reference_code(4), ns)
+    label, first, second = capsys.readouterr().out.split()
+    assert label in {"X", "Y", "tie"} and min(float(first), float(second)) >= 0
+
+
 @pytest.mark.parametrize("seed", [0, 1, 2, 5])
 def test_reference_functions_integrate_with_the_generated_skeleton(seed, capsys):
     from pathlib import Path

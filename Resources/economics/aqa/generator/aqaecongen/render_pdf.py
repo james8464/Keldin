@@ -50,6 +50,8 @@ from Backend.Core.exam_cover import (
 from Backend.Core.exam_pages import (
     ExamPage,
     ExamPageProfile,
+    draw_aqa_scheme_folio,
+    draw_aqa_scheme_header,
     use_standalone_exam_page_template,
 )
 from Backend.Core.fonts import register_fonts
@@ -108,21 +110,19 @@ def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
         story.extend(
             [
                 PageBreak(),
-                *_section_intro(section.id, section.title, section.instructions),
+                *_section_intro(section.id, section.instructions),
             ]
         )
-        if paper.paper_id in {"paper_1", "paper_2"} and section.id == "A":
+        if section.id == "A":
             for index, option in enumerate(section.options):
                 if index:
                     story.extend(
                         [
                             PageBreak(),
-                            *_section_intro(
-                                section.id, section.title, section.instructions
-                            ),
+                            *_section_intro(section.id, section.instructions),
                         ]
                     )
-                story.extend(_context_first_page(option))
+                story.extend(_context_first_page(option, section.candidate_marks))
                 story.extend(
                     [
                         PageBreak(),
@@ -130,7 +130,7 @@ def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
                         *_option_questions(option),
                     ]
                 )
-        elif paper.paper_id in {"paper_1", "paper_2"}:
+        else:
             first, second, third = section.options
             story.extend(_written_option(first))
             story.extend(
@@ -139,30 +139,10 @@ def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
                     Spacer(1, 3 * mm),
                     *_written_option(second),
                     PageBreak(),
-                    *_section_intro(section.id, section.title, section.instructions),
+                    *_section_intro(section.id, section.instructions),
                     *_written_option(third),
                     PageBreak(),
                     *_no_questions_page(),
-                ]
-            )
-        elif section.id == "A":
-            for option in section.options:
-                story.extend(_mcq_block(option))
-        else:
-            option = section.options[0]
-            story.extend(_stimulus_page(option))
-            story.extend(
-                [
-                    PageBreak(),
-                    _section_banner(f"Section {section.id}: Case-study questions"),
-                    Spacer(1, 5 * mm),
-                    *_option_questions(option, count=2),
-                    PageBreak(),
-                    _section_banner(
-                        f"Section {section.id}: Case-study questions continued"
-                    ),
-                    Spacer(1, 5 * mm),
-                    *_option_questions(option, start=2),
                 ]
             )
     doc.build(story)
@@ -722,6 +702,27 @@ def _scheme_question_page(
         )
     )
     flowables.append(table)
+    if segment == 1 and not include_level_table and question.marks in (9, 15, 25):
+        # The full response is level marked. Keep its tariff and objectives
+        # alongside the question, without assigning marks to example bullets.
+        objectives = ", ".join(
+            key
+            for key in ("AO1", "AO2", "AO3", "AO4")
+            if question.assessment_objectives.get(key, 0)
+        )
+        title = f"Level of response for Question {question.number}"
+        if objectives:
+            title += f" · {objectives}"
+        local_grid = [
+            Spacer(1, 6 * mm),
+            Paragraph(title, STYLES["heading"]),
+            Spacer(1, 2 * mm),
+            _level_policy_table((question.marks,)),
+        ]
+        # Long authored answers retain all their content. The section-wide
+        # tariff table is always available when the grid will not fit here.
+        if _scheme_page_fits([*flowables, *local_grid]):
+            flowables.extend(local_grid)
     return flowables
 
 
@@ -742,7 +743,7 @@ def _visible_scheme_points(question: GeneratedQuestion) -> list[str]:
         ):
             if question.kind == "data_response" and point.marks:
                 unit = "mark" if point.marks == 1 else "marks"
-                rows.append(f"{point.text} ({point.marks} {unit})")
+                rows.append(f"{point.marks} {unit}: {point.text}")
             else:
                 rows.append(point.text)
         for label, values in (
@@ -934,7 +935,10 @@ def _cover_profile(paper: GeneratedPaper) -> CoverProfile:
             *(
                 ("Incorrect multiple-choice answers do not lose marks.",)
                 if uses_insert
-                else ()
+                else tuple(
+                    f"Section {section.id} carries {section.candidate_marks} marks."
+                    for section in paper.sections
+                )
             ),
         ),
         mark_rows=(
@@ -988,11 +992,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
     for page_index, question_count in enumerate(PAPER3_MCQ_PAGE_COUNTS):
         flowables.append(PageBreak())
         if page_index == 0:
-            flowables.extend(
-                _section_intro(
-                    mcq_section.id, mcq_section.title, mcq_section.instructions
-                )
-            )
+            flowables.extend(_section_intro(mcq_section.id, mcq_section.instructions))
         for option in mcq_section.options[cursor : cursor + question_count]:
             question_number = int(option.questions[0].number)
             flowables.extend(
@@ -1056,6 +1056,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                     heading="There are no questions printed on this page",
                     variant="blank",
                     do_not_write=True,
+                    gutter_warning=True,
                 ),
                 font=FONT,
                 bold_font=FONT_BOLD,
@@ -1091,6 +1092,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                     variant="blank",
                     legal_notice=True,
                     do_not_write=True,
+                    gutter_warning=True,
                 ),
                 font=FONT,
                 bold_font=FONT_BOLD,
@@ -1101,7 +1103,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
     return flowables
 
 
-def _section_intro(section_id: str, title: str, instructions: str) -> list[Flowable]:
+def _section_intro(section_id: str, instructions: str) -> list[Flowable]:
     return [
         _section_banner(f"Section {section_id}"),
         Spacer(1, 4 * mm),
@@ -1110,23 +1112,12 @@ def _section_intro(section_id: str, title: str, instructions: str) -> list[Flowa
     ]
 
 
-def _stimulus_page(option: GeneratedOption) -> list[Flowable]:
+def _context_first_page(option: GeneratedOption, marks: int) -> list[Flowable]:
     flowables: list[Flowable] = [
-        Paragraph(option.title, STYLES["option_title"]),
-        Spacer(1, 2 * mm),
-    ]
-    for paragraph in option.stimulus:
-        flowables.extend([Paragraph(paragraph, STYLES["extract"]), Spacer(1, 2 * mm)])
-    if option.chart_values:
-        flowables.append(
-            _line_chart(option.chart_title, option.chart_labels, option.chart_values)
-        )
-    return flowables
-
-
-def _context_first_page(option: GeneratedOption) -> list[Flowable]:
-    flowables: list[Flowable] = [
-        Paragraph(option.title, STYLES["option_title"]),
+        Paragraph(
+            f"{escape(option.title)} · Total for this context: {marks} marks",
+            STYLES["option_title"],
+        ),
         Spacer(1, 2 * mm),
     ]
     for paragraph in option.stimulus[:2]:
@@ -1157,17 +1148,16 @@ def _context_second_page(option: GeneratedOption) -> list[Flowable]:
 
 
 def _context_data_table(option: GeneratedOption) -> Table:
-    values = option.chart_values
+    # Keep every value under its actual year, including mid-series peaks.
+    labels, values = option.chart_labels, option.chart_values
     rows = [
-        ["Indicator", option.chart_labels[0], option.chart_labels[-1]],
-        ["Activity index", f"{values[0]:.1f}", f"{values[-1]:.1f}"],
-        ["Highest recorded index", "–", f"{max(values):.1f}"],
-        ["Lowest recorded index", "–", f"{min(values):.1f}"],
+        ["Year", *labels],
+        ["Activity index", *(f"{value:.1f}" for value in values)],
     ]
     table = Table(
         rows,
-        colWidths=[75 * mm, 38 * mm, 38 * mm],
-        rowHeights=[8 * mm] * 4,
+        colWidths=[36 * mm, *([115 * mm / len(values)] * len(values))],
+        rowHeights=[9 * mm] * 2,
     )
     table.setStyle(
         TableStyle(
@@ -1208,21 +1198,8 @@ def _no_questions_page() -> list[Flowable]:
     ]
 
 
-def _option_questions(
-    option: GeneratedOption,
-    *,
-    start: int = 0,
-    count: int | None = None,
-) -> list[Flowable]:
-    questions = (
-        option.questions[start:]
-        if count is None
-        else option.questions[start : start + count]
-    )
-    flowables: list[Flowable] = []
-    for question in questions:
-        flowables.extend(_question_block(question))
-    return flowables
+def _option_questions(option: GeneratedOption) -> list[Flowable]:
+    return [item for question in option.questions for item in _question_block(question)]
 
 
 def _mcq_block(
@@ -1660,62 +1637,54 @@ def _economic_diagram(
 def _page_chrome(
     canvas, doc, paper_code: str, document_type: str, *, standalone: bool = False
 ) -> None:
-    if document_type == "Question paper" and paper_code == "7136/3" and doc.page == 1:
-        # The candidate-field cover prints its own document identifier.
+    if doc.page == 1:
+        return
+    if document_type == "Mark scheme":
+        draw_aqa_scheme_header(canvas, "ECONOMICS", paper_code)
         return
     canvas.saveState()
-    if document_type == "Question paper":
-        canvas.setFillColor(BLACK)
-        if doc.page > 1:
-            canvas.setFont(FONT, 11)
-            canvas.drawCentredString(
-                PAGE_WIDTH / 2, PAGE_HEIGHT - 13 * mm, str(doc.page)
+    canvas.setFillColor(BLACK)
+    canvas.setFont(FONT, 11)
+    canvas.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 13 * mm, str(doc.page))
+    if document_type == "Question paper" and not standalone:
+        if paper_code == "7136/3":
+            frame_x = 14 * mm
+            frame_y = 27 * mm
+            frame_width = 172 * mm
+            frame_height = 244 * mm
+            canvas.setStrokeColor(colors.HexColor("#777777"))
+            canvas.setLineWidth(0.45)
+            canvas.rect(frame_x, frame_y, frame_width, frame_height)
+            canvas.setFont(FONT, 5.2)
+            canvas.drawString(
+                frame_x + frame_width + 1 * mm,
+                frame_y + frame_height + 4 * mm,
+                "Do not write",
             )
-            if standalone:
-                canvas.restoreState()
-                return
-            if paper_code == "7136/3":
-                frame_x = 14 * mm
-                frame_y = 27 * mm
-                frame_width = 172 * mm
-                frame_height = 244 * mm
-                canvas.setStrokeColor(colors.HexColor("#777777"))
-                canvas.setLineWidth(0.45)
-                canvas.rect(frame_x, frame_y, frame_width, frame_height)
-                canvas.setFont(FONT, 5.2)
-                canvas.drawString(
-                    frame_x + frame_width + 1 * mm,
-                    frame_y + frame_height + 4 * mm,
-                    "Do not write",
-                )
-                canvas.drawString(
-                    frame_x + frame_width + 1 * mm,
-                    frame_y + frame_height + 1 * mm,
-                    "outside the box",
-                )
-            else:
-                canvas.setStrokeColor(colors.HexColor("#777777"))
-                canvas.setLineWidth(0.45)
-                canvas.line(
-                    14 * mm,
-                    PAGE_HEIGHT - 18 * mm,
-                    PAGE_WIDTH - 15 * mm,
-                    PAGE_HEIGHT - 18 * mm,
-                )
-        canvas.restoreState()
-        return
-    canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
-    canvas.setLineWidth(0.45)
-    canvas.line(
-        16 * mm, PAGE_HEIGHT - 12 * mm, PAGE_WIDTH - 17 * mm, PAGE_HEIGHT - 12 * mm
-    )
-    canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(MID_GREY)
-    canvas.drawString(16 * mm, PAGE_HEIGHT - 9 * mm, f"{paper_code} · {document_type}")
+            canvas.drawString(
+                frame_x + frame_width + 1 * mm,
+                frame_y + frame_height + 1 * mm,
+                "outside the box",
+            )
+        else:
+            canvas.setStrokeColor(colors.HexColor("#777777"))
+            canvas.setLineWidth(0.45)
+            canvas.line(
+                14 * mm,
+                PAGE_HEIGHT - 18 * mm,
+                PAGE_WIDTH - 15 * mm,
+                PAGE_HEIGHT - 18 * mm,
+            )
     canvas.restoreState()
 
 
 def _page_footer(canvas, doc, paper_code: str, document_type: str) -> None:
+    if document_type == "Insert":
+        canvas.saveState()
+        canvas.setFont(FONT, 8)
+        canvas.drawRightString(PAGE_WIDTH - 15 * mm, 10 * mm, f"{paper_code} • Insert")
+        canvas.restoreState()
+        return
     if document_type == "Question paper":
         if doc.page == 1 or getattr(doc, "_standalone_exam_page", None) == doc.page:
             return
@@ -1731,16 +1700,8 @@ def _page_footer(canvas, doc, paper_code: str, document_type: str) -> None:
         canvas.drawString(14 * mm, 7 * mm, f"PRACTICE/{paper_code}")
         canvas.restoreState()
         return
-    if document_type == "Mark scheme" and doc.page == 1:
-        # The scheme cover painted over this folio. Keep it absent in both
-        # the visible PDF and its reading order.
-        return
-    # Keep the folio below the body in the stream as well as on the page.
-    canvas.saveState()
-    canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(MID_GREY)
-    canvas.drawRightString(PAGE_WIDTH - 17 * mm, 8 * mm, f"Page {doc.page}")
-    canvas.restoreState()
+    if doc.page > 1:
+        draw_aqa_scheme_folio(canvas, doc.page)
 
 
 _sample = getSampleStyleSheet()

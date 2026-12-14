@@ -665,6 +665,10 @@ def test_existing_source_levels_are_the_only_printed_bands(paper_and_pdfs):
                 and point == question.choices[position]
                 else point
             )
+            if question.scheme_mode == "points" and question.marks > 1:
+                for credit in question.structured_mark_scheme:
+                    if credit.text == point and credit.marks:
+                        expected = f"{point} ({credit.marks})"
             assert expected in printed, (question.number, point)
         expected_levels = [point for point in source if point.startswith("Level ")]
         actual_levels = [point for point in printed if point.startswith("Level ")]

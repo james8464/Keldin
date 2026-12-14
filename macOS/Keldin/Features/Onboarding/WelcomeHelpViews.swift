@@ -8,48 +8,50 @@ struct WelcomeSheet: View {
     @EnvironmentObject private var application: ApplicationCoordinator
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 18) {
                 Image(nsImage: NSApplication.shared.applicationIconImage)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 72, height: 72)
-
-                Text("Create a practice paper")
-                    .font(.largeTitle.weight(.semibold))
-
-                Text("Choose the subject and paper. AI-assisted families also let you choose a model; constrained families run without one.")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 76, height: 76)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Create a practice paper")
+                        .font(.largeTitle.weight(.semibold))
+                    Text("Choose an A-level subject, exam board and paper.")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            VStack(alignment: .leading, spacing: 18) {
-                WelcomeRow(systemImage: "text.book.closed", title: "Choose a subject", message: "Choose the subject and assessment you want to practise.")
-                WelcomeRow(systemImage: "cpu", title: "Check local model fit", message: "If you use Ollama, choose Check this Mac in Settings to see which models are estimated to fit.")
-                WelcomeRow(systemImage: "doc.badge.arrow.up", title: "Create both documents", message: "The question paper and mark scheme are saved together.")
-                WelcomeRow(systemImage: "doc.richtext", title: "Preview and review", message: "Inspect every generated PDF in Documents and return to any configuration from History.")
-            }
+            Divider()
+            WelcomeRow(systemImage: "doc.text.magnifyingglass", title: "Layout preview",
+                       message: "Check pagination and answer space with sample questions. No model or API key is needed.")
+            WelcomeRow(systemImage: "sparkles", title: "Live paper",
+                       message: "Choose an installed model or set up a provider in AI Settings. Review the questions and mark scheme before sharing.")
+            WelcomeRow(systemImage: "doc.on.doc", title: "Documents and History",
+                       message: "Open the saved PDFs together in Documents. Reuse a paper's settings from History.")
 
             Text("Keldin makes unofficial practice material and is not affiliated with any exam board.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-
+            Divider()
             HStack {
-                SettingsLink {
-                    Text("Settings…")
-                }
-                Spacer()
-                Button("Continue") {
+                Button("Start with a Preview") {
+                    application.setDryRun(true)
+                    application.showCreationWorkspace()
                     application.dismissWelcome()
                 }
-                .keyboardShortcut(.defaultAction)
-                .controlSize(.large)
-                .nativePrimaryActionStyle()
+                .disabled(application.isRunning)
+                Spacer()
+                Button("Continue", action: application.dismissWelcome)
+                    .keyboardShortcut(.defaultAction)
+                    .nativePrimaryActionStyle()
             }
+            .controlSize(.large)
         }
-        .padding(36)
-        .frame(width: 600)
+        .padding(32)
+        .frame(width: 590)
         .presentationSizing(.fitted)
     }
 }
@@ -63,9 +65,9 @@ private struct WelcomeRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: systemImage)
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color("ForegroundAccent"))
                 .frame(width: 30, height: 30)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -114,7 +116,7 @@ struct HelpSheet: View {
             }
             .padding(16)
         }
-        .frame(width: 920, height: 680)
+        .frame(minWidth: 680, idealWidth: 840, maxWidth: 960, minHeight: 420, idealHeight: 570, maxHeight: 720)
         .presentationSizing(.fitted)
     }
 }

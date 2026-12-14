@@ -528,7 +528,7 @@ def concrete_fallback(question):
     elif question.marks == 8:
         task = f"examine two factors influencing the effects of {scenario.event} on {scenario.outcome}."
     elif question.marks == 12:
-        task = f"discuss whether {scenario.event} is likely to have mainly beneficial effects on {scenario.outcome}."
+        task = f"discuss whether the effects of {scenario.event} on {scenario.outcome} are likely to be mainly beneficial."
     elif question.marks == 15:
         task = f"discuss how the short-run and long-run effects of {scenario.event} on {scenario.outcome} may differ."
     else:

@@ -143,6 +143,9 @@ def test_ocr_scheme_checks_credit_per_question_not_reference_page_count(
         label = "Allow" if mutation == "dependency-wrong-label" else "Depends on"
         y = 515 if mutation == "dependency-wrong-owner" else 215
         pdf.drawString(470, y, f"{label}: A correct intermediate deduction.")
+    if split_credit:
+        pdf.setFont("Helvetica", 11)
+        pdf.drawCentredString(421, 27, "11")
     pdf.showPage()
     if split_credit:
         pdf.setFont("Helvetica", 11)

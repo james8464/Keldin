@@ -1,7 +1,6 @@
 // Present the selected UK paper, model settings and generation progress.
 
 import SwiftUI
-import TipKit
 
 struct GeneratorWorkspace: View {
     @Environment(\.locale) private var locale
@@ -22,7 +21,7 @@ struct GeneratorWorkspace: View {
                 }
             }
         }
-        .navigationTitle("\(board.subjectTitle) · \(board.shortTitle)")
+        .navigationTitle(SidebarBoardLabel.title(board, locale: locale))
         .focusedSceneValue(\.keldinCreationContext, KeldinCreationContext.board.presentingModal(showsQualityReview))
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -34,20 +33,15 @@ struct GeneratorWorkspace: View {
                     }
                     .help("Review the quality evidence and its limits")
 
-                    if application.isRunning {
-                        Button(role: .cancel, action: application.cancelGeneration) {
-                            Label("Cancel", systemImage: "xmark.circle")
-                        }
-                        .help("Cancel paper creation")
-                    } else {
-                        Button(action: application.generate) {
-                            Label { Text(InterfaceText.localizedResource(createButtonTitle, locale: locale)) } icon: { Image(systemName: "doc.badge.plus") }
-                        }
-                        .nativePrimaryActionStyle()
-                        .disabled(!application.canGenerate)
-                        .help(generateHelp)
-                        .accessibilityHint(generateHelp)
+                    Button {
+                        application.catalogStore.toggleFavourite(board.id)
+                    } label: {
+                        let favourite = application.catalogStore.favoriteIDs.contains(board.id)
+                        Label(favourite ? "Remove from Favourites" : "Add to Favourites",
+                              systemImage: favourite ? "star.fill" : "star")
                     }
+                    AISettingsButton()
+                        .labelStyle(.iconOnly)
                 }
             }
         }
@@ -71,41 +65,60 @@ struct GeneratorWorkspace: View {
 
     private var workspace: some View {
         VStack(spacing: 0) {
-            PaperConfiguration(board: board)
-                .frame(maxHeight: .infinity)
+            GeometryReader { proxy in
+                let wide = proxy.size.width >= 800
+                HStack(spacing: 0) {
+                    PaperConfiguration(board: board, showsSummary: !wide)
+                        .frame(maxWidth: .infinity)
+                    if wide {
+                        Divider()
+                        ScrollView {
+                            PaperSummary(board: board, paper: application.selectedPaper, preview: application.dryRun)
+                                .padding(24)
+                        }
+                        .frame(width: min(332, proxy.size.width * 0.35))
+                        .background(.quaternary.opacity(0.35))
+                    }
+                }
+            }
 
             Divider()
-
-            RecentDocuments()
-                .frame(maxWidth: .infinity)
+            HStack(spacing: 16) {
+                RecentDocuments()
+                if !application.isRunning {
+                    Button(action: application.generate) {
+                        Label {
+                            Text(InterfaceText.localizedResource(application.creationActionTitle, locale: locale))
+                        } icon: {
+                            Image(systemName: application.dryRun ? "doc.text.magnifyingglass" : "doc.badge.plus")
+                        }
+                    }
+                    .controlSize(.large)
+                    .nativePrimaryActionStyle()
+                    .disabled(!application.canGenerate)
+                    .help(generateHelp)
+                    .accessibilityHint(generateHelp)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.bar)
         }
     }
 
     private var generateHelp: String {
         String(localized: InterfaceText.localizedResource(application.generationBlockerResource
-            ?? "Create a new assessment, mark scheme, and validation package.", locale: locale))
+            ?? (application.dryRun ? "Check the layout without contacting a model." : "Create a new assessment, mark scheme, and validation package."), locale: locale))
     }
-
-    private var createButtonTitle: LocalizedStringResource {
-        NativeInterfaceCopy.creationTitle(for: application.selectedPaper.assessmentKind)
-    }
-
 }
 
 private struct PaperConfiguration: View {
     @EnvironmentObject private var application: ApplicationCoordinator
     let board: ExamBoardOption
+    let showsSummary: Bool
 
     var body: some View {
         Form {
-            if board.usesAI,
-               application.aiProvider == .ollama,
-               !application.selectedModelIsRecommended {
-                TipView(KeldinCreationTips.modelRecommendation)
-            } else if application.generatedFiles.isEmpty {
-                TipView(KeldinCreationTips.preview)
-            }
-
             Section("Assessment") {
                 if !board.fullPapers.isEmpty, !board.questionBanks.isEmpty {
                     Picker(
@@ -115,49 +128,34 @@ private struct PaperConfiguration: View {
                             set: { application.selectAssessmentKind($0) }
                         )
                     ) {
-                        ForEach([AssessmentKind.fullPaper, .questionBank], id: \.self) { kind in
-                            Text(kind.title).tag(kind)
-                        }
+                        Text("Full Paper").tag(AssessmentKind.fullPaper)
+                        Text("Topic Practice").tag(AssessmentKind.questionBank)
                     }
                     .pickerStyle(.segmented)
                     .tint(Color("ControlAccent"))
                 }
-
-                Picker(
-                    application.selectedPaper.assessmentKind == .questionBank
-                        ? "Topic"
-                        : "Paper",
-                    selection: Binding(
-                        get: { application.selectedPaperID },
-                        set: { application.selectPaperID($0) }
-                    )
-                ) {
-                    ForEach(visibleAssessments) { paper in
-                        Text(paper.title).tag(paper.id)
+                ForEach(visibleAssessments) { paper in
+                    PaperChoice(paper: paper, selected: application.selectedPaperID == paper.id) {
+                        application.selectPaperID(paper.id)
                     }
                 }
-                .pickerStyle(.segmented)
-                .tint(Color("ControlAccent"))
-
-                LabeledContent("Assessment") {
-                    Text(application.selectedPaperDetail)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
-                }
-                // The native label can retain its first accessibility value.
-                // Refresh this informational row without rebuilding either picker.
-                .id(application.selectedPaperDetail)
             }
 
             GenerationSettingsSection(board: board)
 
+            if !application.isRunning {
+                GenerationBlockerSection(blocker: application.generationBlockerResource)
+            }
+
+            if showsSummary {
+                Section("Included files") {
+                    PaperContents(paper: application.selectedPaper)
+                }
+            }
+
             if !application.isRunning,
                application.lastQualityReport != nil || !application.currentGenerationFiles.isEmpty {
                 PaperQualitySummarySection(report: application.lastQualityReport, frenchReport: application.lastFrenchDraftQualityReport)
-            }
-
-            if !application.isRunning {
-                GenerationBlockerSection(blocker: application.generationBlockerResource)
             }
         }
         .formStyle(.grouped)
@@ -170,7 +168,35 @@ private struct PaperConfiguration: View {
             ? board.questionBanks
             : board.fullPapers
     }
+}
 
+private struct PaperChoice: View {
+    let paper: PaperOption
+    let selected: Bool
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: 12) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .foregroundStyle(selected ? Color("ForegroundAccent") : Color.secondary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(LocalizedStringKey(paper.title))
+                        .font(.headline)
+                    Text(LocalizedStringKey(paper.detail))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 
 private struct RecentDocuments: View {
@@ -191,12 +217,10 @@ private struct RecentDocuments: View {
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("\(files.count) documents")
                 }
-                Spacer()
-                Button("Open Output Folder", action: application.openOutputFolder)
+                Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
     }
 }
@@ -383,47 +407,94 @@ private struct GenerationSettingsSection: View {
 
     var body: some View {
         Section("Generation") {
-            Picker(
-                "AI provider",
-                selection: Binding(
-                    get: { application.aiProvider },
-                    set: { application.selectAIProvider($0) }
-                )
-            ) {
-                ForEach(board.supportedProviders) { provider in
-                    Label(provider.title, systemImage: provider.systemImage)
-                        .tag(provider)
-                }
+            Picker("Mode", selection: Binding(
+                get: { application.dryRun },
+                set: { application.setDryRun($0) }
+            )) {
+                Text("Live paper").tag(false)
+                Text("Layout preview").tag(true)
             }
-            .pickerStyle(.menu)
+            .pickerStyle(.segmented)
+            .tint(Color("ControlAccent"))
 
-            LabeledContent("Model") {
-                HStack(spacing: 8) {
-                    Text(application.activeModelName)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(application.activeModelName)
-                    if application.aiProvider == .ollama
-                        && application.selectedModelIsRecommended {
-                        Text("From model guide")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            if application.dryRun {
+                Label("Check pagination and answer space with sample questions. No model or API key is needed.",
+                      systemImage: "doc.text.magnifyingglass")
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if board.usesAI {
+                Picker(
+                    "AI provider",
+                    selection: Binding(
+                        get: { application.aiProvider },
+                        set: { application.selectAIProvider($0) }
+                    )
+                ) {
+                    ForEach(board.supportedProviders) { provider in
+                        Label(LocalizedStringKey(provider.title), systemImage: provider.systemImage)
+                            .tag(provider)
+                            .disabled(application.selectedPaper.blockedLiveProviders.contains(provider))
                     }
                 }
-            }
-            // LabeledContent does not expose every Text child in this row on macOS.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Model")
-            .accessibilityValue(Text(verbatim: modelAccessibilityValue))
+                .pickerStyle(.menu)
 
-            if board.usesAI && !application.dryRun {
-                ModelQualityAdviceView(
-                    provider: application.aiProvider,
-                    model: application.activeModelName
-                )
-            }
+                LabeledContent("Model") {
+                    HStack(spacing: 8) {
+                        Text(application.activeModelName)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(application.activeModelName)
+                        if application.aiProvider == .ollama
+                            && application.selectedModelIsRecommended {
+                            Text("From model guide")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                // LabeledContent does not expose every Text child in this row on macOS.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Model")
+                .accessibilityValue(Text(verbatim: modelAccessibilityValue))
 
+                if application.aiProvider == .ollama {
+                    HStack {
+                        if application.hasLoadedOllamaModels, !application.availableModels.isEmpty {
+                            Menu("Installed models") {
+                                ForEach(application.availableModels, id: \.self) { name in
+                                    Button {
+                                        application.selectInstalledModel(name)
+                                    } label: {
+                                        if name == application.selectedModel {
+                                            Label(name, systemImage: "checkmark")
+                                        } else {
+                                            Text(name)
+                                        }
+                                    }
+                                }
+                            }
+                            .fixedSize()
+                            .disabled(application.isRefreshingOllama)
+                        }
+                        Spacer()
+                        Button("Check Again", systemImage: "arrow.clockwise") {
+                            application.refreshOllama()
+                        }
+                        .disabled(application.isRefreshingOllama || application.isImportingPreviousData
+                                  || application.benchmarkCoordinator.isRunning)
+                    }
+                }
+
+                if board.usesAI && !application.dryRun {
+                    ModelQualityAdviceView(
+                        provider: application.aiProvider,
+                        model: application.activeModelName
+                    )
+                }
+            }
+        }
+
+        Section("Output") {
             LabeledContent("Save to") {
                 HStack(spacing: 8) {
                     Text(application.outputFolderDisplayPath)
@@ -431,18 +502,12 @@ private struct GenerationSettingsSection: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(application.outputFolderDisplayPath)
+                    Button("Open Output Folder", systemImage: "folder", action: application.openOutputFolder)
+                        .labelStyle(.iconOnly)
+                        .help("Open Output Folder")
                     Button("Choose…", action: application.chooseOutputFolder)
                 }
             }
-
-            Toggle(
-                "Create a layout preview",
-                isOn: Binding(
-                    get: { application.dryRun },
-                    set: { application.setDryRun($0) }
-                )
-            )
-            .help("Preview layout without contacting an AI provider. Preview questions are not release output.")
         }
     }
 
@@ -457,6 +522,7 @@ private struct GenerationSettingsSection: View {
 
 private struct GenerationBlockerSection: View {
     @Environment(\.locale) private var locale
+    @EnvironmentObject private var application: ApplicationCoordinator
     let blocker: LocalizedStringResource?
 
     var body: some View {
@@ -467,13 +533,29 @@ private struct GenerationBlockerSection: View {
                         .foregroundStyle(.orange)
                         .accessibilityHidden(true)
                     Text(InterfaceText.localizedResource(blocker, locale: locale))
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    SettingsLink {
-                        Text("Open Settings…")
+                    if !application.dryRun && !application.benchmarkCoordinator.isRunning
+                        && !application.isImportingPreviousData && !application.isObservingCustomPage {
+                        AISettingsButton()
                     }
                 }
-                .accessibilityElement(children: .combine)
             }
         }
+    }
+}
+
+struct AISettingsButton: View {
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(AppStorageKey.settingsPane) private var pane = SettingsPaneID.ai
+
+    var body: some View {
+        Button {
+            pane = .ai
+            openSettings()
+        } label: {
+            Label { Text("Open Settings…") } icon: { Image(systemName: "gearshape") }
+        }
+        .help("AI Settings")
     }
 }

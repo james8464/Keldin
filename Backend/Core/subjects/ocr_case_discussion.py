@@ -145,16 +145,21 @@ def delayed_record_discussion_example(prompt: str, case: str) -> list[str] | Non
             "Trace the input sequence, latest published sequence and decision for each arrival. "
             f"If a newer record arrives before an older one, the decisions are {decisions[0]}, then {decisions[1]}."
         )
+    elif instruction[1] == "sequence, selection and iteration":
+        approach = (
+            "Iterate over the incoming records. For each one, read its identifier before looking up the current version. "
+            "Select the update branch only if the incoming version is newer. A late copy must leave the published value unchanged."
+        )
     elif instruction[1] == "processor performance and parallel processing":
         return [
-            "Process independent readings on separate cores to improve throughput in the controller's busiest interval. Apply each result only if its sequence is newer than the last published reading.",
+            "Process independent readings on separate cores to improve throughput during the busiest interval. Apply each result only if its sequence is newer than the last published reading.",
             "A slow worker can finish an older record after a newer one. Checking the sequence prevents a stale reading from replacing the current value, but coordination adds latency for a user waiting for an update.",
             "A single worker with a sequence-ordered buffer is easier to coordinate but can delay unrelated readings while waiting for an earlier record.",
             "Replay the same burst and late arrival on both designs. Measure time to publish current readings and check that a late result never replaces a newer one. Prefer parallel workers only if they improve responsiveness and preserve that ordering property.",
         ]
     elif instruction[1] == "compression, encryption and hashing":
         return [
-            "Lossless compression can shorten the transfer of delayed monitoring records while preserving each reading. Compress before encrypting, since encrypted data is hard to compress.",
+            "Lossless compression can shorten the transfer of delayed records while preserving each reading. Compress before encrypting, since encrypted data is hard to compress.",
             "Encryption protects the readings from disclosure, while checking a trusted digest detects changes to the record. These checks also take processing time and a valid digest alone cannot prove that a record is current.",
             "Send small urgent readings without compression when encoding time would exceed the transmission saving. Keep confidentiality and integrity checks for both approaches.",
             "Compare end-to-end delay, delivery of complete records and the response to a changed record with and without compression. Choose compression only where it reduces delay without losing information or weakening the checks.",

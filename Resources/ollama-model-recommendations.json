@@ -12,7 +12,7 @@
       "title": "Compact local option",
       "download_size_gb": 2.0,
       "context_window": "256K",
-      "app_context_window": "16K",
+      "app_context_window": "8K",
       "validated_for_full_matrix": false,
       "detail": "The smallest download in the guide. Check current fit before downloading.",
       "quality_note": "Review the questions and marking guidance before use. Fitting in memory does not establish accuracy."
@@ -25,7 +25,7 @@
       "title": "Small local option",
       "download_size_gb": 3.4,
       "context_window": "256K",
-      "app_context_window": "16K",
+      "app_context_window": "8K",
       "validated_for_full_matrix": false,
       "detail": "A small local option. Check available memory before downloading.",
       "quality_note": "Review the questions and marking guidance before use. Fitting in memory does not establish accuracy."

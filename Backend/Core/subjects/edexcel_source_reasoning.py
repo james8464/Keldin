@@ -5,6 +5,10 @@ import re
 from decimal import Decimal
 from typing import NamedTuple
 
+INDEX_CHANGE_SCOPE = "edexcel-index-change-v1"
+DIAGRAM_CHOICE_SCOPE = "edexcel-diagram-interpretation-v1"
+INVESTMENT_DEMAND_SCOPE = "edexcel-investment-aggregate-demand-v1"
+INVESTMENT_FALL_SCOPE = "edexcel-investment-percentage-points-v1"
 PED_CHOICE_SCOPE = "edexcel-ped-relative-response-v1"
 PED_SCOPE = "edexcel-ped-causal-comparison-v1"
 EXPORT_SCOPE = "edexcel-sterling-export-chain-v1"
@@ -48,6 +52,127 @@ class PrintedReasoning(NamedTuple):
     answer: str | None = None
 
 
+def _source_choice(item: dict, source: dict, source_id: str) -> PrintedReasoning | None:
+    """Derive a single answer from the candidate's view, independently of option order."""
+    choices = item.get("choices")
+    if (
+        item.get("marks") != 1
+        or not isinstance(choices, list)
+        or len(choices) != 4
+        or not all(isinstance(value, str) for value in choices)
+        or len(set(choices)) != 4
+    ):
+        return None
+    kind = source.get("kind")
+    stem = item.get("prompt", "")
+    if kind in {"line_graph", "index_number_chart", "data_table"}:
+        if kind == "data_table":
+            rows = source.get("rows")
+            if (
+                not isinstance(rows, list)
+                or len(rows) != 4
+                or not all(isinstance(row, list) and len(row) == 3 for row in rows)
+                or rows[0] != ["Year", "Quantity demanded index", "Average price index"]
+                or [row[0] for row in rows[1:]] != ["2021", "2022", "2023"]
+                or not re.fullmatch(
+                    r"Using Table \d+, which of the following is the change in the average price index between 2021 and 2023, in index points\?",
+                    stem,
+                )
+            ):
+                return None
+            initial, final = rows[1][2], rows[-1][2]
+        else:
+            values = source.get("values")
+            if (
+                source.get("unit") != "index"
+                or source.get("y_label") != "Index"
+                or source.get("point_labels")
+                != ["Year 1", "Year 2", "Year 3", "Year 4"]
+                or not isinstance(values, list)
+                or len(values) != 4
+                or not re.fullmatch(
+                    r"Using Figure \d+, which of the following is the change in the index between Year 1 and Year 4, in index points\?",
+                    stem,
+                )
+            ):
+                return None
+            initial, final = values[0], values[-1]
+        if not all(
+            re.fullmatch(r"-?\d{1,8}(?:\.\d{1,8})?", str(x))
+            for x in (initial, final, *choices)
+        ):
+            return None
+        change = Decimal(str(final)) - Decimal(str(initial))
+        matches = [option for option in choices if Decimal(option) == change]
+        if len(matches) == 1:
+            return PrintedReasoning(
+                INDEX_CHANGE_SCOPE,
+                [
+                    f"The final index is {final} and the initial index is {initial}.",
+                    f"The change in index points is {final} - {initial} = {change:f}.",
+                ],
+                source_id,
+                matches[0],
+            )
+        return None
+    diagram = source.get("diagram")
+    if (
+        not isinstance(diagram, dict)
+        or diagram.get("version") != "edexcel-stimulus-figures-v1"
+    ):
+        return None
+    relationships = diagram.get("relationships")
+    if (
+        kind == "poverty_trap_diagram"
+        and stem
+        == "Which policy would most directly break the link between low saving and low investment shown in the diagram?"
+        and relationships
+        == [
+            "Low income -> low savings -> low investment -> low productivity -> low income"
+        ]
+        and set(choices)
+        == {
+            "Guaranteeing a higher price for crops",
+            "Reducing income tax on farm workers",
+            "Training workers in harvesting techniques",
+            "Providing equipment loans funded by overseas lenders",
+        }
+    ):
+        return PrintedReasoning(
+            DIAGRAM_CHOICE_SCOPE,
+            [
+                "The diagram links low saving to low investment. External loans fund capital purchases despite a shortage of domestic deposits."
+            ],
+            source_id,
+            "Providing equipment loans funded by overseas lenders",
+        )
+    if (
+        kind == "phillips_curve"
+        and stem
+        == "As inflation rises, what happens to unemployment along the long-run Phillips curve shown?"
+        and relationships
+        == [
+            "Unemployment is on the horizontal axis and inflation on the vertical axis. The SRPC slopes down and the dashed LRPC is vertical."
+        ]
+        and set(choices)
+        == {
+            "It remains unchanged",
+            "It falls",
+            "It rises",
+            "It first rises and then falls",
+        }
+    ):
+        return PrintedReasoning(
+            DIAGRAM_CHOICE_SCOPE,
+            [
+                "Every inflation rate on the vertical long-run curve corresponds to the same unemployment rate."
+            ],
+            source_id,
+            "It remains unchanged",
+        )
+    return None
+
+
 def printed_reasoning(item: dict) -> PrintedReasoning | None:
     source = item.get("stimulus") or {}
     stem = item.get("prompt", "")
@@ -55,6 +180,8 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
     source_id = source.get("source_id")
     if not source_id:
         return None
+    if choice := _source_choice(item, source, source_id):
+        return choice
     if (
         source.get("kind") == "ped_data_table"
         and len(rows) == 3
@@ -161,6 +288,72 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
             source_id,
         )
     values = source.get("values", [])
+    if (
+        source.get("kind") == "investment_line_chart"
+        and source.get("y_label") == "% GDP"
+        and source.get("x_label") == "Quarter"
+        and source.get("unit") == "%"
+        and source.get("point_labels") == [f"Quarter {i}" for i in range(1, 12)]
+        and isinstance(values, list)
+        and len(values) == 11
+        and all(type(v) in (int, float) and 0 <= v <= 100 for v in values)
+    ):
+        # Bind printed labels to values once for both parts. Reading parallel
+        # arrays by position was unreliable even when the arithmetic was right.
+        series = dict(zip(source["point_labels"], values, strict=True))
+        first, last = (Decimal(str(series[q])) for q in ("Quarter 4", "Quarter 7"))
+        if first <= last or any(x != x.quantize(Decimal("0.1")) for x in (first, last)):
+            return None
+        reading = f"Read Quarter 4 as {first}% of GDP and Quarter 7 as {last}% of GDP."
+        choices = item.get("choices")
+        if (
+            item.get("marks") == 4
+            and not choices
+            and item.get("kind") == "investment_line_chart"
+            and stem
+            == (
+                "Using Quarter 4 and Quarter 7, explain one likely effect of the "
+                "fall in investment on aggregate demand."
+            )
+        ):
+            return PrintedReasoning(
+                INVESTMENT_DEMAND_SCOPE,
+                [
+                    reading,
+                    "Investment is a component of aggregate demand. If investment spending falls, firms order fewer capital goods.",
+                    "Other components unchanged, planned expenditure falls at each price level, shifting aggregate demand to the left.",
+                ],
+                source_id,
+            )
+        if (
+            item.get("marks") != 1
+            or item.get("kind") != "multiple_choice"
+            or stem
+            != (
+                "What is the fall in investment as a share of GDP from Quarter 4 "
+                "to Quarter 7, in percentage points?"
+            )
+            or not isinstance(choices, list)
+            or len(choices) != 4
+            or not all(
+                isinstance(c, str)
+                and re.fullmatch(r"-?[0-9]+\.[0-9] percentage points", c)
+                for c in choices
+            )
+            or len({Decimal(c.split()[0]) for c in choices}) != 4
+        ):
+            return None
+        answer = f"{first - last:.1f} percentage points"
+        if answer in choices:
+            return PrintedReasoning(
+                INVESTMENT_FALL_SCOPE,
+                [
+                    reading,
+                    f"Subtract the later share from the earlier share: {first} − {last} = {answer}.",
+                ],
+                source_id,
+                answer,
+            )
     if (
         item.get("marks") == 2
         and stem

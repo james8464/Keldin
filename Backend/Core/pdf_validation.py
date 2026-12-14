@@ -626,7 +626,10 @@ def _page_has_visible_marks(page: fitz.Page) -> bool:
     pixmap = page.get_pixmap(
         matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False
     )
-    return not pixmap.is_unicolor
+    # PyMuPDF's is_unicolor walks channels in Python. Comparing the packed
+    # bytes preserves every RGB channel and runs in C even on blank leaves.
+    pixels = pixmap.samples
+    return pixels != pixels[: pixmap.n] * (pixmap.width * pixmap.height)
 
 
 def _validate_answer_field_clearance(

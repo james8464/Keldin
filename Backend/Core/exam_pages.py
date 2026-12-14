@@ -19,6 +19,73 @@ Board = Literal["aqa", "ocr"]
 PageVariant = Literal["additional", "continuation", "blank"]
 
 
+def draw_aqa_scheme_header(pdf: Canvas, subject: str, code: str) -> None:
+    width, height = pdf._pagesize
+    pdf.saveState()
+    pdf.setLineWidth(0.5)
+    pdf.line(15 * mm, height - 18 * mm, width - 15 * mm, height - 18 * mm)
+    pdf.setFont("ExamCover-Medium", 12)
+    pdf.drawRightString(
+        width - 15 * mm,
+        height - 45,
+        f"MARK SCHEME – A-LEVEL {subject} – {code} – PRACTICE",
+    )
+    pdf.restoreState()
+
+
+def draw_aqa_scheme_folio(pdf: Canvas, page: int) -> None:
+    width, _ = pdf._pagesize
+    pdf.saveState()
+    pdf.setLineWidth(0.5)
+    pdf.line(15 * mm, 17 * mm, width - 15 * mm, 17 * mm)
+    pdf.setFont("AQAArial", 8)
+    if page % 2:
+        pdf.drawRightString(width - 15 * mm, 13 * mm, str(page))
+    else:
+        pdf.drawString(15 * mm, 13 * mm, str(page))
+    pdf.restoreState()
+
+
+def draw_ocr_header(canvas: Canvas, doc, code: str, kind: str) -> None:
+    if doc.page == 1:
+        return
+    width, height = canvas._pagesize
+    canvas.saveState()
+    if kind == "Question paper":
+        canvas.setFont("AQAArial", 11)
+        canvas.drawCentredString(width / 2, height - 18.8 * mm, str(doc.page))
+    else:
+        # H446/02 uses a wider binding margin than H446/01 and H460.
+        left = 62.34 if code == "H446/02" else 42.54
+        canvas.setFont("AQAArial-Bold", 12)
+        canvas.drawString(left, height - 46.5, code)
+        canvas.drawCentredString(width / 2, height - 46.5, "Mark Scheme")
+        canvas.drawRightString(width - 17 * mm, height - 46.5, "Practice")
+    canvas.restoreState()
+
+
+def draw_ocr_footer(canvas: Canvas, doc, code: str, kind: str) -> None:
+    if doc.page == 1:
+        return
+    width, _ = canvas._pagesize
+    canvas.saveState()
+    if kind == "Question paper":
+        canvas.setFont("AQAArial", 6)
+        canvas.drawString(21.5 * mm, 20.2 * mm, code)
+        if code in {"H446/1", "H446/01"} and doc.page == 27:
+            canvas.setFont("AQAArial-Bold", 9)
+            canvas.drawCentredString(width / 2, 18 * mm, "END OF QUESTION PAPER")
+        elif (
+            doc.page % 2 and getattr(doc, "_question_paper_end_page", None) != doc.page
+        ):
+            canvas.setFont("AQAArial-Bold", 10)
+            canvas.drawRightString(width - 23 * mm, 21.2 * mm, "Turn over")
+    else:
+        canvas.setFont("AQAArial", 11)
+        canvas.drawCentredString(width / 2, 9.5 * mm, str(doc.page))
+    canvas.restoreState()
+
+
 def draw_aqa_gutter_warning(
     pdf: Canvas, *, width: float, height: float, font: str
 ) -> None:

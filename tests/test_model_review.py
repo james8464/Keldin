@@ -1667,3 +1667,102 @@ def test_union_rejects_operation_covered_by_neither_evidence_source() -> None:
             candidate=_authored_select_candidate(),
             specification={},
         )
+
+
+@pytest.mark.parametrize("route", ["edexcel-economics", "shared"])
+def test_compact_demand_preserves_credit_and_requires_independent_skill_decisions(
+    route,
+):
+    assert set(model_review._SKILL_CHECKS) == set(
+        model_review.CANONICAL_COGNITIVE_OPERATIONS
+    )
+    scheme = ["Credit the rise in imports and the effect on net trade."]
+    task = {
+        "prompt": "Using the chart, explain the effect of rising imports on net trade.",
+        "mark_scheme": scheme,
+        "indicative_content": scheme,
+        "assessment_contract": {
+            "credit": scheme,
+            "published_scheme": ["Different guidance"],
+        },
+        "stimulus": {"values": [42.1, 49.5]},
+    }
+    candidate = difficulty_candidate_projection(
+        route=route,
+        review_content=task
+        if route == "edexcel-economics"
+        else {"part": task, "parent_source": {}},
+    )
+    before = deepcopy(candidate)
+    target = {
+        "demand_band": "standard",
+        "required_cognitive_operations": ["explain", "contextualise", "analyse"],
+        "minimum_reasoning_steps": 2,
+        "maximum_reasoning_steps": 5,
+        "expected_minutes_min": 7.0,
+        "expected_minutes_max": 10.0,
+        "reference_profile_fingerprint": "a" * 64,
+    }
+    response = _difficulty_raw_with_operations([])
+    del response["observed_cognitive_operations"]
+    skills = {
+        model_review._SKILL_CHECKS[op]: "required"
+        for op in target["required_cognitive_operations"]
+    }
+    response["skills"] = skills
+
+    class Local:
+        compact_local_ollama = True
+
+        def generate_request(self, request):
+            assert request.temperature == 0
+            assert list(request.schema["properties"])[-1] == "approved"
+            assert "rationale" not in request.schema["properties"]
+            assert "issues" in request.schema["required"]
+            assert request.schema["properties"]["skills"]["required"] == list(skills)
+            assert "Different guidance" in request.prompt
+            if route == "edexcel-economics":
+                assert request.prompt.count(scheme[0]) == 1
+                assert request.prompt.count("42.1") == 1
+                assert "49.6" in request.prompt
+            return response
+
+    def review():
+        return model_review.require_difficulty_review(
+            Local(),
+            subject="Edexcel A-level Economics A",
+            item_id="1(a)",
+            target=target,
+            candidate=candidate,
+            specification={
+                "rendered_stimulus": {"values": [42.1, 49.5], "variant": 49.6}
+            },
+        )
+
+    receipt = review()
+    assert (
+        receipt.observed_cognitive_operations == target["required_cognitive_operations"]
+    )
+    assert receipt.target_profile_fingerprint == "a" * 64
+    assert candidate == before
+    operation = model_review._SKILL_CHECKS["analyse"]
+    response["skills"] = {**skills, operation: "absent"}
+    with pytest.raises(
+        ValueError, match="missing required cognitive operations: analyse"
+    ):
+        review()
+    for bad in [{}, {**skills, operation: True}, {**skills, "invented": "required"}]:
+        response["skills"] = bad
+        with pytest.raises(ValueError, match="invalid difficulty skill checks"):
+            review()
+    response["skills"] = skills
+    response["issues"] = ["The chart supplies the answer"]
+    with pytest.raises(ValueError, match="chart supplies"):
+        review()
+    response["issues"] = []
+    response["estimated_minutes"] = 0.1
+    with pytest.raises(ValueError, match="outside"):
+        review()
+    response["public_task_operation_evidence"] = {}
+    with pytest.raises(ValueError, match="invalid difficulty review response"):
+        review()

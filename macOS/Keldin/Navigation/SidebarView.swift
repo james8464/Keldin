@@ -50,6 +50,7 @@ struct SidebarView: View {
 
 private struct CatalogSidebarSections: View {
     @Binding var selection: SidebarItem?
+    @Environment(\.locale) private var locale
     @Bindable var store: CatalogStore
     @Binding var expandedSubjectIDs: String
 
@@ -76,17 +77,9 @@ private struct CatalogSidebarSections: View {
                 NavigationLink(value: SidebarItem.history) {
                     Label("History", systemImage: "clock.arrow.circlepath")
                 }
-                NavigationLink(value: SidebarItem.benchmark) {
-                    Label("Mac Benchmark", systemImage: "gauge.with.dots.needle.67percent")
-                }
-                #if DEBUG
-                NavigationLink(value: SidebarItem.customAssessmentPreview) {
-                    Label("Custom Paper Preview", systemImage: "doc.badge.plus")
-                }
-                #endif
             }
 
-            if !store.favoriteIDs.isEmpty {
+            if !searching, !favouriteBoards.isEmpty {
                 Section("Favourites") {
                     ForEach(favouriteBoards) { board in
                         boardLink(board, placement: .favourite)
@@ -94,23 +87,9 @@ private struct CatalogSidebarSections: View {
                 }
             }
 
-            if !recentBoards.isEmpty {
-                Section("Recent Boards") {
-                    ForEach(recentBoards) { board in
-                        boardLink(board, placement: .recent)
-                    }
-                }
-            }
-
-            Section("Admissions") {
-                NavigationLink(value: SidebarItem.admissionsTests) {
-                    Label("Admissions Tests", systemImage: "checklist")
-                }
-            }
-
             Section("A-level subjects") {
-                let subjects = store.filteredSubjects
-                if subjects.isEmpty, !store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let subjects = store.filteredSubjects(locale: locale)
+                if subjects.isEmpty, searching {
                     Text("No matching subjects or boards")
                         .foregroundStyle(.secondary)
                 }
@@ -120,12 +99,38 @@ private struct CatalogSidebarSections: View {
                             boardLink(board)
                         }
                     } label: {
-                        Label(subject.title, systemImage: subject.systemImage)
+                        Label(LocalizedStringKey(subject.title), systemImage: subject.systemImage)
                     }
                 }
             }
+
+            if !searching, !recentBoards.isEmpty {
+                Section("Recent Boards") {
+                    ForEach(recentBoards) { board in
+                        boardLink(board, placement: .recent)
+                    }
+                }
+            }
+
+            Section("Tools") {
+                NavigationLink(value: SidebarItem.benchmark) {
+                    Label("Mac Benchmark", systemImage: "gauge.with.dots.needle.67percent")
+                }
+                NavigationLink(value: SidebarItem.admissionsTests) {
+                    Label("Admissions Tests", systemImage: "checklist")
+                }
+                #if DEBUG
+                NavigationLink(value: SidebarItem.customAssessmentPreview) {
+                    Label("Custom Paper Preview", systemImage: "doc.badge.plus")
+                }
+                #endif
+            }
         }
         .searchable(text: $store.searchText, placement: .sidebar, prompt: "Subjects and boards")
+    }
+
+    private var searching: Bool {
+        !store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func expansionBinding(for subjectID: String) -> Binding<Bool> {
@@ -208,14 +213,17 @@ private struct BoardRow: View {
                 .lineLimit(2)
                 .accessibilityLabel(SidebarBoardLabel.title(board, locale: locale))
             Spacer()
-            Button(
-                isFavourite ? "Remove from Favourites" : "Add to Favourites",
-                systemImage: isFavourite ? "star.fill" : "star",
-                action: toggleFavourite
-            )
-            .buttonStyle(.plain)
-            .labelStyle(.iconOnly)
-            .foregroundStyle(isFavourite ? .primary : .tertiary)
+            if board.isReady {
+                Button(
+                    isFavourite ? "Remove from Favourites" : "Add to Favourites",
+                    systemImage: isFavourite ? "star.fill" : "star",
+                    action: toggleFavourite
+                )
+                .buttonStyle(.plain)
+                .labelStyle(.iconOnly)
+                .foregroundStyle(isFavourite ? .primary : .tertiary)
+                .help(isFavourite ? "Remove from Favourites" : "Add to Favourites")
+            }
             if board.status == .placeholder {
                 Label("Coming soon", systemImage: "clock")
                     .font(.caption)

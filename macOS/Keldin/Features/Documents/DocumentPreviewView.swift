@@ -17,7 +17,7 @@ struct DocumentPreviewView: View {
     @StateObject private var documentActions = DocumentActionController()
 
     init(files: [GeneratedFile], selectedID: GeneratedFile.ID? = nil) {
-        self.files = files.filter { $0.url.pathExtension.lowercased() == "pdf" }
+        self.files = files.filter { $0.url.isFileURL && $0.url.pathExtension.lowercased() == "pdf" }
         self.selectedID = selectedID
         _selection = State(initialValue: selectedID ?? self.files.first?.id)
     }
@@ -29,15 +29,33 @@ struct DocumentPreviewView: View {
                     Label("No PDFs to preview", systemImage: "doc.richtext")
                 } description: {
                     Text("Create a paper or choose an existing PDF from History.")
+                } actions: {
+                    Button("New Paper", action: application.showCreationWorkspace)
+                        .nativePrimaryActionStyle()
+                    Button("History", action: application.showHistory)
                 }
             } else {
                 VStack(spacing: 0) {
-                    DocumentPickerView(
-                        files: files, selection: selectedBinding,
-                        onTrackingChanged: documentActions.setDocumentPickerTracking
-                    )
-                        .padding()
-                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            DocumentPickerView(
+                                files: files, selection: selectedBinding,
+                                onTrackingChanged: documentActions.setDocumentPickerTracking
+                            )
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            if let record = provenanceRecord, record.configuration.dryRun {
+                                Label("Layout preview", systemImage: "doc.text.magnifyingglass")
+                                    .foregroundStyle(Color("ForegroundAccent"))
+                                    .fixedSize()
+                            }
+                        }
+                        if let record = provenanceRecord, let file = selectedFile {
+                            RelatedDocuments(record: record, current: file)
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(.bar)
 
                     if documentActions.hasFormFields {
                         Text("This preview is read-only. Export the PDF to fill it in another app.")
@@ -116,7 +134,14 @@ struct DocumentPreviewView: View {
     }
 
     private var selectedBinding: Binding<GeneratedFile.ID> {
-        documentActions.selectionBinding(selection: $selection, files: files, records: application.recentDocumentStore.records)
+        let binding = documentActions.selectionBinding(
+            selection: $selection, files: files, records: application.recentDocumentStore.records
+        )
+        return Binding(get: { binding.wrappedValue }, set: { id in
+            guard let file = files.first(where: { $0.id == id }) else { return }
+            binding.wrappedValue = id
+            application.previewGeneratedFile(file)
+        })
     }
 
     private var selectedFile: GeneratedFile? {
@@ -133,6 +158,48 @@ struct DocumentPreviewView: View {
             get: { documentActions.exportError != nil },
             set: { if !$0 { documentActions.exportError = nil } }
         )
+    }
+}
+
+/// Only show siblings established by the saved job. Identically named files
+/// from different attempts are common in this library.
+private struct RelatedDocuments: View {
+    @EnvironmentObject private var application: ApplicationCoordinator
+    let record: GenerationJobRecord
+    let current: GeneratedFile
+
+    var body: some View {
+        let siblings = application.historyPDFs(for: record.id)
+        if siblings.count > 1 {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(siblings) { file in
+                        Button {
+                            open(file)
+                        } label: {
+                            Label {
+                                Text(file.titleResource)
+                            } icon: {
+                                Image(systemName: current.id == file.id ? "checkmark" : GeneratedFile.symbol(for: file.role))
+                            }
+                        }
+                        .disabled(current.id == file.id)
+                        .accessibilityAddTraits(current.id == file.id ? .isSelected : [])
+                    }
+                }
+                .fixedSize()
+                Menu("Other PDFs in this set") {
+                    ForEach(siblings.filter { $0.id != current.id }) { file in
+                        Button { open(file) } label: { Text(file.titleResource) }
+                    }
+                }
+                .fixedSize()
+            }
+        }
+    }
+
+    private func open(_ file: GeneratedFile) {
+        application.openHistoryPDF(from: [record.id], fileID: file.id)
     }
 }
 

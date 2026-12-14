@@ -38,6 +38,19 @@ _EXAMPLES = {
 }
 
 
+def construct_recall_stem(constructs: list[str], *, examples: bool = False) -> str:
+    if len(constructs) == 1:
+        term = constructs[0]
+        label = f"a {term}" if term != "recursion" else term
+        return f"State the definition of {label} in programming."
+    first, second = constructs
+    if examples:
+        return construct_example_stem(first, second)
+    if first in {"function", "procedure", "recursion"}:
+        return f"State 2 definitions in programming, one for the term {first} and one for the term {second}."
+    return f"State 2 definitions: one for {first} and one for {second} as programming constructs."
+
+
 def construct_example_stem(first: str, second: str) -> str:
     return (
         f"State 2 programming constructs illustrated by (i) {_EXAMPLES[first]}; "

@@ -61,6 +61,32 @@ def test_mark_scheme_contains_aqa_style_table_headings(tmp_path):
     assert "marks" in data
 
 
+def test_paper1_prints_section_timings_and_one_end_marker(tmp_path):
+    import pymupdf
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
+    output = tmp_path / "paper1.pdf"
+    render_question_paper(paper, output)
+    with pymupdf.open(output) as document:
+        body = " ".join(
+            " ".join(page.get_text().split()) for page in list(document)[1:]
+        )
+    for minutes, occurrences in ((40, 1), (20, 2), (70, 1)):
+        assert (
+            body.count(f"spend about {minutes} minutes on this section") == occurrences
+        )
+    assert body.count("END OF QUESTIONS") == 1
+    for letter in "ABCD":
+        section = body.split(f"Section {letter} You are advised", 1)[1]
+        section = section.split("Section ", 1)[0]
+        assert (
+            section.count(
+                "Enter your answers in the supplied Electronic Answer Document."
+            )
+            == 1
+        )
+
+
 def test_paper1_cover_rules_meet_the_print_minimum(tmp_path):
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     output = tmp_path / "paper1.pdf"

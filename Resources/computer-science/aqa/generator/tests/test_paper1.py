@@ -43,6 +43,18 @@ def test_paper1_blueprint_and_scenario_vary_by_seed() -> None:
     assert len({blueprint.model_dump_json() for blueprint, _ in generated}) >= 8
 
 
+def test_skeleton_input_has_unique_identifiers_for_every_record():
+    from random import Random
+
+    from cspapergen.generator import _build_paper1_context
+
+    for seed in range(500):
+        context = _build_paper1_context(Random(seed))
+        identifiers = [int(row.split(",")[0]) for row in context.data_file.splitlines()]
+        assert len(set(identifiers)) == len(identifiers) == 8
+        assert all(100 <= key <= 999 for key in identifiers)
+
+
 def test_paper1_skeleton_program_is_valid_python() -> None:
     _, context = build_paper1_blueprint(load_syllabus(), seed=77)
 
@@ -191,9 +203,11 @@ def test_electronic_answer_document_has_one_fillable_field_per_part(tmp_path) ->
     }
 
     assert fields is not None
-    assert set(fields) == expected_fields
+    details = {"candidate_name", "candidate_number"}
+    assert set(fields) == expected_fields | details
     assert all(field.get("/FT") == "/Tx" for field in fields.values())
-    assert all(int(field.get("/Ff", 0)) & 4096 for field in fields.values())
+    assert all(int(fields[key].get("/Ff", 0)) & 4096 for key in expected_fields)
+    assert all(not int(fields[key].get("/Ff", 0)) & 4096 for key in details)
 
 
 def test_paper1_artifacts_change_between_seeds(tmp_path) -> None:

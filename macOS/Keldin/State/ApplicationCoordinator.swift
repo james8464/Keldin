@@ -33,6 +33,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
     @Published var outputFolder = AppDefaults.defaultOutputFolder()
     @Published var dryRun = false
+    @Published private(set) var preparingAdmissions = false
     @Published private var activeRun: BackendRun?
     private var localGuideEstimate: (guidance: LocalModelGuidance, expiresAt: Date)?
     private var localGuideRevision = UUID()
@@ -43,7 +44,6 @@ final class ApplicationCoordinator: ObservableObject {
     @Published var progressEntries: [ProgressEntry] = []
     @Published var generatedFiles: [GeneratedFile] = []
     @Published var isRefreshingOllama = false
-    private var isBackgroundOllamaRefresh = false
     @Published private(set) var isImportingPreviousData = false
     private(set) var startupImportTask: Task<Void, Never>?
     @Published var appleIntelligenceAvailability = AppleIntelligenceAvailability.unchecked
@@ -205,6 +205,10 @@ final class ApplicationCoordinator: ObservableObject {
         selectedPaper.detail
     }
 
+    var creationActionTitle: LocalizedStringResource {
+        dryRun ? "Create Preview" : NativeInterfaceCopy.creationTitle(for: selectedPaper.assessmentKind)
+    }
+
     var canGenerate: Bool {
         generationBlocker == nil
     }
@@ -226,6 +230,7 @@ final class ApplicationCoordinator: ObservableObject {
         if !selectedBoard.supports(aiProvider) {
             return "\(aiProvider.title) is not supported by this generator."
         }
+        if aiProvider == .ollama, isRefreshingOllama { return "Checking Ollama…" }
         if selectedPaper.blockedLiveProviders.contains(aiProvider) {
             return "\(aiProvider.title) is temporarily unavailable for this paper. Choose another provider or use preview mode."
         }
@@ -250,7 +255,6 @@ final class ApplicationCoordinator: ObservableObject {
         }
         switch aiProvider {
         case .ollama:
-            if isBackgroundOllamaRefresh { return "Checking Ollama…" }
             if ollamaState.message == "Not checked" { return "Check Ollama before generating." }
             if !ollamaState.installed { return "Ollama is not installed." }
             if !ollamaState.running { return "Ollama is not running." }
@@ -522,7 +526,6 @@ final class ApplicationCoordinator: ObservableObject {
 
     func refreshOllama(presentation: SettingsActionPresentation? = nil, background: Bool = false) {
         guard !isRunning, !benchmarkCoordinator.isRunning, !isRefreshingOllama, !isImportingPreviousData else { return }
-        isBackgroundOllamaRefresh = background
         isRefreshingOllama = true
         if background {
             // A preview or another provider can supersede this request.
@@ -539,7 +542,6 @@ final class ApplicationCoordinator: ObservableObject {
         let endpoint = ollamaURL
         Task {
             defer {
-                isBackgroundOllamaRefresh = false
                 isRefreshingOllama = false
             }
             guard ollamaRefreshRevision == revision else { return }
@@ -944,21 +946,51 @@ final class ApplicationCoordinator: ObservableObject {
         NSWorkspace.shared.open(AppLinks.support)
     }
 
+    func navigate(to destination: SidebarItem?) {
+        // Native lists can clear their selection while filtering or collapsing a group.
+        guard let destination else { return }
+        if let id = destination.boardID {
+            guard let board = ExamCatalog.board(id: id) else { return }
+            catalogStore.show(destination)
+            selectBoard(board)
+        } else {
+            catalogStore.show(destination)
+        }
+    }
+
+    func selectInstalledModel(_ name: String) {
+        guard !isRunning, !isRefreshingOllama, aiProvider == .ollama,
+              hasLoadedOllamaModels, availableModels.contains(name) else { return }
+        selectedModel = name
+        persistSettings(includeCredentials: false)
+    }
+
     func selectBoard(_ board: ExamBoardOption) {
         guard catalogStore.selectBoard(board, isLocked: false) else { return }
         // Browsing changes the next selection, never the captured running job.
         guard !isRunning else { return }
+        clearPreviousSelection()
+        status = board.isReady ? "Ready" : "Coming Soon"
+    }
+
+    private func clearPreviousSelection() {
+        // Explicit seeds can be reused across papers. A resume checkpoint belongs
+        // only to its original target.
+        if pausedOfflineTarget != nil {
+            pendingGenerationSeed = nil
+            pausedOfflineTarget = nil
+        }
+        completedDocuments = RunDocuments()
+        generationEstimate = nil
+        generationProgress = nil
         progressEntries.removeAll()
         lastQualityReport = nil
         lastFrenchDraftQualityReport = nil
-        status = board.isReady ? "Ready" : "Coming Soon"
     }
 
     func selectPaperID(_ paperID: String) {
         guard catalogStore.selectPaperID(paperID, isLocked: isRunning) else { return }
-        progressEntries.removeAll()
-        lastQualityReport = nil
-        lastFrenchDraftQualityReport = nil
+        clearPreviousSelection()
     }
 
     func selectAssessmentKind(_ kind: AssessmentKind) {
@@ -1104,6 +1136,60 @@ final class ApplicationCoordinator: ObservableObject {
         previewGeneratedFile(file)
     }
 
+    var canPrepareAdmissions: Bool {
+        canImportPreviousData && !preparingAdmissions && !hasCommandBlockingPresentation
+    }
+
+    func createAdmissionsPaper(exam: AdmissionsExam, section: AdmissionsSection?) async {
+        guard canPrepareAdmissions, prepareOutputFolderForGeneration() else { return }
+        preparingAdmissions = true
+        defer { preparingAdmissions = false }
+        let output = outputFolder
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        do {
+            let (paper, urls) = try await Task.detached(priority: .userInitiated) {
+                let paper = try AdmissionsPaper(exam: exam, section: section)
+                return (paper, try AdmissionsPDF.render(paper, in: staging))
+            }.value
+            try Task.checkCancellation()
+            guard outputFolder == output, canImportPreviousData else {
+                setError(InterfaceText.resolve("The workspace changed. Create the practice paper again.", language: presentationLanguage))
+                return
+            }
+            let documents = zip(["question_paper", "mark_scheme"], urls).map {
+                GeneratedFile(role: $0.0, url: $0.1, subject: exam.rawValue, paper: paper.title)
+            }
+            let published = try copyPaperFiles(documents, from: staging, to: output)
+            let form = "Form A"
+            let job = GenerationJobRecord(
+                configuration: GenerationConfiguration(boardID: exam.rawValue, paperID: paper.title,
+                    provider: "offline", model: form, seed: nil, dryRun: false, educationSystem: "admissions",
+                    assessmentID: section?.rawValue ?? "full", documentLanguage: "en", authoringVersion: "original-v1"),
+                provenance: GenerationProvenance(
+                    appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
+                    provider: "offline", model: form),
+                state: .completed, artifacts: published,
+                qualification: QualificationSnapshot(engineeringValidated: false, visuallyCalibrated: false, empiricallyCalibrated: false)
+            )
+            // Keep the A-level selection, progress, retry seed and quality report intact.
+            generatedFiles = Array((published + generatedFiles).prefix(60))
+            persistRecentDocuments()
+            do {
+                try recentDocumentStore.save(job)
+            } catch {
+                setError(InterfaceText.resolve("The paper was created, but its history could not be saved or verified.", language: presentationLanguage))
+            }
+            if sidebarSelection == .admissionsTests, let first = published.first {
+                previewGeneratedFile(first)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            setError(InterfaceText.resolve("Couldn’t create the practice PDFs. Check the output folder and try again.", language: presentationLanguage))
+        }
+    }
+
     func duplicateConfiguration(_ record: GenerationJobRecord) {
         applyConfiguration(record, seed: record.configuration.seed)
     }
@@ -1116,18 +1202,26 @@ final class ApplicationCoordinator: ObservableObject {
         applyConfiguration(record, seed: seed)
     }
 
+    func canReuseConfiguration(_ record: GenerationJobRecord) -> Bool {
+        let configuration = record.configuration
+        guard !isRunning, !isImportingPreviousData,
+              configuration.assessmentID != FrenchAssessmentRequest.assessmentID,
+              let board = ExamCatalog.board(id: configuration.boardID), board.isReady,
+              board.papers.contains(where: { $0.id == configuration.paperID }),
+              let provider = AIProvider(backendID: configuration.provider),
+              provider != .deepSeek else { return false }
+        return configuration.dryRun || !board.usesAI || board.supports(provider)
+    }
+
     private func applyConfiguration(_ record: GenerationJobRecord, seed: Int?) {
-        guard !isRunning,
-              record.configuration.assessmentID != FrenchAssessmentRequest.assessmentID,
+        guard canReuseConfiguration(record),
               let board = ExamCatalog.board(id: record.configuration.boardID),
-              board.papers.contains(where: {
-                  $0.id == record.configuration.paperID
-              }),
-              let provider = AIProvider(backendID: record.configuration.provider)
-        else { return }
+              let provider = AIProvider(backendID: record.configuration.provider) else { return }
+        catalogStore.searchText = ""
         selectBoard(board)
         selectPaperID(record.configuration.paperID)
         aiProvider = provider
+        modelCoordinator.provider = provider
         switch provider {
         case .ollama:
             selectedModel = record.configuration.model
@@ -1144,8 +1238,10 @@ final class ApplicationCoordinator: ObservableObject {
         }
         dryRun = record.configuration.dryRun
         pendingGenerationSeed = seed
+        pausedOfflineTarget = record.failureKind == .memoryPaused && seed == record.configuration.seed
+            ? generationRetryTarget : nil
         sidebarSelection = .board(board.id)
-        persistSettings()
+        persistSettings(includeCredentials: false)
     }
 
     private func hostedAPIKey(for provider: AIProvider) -> String {
@@ -1623,7 +1719,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func removeHistory(_ record: GenerationJobRecord) {
-        guard !isImportingPreviousData else { return }
+        guard !isImportingPreviousData, generationCoordinator.activeJob?.id != record.id else { return }
         do {
             try recentDocumentStore.remove(record)
         } catch {
@@ -1770,8 +1866,10 @@ final class ApplicationCoordinator: ObservableObject {
     @discardableResult
     func saveSettingsAndReportSecretFailure(includeCredentials: Bool = false, presentation: SettingsActionPresentation? = nil) -> Bool {
         let saved = settingsStore.save(includeCredentials: includeCredentials)
-        if !saved, let message = settingsStore.secretFailureMessage(language: presentationLanguage) { setError(message, presentation: presentation) }
-        return saved
+        if includeCredentials, !saved, let message = settingsStore.secretFailureMessage(language: presentationLanguage) {
+            setError(message, presentation: presentation)
+        }
+        return saved || !includeCredentials
     }
 
     private var activeSecretAccount: String? {
@@ -2052,6 +2150,7 @@ final class ApplicationCoordinator: ObservableObject {
         // cancel a replacement job or publish this run's staged documents.
         run.phase = .cancelling
         run.stoppedForLocalMemory = canResume
+        if canResume { run.failureKind = .memoryPaused }
         run.backendErrorMessage = message
         run.stagedFiles.removeAll()
         activeRun = run

@@ -52,7 +52,7 @@ ADAPTER = FamilyAdapter(
     prompt_version="ai-assessment-v8",
     load_syllabus=load_syllabus,
     load_rule=load_rule,
-    build=build_paper,
+    build=partial(build_paper, mode="preview"),
     artifacts=_artifacts,
     stem=_stem,
     # Verify cited clues and cross-question claims before attempting to
@@ -79,7 +79,9 @@ def generate_package(
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:
     return run_family_adapter(
-        ADAPTER if dry_run else replace(ADAPTER, build=partial(build_paper, live=True)),
+        ADAPTER
+        if dry_run
+        else replace(ADAPTER, build=partial(build_paper, mode="live")),
         paper=paper,
         syllabus_path=syllabus_path,
         output_dir=output_dir,

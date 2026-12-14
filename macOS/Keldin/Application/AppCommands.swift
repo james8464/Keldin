@@ -87,7 +87,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command])
                 .disabled(!canNavigate)
 
-            Button(localized("Create Paper"), action: createPaper)
+            Button(localized(application.creationActionTitle), action: createPaper)
                 .keyboardShortcut(.return, modifiers: [.command])
                 .disabled(!canCreate)
 
