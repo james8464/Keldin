@@ -37,7 +37,8 @@ from aqabizgen.source_figures import (
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
     BUSINESS_PAPER_THREE_FULL_MARKING,
-    BUSINESS_PAPER_TWO_CASE_MARKING,
+    BUSINESS_PAPER_TWO_FULL_MARKING,
+    business_ao_summary,
     business_printed_credit_lines,
     business_scheme_generation_series,
     is_business_level_line,
@@ -562,7 +563,7 @@ def _calculation_marking_page(
         result.extend(_question_block(question))
     result.extend(
         [
-            Paragraph(_ao_summary(question), STYLES["small"]),
+            Paragraph(business_ao_summary(question), STYLES["small"]),
             Spacer(1, 5 * mm),
             Paragraph(
                 f"{answer} ({question.marks} marks)",
@@ -602,19 +603,6 @@ def _calculation_marking_page(
         ]
     )
     return result
-
-
-def _ao_summary(question: GeneratedQuestion) -> str:
-    parts = [
-        f"{objective} = {marks}"
-        for objective, marks in question.assessment_objectives.items()
-        if marks
-    ]
-    if len(parts) > 1:
-        allocation = ", ".join(parts[:-1]) + f" and {parts[-1]}"
-    else:
-        allocation = parts[0]
-    return f"Marks for this question: {allocation}"
 
 
 def _nine_mark_levels(question: GeneratedQuestion) -> list[Flowable]:
@@ -667,7 +655,7 @@ def _nine_mark_levels(question: GeneratedQuestion) -> list[Flowable]:
         )
     )
     return [
-        Paragraph(_ao_summary(question), STYLES["small"]),
+        Paragraph(business_ao_summary(question), STYLES["small"]),
         Spacer(1, 4 * mm),
         table,
     ]
@@ -734,7 +722,7 @@ def _twenty_five_mark_levels(
         )
     )
     return [
-        Paragraph(_ao_summary(question), STYLES["small"]),
+        Paragraph(business_ao_summary(question), STYLES["small"]),
         Spacer(1, 4 * mm),
         table,
     ]
@@ -1317,7 +1305,7 @@ def _scheme_block(
     question: GeneratedQuestion, *, credit: list[str] | None = None
 ) -> list[Flowable]:
     case_marking = question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION) in {
-        BUSINESS_PAPER_TWO_CASE_MARKING,
+        *BUSINESS_PAPER_TWO_FULL_MARKING,
         *BUSINESS_PAPER_THREE_FULL_MARKING,
     }
     style = STYLES["scheme_full" if case_marking else "scheme_small"]

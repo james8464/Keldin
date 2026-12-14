@@ -968,6 +968,58 @@ def test_paper_two_seed_twenty_percentage_change_reconciles() -> None:
     assert result.passed, result.issues
 
 
+@pytest.mark.parametrize("paper_id", ["paper_1", "paper_2", "paper_3"])
+def test_method_credit_is_reserved_for_business_calculations(paper_id: str) -> None:
+    paper = build_paper(RULES[paper_id], SYLLABUS, 20)
+    for section in paper.sections:
+        for option in section.options:
+            for question in option.questions:
+                if question.marks < 4:
+                    continue
+                calculation = question.kind == "calculation"
+                rules = question.authoring_context.get("follow_through_rules")
+                assert bool(rules) == calculation, question.number
+                printed = " ".join(question.mark_scheme)
+                assert ("later method marks" in printed) == calculation
+                assert "Do not award the same developed point twice" in printed
+                if not calculation:
+                    for ao, marks in question.assessment_objectives.items():
+                        assert f"{ao} = {marks}" in printed
+
+
+def test_paper_one_analysis_uses_the_printed_nine_mark_bands() -> None:
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 20)
+    tasks = paper.sections[1].options[0].questions[2:]
+    assert [q.number for q in tasks] == ["18", "19", "20"]
+    for question in tasks:
+        assert (
+            question.authoring_context["level_policy_id"]
+            == "aqa-business-9-mark-analysis"
+        )
+        assert [
+            line.split(":", 1)[0]
+            for line in question.mark_scheme
+            if line.startswith("Level ")
+        ] == ["Level 3 (7–9)", "Level 2 (4–6)", "Level 1 (1–3)", "Level 0 (0)"]
+
+
+@pytest.mark.parametrize(
+    ("paper_id", "revision"),
+    [
+        ("paper_2", "business-paper2-case-marking-v5"),
+        ("paper_3", "business-paper3-synoptic-marking-v3"),
+    ],
+)
+def test_saved_business_cases_keep_their_original_credit(
+    paper_id: str, revision: str
+) -> None:
+    paper = build_paper(RULES[paper_id], SYLLABUS, 20, case_revision=revision)
+    question = paper.sections[0].options[0].questions[1]
+    assert question.kind == "analysis"
+    assert "later method marks" in question.mark_scheme[-1]
+    assert question.authoring_context["follow_through_rules"]
+
+
 def test_business_typed_calculations_keep_only_item_specific_numeric_guidance() -> None:
     for paper_id in ("paper_1", "paper_2"):
         paper = build_paper(RULES[paper_id], SYLLABUS, 20)

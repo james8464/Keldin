@@ -27,9 +27,14 @@ BUSINESS_PAPER_TWO_CASE_ANALYSIS = "business-paper2-case-analysis-v2"
 BUSINESS_PAPER_TWO_CASE_EVALUATION = "business-paper2-case-evaluation-v3"
 BUSINESS_PAPER_TWO_CASE_EXPLANATION = "business-paper2-case-explanation-v4"
 BUSINESS_PAPER_TWO_CASE_MARKING = "business-paper2-case-marking-v5"
+BUSINESS_PAPER_TWO_WRITTEN_CREDIT = "business-paper2-case-marking-v6"
+BUSINESS_PAPER_TWO_FULL_MARKING = (
+    BUSINESS_PAPER_TWO_CASE_MARKING,
+    BUSINESS_PAPER_TWO_WRITTEN_CREDIT,
+)
 BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS = (
     BUSINESS_PAPER_TWO_CASE_EXPLANATION,
-    BUSINESS_PAPER_TWO_CASE_MARKING,
+    *BUSINESS_PAPER_TWO_FULL_MARKING,
 )
 BUSINESS_PAPER_TWO_CASE_REVISIONS = (
     BUSINESS_PAPER_TWO_CASE_ANALYSIS,
@@ -42,9 +47,11 @@ BUSINESS_PAPER_THREE_SCHEME_PAGINATION = (
 BUSINESS_PAPER_THREE_CASE_SOURCE = "business-paper3-synoptic-case-v1"
 BUSINESS_PAPER_THREE_CASE_MARKING = "business-paper3-synoptic-marking-v2"
 BUSINESS_PAPER_THREE_REGISTERED_MARKING = "business-paper3-synoptic-marking-v3"
+BUSINESS_PAPER_THREE_WRITTEN_CREDIT = "business-paper3-synoptic-marking-v4"
 BUSINESS_PAPER_THREE_FULL_MARKING = (
     BUSINESS_PAPER_THREE_CASE_MARKING,
     BUSINESS_PAPER_THREE_REGISTERED_MARKING,
+    BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
 )
 BUSINESS_PAPER_THREE_CASE_REVISIONS = (
     BUSINESS_PAPER_THREE_CASE_SOURCE,
@@ -60,6 +67,29 @@ _MAX_PACKAGE_BYTES = 8 * 1024 * 1024
 _MAX_PDF_BYTES = 32 * 1024 * 1024
 _MAX_RENDERED_CHARACTERS = 100_000
 _MAX_PAGES = 128
+
+
+def business_ao_summary(question: GeneratedQuestion) -> str:
+    parts = [
+        f"{objective} = {marks}"
+        for objective, marks in question.assessment_objectives.items()
+        if marks
+    ]
+    if len(parts) > 1:
+        allocation = ", ".join(parts[:-1]) + f" and {parts[-1]}"
+    else:
+        allocation = parts[0]
+    return f"Marks for this question: {allocation}"
+
+
+def uses_written_business_credit(question: GeneratedQuestion) -> bool:
+    # Preserve the wording and credit contracts of previously saved case papers.
+    context = question.authoring_context
+    return question.kind != "calculation" and (
+        BUSINESS_SCHEME_MARKER not in context
+        or context.get(BUSINESS_CASE_SOURCE_REVISION)
+        in (BUSINESS_PAPER_TWO_WRITTEN_CREDIT, BUSINESS_PAPER_THREE_WRITTEN_CREDIT)
+    )
 
 
 def business_printed_credit_lines(question: GeneratedQuestion) -> list[str]:
@@ -142,7 +172,7 @@ def uses_business_scheme_policy(paper: GeneratedPaper) -> bool:
 def uses_business_paper_two_case_marking(paper: GeneratedPaper) -> bool:
     return paper.paper_id == "paper_2" and all(
         question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
-        == BUSINESS_PAPER_TWO_CASE_MARKING
+        in BUSINESS_PAPER_TWO_FULL_MARKING
         for section in paper.sections
         for option in section.options
         for question in option.questions

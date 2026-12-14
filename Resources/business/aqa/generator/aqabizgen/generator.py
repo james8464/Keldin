@@ -22,10 +22,11 @@ from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
     BUSINESS_PAPER_THREE_CASE_REVISIONS,
     BUSINESS_PAPER_THREE_REGISTERED_MARKING,
+    BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
     BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
-    BUSINESS_PAPER_TWO_CASE_MARKING,
     BUSINESS_PAPER_TWO_CASE_REVISIONS,
+    BUSINESS_PAPER_TWO_WRITTEN_CREDIT,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_POLICIES,
@@ -56,6 +57,9 @@ from Backend.Core.subjects.business_analysis import (
 )
 
 _PRINTED_LEVEL_POLICIES = {
+    "paper_1": {
+        f"analysis_{index}": "aqa-business-9-mark-analysis" for index in (1, 2, 3)
+    },
     "paper_2": {
         "analyse": "aqa-business-9-mark-analysis",
         "analyse_1": "aqa-business-9-mark-analysis",
@@ -181,14 +185,14 @@ def build_paper(
         rule = rule.model_copy(deep=True)
         validate_rule(rule, syllabus.topic_ids)
         if case_revision is None:
-            case_revision = BUSINESS_PAPER_TWO_CASE_MARKING
+            case_revision = BUSINESS_PAPER_TWO_WRITTEN_CREDIT
         if case_revision not in BUSINESS_PAPER_TWO_CASE_REVISIONS:
             raise ValueError("Unsupported Business Paper 2 case source revision.")
     elif with_synoptic_case:
         rule = rule.model_copy(deep=True)
         validate_rule(rule, syllabus.topic_ids)
         if case_revision is None:
-            case_revision = BUSINESS_PAPER_THREE_REGISTERED_MARKING
+            case_revision = BUSINESS_PAPER_THREE_WRITTEN_CREDIT
         if case_revision not in BUSINESS_PAPER_THREE_CASE_REVISIONS:
             raise ValueError("Unsupported Business Paper 3 case source revision.")
     elif case_revision is not None:
@@ -283,9 +287,9 @@ def build_paper(
                             question, business
                         )
                         question.authoring_context["preserve_mark_scheme"] = True
-                        if (
-                            marking_bands
-                            and case_revision == BUSINESS_PAPER_THREE_REGISTERED_MARKING
+                        if marking_bands and case_revision in (
+                            BUSINESS_PAPER_THREE_REGISTERED_MARKING,
+                            BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
                         ):
                             question.mark_scheme.extend(
                                 ["Levels-based marking", *marking_bands]
