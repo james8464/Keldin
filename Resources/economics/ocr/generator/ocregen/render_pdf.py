@@ -1501,9 +1501,25 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
     for page_index, question_count in enumerate(mcq_page_counts):
         content: list[Flowable] = []
         if page_index == 0:
-            content.extend(_intro(mcq))
-        for option in mcq.options[cursor : cursor + question_count]:
-            content.extend(_mcq_block(option.questions[0]))
+            content.extend(
+                [
+                    Paragraph("Section A", STYLES["centre_bold"]),
+                    Paragraph(
+                        "Write your answer to each question in the box provided.",
+                        STYLES["centre"],
+                    ),
+                    Spacer(1, 4 * mm),
+                ]
+            )
+        batch = mcq.options[cursor : cursor + question_count]
+        for gap in (5, 3, 1):
+            blocks = [_mcq_table(option.questions[0], gap) for option in batch]
+            height = sum(block.wrap(167 * mm, A4[1])[1] for block in blocks)
+            if height <= A4[1] - 37 * mm - 12 - (58 if page_index == 0 else 0):
+                break
+        else:
+            raise ValueError("OCR Economics choices do not fit their allocated page")
+        content.extend(blocks)
         cursor += question_count
         pages.append(content)
     assert cursor == len(mcq.options)
@@ -1837,20 +1853,57 @@ def _choice_prompts(section) -> list[Flowable]:
     return result
 
 
-def _mcq_block(question: GeneratedQuestion) -> list[Flowable]:
-    choices = "<br/>".join(
-        f"<b>{'ABCD'[index]}</b> {text}" for index, text in enumerate(question.choices)
-    )
-    return [
-        KeepTogether(
+def _mcq_table(question: GeneratedQuestion, gap: float) -> Table:
+    """One written letter per item, with the mark beside its response box."""
+    body = STYLES["body"]
+    rows = [
+        [
+            Paragraph(f"<b>{question.number}</b>", body),
+            Paragraph(escape(question.prompt), body),
+            "",
+            "",
+            "",
+        ]
+    ]
+    for letter, choice in zip("ABCD", question.choices, strict=True):
+        rows.append(
             [
-                _question_table(question),
-                Paragraph(choices, STYLES["choices"]),
-                Paragraph("Answer: [ ] A  [ ] B  [ ] C  [ ] D", STYLES["answer"]),
-                Spacer(1, 5 * mm),
+                "",
+                Paragraph(f"<b>{letter}</b>", body),
+                Paragraph(escape(choice), body),
+                "",
+                "",
             ]
         )
-    ]
+    rows.append(
+        [
+            "",
+            Paragraph("Your answer", body),
+            "",
+            "",
+            Paragraph(f"[{question.marks}]", STYLES["marks"]),
+        ]
+    )
+    return Table(
+        rows,
+        colWidths=[22, 23, 55, 10 * mm, 157 * mm - 100],
+        rowHeights=[None] * 5 + [10 * mm],
+        style=TableStyle(
+            [
+                ("SPAN", (1, 0), (4, 0)),
+                *(("SPAN", (2, i), (4, i)) for i in range(1, 5)),
+                ("SPAN", (1, 5), (2, 5)),
+                ("VALIGN", (0, 0), (-1, 4), "TOP"),
+                ("VALIGN", (0, 5), (-1, 5), "MIDDLE"),
+                ("BOX", (3, 5), (3, 5), 0.6, colors.black),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, 0), 4 * gap),
+                ("TOPPADDING", (0, 1), (-1, 4), gap),
+                ("BOTTOMPADDING", (0, 0), (-1, 4), gap + 1),
+            ]
+        ),
+    )
 
 
 def _question_with_answer_lines(
@@ -2308,22 +2361,6 @@ STYLES = {
         fontName=FONT_BOLD,
         fontSize=11,
         leading=14,
-        alignment=TA_RIGHT,
-    ),
-    "choices": ParagraphStyle(
-        "choices",
-        parent=_base["BodyText"],
-        fontName=FONT,
-        fontSize=9.8,
-        leading=13,
-        leftIndent=22,
-    ),
-    "answer": ParagraphStyle(
-        "answer",
-        parent=_base["BodyText"],
-        fontName=FONT_BOLD,
-        fontSize=9.5,
-        leading=12,
         alignment=TA_RIGHT,
     ),
     "centre": ParagraphStyle(

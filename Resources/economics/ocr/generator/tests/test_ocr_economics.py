@@ -550,6 +550,33 @@ def test_multi_seed_validity_and_uniqueness() -> None:
         assert first.model_dump() != different.model_dump()
 
 
+@pytest.mark.parametrize("seed", [42, 123, 26094618])
+def test_paper_three_has_one_square_letter_box_beside_each_tariff(tmp_path, seed):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+    output = tmp_path / "paper.pdf"
+    render_question_paper(paper, output)
+    with fitz.open(output) as pdf:
+        for index, count in enumerate([3] + [2] * 12 + [3], start=1):
+            page = pdf[index]
+            labels = [
+                r
+                for r in page.search_for("Your answer")
+                if page.get_textbox(r).strip() == "Your answer"
+            ]
+            tariffs = page.search_for("[1]")
+            edges = [
+                d["rect"]
+                for d in page.get_drawings()
+                if 28 < d["rect"].width < 29 and d["rect"].height < 1
+            ]
+            assert len(labels) == len(tariffs) == count
+            assert len(edges) == 2 * count
+            for label, tariff in zip(labels, tariffs, strict=True):
+                top, bottom = sorted(e.y0 for e in edges if abs(e.y0 - label.y0) < 24)
+                assert top < label.y0 < tariff.y1 < bottom
+                assert bottom - top == pytest.approx(28.35, abs=0.1)
+
+
 def test_mcq_choices_are_distinct_and_contextual() -> None:
     for seed in (123, 26090101, 26090103):
         paper = build_paper(RULES["paper_3"], SYLLABUS, seed)

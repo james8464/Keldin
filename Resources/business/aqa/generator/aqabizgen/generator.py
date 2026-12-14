@@ -21,12 +21,13 @@ from aqabizgen.syllabus import Syllabus, Topic
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
     BUSINESS_PAPER_THREE_CASE_REVISIONS,
+    BUSINESS_PAPER_THREE_GRID,
     BUSINESS_PAPER_THREE_REGISTERED_MARKING,
     BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
     BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
     BUSINESS_PAPER_TWO_CASE_REVISIONS,
-    BUSINESS_PAPER_TWO_WRITTEN_CREDIT,
+    BUSINESS_PAPER_TWO_GRID,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_POLICIES,
@@ -185,14 +186,14 @@ def build_paper(
         rule = rule.model_copy(deep=True)
         validate_rule(rule, syllabus.topic_ids)
         if case_revision is None:
-            case_revision = BUSINESS_PAPER_TWO_WRITTEN_CREDIT
+            case_revision = BUSINESS_PAPER_TWO_GRID
         if case_revision not in BUSINESS_PAPER_TWO_CASE_REVISIONS:
             raise ValueError("Unsupported Business Paper 2 case source revision.")
     elif with_synoptic_case:
         rule = rule.model_copy(deep=True)
         validate_rule(rule, syllabus.topic_ids)
         if case_revision is None:
-            case_revision = BUSINESS_PAPER_THREE_WRITTEN_CREDIT
+            case_revision = BUSINESS_PAPER_THREE_GRID
         if case_revision not in BUSINESS_PAPER_THREE_CASE_REVISIONS:
             raise ValueError("Unsupported Business Paper 3 case source revision.")
     elif case_revision is not None:
@@ -290,6 +291,7 @@ def build_paper(
                         if marking_bands and case_revision in (
                             BUSINESS_PAPER_THREE_REGISTERED_MARKING,
                             BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
+                            BUSINESS_PAPER_THREE_GRID,
                         ):
                             question.mark_scheme.extend(
                                 ["Levels-based marking", *marking_bands]

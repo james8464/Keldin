@@ -179,6 +179,51 @@ def test_mark_scheme_has_subquestion_tables_mcq_explanations_and_levels(tmp_path
     assert "Level 5" not in text
 
 
+@pytest.mark.parametrize("paper", ["paper_1", "paper_2", "paper_3"])
+def test_levels_have_separate_measured_kaa_and_evaluation_grids(tmp_path, paper):
+    import pymupdf as fitz
+
+    syllabus = load_syllabus(ROOT / "data/syllabus_seed.json")
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config(paper), syllabus, seed=42
+    )
+    output = tmp_path / "levels.pdf"
+    render_mark_scheme(blueprint, syllabus, output)
+    expected = [
+        item
+        for question in blueprint.questions
+        for item in question.parts or [question]
+        if item.scheme_mode == "levels"
+    ]
+    with fitz.open(output) as doc:
+        pages = [page for page in doc if "Levels-based credit" in page.get_text()]
+        assert len(pages) == len(expected) > 0
+        for item, page in zip(expected, pages, strict=True):
+            words = page.get_text("words")
+            headers = [w for w in words if w[4] == "Descriptor"]
+            assert len(headers) == 2
+            for header in headers:
+                row = [w for w in words if abs(w[1] - header[1]) < 1]
+                assert [w[4] for w in row] == ["Level", "Mark", "Descriptor"]
+            text = " ".join(page.get_text().split())
+            spans = [
+                span
+                for block in page.get_text("dict")["blocks"]
+                for line in block.get("lines", [])
+                for span in line["spans"]
+            ]
+            assert not any("Italic" in span["font"] for span in spans)
+            assert any(
+                "Bold" in span["font"] and "Knowledge (AO1)" in span["text"]
+                for span in spans
+            )
+            for point in item.mark_scheme:
+                if point.startswith(("KAA ", "Evaluation ")):
+                    assert point in text
+            assert max(w[3] for w in words) < page.rect.height - 54
+    _assert_complete_contract_scheme(output, blueprint)
+
+
 def test_source_backed_credit_criteria_render_as_examiner_point_entries():
     syllabus = load_syllabus(ROOT / "data" / "syllabus_seed.json")
     blueprint = build_paper_blueprint(

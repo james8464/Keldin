@@ -5,6 +5,7 @@ import random
 import re
 from copy import deepcopy
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1634,11 +1635,7 @@ def test_paper_three_mcq_tariffs_and_long_choices_have_clear_geometry(
 
         words = page_six.get_text("words")
         another = next(word for word in words if word[4] == "another")
-        answer_boundary = min(
-            drawing["rect"].x0
-            for drawing in page_six.get_drawings()
-            if drawing["rect"].x0 > 480 and drawing["rect"].height > 80
-        )
+        answer_boundary = min(box.x0 for box in _response_boxes(page_six))
         assert answer_boundary - another[2] >= 12 * 72 / 25.4
 
         page_thirty = document[24]
@@ -1647,6 +1644,42 @@ def test_paper_three_mcq_tariffs_and_long_choices_have_clear_geometry(
         tariff = next(block for block in blocks if "[1 mark]" in block[4])
         choice = next(block for block in blocks if block[4].startswith("A\n5.0%"))
         assert choice[1] - max(prompt[3], tariff[3]) >= 18
+
+
+def _response_boxes(page):
+    return [
+        d["rect"]
+        for d in page.get_drawings()
+        if d["rect"].x0 > 480
+        and d["rect"].width == pytest.approx(22, abs=0.1)
+        and d["rect"].height == pytest.approx(13, abs=0.1)
+    ]
+
+
+def test_paper_three_has_separate_ovals_and_keeps_marks_inside_frame(tmp_path):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed=42)
+    output = tmp_path / "response-boxes.pdf"
+    render_question_paper(paper, output)
+    with fitz.open(output) as document:
+        assert len(document) == 44
+        assert "black ink" in document[1].get_text()
+        for index, count in enumerate(render_pdf.PAPER3_MCQ_PAGE_COUNTS, start=1):
+            page = document[index]
+            drawings = page.get_drawings()
+            frame = max((d["rect"] for d in drawings), key=lambda r: r.get_area())
+            marks = page.search_for("[1 mark]")
+            boxes = _response_boxes(page)
+            assert len(marks) == count
+            assert len(boxes) == 4 * count
+            assert all(frame.contains(rect) for rect in marks + boxes)
+            assert all(a.y1 + 8 < b.y0 for a, b in pairwise(boxes))
+            for box in boxes:
+                assert any(
+                    box.contains(d["rect"])
+                    and d["type"] == "s"
+                    and d["items"][0][0] == "c"
+                    for d in drawings
+                )
 
 
 def _semantic_mcq_signature(question: GeneratedQuestion) -> tuple[object, ...]:

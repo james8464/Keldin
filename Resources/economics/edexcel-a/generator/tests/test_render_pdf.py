@@ -276,6 +276,59 @@ def test_even_answer_pages_keep_one_right_rail_with_print_safe_labels(tmp_path):
     )
 
 
+@pytest.mark.parametrize("paper", ["paper_1", "paper_2", "paper_3"])
+def test_identifiers_clear_frame_and_inner_warnings_reverse_on_facing_pages(
+    tmp_path, paper
+):
+    import pymupdf as fitz
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config(paper), syllabus, seed=42
+    )
+    output = tmp_path / "paper.pdf"
+    render_question_paper(blueprint, output)
+    with fitz.open(output) as doc:
+        for index, direction in [(1, 1), (2, -1)]:
+            page = doc[index]
+            bars = [
+                item["rect"]
+                for item in page.get_drawings()
+                if item["fill"]
+                and item["rect"].width < 5
+                and item["rect"].height > 12
+                and item["rect"].y0 > page.rect.height - 70
+            ]
+            assert len(bars) >= 40
+            assert min(bar.y0 for bar in bars) > page.rect.height - ANSWER_FRAME_Y + 2
+            assert (bars[0].x0 + bars[-1].x1) / 2 == pytest.approx(
+                page.rect.width / 2, abs=1.5
+            )
+            labels = [
+                line
+                for block in page.get_text("dict")["blocks"]
+                for line in block.get("lines", [])
+                if any(
+                    "DO NOT WRITE IN THIS AREA" in span["text"]
+                    for span in line["spans"]
+                )
+            ]
+            assert len(labels) == 3
+            assert all(line["dir"][1] == direction for line in labels)
+        if paper == "paper_3":
+            body = [
+                span
+                for block in doc[2].get_text("dict")["blocks"]
+                for line in block.get("lines", [])
+                for span in line["spans"]
+                if len(span["text"]) > 50 and not span["text"].startswith("Source:")
+            ]
+            assert body and all(
+                span["size"] == pytest.approx(12, abs=0.01) and span["bbox"][2] < 482
+                for span in body
+            )
+
+
 def test_cover_inner_boxes_stay_inside_outer_panel(tmp_path):
     import pymupdf as fitz
 

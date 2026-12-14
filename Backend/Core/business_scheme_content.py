@@ -28,9 +28,11 @@ BUSINESS_PAPER_TWO_CASE_EVALUATION = "business-paper2-case-evaluation-v3"
 BUSINESS_PAPER_TWO_CASE_EXPLANATION = "business-paper2-case-explanation-v4"
 BUSINESS_PAPER_TWO_CASE_MARKING = "business-paper2-case-marking-v5"
 BUSINESS_PAPER_TWO_WRITTEN_CREDIT = "business-paper2-case-marking-v6"
+BUSINESS_PAPER_TWO_GRID = "business-paper2-case-marking-v7"
 BUSINESS_PAPER_TWO_FULL_MARKING = (
     BUSINESS_PAPER_TWO_CASE_MARKING,
     BUSINESS_PAPER_TWO_WRITTEN_CREDIT,
+    BUSINESS_PAPER_TWO_GRID,
 )
 BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS = (
     BUSINESS_PAPER_TWO_CASE_EXPLANATION,
@@ -48,10 +50,13 @@ BUSINESS_PAPER_THREE_CASE_SOURCE = "business-paper3-synoptic-case-v1"
 BUSINESS_PAPER_THREE_CASE_MARKING = "business-paper3-synoptic-marking-v2"
 BUSINESS_PAPER_THREE_REGISTERED_MARKING = "business-paper3-synoptic-marking-v3"
 BUSINESS_PAPER_THREE_WRITTEN_CREDIT = "business-paper3-synoptic-marking-v4"
+BUSINESS_PAPER_THREE_GRID = "business-paper3-synoptic-marking-v5"
+BUSINESS_GRID_REVISIONS = (BUSINESS_PAPER_TWO_GRID, BUSINESS_PAPER_THREE_GRID)
 BUSINESS_PAPER_THREE_FULL_MARKING = (
     BUSINESS_PAPER_THREE_CASE_MARKING,
     BUSINESS_PAPER_THREE_REGISTERED_MARKING,
     BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
+    BUSINESS_PAPER_THREE_GRID,
 )
 BUSINESS_PAPER_THREE_CASE_REVISIONS = (
     BUSINESS_PAPER_THREE_CASE_SOURCE,
@@ -88,17 +93,30 @@ def uses_written_business_credit(question: GeneratedQuestion) -> bool:
     return question.kind != "calculation" and (
         BUSINESS_SCHEME_MARKER not in context
         or context.get(BUSINESS_CASE_SOURCE_REVISION)
-        in (BUSINESS_PAPER_TWO_WRITTEN_CREDIT, BUSINESS_PAPER_THREE_WRITTEN_CREDIT)
+        in (
+            BUSINESS_PAPER_TWO_WRITTEN_CREDIT,
+            BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
+            *BUSINESS_GRID_REVISIONS,
+        )
     )
 
 
 def business_printed_credit_lines(question: GeneratedQuestion) -> list[str]:
     """Keep the rubric text plus explicitly authored marking conditions."""
     lines = list(question.mark_scheme)
-    if (
-        question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
-        in BUSINESS_PAPER_THREE_FULL_MARKING
-    ):
+    revision = question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+    if revision in BUSINESS_GRID_REVISIONS:
+        # Stable order within the allocation, descriptors and indicative credit.
+        lines.sort(
+            key=lambda line: (
+                0
+                if line.startswith("Marks for this question:")
+                else 1
+                if is_business_level_line(line)
+                else 2
+            )
+        )
+    elif revision in BUSINESS_PAPER_THREE_FULL_MARKING:
         bands = [line for line in lines if is_business_level_line(line)]
         lines = bands + [line for line in lines if not is_business_level_line(line)]
     existing = {_compact(line) for line in lines}
@@ -121,6 +139,17 @@ def business_printed_credit_lines(question: GeneratedQuestion) -> list[str]:
 
 def is_business_level_line(line: str) -> bool:
     return line == "Levels-based marking" or line.startswith("Level ")
+
+
+def business_level_cells(line: str) -> tuple[str, str, str] | None:
+    """Project the declared band into the three columns of a printed AQA grid."""
+    if line == "Levels-based marking":
+        return "Level", line, "Marks"
+    match = re.fullmatch(r"(Level \d+) \((\d+(?:–\d+)?)\): (.+)", line)
+    if match:
+        level, marks, descriptor = match.groups()
+        return level, descriptor, marks
+    return None
 
 
 def registered_business_level_rows(question: GeneratedQuestion) -> list[str]:
@@ -304,7 +333,17 @@ def _printed_credit(
                 )
                 lines: dict[tuple, list[str]] = {}
                 for word in words:
-                    if word[0] < 496 and anchor[1] - 2 <= word[1] < bottom:
+                    if not anchor[1] - 2 <= word[1] < bottom:
+                        continue
+                    # The new full-width descriptor rows also occupy the space
+                    # below the tariff. Only the heading itself owns a mark cell.
+                    if word[0] < 496 or (
+                        expected[number].authoring_context.get(
+                            BUSINESS_CASE_SOURCE_REVISION
+                        )
+                        in BUSINESS_GRID_REVISIONS
+                        and word[1] >= anchor[1] + 6
+                    ):
                         lines.setdefault(word[5:7], []).append(word[4])
                 text = "\n".join(" ".join(line) for line in lines.values())
                 # Repeated table headers cannot satisfy an answer/credit point.
@@ -330,6 +369,14 @@ def _printed_credit(
         text = "".join(by_question[number])
         cursor = 0
         expected_lines = business_printed_credit_lines(question)
+        if (
+            question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+            in BUSINESS_GRID_REVISIONS
+        ):
+            expected_lines = [
+                " ".join(business_level_cells(line) or (line,))
+                for line in expected_lines
+            ]
         for point in expected_lines:
             value = _compact(point)
             found = text.find(value, cursor)
