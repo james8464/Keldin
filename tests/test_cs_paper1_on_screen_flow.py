@@ -251,4 +251,14 @@ def test_program_examples_use_each_papers_own_constants(rendered):
         total = 16 + (program.threshold + 5) * program.multiplier
         assert f"{first} {total} 703 {second} 27 702 {empty} 0" in text
         assert "0.00011 0.01220 X" in text
-        assert len(document) == 16
+
+
+def test_june_2025_template_keeps_marks_in_their_printed_sections(rendered):
+    _, _, _, path = rendered
+    with pymupdf.open(path) as document:
+        body = normalized(" ".join(page.get_text() for page in document[1:]))
+    sections = re.split(r"\bSection ([A-D])\b", body)
+    assert sections[1::2] == list("ABCD")
+    assert [
+        sum(map(int, re.findall(r"\[(\d+) marks?\]", text))) for text in sections[2::2]
+    ] == [25, 13, 23, 39]

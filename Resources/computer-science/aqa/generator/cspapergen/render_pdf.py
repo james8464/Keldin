@@ -105,11 +105,12 @@ PAPER2_PART_PAGE_OFFSETS = {
     13: (0,),
     14: (0,),
 }
+# Section starts for the June 2025 task sequence. Pagination follows the tasks.
 PAPER1_SECTIONS = {
     1: ("Section A", "You are advised to spend about 40 minutes on this section."),
     4: ("Section B", "You are advised to spend about 20 minutes on this section."),
     5: ("Section C", "You are advised to spend about 20 minutes on this section."),
-    7: ("Section D", "You are advised to spend about 70 minutes on this section."),
+    9: ("Section D", "You are advised to spend about 70 minutes on this section."),
 }
 
 _rf(FONT, FONT_BOLD, FONT_MONO, default_fallback="Times-Roman")

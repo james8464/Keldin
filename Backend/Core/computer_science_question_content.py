@@ -199,14 +199,20 @@ def verify_cs_paper1_questions(
                 continue  # Identified, nonempty cover; no assessed rows live here.
             words = page.get_text("words", textpage=textpage)
             anchors = _markers(words)
-            for _y, number, label in anchors:
+            body = _normalise(page.get_text(clip=pymupdf.Rect(40, 70, 550, 770)))  # type: ignore[no-untyped-call]
+            for position, (_y, number, label) in enumerate(anchors):
                 if number not in owners:
                     raise LayoutConformanceError("CS1 has an unassessed printed owner")
                 if label is None:
+                    if number in PAPER1_SECTIONS:
+                        title, timing = PAPER1_SECTIONS[number]
+                        if position or not body.startswith(f"{title} {timing} "):
+                            raise LayoutConformanceError(
+                                f"CS1 section heading or timing misplaced for Question {number}"
+                            )
                     starts.append(number)
                 else:
                     parts.append((number, label))
-            body = _normalise(page.get_text(clip=pymupdf.Rect(40, 70, 550, 770)))  # type: ignore[no-untyped-call]
             fingerprint = hashlib.sha256(body.encode()).digest()
             if not body or body == "END OF QUESTIONS" or fingerprint in bodies:
                 raise LayoutConformanceError("CS1 has body-empty or duplicate padding")

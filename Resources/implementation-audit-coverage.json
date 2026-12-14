@@ -7174,11 +7174,8 @@
     {
       "path": "tests/test_cs_paper1_question_policy.py",
       "classification": "test",
-      "status": "reviewed",
-      "reason": "Prior complete267-line test EOF review plus complete independently reviewed28-line appended canonical-resource regression delta, current295 lines; not a fresh current whole-file EOF read. Complete new 267-line test EOF independently reviewed. Public conformance package/content mutations, wrong/unknown policy routing and existing-policy controls; not live model or frozen public acceptance. Evidence-note amendment records actual old-head frozen public HOLD and narrow resource follow-up; original scope/limits remain. Host regression is not repaired frozen-path qualification.",
-      "source_sha256": "81ce7850be0dae029bba71e8c6d91f58d67ac879dd049bd700ecc7c2f0f647a7",
-      "review_evidence": "docs/quality/cs1-on-screen-source-flow-review-2026-11-07.md",
-      "review_evidence_sha256": "f94a21c18976dbf3d0de8485886413e405512a674d6ffd21c3109e3a265a5636"
+      "status": "pending",
+      "reason": "No file-level semantic implementation review recorded in this ledger."
     },
     {
       "path": "tests/test_cs_reference_solutions.py",
