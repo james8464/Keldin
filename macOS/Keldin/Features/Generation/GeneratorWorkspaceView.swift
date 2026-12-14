@@ -6,6 +6,8 @@ struct GeneratorWorkspace: View {
     @Environment(\.locale) private var locale
     @EnvironmentObject private var application: ApplicationCoordinator
     @State private var showsQualityReview = false
+    @State private var showsPractice = false
+    @State private var confirmsSeries = false
     let board: ExamBoardOption
     let layoutMode: WorkspaceLayoutMode
 
@@ -22,7 +24,20 @@ struct GeneratorWorkspace: View {
             }
         }
         .navigationTitle(SidebarBoardLabel.title(board, locale: locale))
-        .focusedSceneValue(\.keldinCreationContext, KeldinCreationContext.board.presentingModal(showsQualityReview))
+        .focusedSceneValue(\.keldinCreationContext, KeldinCreationContext.board.presentingModal(showsQualityReview || showsPractice || confirmsSeries))
+        .sheet(isPresented: $showsPractice) {
+            PracticeBuilderView(board: board, package: lastPackage).environment(\.locale, locale)
+        }
+        .confirmationDialog("Create the full exam series?", isPresented: $confirmsSeries) {
+            Button("Create series", action: application.generateSeries)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if application.dryRun {
+                Text("Preview all \(board.fullPapers.count) papers in order, without using a model. Cancelling stops the queue.")
+            } else {
+                Text("Create all \(board.fullPapers.count) papers in order with \(application.activeModelName). Hosted providers may charge for each paper. Cancelling stops the queue.")
+            }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if board.isReady {
@@ -63,12 +78,20 @@ struct GeneratorWorkspace: View {
         }
     }
 
+    private var lastPackage: URL? {
+        let current = Set(application.currentGenerationFiles.map(\.id))
+        return application.recentDocumentStore.records.first {
+            $0.state == .completed && $0.configuration.boardID == board.id &&
+            $0.artifacts.contains { $0.role == "assessment_package" && current.contains($0.id) }
+        }?.artifacts.first { $0.role == "assessment_package" }?.url
+    }
+
     private var workspace: some View {
         VStack(spacing: 0) {
             GeometryReader { proxy in
                 let wide = proxy.size.width >= 800
                 HStack(spacing: 0) {
-                    PaperConfiguration(board: board, showsSummary: !wide)
+                    PaperConfiguration(board: board, showsSummary: !wide, showsPractice: $showsPractice, confirmsSeries: $confirmsSeries)
                         .frame(maxWidth: .infinity)
                     if wide {
                         Divider()
@@ -116,6 +139,8 @@ private struct PaperConfiguration: View {
     @EnvironmentObject private var application: ApplicationCoordinator
     let board: ExamBoardOption
     let showsSummary: Bool
+    @Binding var showsPractice: Bool
+    @Binding var confirmsSeries: Bool
 
     var body: some View {
         Form {
@@ -138,6 +163,20 @@ private struct PaperConfiguration: View {
                     PaperChoice(paper: paper, selected: application.selectedPaperID == paper.id) {
                         application.selectPaperID(paper.id)
                     }
+                }
+            }
+
+            Section {
+                Button { showsPractice = true } label: {
+                    Label("Build a practice set", systemImage: "list.bullet.clipboard")
+                }
+                .help("Choose topics, practise offline or export classroom variants.")
+                if board.fullPapers.count > 1 {
+                    Button { confirmsSeries = true } label: {
+                        Label("Create full series", systemImage: "square.stack.3d.up")
+                    }
+                    .disabled(!application.canGenerateSeries)
+                    .help("Includes all full papers. Complete model setup and consent before using live generation.")
                 }
             }
 

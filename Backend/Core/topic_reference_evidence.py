@@ -497,7 +497,8 @@ def task_context_complete(item: dict[str, Any], focus: str | None) -> bool:
             r"(?m)^ways n\s*=.*ways.*ways",
         ],
         "function-type": [
-            r"f:\s*natural\s*->\s*real|function f maps natural numbers to real numbers"
+            r"f:\s*natural\s*->\s*(?:real|integer|boolean)\b"
+            r"|function f maps natural numbers to (?:real numbers|integers|boolean values)\b"
         ],
     }
     return all(re.search(pattern, context) for pattern in requirements.get(focus, []))

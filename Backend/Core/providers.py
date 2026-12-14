@@ -21,7 +21,11 @@ from Backend.Core.generation_diagnostics import (
     GenerationEvidenceError,
     ProviderOutputContractError,
 )
-from Backend.Core.generation_requests import GenerationRequest, OutputContract
+from Backend.Core.generation_requests import (
+    GenerationRequest,
+    OutputContract,
+    RequestMetrics,
+)
 from Backend.Core.mlx_batching import (
     BatchUnavailable,
     CoalescingRunner,
@@ -38,6 +42,7 @@ from Backend.Core.mlx_setup import (
     resolve_local_mlx_model,
 )
 from Backend.Core.model_review import CANONICAL_COGNITIVE_OPERATIONS
+from Backend.Core.offline import check_provider, offline_mode
 from Backend.Core.ollama_admission import (
     PAPER_OLLAMA_CONTEXT_TOKENS,
     ResourceAdmissionError,
@@ -175,6 +180,7 @@ class HostedLLMClient:
         self.model = model
         self.api_key = normalized_provider_key(api_key)
         self.usage_records: list[dict[str, object]] = []
+        self.request_metrics: RequestMetrics | None = None
         self.base_url = _normalise_base_url(base_url)
         self.parallel_review_workers = (
             2
@@ -237,6 +243,8 @@ class HostedLLMClient:
     def _generate_json(
         self, prompt: str, *, retries: int, request: GenerationRequest | None = None
     ) -> dict[str, object]:
+        if offline_mode():
+            check_provider(self.provider, self.model, self.base_url)
         if not 1 <= retries <= 3:
             raise ValueError("Structured-output attempts must be between 1 and 3.")
         if self.provider in {"openai", "anthropic"} and not self.api_key:

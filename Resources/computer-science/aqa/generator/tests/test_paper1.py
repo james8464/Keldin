@@ -129,17 +129,20 @@ def test_paper1_rendered_documents_use_correct_identity(tmp_path) -> None:
     assert "There are no questions printed on this page" not in question_text
 
 
-def test_paper1_finite_state_question_includes_diagram_and_table(tmp_path) -> None:
+@pytest.mark.parametrize(("seed", "figure"), [(42, 2), (123, 6)])
+def test_paper1_finite_state_question_includes_diagram_and_table(
+    tmp_path, seed, figure
+) -> None:
     import pymupdf as fitz
 
-    paths = generate_package(output_dir=tmp_path, paper="1", seed=42, dry_run=True)
+    paths = generate_package(output_dir=tmp_path, paper="1", seed=seed, dry_run=True)
     document = fitz.open(paths["question_paper"])
     try:
         pages = [page for page in document if "Current state" in page.get_text()]
         assert len(pages) == 1
         page = pages[0]
         text = page.get_text()
-        assert "Figure 6" in text
+        assert f"Figure {figure}" in text
         assert "Current state" in text
         assert "S0" in text and "S1" in text and "S2" in text
         # Count the actual FSM nodes, not unrelated footer barcode strokes.
@@ -191,11 +194,14 @@ def test_electronic_answer_document_uses_singular_and_plural_mark_labels(
     assert blueprint.model_dump(mode="json") == original
 
 
-def test_electronic_answer_document_has_one_fillable_field_per_part(tmp_path) -> None:
-    paths = generate_package(output_dir=tmp_path, paper="1", seed=42, dry_run=True)
+@pytest.mark.parametrize("seed", [0, 42])
+def test_electronic_answer_document_has_one_fillable_field_per_part(
+    tmp_path, seed
+) -> None:
+    paths = generate_package(output_dir=tmp_path, paper="1", seed=seed, dry_run=True)
     reader = PdfReader(paths["electronic_answer_document"])
     fields = reader.get_fields()
-    blueprint, _context = build_paper1_blueprint(load_syllabus(), seed=42)
+    blueprint, _context = build_paper1_blueprint(load_syllabus(), seed=seed)
     expected_fields = {
         f"question_{question.number}_{part.label}"
         for question in blueprint.questions

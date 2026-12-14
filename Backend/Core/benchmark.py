@@ -19,6 +19,7 @@ from pathlib import Path
 from statistics import mean
 
 from Backend.Core.events import emit
+from Backend.Core.offline import offline_mode
 from Backend.Core.paths import absolute_user_path
 
 SAMPLE_BYTES = 4 * 1024 * 1024
@@ -113,6 +114,7 @@ def collect_samples(
     scoring_samples: list[Sample] = []
     payload = os.urandom(SAMPLE_BYTES)
     started = time.perf_counter()
+    probe_network = not offline_mode()
     last_network_ms: float | None = None
     last_network_download: float | None = None
 
@@ -126,7 +128,7 @@ def collect_samples(
         memory_available, memory_pressure, swap_used = memory_snapshot()
         cpu_load = cpu_load_percent()
         network_ms = network_download = None
-        if len(samples) % 5 == 0 or last_network_ms is None:
+        if probe_network and (len(samples) % 5 == 0 or last_network_ms is None):
             network_ms, network_download = network_probe()
             last_network_ms, last_network_download = network_ms, network_download
 

@@ -191,6 +191,11 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         }
     }
 
+    var admissionsFormLabel: LocalizedStringResource {
+        if let seed = configuration.seed { return "Form \(String(seed)) · Offline" }
+        return "Form A · Offline"
+    }
+
     var provenanceSummary: String { provenanceSummary(locale: .current) }
 
     func provenanceSummary(locale: Locale) -> String {
@@ -199,7 +204,7 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         }
         if isAdmissionsPractice {
             return [
-                "\(configuration.boardID) · \(historyPaperTitle(locale: locale)) · \(text("Form A · Offline"))",
+                "\(configuration.boardID) · \(historyPaperTitle(locale: locale)) · \(text(admissionsFormLabel))",
                 text("Original practice form with worked answers. Raw marks do not predict an official score."),
                 "Keldin \(provenance.appVersion)",
             ].joined(separator: "\n")

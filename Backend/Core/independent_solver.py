@@ -233,6 +233,8 @@ from Backend.Core.subjects.ocr_structure_recall import (
     OCR_STRUCTURE_RECALL_SCOPE,
 )
 from Backend.Core.subjects.selected_response import (
+    choice_identity,
+    numeric_choice_identity,
     solve_business_concept_choice,
     solve_selected_response,
 )
@@ -464,6 +466,15 @@ class IndependentSolver:
             or len(set(response_slots)) != len(response_slots)
         ):
             raise ValueError(f"{item_id} invalid closed response slot contract")
+        choices = raw_item.get("choices")
+        if (
+            raw_item.get("kind") == "multiple_choice"
+            and isinstance(choices, list)
+            and "selected_response_contract" not in context
+            and all(isinstance(choice, str) for choice in choices)
+            and len({choice_identity(choice) for choice in choices}) != len(choices)
+        ):
+            raise ValueError(f"{item_id} requires distinct choices")
         deterministic = _deterministic_subject_solution(raw_item)
         if deterministic is None and (edexcel := printed_reasoning(solver_item)):
             if (
@@ -3106,7 +3117,11 @@ def _normalise_choice_answer(answer: str, choices: list[Any]) -> str:
         index = ord(label.group(1)) - ord("a")
         if index < len(options):
             return options[index]
-    if normalised_answer.isdigit():
+    # A bare number may be a wrong calculation. Never silently interpret it
+    # as a position if the displayed choices are amounts, rates or numbers.
+    if re.fullmatch(r"[1-9]", normalised_answer) and not any(
+        numeric_choice_identity(option) for option in options
+    ):
         index = int(normalised_answer) - 1
         if 0 <= index < len(options):
             return options[index]

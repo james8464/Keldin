@@ -1,4 +1,4 @@
-"""Derive the two defining facts for AQA's fixed stored-program task."""
+"""Independently verify AQA stored-program and register tasks."""
 
 from typing import Any
 
@@ -57,6 +57,21 @@ _CPU_TASKS = {
         ],
         ["It stores the instruction currently being decoded or executed"],
     ),
+    "State the role of the program counter.": (
+        "aqa-program-counter-v1",
+        ["The next fetch takes its instruction address from the program counter."],
+        ["It holds the address of the next instruction to be fetched"],
+    ),
+    "State the role of the memory address register.": (
+        "aqa-memory-address-register-v1",
+        ["It specifies which location in memory is accessed in the current transfer."],
+        ["It holds the address of the memory location being read from or written to"],
+    ),
+    "State the role of the memory data register.": (
+        "aqa-memory-data-register-v1",
+        ["It buffers the contents read from memory or the value about to be written."],
+        ["It holds the data or instruction being transferred to or from memory"],
+    ),
     "State one benefit of the stored program concept.": (
         AQA_CPU_BENEFIT_SCOPE,
         [
@@ -69,6 +84,11 @@ _CPU_TASKS = {
 }
 _CPU_CREDIT = {scope: credit for scope, _, credit in _CPU_TASKS.values()}
 AQA_CPU_APPLICATION_SCOPES = frozenset(_CPU_CREDIT)
+AQA_CPU_REGISTER_WORKLOADS = {
+    scope: ("retrieve", "low", 1, prompt)
+    for prompt, (scope, _, _) in _CPU_TASKS.items()
+    if prompt.startswith("State the role of the ")
+}
 
 
 def solve_cpu_application(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -82,7 +102,7 @@ def solve_cpu_application(item: dict[str, Any]) -> dict[str, Any] | None:
     ):
         return None
     task = _CPU_TASKS.get(str(item.get("prompt")))
-    if task is None:
+    if task is None or item.get("marks") != len(task[2]):
         return None
     scope, steps, _ = task
     return {

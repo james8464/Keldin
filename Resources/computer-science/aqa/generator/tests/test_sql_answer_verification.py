@@ -190,8 +190,8 @@ def test_public_sql_contract_is_one_render_solver_export_and_hash_source(tmp_pat
     assert "Activity NOT NULL" in rendered_source
     assert "BookedAt NULL" in rendered_source
     assert "Attended NOT NULL" in rendered_source
-    assert "1842, 27, FALSE" in rendered_source
-    assert "1844, 27, TRUE" in rendered_source
+    for member, session, attended in contract.sample_tables[0].rows:
+        assert f"{member}, {session}, {str(attended).upper()}" in rendered_source
     bank_contract = _sql_question(bank=True).stimulus.sql_contract
     assert bank_contract.sample_tables == []
 
@@ -257,9 +257,8 @@ def test_sql_source_intent_and_linked_closed_analysis_mutations_stale_review_ide
     elif mutation == "target-row":
         contract["intents"]["3"]["values"]["MemberID"]["value"] = 1901
     else:
-        changed["parts"][3]["marking"]["closed_answers"]["first-booking"] = [
-            "(1842,28)"
-        ]
+        keys = changed["parts"][4]["marking"]["closed_answers"]
+        keys["first-booking"] = keys["second-booking"]
     assert question_content_sha256(changed) != question_content_sha256(raw)
 
 

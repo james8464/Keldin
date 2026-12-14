@@ -105,11 +105,11 @@ def calibrate_blueprint(paper: PaperBlueprint) -> PaperBlueprint:
                 # General hashing knowledge is AO1; executing the supplied
                 # recursive function is AO2 even when the command is "State".
                 objective = {
-                    (1, "2"): "AO1",
-                    (1, "3"): "AO1",
-                    (5, "1"): "AO2",
-                    (6, "7"): "AO1",
-                }.get((question.number, part.label), objective)
+                    ("hash_search_sort", "2"): "AO1",
+                    ("hash_search_sort", "3"): "AO1",
+                    ("recursion", "1"): "AO2",
+                    ("finite_state_machine", "7"): "AO1",
+                }.get((question.style_id, part.label), objective)
                 part.assessment_objectives = {objective: part.marks}
             else:
                 part.assessment_objectives = {
@@ -140,7 +140,7 @@ def calibrate_blueprint(paper: PaperBlueprint) -> PaperBlueprint:
                 )
             if (
                 paper.paper_number == "1"
-                and question.number == 6
+                and question.style_id == "finite_state_machine"
                 and part.label in {"2", "3"}
             ):
                 operation = (

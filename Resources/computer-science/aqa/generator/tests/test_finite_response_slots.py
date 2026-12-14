@@ -115,7 +115,7 @@ def test_finite_outputs_are_keyed_and_reject_a_changed_value(
 @pytest.mark.parametrize(
     "question_index,part_index,answers",
     [
-        (0, 7, {"passes": "79"}),
+        (0, 7, {"passes": "55"}),
         (5, 0, {"S2-input-0": "S1", "S2-input-1": "S2"}),
         (5, 4, {"answer": "no"}),
     ],
@@ -153,7 +153,7 @@ def test_paper1_graph_credits_valid_alternatives_and_correct_matrix_cells():
 
 
 def test_paper1_trace_asks_for_each_credited_response_and_keeps_legacy_solver():
-    paper, _ = build_paper1_blueprint(load_syllabus(), seed=123)
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     graph = paper.questions[2]
     part = graph.parts[4]
     assert "including the initial call" in part.prompt
@@ -221,7 +221,7 @@ def test_paper1_recursive_trace_refuses_a_different_printed_algorithm():
         IndependentSolver().solve(_part_solver_item(revised, revised.parts[4]), [])
 
 
-@pytest.mark.parametrize(("n", "seed"), [(5, 270248), (6, 26080108)])
+@pytest.mark.parametrize(("n", "seed"), [(4, 7), (5, 270248), (6, 26080108), (29, 42)])
 def test_paper1_recursive_call_arguments_are_checked_against_the_printed_key(n, seed):
     import re
 
@@ -229,7 +229,7 @@ def test_paper1_recursive_call_arguments_are_checked_against_the_printed_key(n, 
     question = paper.questions[4]
     original = question.parts[0]
     part = original.model_copy(
-        update={"prompt": re.sub(r"n = [56]", f"n = {n}", original.prompt)}
+        update={"prompt": re.sub(r"n = \d+", f"n = {n}", original.prompt)}
     )
     item = _part_solver_item(question, part)
     solution = IndependentSolver().solve(item, [])
@@ -267,7 +267,7 @@ def test_paper1_recursive_call_arguments_reject_a_different_function():
 
 
 def test_paper1_matrix_keys_do_not_reveal_which_cells_contain_one():
-    paper, _ = build_paper1_blueprint(load_syllabus(), seed=7)
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     question = paper.questions[2]
     part = question.parts[2]
     rows = ["010100", "101010", "010001", "100010", "010101", "001010"]

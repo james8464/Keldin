@@ -629,6 +629,22 @@ private struct PrivacySettingsTab: View {
 
     var body: some View {
         Form {
+            Section("Network access") {
+                Toggle("Offline mode", isOn: Binding(
+                    get: { application.offlineMode },
+                    set: { application.setOfflineMode($0) }
+                ))
+                .disabled(!application.canChangeOfflineMode)
+                if !application.canChangeOfflineMode {
+                    Text("Wait for active tasks to finish before changing offline mode.")
+                        .foregroundStyle(.secondary)
+                }
+                Text("Use previews, installed Ollama models and prepared Apple MLX models. Offline mode blocks hosted AI, remote servers, downloads and internet speed tests. Web links open separately in your browser.")
+                    .foregroundStyle(.secondary)
+            }
+
+            RecoveryStorageSection()
+
             Section("Privacy") {
                 LabeledContent("Distribution") {
                     Text(InterfaceText.localizedResource(application.distributionMode.titleResource, locale: locale))
@@ -639,7 +655,7 @@ private struct PrivacySettingsTab: View {
                 LabeledContent("API keys", value: "Keychain")
                 Link("Privacy Policy", destination: AppLinks.privacyPolicy)
                     .foregroundStyle(Color("ForegroundAccent"))
-                Text("Ollama generation is local. Hosted providers send prompts to the provider you select.")
+                Text("When online, hosted providers receive prompts only after you grant consent.")
                     .foregroundStyle(.secondary)
             }
 
@@ -676,5 +692,49 @@ private struct PrivacySettingsTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct RecoveryStorageSection: View {
+    @EnvironmentObject private var application: ApplicationCoordinator
+    @State private var confirmRemoval = false
+
+    var body: some View {
+        Section("Local data") {
+            LabeledContent("History records", value: application.recentDocumentStore.records.count.formatted())
+            if let summary = application.checkpointSummary {
+                LabeledContent("Recovery files", value: summary.count.formatted())
+                LabeledContent("Recovery storage", value: ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file))
+                LabeledContent("Older than 30 days", value: summary.stale.formatted())
+                if summary.removed > 0 {
+                    LabeledContent("Removed", value: summary.removed.formatted())
+                }
+                if summary.incomplete {
+                    Text("Some recovery folders could not be checked.").foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Button("Refresh") { application.refreshCheckpoints() }
+                Button("Remove old recovery files…", role: .destructive) {
+                    confirmRemoval = true
+                }
+                .disabled(!application.canImportPreviousData || (application.checkpointSummary?.stale ?? 0) == 0)
+                .confirmationDialog("Remove recovery files older than 30 days?", isPresented: $confirmRemoval) {
+                    Button("Remove old files", role: .destructive) {
+                        application.refreshCheckpoints(removeStale: true)
+                    }
+                } message: {
+                    Text("You will lose the saved progress for these interrupted runs. This cannot be undone.")
+                }
+            }
+            .disabled(application.checkingCheckpoints || application.isImportingPreviousData)
+            Toggle("Remove old recovery files at launch", isOn: Binding(
+                get: { application.cleanOldCheckpoints },
+                set: { application.setCleanOldCheckpoints($0) }
+            ))
+            Text("Recovery files may contain unfinished questions and answers. Cleanup skips active or unverified files and keeps your PDFs, history, models and API keys.")
+                .foregroundStyle(.secondary)
+        }
+        .onAppear { application.refreshCheckpoints() }
     }
 }

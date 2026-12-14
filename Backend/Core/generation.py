@@ -41,6 +41,7 @@ from Backend.Core.generation_diagnostics import (
     ProviderServiceUnavailable,
     save_failure_diagnostic,
 )
+from Backend.Core.generation_requests import RequestMetrics
 from Backend.Core.generator_entry_points import (
     FamilyGenerationRequest,
     bind_generator_entry_point,
@@ -329,7 +330,20 @@ def _invoke_plugin(
         stage="start",
         progress=0.02,
     )
-    result = generate()
+    metrics = None
+    if client is not None and environment_value("KELDIN_REQUEST_METRICS") == "1":
+        metrics = RequestMetrics()
+        client.request_metrics = metrics
+    try:
+        result = generate()
+    finally:
+        if metrics is not None:
+            emit(
+                "progress",
+                stage="request_metrics",
+                message="Collected model request totals",
+                request_metrics=metrics.snapshot(),
+            )
     if not isinstance(result, dict):
         raise TypeError(f"{capability.id} entry point did not return document paths")
     return {str(role): Path(path) for role, path in result.items()}

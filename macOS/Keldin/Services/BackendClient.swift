@@ -84,17 +84,20 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
     private let distributionMode: DistributionMode
     private let developmentRoot: URL?
     private let lifecycle: BackendProcessLifecycle
+    private let defaults: UserDefaults
 
     init(
         bundleURL: URL = Bundle.main.bundleURL,
         distributionMode: DistributionMode = .current,
         developmentRoot: URL? = nil,
-        lifecycle: BackendProcessLifecycle = .shared
+        lifecycle: BackendProcessLifecycle = .shared,
+        defaults: UserDefaults = .standard
     ) {
         self.bundleURL = bundleURL
         self.distributionMode = distributionMode
         self.developmentRoot = developmentRoot
         self.lifecycle = lifecycle
+        self.defaults = defaults
     }
 
     func run(
@@ -110,7 +113,7 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
         process.executableURL = launch.executable
         process.currentDirectoryURL = launch.workingDirectory
         process.arguments = launch.arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, newValue in newValue }
+        process.environment = launchEnvironment(command: arguments.first, overrides: environment)
         let errorPipe = Pipe()
         process.standardOutput = pipe
         process.standardError = errorPipe
@@ -152,6 +155,15 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
         return process
     }
 
+    private func launchEnvironment(command: String?, overrides: [String: String] = [:]) -> [String: String] {
+        BackendEnvironment.launch(
+            command: command,
+            inherited: ProcessInfo.processInfo.environment,
+            overrides: overrides,
+            offline: defaults.bool(forKey: AppStorageKey.offlineMode)
+        )
+    }
+
     func collect(arguments: [String]) async throws -> [BackendEvent] {
         try await Task.detached(priority: .userInitiated) {
             let launch = try self.launchConfiguration(arguments: arguments)
@@ -162,6 +174,7 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
             process.executableURL = launch.executable
             process.currentDirectoryURL = launch.workingDirectory
             process.arguments = launch.arguments
+            process.environment = self.launchEnvironment(command: arguments.first)
             process.standardOutput = pipe
             process.standardError = errorPipe
 

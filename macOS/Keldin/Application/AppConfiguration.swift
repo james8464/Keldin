@@ -92,6 +92,8 @@ enum AppDefaults {
 }
 
 enum AppStorageKey {
+    static let offlineMode = "offlineMode"
+    static let cleanOldCheckpoints = "cleanOldCheckpoints"
     static let aiProvider = "aiProvider"
     static let hostedAIConsentAccepted = "hostedAIConsentAccepted"
     static let openAIConsentVersion = "openAIConsentVersion"

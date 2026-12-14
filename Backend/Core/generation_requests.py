@@ -8,7 +8,9 @@ import re
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from threading import Lock
+from time import perf_counter_ns
+from typing import Any, Protocol, cast
 
 from Backend.Core.json_client import JSONGenerationClient
 
@@ -44,11 +46,12 @@ def _strings(values: tuple[str, ...], name: str) -> None:
 def _batch_schema_object(schema: dict[str, Any], *path: str) -> dict[str, Any]:
     value = schema
     for key in path:
-        value = value.get(key)
-        if not isinstance(value, dict):
+        child = value.get(key)
+        if not isinstance(child, dict):
             raise ValueError(
                 "batch schema must match its owned identifiers and object structure"
             )
+        value = child
     return value
 
 
@@ -266,7 +269,8 @@ class GenerationRequest:
     @property
     def schema(self) -> dict[str, Any]:
         # Return a new tree on each handoff, including provider repair attempts.
-        return json.loads(self._schema_json)
+        schema: dict[str, Any] = json.loads(self._schema_json)
+        return schema
 
     @property
     def seed(self) -> int:
@@ -312,14 +316,80 @@ response_replay: ContextVar[ResponseReplay | None] = ContextVar(
 )
 
 
+class RequestMetrics:
+    """Per-job aggregate counts across workers. Never retain prompts or responses."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._totals: dict[str, dict[str, int]] = {}
+
+    def record(
+        self,
+        request: GenerationRequest,
+        *,
+        elapsed_ns: int | None = None,
+        failed: bool = False,
+    ) -> None:
+        with self._lock:
+            row = self._totals.setdefault(
+                request.operation,
+                {
+                    "calls": 0,
+                    "failures": 0,
+                    "replayed": 0,
+                    "retry_calls": 0,
+                    "elapsed_ns": 0,
+                    "prompt_bytes": 0,
+                    "output_budget": 0,
+                },
+            )
+            if elapsed_ns is None:
+                row["replayed"] += 1
+                return
+            row["calls"] += 1
+            row["failures"] += failed
+            row["retry_calls"] += request.attempt > 1
+            row["elapsed_ns"] += elapsed_ns
+            row["prompt_bytes"] += len(request.prompt.encode("utf-8", errors="replace"))
+            row["output_budget"] += request.output_budget
+
+    def snapshot(self) -> dict[str, dict[str, int]]:
+        with self._lock:
+            return {key: counts.copy() for key, counts in self._totals.items()}
+
+
 def request_json(
     client: JSONGenerationClient, request: GenerationRequest
 ) -> dict[str, object]:
-    def generate() -> dict[str, object]:
-        return _dispatch_json(client, request)
-
     replay = response_replay.get()
-    return generate() if replay is None else replay(request, generate)
+    metrics = getattr(client, "request_metrics", None)
+    if not isinstance(metrics, RequestMetrics):
+        if replay is None:
+            return _dispatch_json(client, request)
+        return replay(request, lambda: _dispatch_json(client, request))
+
+    dispatched = False
+
+    def generate() -> dict[str, object]:
+        nonlocal dispatched
+        dispatched = True
+        start = perf_counter_ns()
+        failed = True
+        try:
+            result = _dispatch_json(client, request)
+            failed = False
+            return result
+        finally:
+            metrics.record(request, elapsed_ns=perf_counter_ns() - start, failed=failed)
+
+    result = generate() if replay is None else replay(request, generate)
+    if not dispatched:
+        metrics.record(request)
+    return result
+
+
+class _StructuredClient(Protocol):
+    def generate_request(self, request: GenerationRequest) -> dict[str, object]: ...
 
 
 def _dispatch_json(
@@ -328,5 +398,5 @@ def _dispatch_json(
     # A dynamic Mock attribute is not an opt-in to the structured interface.
     declared = getattr(type(client), "generate_request", None)
     if callable(declared):
-        return client.generate_request(request)
+        return cast(_StructuredClient, client).generate_request(request)
     return client.generate_json(request.prompt)

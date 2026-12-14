@@ -103,10 +103,10 @@ def _map_jobs[T, R](
                 Thread(
                     target=work, daemon=True, name=f"question-review-{index}"
                 ).start()
-            except RuntimeError as error:
+            except RuntimeError as startup_error:
                 # A signal can interrupt Thread.start while its startup condition
                 # is being released. Preserve the original cancellation, not its cleanup error.
-                interruption = error.__context__
+                interruption = startup_error.__context__
                 if isinstance(interruption, (GenerationCancelled, KeyboardInterrupt)):
                     raise interruption from None
                 raise

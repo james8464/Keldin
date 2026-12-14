@@ -32,9 +32,12 @@ them as PDFs. The app covers:
 - AQA Accounting Papers 1–2, AQA Business Papers 1–3, AQA Computer Science Papers 1–2
   and topic banks, OCR Computer Science Papers 1–2, and AQA, OCR and Edexcel A
   Economics Papers 1–3.
-- Offline TMUA, historical Oxford TSA Section 1 and SAT practice. Each test
-  includes one original English-language form with worked answers and raw marks.
-  The SAT form is fixed and does not simulate adaptive routing or scaled scoring.
+- Offline TMUA, historical Oxford TSA Section 1, SAT and ESAT Mathematics 1
+  practice. Choose an original form, study with hints or run a timed attempt.
+  SAT uses fixed modules and raw scoring. ESAT covers Mathematics 1 only.
+- Offline short exercises, classroom variants, separate answer keys and local
+  marking of anonymous response sheets. The full-series action queues a
+  board's complete papers in order, excluding topic banks.
 - A question paper and mark scheme for each run, plus a source insert where the paper
   needs one.
 - A layout preview that paginates a paper without calling a model, so page furniture
@@ -116,7 +119,8 @@ sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
 For admissions practice, open **Admissions Tests**, select a test and choose
 **Create Practice Paper**. TMUA and SAT also offer individual papers or sections.
-Repeated exports use the same Form A questions. No model or account is required.
+Choose Form A for the original questions or a numbered form for a repeatable
+mix. Some items recur across forms. No model or account is required.
 **Official preparation resources** links to additional practice and the TSA archive.
 
 For A-level papers, follow these steps.
@@ -134,6 +138,29 @@ For A-level papers, follow these steps.
 5. Search **History** by subject, board, topic or model. **Duplicate Configuration**
    restores your choices without starting a job. For a memory pause, use **Restore
    for Retry** and keep the original settings to reuse saved progress.
+
+### Practice and classroom use
+
+Choose **Build a practice set** in any available A-level workspace. Select the
+topics, level and question count, then build. Short exercises carry one mark
+each. These are revision sets, with a different structure from full papers.
+Review the question and solution before sharing. Add a question, use a passage
+from a local PDF, or reuse standalone choices from the most recent paper when
+available. Lock any question you want to keep. New variants preserve topic and
+level for unlocked questions. Their difficulty has not been statistically equated.
+
+**Classroom** exports up to six forms. Share only the Student folder. The
+Teacher folder contains worked answers, editable JSON forms and tab-separated
+answer templates. Use **Open form** on the same board to restore the matching
+JSON before marking. Retain the header and form code, use a unique anonymous ID
+per line and leave unanswered cells empty. Choose **Mark answer sheet** for
+scores and per-question counts. The limit is 500 rows per sheet. Text answers
+ignore case and surrounding whitespace. Numeric answers use a decimal point
+without units. Review unexpected results before sharing scores.
+
+**Create full series** uses the current preview or live settings for each full
+paper. Finish local setup or hosted consent first. A failure, cancellation or
+change of target stops continuation. Previously completed papers stay available.
 
 ## Build checks
 
@@ -163,6 +190,9 @@ For automated checks on a restricted worker, use
 `make preflight-app-store HEADLESS_BUILD=YES`. This mode builds into separate
 directories with the checked-in bitmap icon and ad-hoc signing. It checks the
 bundle and the Store sandbox configuration without producing a distributable artifact.
+
+For offline experiments, see the [local model guide](docs/model-lab.md) and
+[compact generation metrics](docs/quality/compact-generation-and-request-metrics.md).
 
 ## Choosing an Ollama model
 
@@ -319,6 +349,14 @@ Run `graphify query "<question>"` before broad source inspection, and
 You don't need a Keldin account. The app writes PDFs to the folder you choose
 and keeps settings, job history and data needed to resume generation on your
 Mac. It stores hosted API keys in macOS Keychain.
+
+Enable offline mode in Settings to restrict Keldin's model calls to a local
+Ollama server or prepared MLX weights and prevent model downloads. This setting
+does not control other applications, including browsers and the Ollama daemon.
+Recovery file cleanup is optional. Remembering practice scores is separate and
+off by default. It records topic totals, review dates and recent question hashes.
+Use **Clear practice history** to delete them. Exported packs and marked sheets
+stay in the locations you choose.
 
 Layout previews don't need a model. With locally installed Ollama models, MLX
 models or Apple's on-device model, Keldin doesn't send paper prompts to a hosted

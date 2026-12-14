@@ -63,6 +63,7 @@ from Backend.Core.preview_presentation import preview_paragraph
 from Backend.Core.reportlab_theme import AQACompactAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
 from Backend.Core.subjects.selected_response import SelectedResponseContract
+from Backend.Core.vector_charts import time_series_chart
 
 BLACK = colors.HexColor("#171717")
 GREY = colors.HexColor("#ececec")
@@ -1356,30 +1357,7 @@ def _mcq_visual(question: GeneratedQuestion) -> Flowable:
 
 
 def _line_chart(title: str, labels: list[str], values: list[float]) -> Drawing:
-    drawing = Drawing(165 * mm, 55 * mm)
-    x0, y0, width, height = 32, 25, 410, 95
-    drawing.add(String(32, 138, title, fontName=FONT_BOLD, fontSize=9))
-    drawing.add(Line(x0, y0, x0, y0 + height, strokeWidth=0.8))
-    drawing.add(Line(x0, y0, x0 + width, y0, strokeWidth=0.8))
-    low, high = min(values), max(values)
-    span = max(1.0, high - low)
-    points: list[float] = []
-    text_labels = []
-    for index, value in enumerate(values):
-        x = x0 + index * width / max(1, len(values) - 1)
-        y = y0 + 8 + (value - low) / span * (height - 16)
-        points.extend([x, y])
-        text_labels.append(
-            String(x - 10, y0 - 14, labels[index], fontName=FONT, fontSize=7)
-        )
-        drawing.add(Rect(x - 2, y - 2, 4, 4, fillColor=BLACK, strokeColor=BLACK))
-        text_labels.append(
-            String(x + 4, y + 3, f"{value:.1f}", fontName=FONT, fontSize=7)
-        )
-    for label in sorted(text_labels, key=lambda node: (-node.y, node.x)):
-        drawing.add(label)
-    drawing.add(PolyLine(points, strokeColor=BLACK, strokeWidth=1.2))
-    return drawing
+    return time_series_chart(title, labels, [values], height=55 * mm)
 
 
 def _ordered_diagram_labels(drawing: Drawing) -> Drawing:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import secrets
+from itertools import pairwise
 
 from Backend.Core.subjects.computer_science_contracts import (
     AQA_START_ONE_PARITY_TABLE,
@@ -423,11 +424,13 @@ def build_paper2_blueprint(
 ) -> PaperBlueprint:
     run_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(run_seed)
+    examples = random.Random(f"aqa-7517/2-examples:{run_seed}")
     styles = {style.id: style for style in QUESTION_STYLES}
     questions = [
         _repartition_paper2_question(
             build_question(styles[style_id], index, sum(part_marks), rng),
             part_marks,
+            examples,
         )
         for index, (style_id, part_marks) in enumerate(
             PAPER2_QUESTION_PLAN,
@@ -503,9 +506,10 @@ def build_topic_question_bank(
 def _repartition_paper2_question(
     question: Question,
     target_marks: tuple[int, ...],
+    rng: random.Random,
 ) -> Question:
     if question.style_id == "sql_normalisation":
-        return _paper2_sql_task(question, target_marks)
+        return _paper2_sql_task(question, target_marks, rng)
     source = question.parts
     desired_count = len(target_marks)
     try:
@@ -549,6 +553,13 @@ def _repartition_paper2_question(
                 "The point must be developed and applied to the stated scenario;",
             ]
         accept, reject = standardisation[index]
+        if question.style_id == "stored_program" and index == 2:
+            # Keep the original current-instruction-register task as one choice.
+            register = rng.choice((None, *_REGISTER_QUESTIONS))
+            if register is not None:
+                point, alternative, misconception = _REGISTER_QUESTIONS[register]
+                prompt = f"State the role of the {register}."
+                points, accept, reject = [point], (alternative,), (misconception,)
         guidance = part.marking.model_copy(
             update={
                 "ao": ao_for_marks(marks),
@@ -607,11 +618,45 @@ def _repartition_paper2_question(
     return question.model_copy(update={"parts": rebuilt})
 
 
+_REGISTER_QUESTIONS = {
+    "program counter": (
+        "It holds the address of the next instruction to be fetched;",
+        "Accept the location in memory from which the next instruction will be read.",
+        "Do not credit a count of the instructions already executed.",
+    ),
+    "memory address register": (
+        "It holds the address of the memory location being read from or written to;",
+        "Accept the memory address for the current transfer.",
+        "Do not credit the contents of the addressed location.",
+    ),
+    "memory data register": (
+        "It holds the data or instruction being transferred to or from memory;",
+        "Accept a temporary buffer for values read from or written to main memory.",
+        "Do not credit the address used for a memory transfer.",
+    ),
+}
+
+
 # Six marks for the compound query; finite row analysis replaces two writes.
-def _paper2_sql_task(question: Question, target_marks: tuple[int, ...]) -> Question:
+def _paper2_sql_task(
+    question: Question, target_marks: tuple[int, ...], rng: random.Random
+) -> Question:
     assert question.stimulus is not None
     stimulus = question.stimulus.model_copy(deep=True)
     assert stimulus.sql_contract is not None
+    member, other, removed = rng.sample(range(1000, 1900), 3)
+    session, distractor = rng.sample(range(10, 100), 2)
+    first, second = sorted((session, distractor))
+    # One row satisfies both delete predicates. Separate distractors satisfy
+    # only one, so ignoring either condition leads to the wrong answer.
+    rows = [
+        [member, first, False],
+        [member, second, False],
+        [other, session, False],
+        [other, distractor, True],
+        [removed, session, True],
+    ]
+    rng.shuffle(rows)
     sql_contract = stimulus.sql_contract.model_copy(
         update={
             "source_id": "aqa-7517-fitness-centre-paper2-source-v1",
@@ -619,12 +664,7 @@ def _paper2_sql_task(question: Question, target_marks: tuple[int, ...]) -> Quest
                 SQLSampleTableContract(
                     table="BOOKING",
                     columns=["MemberID", "SessionID", "Attended"],
-                    rows=[
-                        [1842, 27, False],
-                        [1842, 28, False],
-                        [1843, 27, False],
-                        [1844, 27, True],
-                    ],
+                    rows=rows,
                 )
             ],
         }
@@ -637,15 +677,15 @@ def _paper2_sql_task(question: Question, target_marks: tuple[int, ...]) -> Quest
     )
     prompts = [
         "Identify the error in this SQL condition: Email = NULL.",
-        "Identify the booking removed by DELETE FROM BOOKING WHERE SessionID = 27 AND Attended = TRUE. Give its (MemberID, SessionID) pair.",
+        f"Identify the booking removed by DELETE FROM BOOKING WHERE SessionID = {session} AND Attended = TRUE. Give its (MemberID, SessionID) pair.",
         question.parts[2].prompt,
         question.parts[1].prompt,
-        "Identify both bookings affected by UPDATE BOOKING SET Attended = TRUE WHERE MemberID = 1842. Give each (MemberID, SessionID) pair in ascending SessionID order.",
+        f"Identify both bookings affected by UPDATE BOOKING SET Attended = TRUE WHERE MemberID = {member}. Give each (MemberID, SessionID) pair in ascending SessionID order.",
     ]
     points = [
         ["NULL is incorrectly compared using equality; a null test requires IS NULL."],
-        ["Removed booking: (1844, 27)."],
-        [point.replace("1842", "1900") for point in question.parts[2].marking.points],
+        [f"Removed booking: ({removed}, {session})."],
+        list(question.parts[2].marking.points),
         [
             "AO2: select Activity and count bookings rather than members.",
             "AO2: join SESSION and BOOKING on their matching SessionID.",
@@ -654,7 +694,10 @@ def _paper2_sql_task(question: Question, target_marks: tuple[int, ...]) -> Quest
             "AO3: express the projection, FROM/JOIN and GROUP BY as a coherent SELECT statement.",
             "AO3: implement the aggregate condition using HAVING COUNT(*) >= 5 and ordering using ORDER BY COUNT(*) DESC.",
         ],
-        ["First affected booking: (1842, 27).", "Second affected booking: (1842, 28)."],
+        [
+            f"First affected booking: ({member}, {first}).",
+            f"Second affected booking: ({member}, {second}).",
+        ],
     ]
     parts = [
         QuestionPart(
@@ -672,19 +715,25 @@ def _paper2_sql_task(question: Question, target_marks: tuple[int, ...]) -> Quest
         "Each of the four analysis requirements and two programming requirements is worth one mark.",
         "Worked exemplar (non-additive): SELECT S.Activity, COUNT(*) FROM SESSION AS S JOIN BOOKING AS B ON S.SessionID = B.SessionID GROUP BY S.Activity HAVING COUNT(*) >= 5 ORDER BY COUNT(*) DESC;",
     ]
+
+    def booking_pair(member_id: int, session_id: int) -> list[str]:
+        pair = f"{member_id},{session_id}"
+        return [f"({pair})", pair]
+
     parts[4].set_closed_answers(
         {
-            "first-booking": ["(1842,27)", "1842,27"],
-            "second-booking": ["(1842,28)", "1842,28"],
+            "first-booking": booking_pair(member, first),
+            "second-booking": booking_pair(member, second),
         }
     )
-    parts[1].set_closed_answers({"removed-booking": ["(1844,27)", "1844,27"]})
+    parts[1].set_closed_answers({"removed-booking": booking_pair(removed, session)})
+    a, b, c = sorted((member, other, removed))
     return question.model_copy(
         update={
             "stimulus": stimulus,
             "parts": parts,
             "stem": question.stem
-            + " Members 1842, 1843 and 1844 and sessions 27 and 28 already exist; MemberID 1900 is not yet used. Each SQL statement runs independently on the original supplied rows.",
+            + f" Members {a}, {b} and {c} and sessions {first} and {second} already exist; MemberID 1900 is not yet used. Each SQL statement runs independently on the original supplied rows.",
         }
     )
 
@@ -697,6 +746,11 @@ def build_paper1_blueprint(
     rng = random.Random(run_seed)
     context = _build_paper1_context(rng)
     questions = _build_paper1_questions(context, rng)
+    # June 2024 allocated 37/13/11/39, June 2025 allocated 25/13/23/39.
+    # Move whole theory tasks, never scale the credit for an unchanged task.
+    if run_seed % 4 in (1, 2):
+        questions[1], questions[5] = questions[5], questions[1]
+        questions[1].number, questions[5].number = 2, 6
     blueprint = PaperBlueprint(
         paper_code="7517/1",
         title="A-level COMPUTER SCIENCE Paper 1",
@@ -868,362 +922,92 @@ if __name__ == "__main__":
     )
 
 
+def _traversal_case(
+    rng: random.Random,
+) -> tuple[dict[int, list[int]], list[int], str]:
+    # The outer cycle follows a 2 by 3 grid. At most one diagonal in each
+    # square keeps the vector drawing legible, regardless of vertex labels.
+    chords = rng.choice(
+        (
+            ((1, 5),),
+            ((2, 4),),
+            ((2, 5),),
+            ((3, 5),),
+            ((2, 6),),
+            ((2, 4), (3, 5)),
+            ((1, 5), (2, 6)),
+            ((1, 5), (2, 5), (2, 6)),
+        )
+    )
+    # Preserve the original ladder as one of the worked examples.
+    labels = list(range(1, 7))
+    if chords != ((2, 5),):
+        rng.shuffle(labels)
+    adjacency: dict[int, list[int]] = {vertex: [] for vertex in labels}
+    ring = (1, 2, 3, 6, 5, 4, 1)
+    for left, right in (*pairwise(ring), *chords):
+        u, v = labels[left - 1], labels[right - 1]
+        adjacency[u].append(v)
+        adjacency[v].append(u)
+    for neighbours in adjacency.values():
+        neighbours.sort()
+
+    # The last discovery gives six calls and five visited additions. The
+    # independent solver instead reads the printed list and recurses to target.
+    pending = [labels[2]]
+    calls = []
+    while pending:
+        vertex = pending.pop()
+        if vertex not in calls:
+            calls.append(vertex)
+            pending.extend(reversed(adjacency[vertex]))
+    cycle = "–".join(str(labels[index - 1]) for index in ring)
+    return adjacency, calls, cycle
+
+
 def _build_paper1_questions(
     context: Paper1Context, rng: random.Random
 ) -> list[Question]:
-    first_value = rng.randint(20, 45)
-    second_value = rng.randint(65, 90)
-    questions = [
-        _paper1_question(
-            1,
-            "4.1",
-            "programming_trace",
-            "Program execution",
-            "A short function processes two integer values.",
-            Stimulus(
-                kind="code",
-                title="Code fragment",
-                code=(
-                    "def transform(a, b):\n"
-                    "    while a < b:\n"
-                    "        a = a + 3\n"
-                    "        b = b - 2\n"
-                    "    return a - b"
-                ),
+    recursive_n = rng.randint(4, 29)
+    list_size = rng.randint(55, 80)
+    search_prompt, search_credit = rng.choice(
+        (
+            (
+                "State one advantage of linear search over binary search.",
+                "The records do not need to be ordered;",
             ),
-            [
-                _paper1_part(
-                    "1",
-                    4,
-                    f"State the value returned by transform({first_value}, {second_value}) and describe how you obtained it.",
-                    [
-                        "Trace updates to both variables in the correct order;",
-                        "Stop when the loop condition first becomes false;",
-                        "Use the final values in the subtraction;",
-                        "Award the final value if consistent with the trace;",
-                    ],
-                    8,
-                )
-            ],
-        ),
-        _paper1_question(
-            2,
-            "4.4",
-            "regular_language",
-            "Regular languages",
-            "A system accepts identifiers that begin with one letter followed by one or more digits.",
-            Stimulus(kind="code", title="Candidate expression", code="[A-Z][0-9]+"),
-            [
-                _paper1_part(
-                    "1",
-                    4,
-                    "Explain how the regular expression recognises valid identifiers and give one valid and one invalid example.",
-                    [
-                        "First character must be an uppercase letter;",
-                        "Remaining part contains one or more digits;",
-                        "Valid example satisfies both components;",
-                        "Invalid example fails a stated component;",
-                    ],
-                    8,
-                )
-            ],
-        ),
-        _paper1_question(
-            3,
-            "4.2",
-            "stack_queue",
-            "Stacks and queues",
-            "A service processes urgent requests in last-in, first-out order and routine requests in first-in, first-out order.",
-            None,
-            [
-                _paper1_part(
-                    "1",
-                    5,
-                    "Name the abstract data structure appropriate to each request type and explain the operations used to add and remove requests.",
-                    [
-                        "Urgent requests use a stack;",
-                        "Stack uses push and pop;",
-                        "Routine requests use a queue;",
-                        "Queue uses enqueue and dequeue;",
-                        "Explanation links removal order to LIFO and FIFO;",
-                    ],
-                    10,
-                )
-            ],
-        ),
-        _paper1_question(
-            4,
-            "4.3",
-            "complexity",
-            "Algorithm complexity",
-            "Two algorithms solve the same problem. Algorithm X is O(n log n) and Algorithm Y is O(n²).",
-            None,
-            [
-                _paper1_part(
-                    "1",
-                    5,
-                    "Compare the likely performance of the algorithms as n increases. Explain why Big O alone does not determine the faster algorithm for every input.",
-                    [
-                        "O(n log n) grows more slowly than O(n squared);",
-                        "Algorithm X is therefore likely to scale better;",
-                        "Big O describes asymptotic growth;",
-                        "Constant factors or implementation details are omitted;",
-                        "Small inputs or data characteristics may change actual running time;",
-                    ],
-                    10,
-                )
-            ],
-        ),
-        _paper1_question(
-            5,
-            "4.1",
-            "recursion",
-            "Recursive programming",
-            "A recursive function calculates a value from a positive integer.",
-            Stimulus(
-                kind="code",
-                title="Recursive function",
-                code="def value(n):\n    if n == 1:\n        return 2\n    return n + value(n - 1)",
+            (
+                "State when a linear search for a single matching record can stop early.",
+                "The search may stop as soon as the first matching record is found;",
             ),
-            [
-                _paper1_part(
-                    "1",
-                    6,
-                    f"Trace value({rng.choice([4, 5, 6])}). Explain the purpose of the base case.",
-                    [
-                        "Expand recursive calls in the correct order;",
-                        "Reach the call with n equal to 1;",
-                        "Return 2 from the base case;",
-                        "Combine returned values correctly;",
-                        "Base case stops further recursive calls;",
-                        "Without it the recursion would not terminate normally;",
-                    ],
-                    12,
-                )
-            ],
-        ),
-        _paper1_question(
-            6,
-            "4.2",
-            "graph_traversal",
-            "Graph traversal",
-            "Locations are represented by an unweighted graph. A route with the fewest edges is required.",
-            Stimulus(
-                kind="network",
-                title="Graph",
-                diagram=rng.choice(["mesh-wan", "star-lan"]),
+            (
+                "State what happens to the search interval in binary search when the middle key is smaller than the target in an ascending list.",
+                "The interval is reduced to the keys after the middle key;",
             ),
-            [
-                _paper1_part(
-                    "1",
-                    6,
-                    "Describe how breadth-first search can find a route with the fewest edges. Identify the main data structure it uses.",
-                    [
-                        "Start at the source vertex;",
-                        "Use a queue;",
-                        "Visit adjacent unvisited vertices;",
-                        "Record each vertex as visited and/or its predecessor;",
-                        "Process vertices level by level;",
-                        "First discovery of target gives a minimum-edge route;",
-                    ],
-                    12,
-                )
-            ],
-        ),
-        _paper1_question(
-            7,
-            "4.1",
-            "oop_design",
-            "Object-oriented design",
-            f"The Skeleton Program represents each item using the {context.record_name} class.",
-            None,
-            [
-                _paper1_part(
-                    "1",
-                    8,
-                    "Explain how encapsulation, composition and inheritance could be used in an extended version of this system. Include one justified design choice.",
-                    [
-                        "Encapsulation groups state and operations in a class;",
-                        "Attributes can be protected through methods or properties;",
-                        "Composition models a has-a relationship;",
-                        "A container object could own record objects;",
-                        "Inheritance models an is-a relationship;",
-                        "A specialised record could inherit common behavior;",
-                        "Design choice is relevant to the scenario;",
-                        "Justification considers reuse, maintainability or validity;",
-                    ],
-                    15,
-                )
-            ],
-        ),
-        _paper1_question(
-            8,
-            "4.3",
-            "search_sort",
-            "Searching and sorting",
-            "A report displays records in descending adjusted-value order. A separate identifier index is used to locate records.",
-            None,
-            [
-                _paper1_part(
-                    "1",
-                    8,
-                    "Recommend a sorting algorithm and a searching algorithm. Explain the conditions needed for the search algorithm and compare their time complexities.",
-                    [
-                        "Suitable efficient comparison sort identified;",
-                        "Expected average/worst complexity stated accurately;",
-                        "Binary search identified for repeated lookup;",
-                        "Binary search requires data ordered by search key;",
-                        "Binary search has logarithmic time complexity;",
-                        "Linear search does not require sorted data;",
-                        "Linear search has linear time complexity;",
-                        "Recommendation is justified for the stated use;",
-                    ],
-                    15,
-                )
-            ],
-        ),
-        _paper1_question(
-            9,
-            "4.13",
-            "test_design",
-            "Systematic testing",
-            f"The ADD command must accept an unused integer identifier, one of {', '.join(context.category_names)}, and a value from 0 to 100.",
-            None,
-            [
-                _paper1_part(
-                    "1",
-                    10,
-                    "Design a compact test plan containing normal, boundary, erroneous and duplicate-identifier cases. State the expected outcome for each case.",
-                    [
-                        "Normal valid case with expected acceptance;",
-                        "Lower boundary value 0;",
-                        "Upper boundary value 100;",
-                        "Value immediately below range;",
-                        "Value immediately above range;",
-                        "Invalid category;",
-                        "Non-integer input;",
-                        "Duplicate identifier;",
-                        "Expected outcome stated for each case;",
-                        "Set is representative without redundant cases;",
-                    ],
-                    18,
-                )
-            ],
-        ),
-        _paper1_question(
-            10,
-            "4.1",
-            "skeleton_analysis",
-            "Skeleton Program analysis",
-            "This function does not replace adjusted_value(record) in the Skeleton Program. "
-            "THRESHOLD is a positive integer and MULTIPLIER is an integer greater than 1. raw_value is a string or None.",
-            Stimulus(
-                kind="code",
-                title="Separate function to complete",
-                code="def parse_adjusted_value(raw_value):\n    # Return None if raw_value is malformed.\n    pass",
+        )
+    )
+    sort_prompt, sort_credit = rng.choice(
+        (
+            (
+                "Explain why merge sort is considered tractable.",
+                "Its polynomial/log-linear time complexity is practical for realistic input sizes;",
             ),
-            [
-                _paper1_part(
-                    "1",
-                    10,
-                    "Using the supplied constants and data file, explain how adjusted values and category totals are produced. Identify two robustness weaknesses in the supplied program.",
-                    [
-                        "Threshold comparison is described correctly;",
-                        "Multiplier is applied only at or above threshold;",
-                        "Records are accumulated by category;",
-                        "Example uses supplied data consistently;",
-                        "File open can fail;",
-                        "Malformed row can fail during unpacking;",
-                        "Integer conversion can fail;",
-                        "Unknown category can cause a key error;",
-                        "Two weaknesses clearly identified;",
-                        "Relevant handling or validation suggested;",
-                    ],
-                    18,
-                )
-            ],
-        ),
-        _paper1_question(
-            11,
-            "4.1",
-            "adapt_program",
-            "Programming task: complete ADD",
-            "Open the supplied Skeleton Program in your development environment.",
-            None,
-            [
-                _paper1_part(
-                    "1",
-                    14,
-                    "Complete add_record so that it validates all three inputs, rejects duplicate identifiers and appends a new object only when every value is valid. Test your code.",
-                    [
-                        "Identifier input obtained and converted safely;",
-                        "Duplicate identifiers detected;",
-                        "Category input normalised;",
-                        "Category checked against allowed values;",
-                        "Numeric value obtained and converted safely;",
-                        "Lower bound checked;",
-                        "Upper bound checked;",
-                        "Object constructed with correct fields;",
-                        "Object appended only after all validation;",
-                        "Clear feedback for invalid input;",
-                        "No existing data corrupted;",
-                        "Code is structured and readable;",
-                        "Normal test succeeds;",
-                        "At least one erroneous/boundary test succeeds;",
-                    ],
-                    4,
-                )
-            ],
-        ),
-        _paper1_question(
-            12,
-            "4.3",
-            "extend_program",
-            "Programming task: report and analysis",
-            "Extend the supplied program without changing the existing command behavior.",
-            None,
-            [
-                _paper1_part(
-                    "1",
-                    20,
-                    "Complete print_report so that categories are displayed in descending total order, ties are resolved alphabetically, and the best record in each category is shown. Add a suitable efficient helper algorithm and test the complete feature.",
-                    [
-                        "Category totals calculated from current records;",
-                        "Adjusted rather than raw values used;",
-                        "All categories represented;",
-                        "Descending total order produced;",
-                        "Alphabetical tie break implemented;",
-                        "Best record found separately for each category;",
-                        "Empty category handled;",
-                        "Output includes category name;",
-                        "Output includes total;",
-                        "Output includes best record identifier;",
-                        "Suitable decomposition into helper function(s);",
-                        "Algorithm terminates for all valid data;",
-                        "No unintended mutation of source records;",
-                        "Efficient use of dictionary/list structures;",
-                        "Normal dataset tested;",
-                        "Tie case tested;",
-                        "Empty-category case tested;",
-                        "Expected and actual outcomes compared;",
-                        "Code is readable and documented;",
-                        "Complete solution meets every stated requirement;",
-                    ],
-                    4,
-                )
-            ],
-        ),
+            (
+                "Explain why bubble sort can stop after a complete pass with no swaps.",
+                "Every adjacent pair is already in order, so the list is sorted;",
+            ),
+        )
+    )
+    combine_search = rng.choice((False, True))
+    test_stem = f"The ADD command must accept an unused integer identifier, one of {', '.join(context.category_names)}, and a value from 0 to 100."
+    adjacency, calls, cycle = _traversal_case(rng)
+    entries = [
+        f"{v}:[{','.join(map(str, neighbours))}]" for v, neighbours in adjacency.items()
     ]
-    return _align_paper1_structure(questions, context, rng)
-
-
-# Match the recurring 7517/1 sub-question and mark pattern.
-def _align_paper1_structure(
-    questions: list[Question],
-    context: Paper1Context,
-    rng: random.Random,
-) -> list[Question]:
-    recursive_n = rng.choice([5, 6])
+    listing = (
+        "AL = {" + ", ".join(entries[:3]) + ",\n      " + ", ".join(entries[3:]) + "}\n"
+    )
+    visited = ["{" + ",".join(map(str, calls[:n])) + "}" for n in range(6)]
     first_recursive_argument, second_recursive_argument = (
         recursive_n - 1,
         recursive_n - 2,
@@ -1232,7 +1016,7 @@ def _align_paper1_structure(
         kind="external-skeleton",
         title="Supplied Skeleton Program",
         code=context.skeleton_program,
-        lines=[questions[8].stem],
+        lines=[test_stem],
     )
     parts_by_question: dict[int, list[QuestionPart]] = {
         1: [
@@ -1288,26 +1072,17 @@ def _align_paper1_structure(
             _paper1_part(
                 "6",
                 1,
-                "State one advantage of linear search over binary search.",
-                ["The records do not need to be ordered;"],
+                search_prompt,
+                [search_credit],
                 2,
                 "AO1",
             ),
-            _paper1_part(
-                "7",
-                1,
-                "Explain why merge sort is considered tractable.",
-                [
-                    "Its polynomial/log-linear time complexity is practical for realistic input sizes;"
-                ],
-                2,
-                "AO1",
-            ),
+            _paper1_part("7", 1, sort_prompt, [sort_credit], 2, "AO1"),
             _paper1_part(
                 "8",
                 1,
-                "State the maximum number of passes needed to bubble-sort a list containing 80 items.",
-                ["79 passes;"],
+                f"State the maximum number of passes needed to bubble-sort a list containing {list_size} items.",
+                [f"{list_size - 1} passes;"],
                 2,
                 "AO2",
             ),
@@ -1341,7 +1116,7 @@ def _align_paper1_structure(
                 2,
                 "Using AL, identify one simple cycle and explain why it proves that this graph is not a tree.",
                 [
-                    "One valid simple cycle, for example 1–2–5–4–1;",
+                    f"One valid simple cycle, for example {cycle};",
                     "A tree has no cycles, so this graph is not a tree;",
                 ],
                 4,
@@ -1372,13 +1147,14 @@ def _align_paper1_structure(
             _paper1_part(
                 "5",
                 6,
-                "Trace the call reachable(3, 6, set()). " + PAPER_TRACE_INSTRUCTIONS,
+                f"Trace the call reachable({calls[0]}, {calls[-1]}, set()). "
+                + PAPER_TRACE_INSTRUCTIONS,
                 [
-                    "Initial call has current vertex 3: visited changes from {} to {3};",
-                    "Next call has current vertex 2: visited becomes {3,2};",
-                    "Calls at current vertices 1, then 4: visited becomes {3,2,1}, then {3,2,1,4};",
-                    "Next call has current vertex 5: visited becomes {3,2,1,4,5}; already visited neighbours are skipped;",
-                    "Next call has current vertex 6: it returns True before visited.add, so 6 is not added;",
+                    f"Initial call has current vertex {calls[0]}: visited changes from {visited[0]} to {visited[1]};",
+                    f"Next call has current vertex {calls[1]}: visited becomes {visited[2]};",
+                    f"Calls at current vertices {calls[2]}, then {calls[3]}: visited becomes {visited[3]}, then {visited[4]};",
+                    f"Next call has current vertex {calls[4]}: visited becomes {visited[5]}; already visited neighbours are skipped;",
+                    f"Next call has current vertex {calls[5]}: it returns True before visited.add, so {calls[5]} is not added;",
                     "The initial call returns True;",
                 ],
                 10,
@@ -1719,25 +1495,43 @@ def _align_paper1_structure(
             ),
         ],
     }
-    parts_by_question[1][7].set_closed_answers({"passes": ["79", "79 passes"]})
+    passes = str(list_size - 1)
+    parts_by_question[1][7].set_closed_answers({"passes": [passes, f"{passes} passes"]})
+    if combine_search:
+        # An alternative two-mark explanation tests both search methods in a
+        # single comparison. Each reason retains independent AO1 credit.
+        search = parts_by_question[1]
+        search[3:5] = [
+            _paper1_part(
+                "4",
+                2,
+                "Explain why the worst-case time complexity of linear search is O(n) but that of binary search on an ordered list is O(log n).",
+                [search[3].marking.points[0], search[4].marking.points[0]],
+                4,
+                "AO1",
+            )
+        ]
+        for index, part in enumerate(search, 1):
+            part.label = str(index)
     parts_by_question[5][0].set_closed_answers(
         {
             "first-call-n": [str(first_recursive_argument)],
             "second-call-n": [str(second_recursive_argument)],
         }
     )
-    matrix_rows = ["010100", "101010", "010001", "100010", "010101", "001010"]
     parts_by_question[3][2].set_closed_answers(
         {
-            f"r{r}c{c}": [value]
-            for r, row in enumerate(matrix_rows, 1)
-            for c, value in enumerate(row, 1)
+            f"r{r}c{c}": [str(int(c in adjacency[r]))]
+            for r in range(1, 7)
+            for c in range(1, 7)
         }
     )
+    trace = ",".join(map(str, calls))
+    additions = ",".join(map(str, calls[:-1]))
     parts_by_question[3][4].set_closed_answers(
         {
-            "called-current-vertices-in-order": ["3,2,1,4,5,6", "[3,2,1,4,5,6]"],
-            "visited-additions-in-order": ["3,2,1,4,5", "[3,2,1,4,5]"],
+            "called-current-vertices-in-order": [trace, f"[{trace}]"],
+            "visited-additions-in-order": [additions, f"[{additions}]"],
             "result": ["True"],
         }
     )
@@ -1756,33 +1550,36 @@ def _align_paper1_structure(
         "For example, 1(1|01*0)*. Accept any equivalent expression applied to the whole string.",
     ]
     parts_by_question[6][4].set_closed_answers({"answer": ["no"]})
-    question_updates = {
-        1: {
-            "topic_id": "4.3",
-            "style_id": "hash_search_sort",
-            "title": "Hashing, searching and sorting",
-            "stem": "A data service stores records either in a hash table or in an ordered list.",
-            "stimulus": None,
-        },
-        2: {
-            "topic_id": "4.3",
-            "style_id": "decomposition",
-            "title": "Computational thinking",
-            "stem": "",
-            "stimulus": None,
-        },
-        3: {
-            "topic_id": "4.2",
-            "style_id": "recursive_graph_traversal",
-            "title": "Graph representation and traversal",
-            "stem": "A graph is stored as the adjacency list AL. The recursive function searches for a path between two vertices.",
-            "stimulus": Stimulus(
+    return [
+        _paper1_question(
+            1,
+            "4.3",
+            "hash_search_sort",
+            "Hashing, searching and sorting",
+            "A data service stores records either in a hash table or in an ordered list.",
+            None,
+            parts_by_question[1],
+        ),
+        _paper1_question(
+            2,
+            "4.3",
+            "decomposition",
+            "Computational thinking",
+            "",
+            None,
+            parts_by_question[2],
+        ),
+        _paper1_question(
+            3,
+            "4.2",
+            "recursive_graph_traversal",
+            "Graph representation and traversal",
+            "A graph is stored as the adjacency list AL. The recursive function searches for a path between two vertices.",
+            Stimulus(
                 kind="code",
                 title="Adjacency list and recursive traversal",
                 code=(
-                    "AL = {1:[2,4], 2:[1,3,5], 3:[2,6],\n"
-                    "      4:[1,5], 5:[2,4,6], 6:[3,5]}\n"
-                    "def reachable(current, target, visited):\n"
+                    listing + "def reachable(current, target, visited):\n"
                     "    if current == target: return True\n"
                     "    visited.add(current)\n"
                     "    for neighbour in AL[current]:\n"
@@ -1792,13 +1589,37 @@ def _align_paper1_structure(
                     "    return False"
                 ),
             ),
-        },
-        6: {
-            "topic_id": "4.4",
-            "style_id": "finite_state_machine",
-            "title": "Finite-state machines",
-            "stem": "A validator accepts binary strings that begin with 1 and contain an even number of 0 digits.",
-            "stimulus": Stimulus(
+            parts_by_question[3],
+        ),
+        _paper1_question(
+            4,
+            "4.3",
+            "complexity",
+            "Algorithm complexity",
+            "Two algorithms solve the same problem. Algorithm X is O(n log n) and Algorithm Y is O(n²).",
+            None,
+            parts_by_question[4],
+        ),
+        _paper1_question(
+            5,
+            "4.1",
+            "recursion",
+            "Recursive programming",
+            "A recursive function calculates a value from a positive integer.",
+            Stimulus(
+                kind="code",
+                title="Recursive function",
+                code="def value(n):\n    if n == 1:\n        return 2\n    return n + value(n - 1)",
+            ),
+            parts_by_question[5],
+        ),
+        _paper1_question(
+            6,
+            "4.4",
+            "finite_state_machine",
+            "Finite-state machines",
+            "A validator accepts binary strings that begin with 1 and contain an even number of 0 digits.",
+            Stimulus(
                 kind="fsm",
                 title="Finite-state machine and incomplete transition table",
                 headers=["Current state", "Input 0", "Input 1"],
@@ -1807,18 +1628,67 @@ def _align_paper1_structure(
                     [incomplete_state, "", ""],
                 ],
             ),
-        },
-        11: {"stimulus": skeleton},
-        12: {"stimulus": skeleton},
-    }
-    return [
-        question.model_copy(
-            update={
-                **question_updates.get(question.number, {}),
-                "parts": parts_by_question[question.number],
-            }
-        )
-        for question in questions
+            parts_by_question[6],
+        ),
+        _paper1_question(
+            7,
+            "4.1",
+            "oop_design",
+            "Object-oriented design",
+            f"The Skeleton Program represents each item using the {context.record_name} class.",
+            None,
+            parts_by_question[7],
+        ),
+        _paper1_question(
+            8,
+            "4.3",
+            "search_sort",
+            "Searching and sorting",
+            "A report displays records in descending adjusted-value order. A separate identifier index is used to locate records.",
+            None,
+            parts_by_question[8],
+        ),
+        _paper1_question(
+            9,
+            "4.13",
+            "test_design",
+            "Systematic testing",
+            test_stem,
+            None,
+            parts_by_question[9],
+        ),
+        _paper1_question(
+            10,
+            "4.1",
+            "skeleton_analysis",
+            "Skeleton Program analysis",
+            "This function does not replace adjusted_value(record) in the Skeleton Program. "
+            "THRESHOLD is a positive integer and MULTIPLIER is an integer greater than 1. raw_value is a string or None.",
+            Stimulus(
+                kind="code",
+                title="Separate function to complete",
+                code="def parse_adjusted_value(raw_value):\n    # Return None if raw_value is malformed.\n    pass",
+            ),
+            parts_by_question[10],
+        ),
+        _paper1_question(
+            11,
+            "4.1",
+            "adapt_program",
+            "Programming task: complete ADD",
+            "Open the supplied Skeleton Program in your development environment.",
+            skeleton,
+            parts_by_question[11],
+        ),
+        _paper1_question(
+            12,
+            "4.3",
+            "extend_program",
+            "Programming task: report and analysis",
+            "Extend the supplied program without changing the existing command behavior.",
+            skeleton,
+            parts_by_question[12],
+        ),
     ]
 
 

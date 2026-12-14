@@ -208,7 +208,7 @@ def _validate_supported_select_intent(
         [table.casefold() for table in intent.source_tables] != ["session", "booking"]
         or intent.projection_field.casefold() != "session.activity"
         or intent.group_field.casefold() != "session.activity"
-        or intent.minimum_count != 5
+        or not 2 <= intent.minimum_count <= 12
         or intent.order != "descending"
         or declared_joins != {expected_join}
     ):
@@ -219,9 +219,16 @@ def _validate_supported_select_intent(
 
 
 # Return the public schema and the two declared construction intents.
-def fitness_centre_sql_contract() -> SQLSourceContract:
+def fitness_centre_sql_contract(
+    *,
+    source_id: str = "aqa-7517-fitness-centre-schema-v1",
+    minimum_count: int = 5,
+    member_id: int = 1900,
+    full_name: str = "Amira Khan",
+    email: str = "amira@example.org",
+) -> SQLSourceContract:
     return SQLSourceContract(
-        source_id="aqa-7517-fitness-centre-schema-v1",
+        source_id=source_id,
         tables=[
             SQLTableContract(
                 name="MEMBER",
@@ -280,14 +287,14 @@ def fitness_centre_sql_contract() -> SQLSourceContract:
                 source_tables=["SESSION", "BOOKING"],
                 projection_field="SESSION.Activity",
                 group_field="SESSION.Activity",
-                minimum_count=5,
+                minimum_count=minimum_count,
             ),
             "3": SQLInsertIntent(
                 target_table="MEMBER",
                 values={
-                    "MemberID": SQLLiteralContract(kind="integer", value=1900),
-                    "FullName": SQLLiteralContract(kind="text", value="Amira Khan"),
-                    "Email": SQLLiteralContract(kind="text", value="amira@example.org"),
+                    "MemberID": SQLLiteralContract(kind="integer", value=member_id),
+                    "FullName": SQLLiteralContract(kind="text", value=full_name),
+                    "Email": SQLLiteralContract(kind="text", value=email),
                 },
             ),
         },
@@ -347,16 +354,17 @@ def render_sql_intent_prompt(intent: SQLSelectIntent | SQLInsertIntent) -> str:
             != ["session", "booking"]
             or intent.projection_field.casefold() != "session.activity"
             or intent.group_field.casefold() != "session.activity"
-            or intent.minimum_count != 5
+            or not 2 <= intent.minimum_count <= 12
             or intent.order != "descending"
         ):
             raise ValueError(
                 "the declared SELECT prompt renderer supports only the exact "
                 "Activity/SESSION/BOOKING v2 task"
             )
+        threshold = "five" if intent.minimum_count == 5 else str(intent.minimum_count)
         return (
             "Write one SELECT query that lists each Activity and the number of "
-            "bookings for it, including only activities with at least five "
+            f"bookings for it, including only activities with at least {threshold} "
             "bookings. Sort the result from most to fewest bookings."
         )
     values = intent.values

@@ -20,7 +20,7 @@ def normalized(text):
     return " ".join(text.split())
 
 
-@pytest.fixture(scope="module", params=[270100, 20, 123])
+@pytest.fixture(scope="module", params=[270100, 20, 123, 42, 26083125])
 def rendered(request, tmp_path_factory):
     assert Path(render_pdf.__file__).resolve() == GENERATOR / "render_pdf.py"
     assert Path(generator.__file__).resolve() == GENERATOR / "generator.py"
@@ -253,12 +253,15 @@ def test_program_examples_use_each_papers_own_constants(rendered):
         assert "0.00011 0.01220 X" in text
 
 
-def test_june_2025_template_keeps_marks_in_their_printed_sections(rendered):
-    _, _, _, path = rendered
+def test_historical_templates_keep_marks_in_their_printed_sections(rendered):
+    blueprint, _, _, path = rendered
+    expected = (
+        [37, 13, 11, 39] if blueprint.seed in {42, 26083125} else [25, 13, 23, 39]
+    )
     with pymupdf.open(path) as document:
         body = normalized(" ".join(page.get_text() for page in document[1:]))
     sections = re.split(r"\bSection ([A-D])\b", body)
     assert sections[1::2] == list("ABCD")
     assert [
         sum(map(int, re.findall(r"\[(\d+) marks?\]", text))) for text in sections[2::2]
-    ] == [25, 13, 23, 39]
+    ] == expected

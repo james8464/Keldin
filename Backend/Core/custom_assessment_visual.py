@@ -13,6 +13,7 @@ from Backend.Core.custom_assessment_evidence import (
     MAX_SOURCE_BYTES,
     LocalSource,
     SourceRole,
+    require_passive_pdf,
 )
 
 MAX_IMAGE_EDGE = 2048
@@ -46,6 +47,7 @@ def render_custom_source_page(source: LocalSource, page: int) -> VisualPageEvide
                 raise ValueError("Source must be an unlocked, readable PDF")
             if not page <= document.page_count <= MAX_PAGES_PER_SOURCE:
                 raise ValueError("Invalid source page count or page number")
+            require_passive_pdf(document)
             original = document[page - 1]
             width, height = original.rect.width, original.rect.height
             if not all(math.isfinite(edge) and edge > 0 for edge in (width, height)):

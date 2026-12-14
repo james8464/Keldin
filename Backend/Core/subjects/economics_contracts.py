@@ -1366,6 +1366,30 @@ def ocr_economics_activity_prompt(topic_id: str) -> str:
     )
 
 
+def ocr_economics_activity_readings(
+    topic: str, extracts: list[str]
+) -> list[tuple[Decimal, Decimal]]:
+    """Use the same printed index changes for Figure 2 and the evaluation scheme."""
+    if len(extracts) != 2 or topic not in _OCR_ACTIVITY_FACTORS:
+        raise ValueError(
+            "OCR Economics activity comparison requires two printed extracts and a known topic"
+        )
+    _, measure, _ = _OCR_ACTIVITY_FACTORS[topic]
+    pattern = re.compile(
+        rf"An index of {re.escape(measure)} changed from (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?)\.(?=\s|$)"
+    )
+    pairs = []
+    for index, extract in enumerate(extracts, start=2):
+        readings = pattern.findall(extract)
+        if not extract.startswith(f"Extract {index}: ") or len(readings) != 1:
+            raise ValueError(
+                f"OCR Economics activity comparison cannot verify Extract {index}"
+            )
+        start, end = readings[0]
+        pairs.append((Decimal(start), Decimal(end)))
+    return pairs
+
+
 def ocr_economics_activity_work(prompt: str, extracts: list[str]) -> list[str] | None:
     topic = next(
         (
@@ -1377,33 +1401,22 @@ def ocr_economics_activity_work(prompt: str, extracts: list[str]) -> list[str] |
     )
     if topic is None:
         return None
-    _, measure, mechanism = _OCR_ACTIVITY_FACTORS[topic]
-    if len(extracts) != 2:
-        raise ValueError(
-            "OCR Economics activity comparison requires two printed extracts"
-        )
+    _, _, mechanism = _OCR_ACTIVITY_FACTORS[topic]
+    pairs = ocr_economics_activity_readings(topic, extracts)
     readings = []
     horizons = []
     limits = []
-    for index, extract in enumerate(extracts, start=2):
-        readings_match = re.search(
-            rf"An index of {re.escape(measure)} changed from ([\d.]+) to ([\d.]+)\.",
-            extract,
-        )
+    for index, (extract, (start, end)) in enumerate(
+        zip(extracts, pairs, strict=True), start=2
+    ):
         horizon = re.search(
             r"a movement expected to last more than (\d+) years", extract
         )
         limit = re.search(r"However, ([^.]+)\. The figures therefore", extract)
-        if not (
-            extract.startswith(f"Extract {index}: ")
-            and readings_match
-            and horizon
-            and limit
-        ):
+        if not (horizon and limit):
             raise ValueError(
                 f"OCR Economics activity comparison cannot verify Extract {index}"
             )
-        start, end = map(Decimal, readings_match.groups())
         direction = (
             "rose" if end > start else "fell" if end < start else "was unchanged"
         )

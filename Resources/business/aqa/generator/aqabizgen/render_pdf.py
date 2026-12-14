@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 from functools import partial
-from itertools import pairwise
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from reportlab.graphics.shapes import Drawing, Line, PolyLine, Rect, String
+from reportlab.graphics.shapes import Drawing, Line, String
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.pdfbase.pdfmetrics import getAscentDescent, stringWidth
 from reportlab.platypus import (
     BaseDocTemplate,
     Flowable,
@@ -31,7 +29,6 @@ from aqabizgen.source_figures import (
     BreakEvenFigure,
     chart_values,
     printed_index_chart,
-    printed_points,
     source_table_rows,
 )
 from Backend.Core.business_scheme_content import (
@@ -84,6 +81,7 @@ from Backend.Core.subjects.selected_response import (
     SelectedResponseContract,
     business_selected_response_printed_table,
 )
+from Backend.Core.vector_charts import time_series_chart
 
 AQA_A4 = (595.32, 841.92)
 PAGE_WIDTH, PAGE_HEIGHT = AQA_A4
@@ -1457,195 +1455,25 @@ def _source_table(option: GeneratedOption, index: int) -> Table:
     return table
 
 
-def _polyline_max_y(
-    points: list[tuple[float, float]], left: float, right: float
-) -> float:
-    """Highest curve point beneath a label's measured horizontal span."""
-    heights: list[float] = []
-    for (x1, y1), (x2, y2) in pairwise(points):
-        lo, hi = max(left, x1), min(right, x2)
-        if lo <= hi:
-            heights.extend(y1 + (x - x1) / (x2 - x1) * (y2 - y1) for x in (lo, hi))
-    return max(heights)
-
-
-def _order_chart_labels(drawing: Drawing) -> Drawing:
-    # Emit the text in the same rows a reader sees on the printed chart.
-    labels = [element for element in drawing.contents if isinstance(element, String)]
-    graphics = [
-        element for element in drawing.contents if not isinstance(element, String)
-    ]
-    drawing.contents[:] = graphics + sorted(
-        labels, key=lambda label: (-label.y, label.x)
-    )
-    return drawing
-
-
 def _chart(option: GeneratedOption, offset: int = 0) -> Drawing:
-    drawing = Drawing(165 * mm, 45 * mm)
-    x0, y0, width, height = 30, 22, 420, 78
-    drawing.add(String(30, 116, option.chart_title, fontName=FONT_BOLD, fontSize=9))
-    drawing.add(Line(x0, y0, x0, y0 + height))
-    drawing.add(Line(x0, y0, x0 + width, y0))
-    values = chart_values(option, offset)
-    low, high = min(values), max(values)
-    span = max(1.0, high - low)
-    points = [
-        (x0 + index * width / 4, y0 + 7 + (value - low) / span * (height - 14))
-        for index, value in enumerate(values)
-    ]
-    font_size = 7
-    clearance = font_size / 2
-    _, descent = getAscentDescent(FONT, font_size)
-    for index, ((label, text), (x, y)) in enumerate(
-        zip(printed_points(option, values), points, strict=True)
-    ):
-        drawing.add(Rect(x - 2, y - 2, 4, 4, fillColor=INK))
-        drawing.add(String(x - 8, y0 - 13, label, fontName=FONT, fontSize=7))
-        label_width = stringWidth(text, FONT, font_size)
-        if index == 0:
-            label_x, anchor = x + clearance, "start"
-            label_left = label_x
-        elif index == len(points) - 1:
-            label_x, anchor = x - clearance, "end"
-            label_left = label_x - label_width
-        else:
-            label_x, anchor = x, "middle"
-            label_left = label_x - label_width / 2
-        baseline = (
-            _polyline_max_y(points, label_left, label_left + label_width)
-            + clearance
-            - descent
-        )
-        drawing.add(
-            String(
-                label_x,
-                baseline,
-                text,
-                fontName=FONT,
-                fontSize=font_size,
-                textAnchor=anchor,
-            )
-        )
-    drawing.add(
-        PolyLine(
-            [coordinate for point in points for coordinate in point],
-            strokeColor=INK,
-            strokeWidth=1.2,
-        )
+    return time_series_chart(
+        option.chart_title,
+        option.chart_labels,
+        [chart_values(option, offset)],
+        height=45 * mm,
     )
-    return _order_chart_labels(drawing)
 
 
-# Render the opening Paper 2 appendix in its reference-style dual series.
 def _paper_two_grouped_bar_chart(option: GeneratedOption) -> Drawing:
-
-    drawing = Drawing(165 * mm, 64 * mm)
-    x0, y0, width, height = 38, 34, 402, 118
     chart = printed_index_chart(option, grouped=True)
-    market_series, sales_series = chart["series"]
-    market, business = market_series["values"], sales_series["values"]
-    maximum = max(market) * 1.08
-
-    drawing.add(
-        String(
-            38,
-            170,
-            chart["title"],
-            fontName=FONT_BOLD,
-            fontSize=9,
-        )
+    return time_series_chart(
+        chart["title"],
+        chart["years"],
+        [row["values"] for row in chart["series"]],
+        legend=[row["label"] for row in chart["series"]],
+        height=64 * mm,
+        bar_labels=tuple(row["values_are_labels"] for row in chart["series"]),
     )
-    drawing.add(Line(x0, y0, x0, y0 + height, strokeWidth=0.8))
-    drawing.add(Line(x0, y0, x0 + width, y0, strokeWidth=0.8))
-    for step in range(5):
-        value = maximum * step / 4
-        y = y0 + height * step / 4
-        drawing.add(
-            Line(
-                x0 - 3,
-                y,
-                x0 + width,
-                y,
-                strokeColor=colors.HexColor("#c8c8c8"),
-                strokeWidth=0.35,
-            )
-        )
-        drawing.add(String(x0 - 31, y - 3, f"{value:.0f}", fontName=FONT, fontSize=6.5))
-
-    group_width = width / len(market)
-    bar_width = 13
-    for index, (market_value, business_value, label) in enumerate(
-        zip(market, business, chart["years"], strict=True)
-    ):
-        centre = x0 + group_width * (index + 0.5)
-        market_height = height * market_value / maximum
-        business_height = height * business_value / maximum
-        drawing.add(
-            Rect(
-                centre - bar_width - 1,
-                y0,
-                bar_width,
-                market_height,
-                fillColor=colors.HexColor("#b9b9b9"),
-                strokeColor=INK,
-                strokeWidth=0.35,
-            )
-        )
-        drawing.add(
-            Rect(
-                centre + 1,
-                y0,
-                bar_width,
-                business_height,
-                fillColor=INK,
-                strokeColor=INK,
-                strokeWidth=0.35,
-            )
-        )
-        # The calculation requires exact sales operands, not estimates from bars.
-        drawing.add(
-            String(
-                centre + bar_width / 2 + 4,
-                y0 + business_height + 5,
-                f"{business_value:.1f}",
-                fontName=FONT,
-                fontSize=6.5,
-                textAnchor="middle",
-            )
-        )
-        drawing.add(
-            String(
-                centre - 11,
-                y0 - 14,
-                label,
-                fontName=FONT,
-                fontSize=7,
-            )
-        )
-
-    legend_y = 158
-    drawing.add(
-        Rect(
-            303,
-            legend_y,
-            9,
-            6,
-            fillColor=colors.HexColor("#b9b9b9"),
-            strokeColor=INK,
-            strokeWidth=0.35,
-        )
-    )
-    drawing.add(
-        String(316, legend_y, market_series["label"], fontName=FONT, fontSize=6.5)
-    )
-    drawing.add(
-        Rect(386, legend_y, 9, 6, fillColor=INK, strokeColor=INK, strokeWidth=0.35)
-    )
-    drawing.add(
-        String(399, legend_y, sales_series["label"], fontName=FONT, fontSize=6.5)
-    )
-    return _order_chart_labels(drawing)
 
 
 def _cover_profile(paper: GeneratedPaper) -> CoverProfile:

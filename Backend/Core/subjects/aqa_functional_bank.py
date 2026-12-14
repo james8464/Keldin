@@ -55,7 +55,15 @@ _WEIGHTED_CODE = (
     "h [] = 0\nh (x:xs) = x + 2 * h xs"
 )
 _LIST = r"\[(?:-?\d{1,6}(?:,\s*-?\d{1,6}){0,7})?\]"
-_WEIGHTED_PROMPT = "Complete a trace table giving the returned value for h [2], h [3,2], h [1,3,2], and h []."
+_WEIGHTED_PROMPT = re.compile(
+    r"Complete a trace table giving the returned value for "
+    r"h \[([1-9])\], h \[([1-9]),\1\], h \[[1-9],\2,\1\], and h \[\]\."
+)
+_CODOMAINS = {
+    "f: Natural -> Real": "real numbers",
+    "f: Natural -> Integer": "integers",
+    "f: Natural -> Boolean": "Boolean values",
+}
 
 _DEFINITIONS = {
     (
@@ -139,10 +147,10 @@ def solve_aqa_functional_bank(item: dict[str, Any]) -> dict[str, Any] | None:
         return _sum_task(item, prompt)
     if (
         kind == "functional_type_short"
-        and code == "f: Natural -> Real"
+        and code in _CODOMAINS
         and prompt == "Describe the co-domain of function f."
     ):
-        return _solution(item, _CODOMAIN, ["The set of real numbers."])
+        return _solution(item, _CODOMAIN, [f"The set of {_CODOMAINS[code]}."])
     if kind == "functional_extended" and code == _WEIGHTED_CODE:
         return _weighted_task(item, prompt)
     return None
@@ -199,7 +207,7 @@ def _sum_task(item: dict[str, Any], prompt: str) -> dict[str, Any] | None:
 
 
 def _weighted_task(item: dict[str, Any], prompt: str) -> dict[str, Any] | None:
-    if prompt == _WEIGHTED_PROMPT:
+    if _WEIGHTED_PROMPT.fullmatch(prompt):
         calls = [_values(call) for call in re.findall(rf"(?<=h ){_LIST}", prompt)]
         return _solution(
             item,
