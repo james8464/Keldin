@@ -74,16 +74,17 @@ struct PaperSummary: View {
             Rectangle().fill(Color("ControlAccent")).frame(height: 4)
         }
         .overlay { Rectangle().strokeBorder(.primary.opacity(0.12)) }
-        .background {
-            ForEach([2, 1], id: \.self) { page in
-                Rectangle().fill(.background)
-                    .overlay { Rectangle().strokeBorder(.primary.opacity(0.12)) }
-                    .rotationEffect(.degrees(Double(page) * 2.5))
-                    .offset(x: CGFloat(page) * 2, y: CGFloat(page) * 2)
-            }
-        }
+        .background { backingSheet(1) }
+        .background { backingSheet(2) }
         .shadow(color: .black.opacity(0.10), radius: 5, y: 3)
         .accessibilityElement(children: .combine)
+    }
+
+    private func backingSheet(_ depth: CGFloat) -> some View {
+        Rectangle().fill(.background)
+            .overlay { Rectangle().strokeBorder(.primary.opacity(0.12)) }
+            .rotationEffect(.degrees(Double(depth) * 2.5))
+            .offset(x: depth * 2, y: depth * 2)
     }
 }
 
