@@ -144,10 +144,14 @@ extension AdmissionsVariants {
             both, [-2, -1, 1, 2, 3, 4],
             "Count the \(both + onlyA + onlyB) pupils taking at least one subject. The sum of the subject counts exceeds this by \(both), the number in both groups. Thus k = \(both)."))
         let faces = 5 + draw(5)
+        let triples = faces * faces * faces
+        let otherFaces = faces - 1
+        let noOnes = otherFaces * otherFaces * otherFaces
+        let favourable = triples - noOnes
         items.append(numeric(
-            "A fair spinner numbered 1 to \(faces) is spun independently three times. The probability of at least one 1 is k/\(faces * faces * faces). Find k.",
-            faces * faces * faces - (faces - 1) * (faces - 1) * (faces - 1), [-faces, -2, -1, 1, 2, faces],
-            "There are \(faces * faces * faces) possible triples. Of these, \((faces - 1) * (faces - 1) * (faces - 1)) contain no 1. Subtraction gives k = \(faces * faces * faces - (faces - 1) * (faces - 1) * (faces - 1))."))
+            "A fair spinner numbered 1 to \(faces) is spun independently three times. The probability of at least one 1 is k/\(triples). Find k.",
+            favourable, [-faces, -2, -1, 1, 2, faces],
+            "There are \(triples) possible triples. Of these, \(noOnes) contain no 1. Subtraction gives k = \(favourable)."))
         return items
     }
 }
