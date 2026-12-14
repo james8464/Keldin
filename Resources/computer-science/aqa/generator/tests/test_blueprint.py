@@ -2849,11 +2849,19 @@ def test_truth_table_question_has_row_specific_marking() -> None:
     question = blueprint.questions[8]
 
     assert [part.marks for part in question.parts] == [4, 2, 1]
+    assert "(A · B) + C" in question.parts[0].prompt
+    assert question.stimulus is not None
+    assert question.stimulus.rows == [
+        ["0", "1", "0", ""],
+        ["0", "1", "1", ""],
+        ["1", "0", "0", ""],
+        ["1", "1", "0", ""],
+    ]
     assert question.parts[0].marking.points[:4] == [
-        "Row 1: X = 1;",
+        "Row 1: X = 0;",
         "Row 2: X = 1;",
         "Row 3: X = 0;",
-        "Row 4: X = 0;",
+        "Row 4: X = 1;",
     ]
     assert "1 mark for A and B" in question.parts[1].marking.points[0]
     assert question.parts[2].prompt.startswith("Explain one reason")

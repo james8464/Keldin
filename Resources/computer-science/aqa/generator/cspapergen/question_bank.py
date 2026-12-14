@@ -1860,7 +1860,10 @@ def _gate_result(expr: str, bits: str) -> str:
 def _logic_question(
     style: QuestionStyle, number: int, total: int, rng: random.Random
 ) -> Question:
-    expr = rng.choice(tuple(_CIRCUIT_CASES))
+    # Keep the existing seeded order for the eight-row drawing task.
+    expr = rng.choice(
+        ["(A · B) + C", "A · (B + C̅)", "(A ⊕ B) · C", "(A ⊼ B) + C", "(A ⊽ B) ⊕ C"]
+    )
     stimulus = Stimulus(kind="code", title="Boolean expression", code=expr)
     parts = _parts(
         [
