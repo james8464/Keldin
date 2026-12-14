@@ -39,9 +39,10 @@ from Backend.Core.open_credit import printed_credit_points
 from Backend.Core.preview_presentation import preview_copy
 from Backend.Core.subjects.aqa_paper_one_skeleton import read_paper_one_skeleton
 from Backend.Core.subjects.computer_science_contracts import (
-    AQA_START_ONE_PARITY_TABLE,
+    AQA_PARITY_STEMS,
     RecursiveTrace,
     aqa_graph_adjacency,
+    aqa_parity_table,
     aqa_recursive_trace,
 )
 from Backend.Core.subjects.sql_contracts import render_sql_schema
@@ -1603,8 +1604,9 @@ def _draw_fsm_stimulus(
     }
     _draw_arrow(pdf, x + 2, state_y, x + 34, state_y)
     _draw_arrow(pdf, x + 80, state_y + 8, x + 171, state_y + 8, "1")
-    _draw_arrow(pdf, x + 219, state_y + 8, x + 310, state_y + 8, "0")
-    _draw_arrow(pdf, x + 310, state_y - 8, x + 219, state_y - 8, "0")
+    toggle = int(["S1 (accept)", "S1", "S2"] in stimulus.rows)
+    _draw_arrow(pdf, x + 219, state_y + 8, x + 310, state_y + 8, str(toggle))
+    _draw_arrow(pdf, x + 310, state_y - 8, x + 219, state_y - 8, str(toggle))
 
     for label, (cx, cy) in states.items():
         pdf.circle(cx, cy, 22, stroke=1, fill=0)
@@ -1614,7 +1616,7 @@ def _draw_fsm_stimulus(
         pdf.drawCentredString(cx, cy - 3, label)
 
     for state in ("S1", "S2"):
-        _draw_fsm_self_loop(pdf, *states[state], "1")
+        _draw_fsm_self_loop(pdf, *states[state], str(1 - toggle))
     pdf.setFont(FONT, 8)
     pdf.drawCentredString(
         x + 195, state_y - 34, f"Figure {number}" if number else "Finite-state machine"
@@ -2316,7 +2318,9 @@ def _draw_mark_scheme_answer_artifact(
         trace = aqa_recursive_trace(item)
         return _draw_recursive_trace_answer(pdf, y - 5, trace) if trace else y
     if question.style_id == "finite_state_machine" and part.label == "1":
-        return _draw_transition_table_answer(pdf, y - 5)
+        return _draw_transition_table_answer(
+            pdf, y - 5, AQA_PARITY_STEMS.index(question.stem)
+        )
     return y
 
 
@@ -2437,10 +2441,10 @@ def _draw_recursive_trace_answer(
     return y - row_height * (len(rows) + 1) - 12
 
 
-def _draw_transition_table_answer(pdf: canvas.Canvas, y: float) -> float:
+def _draw_transition_table_answer(pdf: canvas.Canvas, y: float, toggle: int) -> float:
     rows = [
         tuple("reject" if value == "-" else value for value in row)
-        for row in AQA_START_ONE_PARITY_TABLE
+        for row in aqa_parity_table(toggle)
     ]
     widths = [132, 105, 105]
     headers = ["Current state", "Input 0", "Input 1"]

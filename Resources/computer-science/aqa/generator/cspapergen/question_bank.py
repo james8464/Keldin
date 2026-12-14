@@ -626,9 +626,9 @@ def _software_classification_question(
 ) -> Question:
     examples = rng.choice(
         [
-            "Spreadsheet|Image editor|Utility software|Translators",
-            "Word processor|Video editor|Utility software|Translators",
-            "Presentation software|Audio editor|Utility software|Translators",
+            f"{office}|{editor}|Utility software|Translators"
+            for office in ("Spreadsheet", "Word processor", "Presentation software")
+            for editor in ("Image editor", "Video editor", "Audio editor")
         ]
     )
     stimulus = Stimulus(
@@ -701,7 +701,9 @@ def _bitmap_storage_question(
     total: int,
     rng: random.Random,
 ) -> Question:
-    width, height = rng.choice([(1280, 720), (1600, 900), (1920, 1080)])
+    # Portrait covers use a range of print resolutions and aspect ratios.
+    width = rng.randrange(1200, 2481, 80)
+    height = width * rng.choice((5, 6, 7)) // 4
     colour_depth = rng.choice([16, 24, 32])
     bits = width * height * colour_depth
     mebibytes = bits / 8 / 1024 / 1024
@@ -1727,28 +1729,28 @@ def _rle_question(
 def _floating_point_question(
     style: QuestionStyle, number: int, total: int, rng: random.Random
 ) -> Question:
-    value = rng.choice(["010110 0011", "101010 0010", "011001 1101"])
-    mantissa, exponent, scaled, result = {
-        "010110 0011": ("0.10110₂ = 0.6875", "0011₂ = 3", "0.6875 × 2³ = 5.5", "5.5"),
-        "101010 0010": (
-            "1.01010₂ = -1 + 1/4 + 1/16 = -0.6875",
-            "0010₂ = 2",
-            "-0.6875 × 2² = -2.75",
-            "-2.75",
-        ),
-        "011001 1101": (
-            "0.11001₂ = 0.78125",
-            "1101₂ = -3",
-            "0.78125 × 2⁻³ = 0.09765625",
-            "0.09765625",
-        ),
-    }[value]
-    shift = "right" if value.split()[1].startswith("0") else "left"
+    # Six-bit normalised mantissas start 01 or 10. A nonzero power
+    # makes the shift-direction question meaningful on every form.
+    numerator = rng.choice((*range(-32, -16), *range(16, 32)))
+    power = rng.choice((-4, -3, -2, -1, 1, 2, 3, 4))
+    bits = f"{numerator % 64:06b}"
+    exponent_bits = f"{power % 16:04b}"
+    fraction = Decimal(numerator) / 32
+    result = format((fraction * Decimal(2) ** power).normalize(), "f")
+    mantissa = f"{bits[0]}.{bits[1:]}₂ = "
+    if numerator < 0:
+        terms = [f"1/{2**i}" for i, bit in enumerate(bits[1:], 1) if bit == "1"]
+        mantissa += " + ".join(["-1", *terms]) + " = "
+    mantissa += str(fraction)
+    exponent = f"{exponent_bits}₂ = {power}"
+    superscript = str(power).translate(str.maketrans("-1234", "⁻¹²³⁴"))
+    scaled = f"{fraction} × 2{superscript} = {result}"
+    shift = "right" if power > 0 else "left"
     stimulus = Stimulus(
         kind="bitgrid",
         title="Figure 1",
         headers=["Mantissa", "Exponent"],
-        rows=[value.split()],
+        rows=[[bits, exponent_bits]],
     )
     parts = _parts(
         [
@@ -1817,7 +1819,7 @@ def _floating_point_question(
     parts[1].set_closed_answers(
         {
             "normalised": ["yes", "normalised", "normalized"],
-            "leading-mantissa-bits": [value[:2]],
+            "leading-mantissa-bits": [bits[:2]],
         }
     )
     parts[5].set_closed_answers({"error": ["underflow"]})

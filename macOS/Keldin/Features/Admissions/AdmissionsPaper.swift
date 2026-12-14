@@ -22,18 +22,21 @@ enum AdmissionsExam: String, CaseIterable, Sendable {
         }
     }
 
+    // A course-specific combination replaces the default Mathematics 1 paper.
+    static let esatOptions: [AdmissionsSection] = [.mathematics1, .biology, .chemistry, .physics, .mathematics2]
+
     var guidance: LocalizedStringResource {
         switch self {
         case .tmua: "Two papers, 75 minutes each. Choose one answer per question without a calculator."
         case .tsa: "Historical Oxford Section 1. Practise critical thinking and problem solving without a calculator. Check current entry requirements with your university."
-        case .sat: "Four timed modules with a 10-minute break between sections. This fixed paper cannot reproduce digital adaptive routing. A calculator is allowed for Math."
-        case .esat: "Only the Mathematics 1 module is included. Answer 27 questions in 40 minutes without a calculator. Check which other modules your course requires."
+        case .sat: "Four modules with a 10-minute break between sections. Use the calculator only for Math. Printed forms have fixed questions."
+        case .esat: "Practise any module, or pair Mathematics 1 with up to two others. Each has 27 questions in 40 minutes without a calculator. Check your course requirements."
         }
     }
 }
 
 enum AdmissionsSection: String, Codable, Sendable {
-    case applications, reasoning, thinking, reading, math, mathematics1
+    case applications, reasoning, thinking, reading, math, mathematics1, biology, chemistry, physics, mathematics2
 
     var title: String {
         switch self {
@@ -43,6 +46,10 @@ enum AdmissionsSection: String, Codable, Sendable {
         case .reading: "Reading and Writing"
         case .math: "Math"
         case .mathematics1: "Mathematics 1"
+        case .mathematics2: "Mathematics 2"
+        case .biology: "Biology"
+        case .chemistry: "Chemistry"
+        case .physics: "Physics"
         }
     }
 
@@ -54,7 +61,7 @@ enum AdmissionsSection: String, Codable, Sendable {
         case .thinking: 90
         case .reading: 32
         case .math: 35
-        case .mathematics1: 40
+        case .mathematics1, .biology, .chemistry, .physics, .mathematics2: 40
         }
     }
 
@@ -62,14 +69,14 @@ enum AdmissionsSection: String, Codable, Sendable {
         switch self {
         case .applications, .reasoning: 20
         case .thinking: 50
-        case .reading, .mathematics1: 27
+        case .reading, .mathematics1, .biology, .chemistry, .physics, .mathematics2: 27
         case .math: 22
         }
     }
 
     var instructions: String {
         switch self {
-        case .applications, .reasoning, .mathematics1:
+        case .applications, .reasoning, .mathematics1, .biology, .chemistry, .physics, .mathematics2:
             "Select one answer for each question. You may use the space on the page for working. No calculator or dictionary."
         case .thinking:
             "Choose the best answer, A to E, for each question. Use only the information given. Work without a calculator."
@@ -96,7 +103,7 @@ struct AdmissionsItem: Codable, Sendable {
         let counts: ClosedRange<Int> = switch section {
         case .math, .reading: 4...4
         case .thinking: 5...5
-        case .applications, .reasoning, .mathematics1: 5...8
+        case .applications, .reasoning, .mathematics1, .biology, .chemistry, .physics, .mathematics2: 5...8
         }
         return counts.contains(choices.count) && key.count == 1 && "ABCDEFGH".prefix(choices.count).contains(key)
     }
@@ -120,6 +127,23 @@ struct AdmissionsPaper: Sendable {
     var form: String { variant.map { "Form \($0)" } ?? "Form A" }
     var count: Int { modules.reduce(0) { $0 + $1.items.count } }
 
+    init(esatSections sections: [AdmissionsSection], variant: Int?) throws {
+        if let variant, !(1...999999).contains(variant) { throw CocoaError(.fileReadCorruptFile) }
+        guard (1...3).contains(sections.count), Set(sections).count == sections.count,
+              sections.allSatisfy({ AdmissionsExam.esatOptions.contains($0) }),
+              sections.count == 1 || sections.first == .mathematics1 else { throw CocoaError(.fileReadCorruptFile) }
+        exam = .esat
+        self.variant = variant
+        title = sections.map(\.title).joined(separator: " / ")
+        modules = try sections.map { section in
+            var generator = AdmissionsVariants(form: variant ?? 0, section: section, module: 1)
+            let items = generator.esat(section)
+            guard items.count == section.count, Set(items.map(\.stem)).count == section.count,
+                  items.allSatisfy({ $0.valid(for: section) }) else { throw CocoaError(.fileReadCorruptFile) }
+            return AdmissionsModule(section: section, number: 1, items: items)
+        }
+    }
+
     init(exam: AdmissionsExam, section: AdmissionsSection? = nil, variant: Int? = nil, bundle: Bundle = .main) throws {
         if exam == .esat {
             try self.init(exam: exam, section: section, variant: variant, data: Data())
@@ -133,19 +157,16 @@ struct AdmissionsPaper: Sendable {
 
     init(exam: AdmissionsExam, section: AdmissionsSection? = nil, variant: Int? = nil, data: Data) throws {
         if let variant, !(1...999999).contains(variant) { throw CocoaError(.fileReadCorruptFile) }
-        self.variant = variant
-        if let section, !exam.sections.contains(section) { throw CocoaError(.fileReadCorruptFile) }
         if exam == .esat {
-            var generator = AdmissionsVariants(form: variant ?? 0, section: .mathematics1, module: 1)
-            let items = generator.esatMathematics()
-            guard items.count == AdmissionsSection.mathematics1.count,
-                  items.allSatisfy({ $0.valid(for: .mathematics1) }),
-                  Set(items.map(\.stem)).count == items.count else { throw CocoaError(.fileReadCorruptFile) }
-            self.exam = exam
-            modules = [AdmissionsModule(section: .mathematics1, number: 1, items: items)]
-            title = AdmissionsSection.mathematics1.title
+            try self.init(esatSections: [section ?? .mathematics1], variant: variant)
             return
         }
+        try self.init(standardExam: exam, section: section, variant: variant, data: data)
+    }
+
+    private init(standardExam exam: AdmissionsExam, section: AdmissionsSection?, variant: Int?, data: Data) throws {
+        if let section, !exam.sections.contains(section) { throw CocoaError(.fileReadCorruptFile) }
+        self.variant = variant
         let bank = try JSONDecoder().decode([String: [[AdmissionsItem]]].self, from: data)
         let selected = section.map { [$0] } ?? exam.sections
         var built: [AdmissionsModule] = []

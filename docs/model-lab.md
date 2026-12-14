@@ -20,7 +20,7 @@ The manifest records the seed, subject, counts and file digests. The audit file 
 
 ## Run an optional LoRA trial
 
-On Apple silicon with the project's MLX build dependencies, set `MLX_MODEL` to an installed, trusted chat model directory whose licence permits fine-tuning. The base weights stay frozen. Each trial needs a new adapter directory.
+On Apple silicon with the project's MLX build dependencies, set `MLX_MODEL` to an installed, trusted chat model directory whose licence permits fine-tuning. The lab checks available memory and tests Metal in a separate process before reading the model weights. The base weights stay frozen. Each trial needs a new adapter directory.
 
 ```sh
 python -m tools.model_lab train "$lab/economics" --mlx-model "$MLX_MODEL" --iterations 20 --output "$lab/trial"
@@ -28,7 +28,7 @@ python -m tools.model_lab evaluate "$lab/economics" --mlx-model "$MLX_MODEL" --s
 python -m tools.model_lab evaluate "$lab/economics" --mlx-model "$MLX_MODEL" --adapter "$lab/trial" --split valid --output "$lab/trial-valid.json"
 ```
 
-The trainer masks the user prompt, trains at most four layers with batch size one, checks for truncation and receives only training and validation examples. Its receipt pins the base weights, dataset, adapter and configuration. The app never activates an adapter automatically. Keep the test split sealed until you have selected a trial. Then compare both reviewers on exactly the same examples.
+The trainer masks the exact prompt tokens used for evaluation, including any reasoning markers the chat template inserts when thinking is off. Training stops before writing an adapter if the template changes this prefix or the answer would be truncated. The trainer updates at most four layers with batch size one and receives only training and validation examples. Its receipt pins the base weights, dataset, adapter and configuration. The app never activates an adapter automatically. Keep the test split sealed until you have selected a trial. Then compare both reviewers on exactly the same examples.
 
 ```sh
 python -m tools.model_lab evaluate "$lab/economics" --mlx-model "$MLX_MODEL" --split test --output "$lab/base-test.json"

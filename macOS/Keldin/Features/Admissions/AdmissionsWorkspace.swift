@@ -6,6 +6,10 @@ struct AdmissionsWorkspace: View {
     @AppStorage("admissionsExam") private var exam: AdmissionsExam = .tmua
     @State private var section: AdmissionsSection?
     @State private var showsResources = false
+    @State private var adaptive = true
+    @State private var singleModule: AdmissionsSection = .mathematics1
+    @State private var combined = false
+    @State private var additionalModules: Set<AdmissionsSection> = [.physics, .mathematics2]
     @State private var numbered = true
     @State private var formText = String(Int.random(in: 1...999999))
     @State private var mode: AdmissionsSession.Mode = .timed
@@ -20,6 +24,11 @@ struct AdmissionsWorkspace: View {
     private var invalidForm: Bool { numbered && variant == nil }
 
     private var selected: [AdmissionsSection] {
+        if exam == .esat {
+            return combined ? AdmissionsExam.esatOptions.filter {
+                $0 == .mathematics1 || additionalModules.contains($0)
+            } : [singleModule]
+        }
         if let section, exam.sections.contains(section) { return [section] }
         return exam.sections
     }
@@ -29,7 +38,7 @@ struct AdmissionsWorkspace: View {
             ("TMUA", "Mathematics", "https://esat-tmua.ac.uk/tmua-preparation-materials/"),
             ("TSA", "Oxford archive · 2022", "https://www.ox.ac.uk/sites/files/oxford/media_wysiwyg/687570-past-paper-tsa-oxford-2022-section-1.pdf"),
             ("SAT", "College Board practice", "https://satsuite.collegeboard.org/practice"),
-            ("ESAT", "Mathematics 1", "https://esat-tmua.ac.uk/esat-preparation-materials/"),
+            ("ESAT", "Mathematics and sciences", "https://esat-tmua.ac.uk/esat-preparation-materials/"),
             ("TARA", "Academic reasoning", "https://esat-tmua.ac.uk/tara-preparation-materials/"),
             ("UCAT", "Clinical aptitude", "https://www.ucat.ac.uk/prepare/practice-tests/"),
             ("LNAT", "Law", "https://lnat.ac.uk/how-to-prepare/")
@@ -59,11 +68,15 @@ struct AdmissionsWorkspace: View {
                 }
 
                 Section("Practice paper") {
-                    if exam.sections.count > 1 {
-                        choice(nil, title: "Complete practice test")
-                    }
-                    ForEach(exam.sections, id: \.self) { option in
-                        choice(option, title: LocalizedStringKey(option.title))
+                    if exam == .esat {
+                        esatPicker
+                    } else {
+                        if exam.sections.count > 1 {
+                            choice(nil, title: "Complete practice test")
+                        }
+                        ForEach(exam.sections, id: \.self) { option in
+                            choice(option, title: LocalizedStringKey(option.title))
+                        }
                     }
                     Toggle("Numbered form", isOn: $numbered)
                     if numbered {
@@ -88,10 +101,19 @@ struct AdmissionsWorkspace: View {
                         Text("Study with hints").tag(AdmissionsSession.Mode.study)
                         Text("Quick practice · 10 questions").tag(AdmissionsSession.Mode.short)
                     }
+                    if exam == .sat && mode == .timed {
+                        Toggle("Adaptive second modules", isOn: $adaptive)
+                        if adaptive {
+                            Text("Each section uses a harder second module from 65% correct on the first. This practice rule does not predict an official score.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     Button("Start practice", systemImage: "play.fill") {
                         do {
-                            let paper = try AdmissionsPaper(exam: exam, section: component, variant: variant)
-                            practice = AdmissionsSession(paper: paper, mode: mode)
+                            let paper = try exam == .esat
+                                ? AdmissionsPaper(esatSections: selected, variant: variant)
+                                : AdmissionsPaper(exam: exam, section: component, variant: variant)
+                            practice = AdmissionsSession(paper: paper, mode: mode, adaptive: adaptive)
                         } catch { loadFailed = true }
                     }
                     .disabled(invalidForm)
@@ -132,7 +154,8 @@ struct AdmissionsWorkspace: View {
                 }
                 Spacer()
                 Button {
-                    Task { await application.createAdmissionsPaper(exam: exam, section: component, variant: variant) }
+                    Task { await application.createAdmissionsPaper(exam: exam, section: component, variant: variant,
+                                                                   esatSections: exam == .esat ? selected : nil) }
                 } label: {
                     Label("Create Practice Paper", systemImage: "doc.badge.plus")
                 }
@@ -148,6 +171,33 @@ struct AdmissionsWorkspace: View {
         .navigationTitle("Admissions Tests")
         .sheet(item: $practice) { initial in AdmissionsSessionView(session: initial) }
         .alert("This practice form could not be loaded.", isPresented: $loadFailed) {}
+    }
+
+    @ViewBuilder
+    private var esatPicker: some View {
+        Toggle("Combine modules", isOn: $combined)
+        if combined {
+            Text("Mathematics 1 is included. Select one or two more modules.")
+                .font(.callout).foregroundStyle(.secondary)
+            ForEach(AdmissionsExam.esatOptions.dropFirst(), id: \.self) { option in
+                let selected = additionalModules.contains(option)
+                Toggle(LocalizedStringKey(option.title), isOn: Binding(
+                    get: { additionalModules.contains(option) },
+                    set: { enabled in
+                        if enabled { additionalModules.insert(option) }
+                        else { additionalModules.remove(option) }
+                    }
+                ))
+                .toggleStyle(.checkbox)
+                .disabled(selected ? additionalModules.count == 1 : additionalModules.count == 2)
+            }
+        } else {
+            Picker("Single module", selection: $singleModule) {
+                ForEach(AdmissionsExam.esatOptions, id: \.self) { option in
+                    Text(LocalizedStringKey(option.title)).tag(option)
+                }
+            }
+        }
     }
 
     private func resourceLabel(_ resource: (String, LocalizedStringKey, String)) -> some View {

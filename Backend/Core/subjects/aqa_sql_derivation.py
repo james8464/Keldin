@@ -215,6 +215,20 @@ _ERD_SCHEMA = (
 )
 
 
+_BOOKING_ATTEMPTS = re.compile(
+    r"Member ([1-9]\d{3}) has made ([2-6]) successive booking attempts for session ([1-9]\d)\. "
+    r"Describe why the composite primary key \(MemberID, SessionID\) cannot store this history and how to fix it\."
+)
+_BOOKING_FIELDS = re.compile(
+    r"MEMBER\(MemberID, FullName, (Email|Phone|Postcode)\)\nSESSION\(SessionID, (Venue|Duration|Activity)\)\n"
+    r"BOOKING\(MemberID, SessionID, Attended\)"
+)
+_COPIED_FIELD = re.compile(
+    r"Describe one advantage and one disadvantage of an additional redundant (\w+) field "
+    r"in BOOKING when (MEMBER|SESSION) already stores this value\."
+)
+
+
 def solve_booking_relationships(item: dict[str, Any]) -> dict[str, Any] | None:
     prompt = item.get("prompt")
     if (
@@ -237,10 +251,47 @@ def solve_booking_relationships(item: dict[str, Any]) -> dict[str, Any] | None:
             "steps": steps,
             "verified_scope": AQA_DATABASE_NORMALISATION_SCOPE,
         }
-    if prompt not in (_ERD_TASK, _BOOKING_KEY_TASK, _REDUNDANT_ACTIVITY_TASK):
-        return None
     source = item.get("stimulus") or {}
-    if source.get("code") != _ERD_SCHEMA or item.get("context") != _ERD_CONTEXT:
+    code = source.get("code")
+    fields = _BOOKING_FIELDS.fullmatch(str(code))
+    if item.get("context") != _ERD_CONTEXT or (code != _ERD_SCHEMA and not fields):
+        return None
+    if attempt := _BOOKING_ATTEMPTS.fullmatch(str(prompt)):
+        member, count, session = attempt.groups()
+        points = [
+            f"All {count} attempts have key ({member}, {session}), so only one can be stored.",
+            "Give each attempt its own BookingID or include an attempt number in the composite key.",
+        ]
+        return {
+            "answer": " ".join(points),
+            "mark_points": points,
+            "steps": [
+                f"Neither the member nor the session changes across the {count} attempts, so the pair is not unique.",
+                "An attempt identifier distinguishes the separate bookings.",
+            ],
+            "verified_scope": AQA_DATABASE_BOOKING_KEY_SCOPE,
+        }
+    if fields and (copy := _COPIED_FIELD.fullmatch(str(prompt))):
+        field, parent = copy.groups()
+        if field != fields[1 if parent == "MEMBER" else 2]:
+            return None
+        points = [
+            f"Queries can obtain {field} from BOOKING without joining {parent}.",
+            f"A change to {field} in {parent} must reach all corresponding bookings or their values may disagree.",
+        ]
+        return {
+            "answer": " ".join(points),
+            "mark_points": points,
+            "steps": [
+                f"Read {field} directly on a booking instead of following the foreign key.",
+                f"Each {parent} row can have multiple bookings, so changing the original {field} can leave multiple stale copies.",
+            ],
+            "verified_scope": AQA_DATABASE_REDUNDANT_ACTIVITY_SCOPE,
+        }
+    if prompt != _ERD_TASK and (
+        code != _ERD_SCHEMA
+        or prompt not in (_BOOKING_KEY_TASK, _REDUNDANT_ACTIVITY_TASK)
+    ):
         return None
     if prompt == _REDUNDANT_ACTIVITY_TASK:
         steps = [
@@ -306,6 +357,16 @@ _LOST_UPDATE_TASK = (
 )
 
 
+_CLIENT_DESIGN = re.compile(
+    r"Develop a fully normalised design with three additional relations besides WORKSHOP\(WorkshopID, Title\)\. "
+    r"Include one (Phone|Postcode|Organisation) per client\. List attributes, primary keys and foreign keys\."
+)
+_CONCURRENT_BOOKINGS = re.compile(
+    r"Two concurrent users both read ([2-9]\d) places remaining\. One books ([1-9]) and the other books ([1-9])\. "
+    r"Each saves a new count, in that order\. Describe the lost update, giving the final and correct counts\."
+)
+
+
 def solve_workshop_database(item: dict[str, Any]) -> dict[str, Any] | None:
     if (
         item.get("kind") != "database_extended"
@@ -315,18 +376,20 @@ def solve_workshop_database(item: dict[str, Any]) -> dict[str, Any] | None:
     ):
         return None
     prompt = item.get("prompt")
-    if (
-        prompt == _WORKSHOP_DESIGN_TASK
-        and item.get("context") == AQA_DATABASE_DESIGN_STEM
-    ):
+    client = _CLIENT_DESIGN.fullmatch(str(prompt))
+    if (prompt == _WORKSHOP_DESIGN_TASK or client) and item.get(
+        "context"
+    ) == AQA_DATABASE_DESIGN_STEM:
         # The given unique identifiers determine the entity rows. Places depends
         # on the registration/workshop pair, so it belongs on the linking row.
         points = [
-            "CLIENT(ClientID, Name, Email), primary key ClientID.",
+            f"CLIENT(ClientID, Name, Email{', ' + client[1] if client else ''}), primary key ClientID.",
             "REGISTRATION(RegistrationID, ClientID, BookingDate), primary key RegistrationID.",
             "REGISTRATION_LINE(RegistrationID, WorkshopID, Places).",
             "The line relation has composite primary key (RegistrationID, WorkshopID).",
-            "Foreign keys: REGISTRATION.ClientID, LINE.RegistrationID and LINE.WorkshopID reference their corresponding parent relations.",
+            "REGISTRATION.ClientID references CLIENT. The two REGISTRATION_LINE keys reference REGISTRATION and WORKSHOP respectively."
+            if client
+            else "Foreign keys: REGISTRATION.ClientID, LINE.RegistrationID and LINE.WorkshopID reference their corresponding parent relations.",
         ]
         return {
             "answer": " ".join(points),
@@ -351,6 +414,22 @@ def solve_workshop_database(item: dict[str, Any]) -> dict[str, Any] | None:
                 f"Use a variable-length character column limited to {length} characters and put all three definitions inside CREATE TABLE WORKSHOP.",
             ],
             "verified_scope": AQA_DATABASE_WORKSHOP_CREATE_SCOPE,
+        }
+    if bookings := _CONCURRENT_BOOKINGS.fullmatch(str(prompt)):
+        start, first, last = map(int, bookings.groups())
+        final = start - last
+        points = [
+            f"The second write leaves {final} places because both users read {start}.",
+            f"The first booking is lost from the count. The correct number remaining is {final - first}.",
+        ]
+        return {
+            "answer": " ".join(points),
+            "mark_points": points,
+            "steps": [
+                f"The first user writes {start} - {first} = {start - first}. The second user overwrites this with {start} - {last} = {final}.",
+                f"Serial updates would deduct both bookings, leaving {start - first - last} places.",
+            ],
+            "verified_scope": AQA_DATABASE_LOST_UPDATE_SCOPE,
         }
     if prompt == _LOST_UPDATE_TASK:
         steps = [

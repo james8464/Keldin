@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import XCTest
 @testable import Keldin
 
@@ -68,6 +69,152 @@ final class AdmissionsESATTests: XCTestCase {
         case 24: return n[2] - n[0] * (n[0] - 1) - n[1] * (n[1] - 1)
         case 25: return n[1] + n[2] + n[3] - n[0]
         default: return 3 * n[1] * n[1] - 3 * n[1] + 1
+        }
+    }
+}
+
+extension AdmissionsESATTests {
+    func testESATModuleChoicesPreserveQuestionsKeysAndTiming() throws {
+        for section in AdmissionsExam.esatOptions.dropFirst() {
+            for variant in [nil, 999999] + (1...40).map(Optional.some) {
+                let single = try AdmissionsPaper(exam: .esat, section: section, variant: variant)
+                let pair = try AdmissionsPaper(esatSections: [.mathematics1, section], variant: variant)
+                XCTAssertEqual(pair.modules.map(\.section), [.mathematics1, section])
+                XCTAssertEqual(pair.count, 54)
+                XCTAssertEqual(single.modules[0].items.map(\.stem), pair.modules[1].items.map(\.stem))
+                XCTAssertEqual(single.modules[0].items.map(\.key), pair.modules[1].items.map(\.key))
+                for (index, item) in single.modules[0].items.enumerated() {
+                    let pos = try XCTUnwrap(Array("ABCDEFGH").firstIndex(of: try XCTUnwrap(item.key.first)))
+                    XCTAssertEqual(item.choices, pair.modules[1].items[index].choices)
+                    XCTAssertTrue((5...8).contains(item.choices.count))
+                    let n = item.stem.matches(of: /[0-9]+/).compactMap { Int($0.output) }
+                    if let expected = solution(section, index, n) {
+                        XCTAssertEqual(Int(item.choices[pos]), expected, item.stem)
+                    }
+                }
+            }
+        }
+        let invalid: [[AdmissionsSection]] = [
+            [], [.chemistry, .biology], [.physics, .mathematics1], [.mathematics1, .mathematics1],
+            [.mathematics1, .reading], [.mathematics1, .biology, .chemistry, .physics]
+        ]
+        for group in invalid { XCTAssertThrowsError(try AdmissionsPaper(esatSections: group, variant: nil)) }
+    }
+
+    func testThreeModulesHaveSeparateTimersAndAnswerSheets() throws {
+        let sections: [AdmissionsSection] = [.mathematics1, .biology, .chemistry]
+        let paper = try AdmissionsPaper(esatSections: sections, variant: 17)
+        XCTAssertEqual(paper.count, 81)
+        var now = Date(timeIntervalSinceReferenceDate: 100)
+        var session = AdmissionsSession(paper: paper, mode: .timed, now: now)
+        for (index, section) in sections.enumerated() {
+            if index > 0 { session.beginNext(at: now) }
+            XCTAssertEqual(session.current.section, section)
+            XCTAssertEqual(session.secondsRemaining(at: now), 2400)
+            now.addTimeInterval(2400)
+            session.expire(at: now)
+            XCTAssertEqual(session.phase, index == 2 ? .review : .betweenModules)
+            XCTAssertNil(session.deadline)
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let urls = try AdmissionsPDF.render(paper, in: folder)
+        let questions = try XCTUnwrap(PDFDocument(url: urls[0]))
+        let scheme = try XCTUnwrap(PDFDocument(url: urls[1])?.string)
+        for (index, section) in sections.enumerated() {
+            let sheet = try XCTUnwrap(questions.page(at: index + 1)?.string)
+            XCTAssertTrue(sheet.contains("Answer sheet") && sheet.contains(section.title))
+            XCTAssertTrue(scheme.contains(section.title))
+        }
+    }
+
+    // Use the quantities in the printed stems, without access to the generator seed.
+    private func solution(_ section: AdmissionsSection, _ i: Int, _ n: [Int]) -> Int? {
+        switch (section, i) {
+        case (.mathematics2, 0): return n[0] * n[0] / 4
+        case (.mathematics2, 1): return n[0] * (n[0] * 2 + n[1]) + n[1]
+        case (.mathematics2, 2): return n[0...1].map { Int(Double($0 / 3).squareRoot()) }.reduce(0, +)
+        case (.mathematics2, 3): return ((-n[0] + 1)..<n[1]).count
+        case (.mathematics2, 4): return 8 - 2 * n[0] + n[1]
+        case (.mathematics2, 5): return n[0] * n[0] - 2 * n[1]
+        case (.mathematics2, 6): return n[1] + (n[1] - n[0]) * 2 / 3
+        case (.mathematics2, 7): return (n[0] / 5 - n[1]) / 2
+        case (.mathematics2, 8): return n[0...2].reduce(0, +) * 9
+        case (.mathematics2, 9): return 6 * n[1] * n[1]
+        case (.mathematics2, 10): return (0..<3).reduce(n[0]) { a, _ in 2 * a + n[2] }
+        case (.mathematics2, 11): return n[1] + (n[4] - n[0]) * n[3]
+        case (.mathematics2, 12): return 25
+        case (.mathematics2, 13): return 2 * (n[0] + n[1]) + 1
+        case (.mathematics2, 14): return n[0] * n[1] / 4
+        case (.mathematics2, 15): return n[0] * n[0] + n[1] * n[1] - n[0] * n[1]
+        case (.mathematics2, 16): return n[2] * 2
+        case (.mathematics2, 17): return 3 * n[4] - 2 * n[2]
+        case (.mathematics2, 18): return 2 * n[0] + n[1]
+        case (.mathematics2, 19): return 3 * n[1] * n[1] - n[0]
+        case (.mathematics2, 20): return n[0] / 2
+        case (.mathematics2, 21): return n[3] + 4 * n[0]
+        case (.mathematics2, 22): return 2 * (n[0] + n[1]) + 3
+        case (.mathematics2, 23): return 7 * n[0] / 3
+        case (.mathematics2, 24): return Int(Double(2 * n[2] / n[0]).squareRoot())
+        case (.mathematics2, 25): return n[0] + n[2]
+        case (.mathematics2, 26): return 2
+        case (.physics, 0): return 60 * n[0] * n[1]
+        case (.physics, 1): return (n[0] + n[1]) * n[2]
+        case (.physics, 2): return 2 * n[1] / n[0]
+        case (.physics, 3): return n[0] * n[1] * n[2]
+        case (.physics, 4): return n[0] * n[0]
+        case (.physics, 7): return 2 * n[0] + 2 * (n[1] - n[0]) / 3
+        case (.physics, 8): return (n[1] - n[2]) / n[0]
+        case (.physics, 9): return n[0] * n[1] / (n[0] + n[2])
+        case (.physics, 10): return n[0] * (16 - 4) / 2
+        case (.physics, 11): return n[0] * n[1] * 10 / n[2]
+        case (.physics, 12): return n[0] * n[1] / n[2]
+        case (.physics, 13): return n[2] * n[0] / n[1]
+        case (.physics, 14): return n[2] * 1000 / (n[0] * n[1])
+        case (.physics, 15): return n[1] / n[0]
+        case (.physics, 16): return (2 * n[0] + n[1]) / 3
+        case (.physics, 17): return n[0] / (n[2] - n[1])
+        case (.physics, 18): return 10 * n[0] / n[1]
+        case (.physics, 20): return n[0] * n[1] / 100
+        case (.physics, 21): return n[1] * n[0] / 20
+        case (.physics, 22): return n[0] / (2 * n[1])
+        case (.physics, 24): return 2 * n[0]
+        case (.physics, 25): return ((n[0] - n[1]) >> n[2]) + n[1]
+        case (.physics, 26): return 3 * n[0]
+        case (.biology, 0): return n[1] * 1000 / n[0]
+        case (.biology, 1): return n[0] / n[1]
+        case (.biology, 4): return 100 * (n[0] - n[1]) / n[0]
+        case (.biology, 6): return n[0]
+        case (.biology, 7): return 3 << n[0]
+        case (.biology, 9): return n[0] / 4
+        case (.biology, 10): return (100 - 2 * n[0]) / 2
+        case (.biology, 11): return n[0] / 3 - 1
+        case (.biology, 15): return n[1] / n[0]
+        case (.biology, 16): return 4 * n[0] * n[1] / 1000
+        case (.biology, 17): return 5 * n[0] * (n[1] - n[2]) / 1000
+        case (.biology, 21): return n[2] / 50
+        case (.biology, 22): return 30 * n[2]
+        case (.biology, 23): return n[0] * n[1] / 5
+        case (.biology, 25): return n[0] + n[1]
+        case (.chemistry, 0): return n[0] - 2 * n[1] + 2
+        case (.chemistry, 1): return 20 + n[2]
+        case (.chemistry, 4): return 2 * n[0] + 2
+        case (.chemistry, 6): return 120 * n[1] / (18 * (n[0] - n[1]))
+        case (.chemistry, 7): return n[0] * n[1] / n[2]
+        case (.chemistry, 8): return 100 * (n[1] + n[2]) / n[0]
+        case (.chemistry, 9): return n[0] / 2
+        case (.chemistry, 10): return n[3] - 2 * n[4] / 3
+        case (.chemistry, 14): return n[4] / 2
+        case (.chemistry, 16): return 100
+        case (.chemistry, 17): return n[2]
+        case (.chemistry, 18): return (n[2] - n[0]) * 60 / (n[3] - n[1])
+        case (.chemistry, 20): return n[0] + n[1]
+        case (.chemistry, 21): return n[0] * n[1] * 4 / 1000
+        case (.chemistry, 22): return n[0] / 3
+        case (.chemistry, 23): return n[0] / 14
+        case (.chemistry, 25): return n[0] * n[1] / n[2]
+        case (.chemistry, 26): return n[0] * 4 / 5
+        default: return nil // Conceptual multiple-choice item
         }
     }
 }

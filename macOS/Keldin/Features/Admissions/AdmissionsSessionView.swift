@@ -202,6 +202,25 @@ struct AdmissionsSessionView: View {
                 Text("Raw marks · \(correct) / \(all.count)").font(.title.bold())
                 Text("Practice only. Each correct answer earns one mark. Starting another set replaces this review.")
                     .foregroundStyle(.secondary)
+                if session.adaptive {
+                    Text("Each section uses a harder second module from 65% correct on the first. This practice rule does not predict an official score.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if session.sets.count > 1 {
+                    ForEach(session.paper.modules.filter { $0.number == 1 }, id: \.section) { source in
+                        let attempts = all.filter { $0.section == source.section }
+                        HStack {
+                            Text(verbatim: source.section.title).bold()
+                            if let route = session.routes[source.section] {
+                                if route == .advanced { Text("Module 2 · Advanced") }
+                                else { Text("Module 2 · Foundation") }
+                            }
+                            Spacer()
+                            Text(verbatim: "\(attempts.filter(\.correct).count) / \(attempts.count)").monospacedDigit()
+                        }
+                    }
+                    Divider()
+                }
                 ForEach(session.breakdown, id: \.skill) { row in
                     HStack {
                         Text(verbatim: row.skill.rawValue).frame(width: 230, alignment: .leading)
@@ -250,11 +269,13 @@ struct AdmissionsSessionView: View {
     }
 
     private func revise() {
-        let sections = Set(session.paper.modules.map(\.section))
+        let sections = session.paper.modules.map(\.section)
+        let variant = Int.random(in: 1...999999)
         do {
-            let next = try AdmissionsPaper(exam: session.paper.exam,
-                                           section: sections.count == 1 ? sections.first : nil,
-                                           variant: Int.random(in: 1...999999))
+            let next = try session.paper.exam == .esat
+                ? AdmissionsPaper(esatSections: sections, variant: variant)
+                : AdmissionsPaper(exam: session.paper.exam, section: Set(sections).count == 1 ? sections.first : nil,
+                                  variant: variant)
             if let revision = session.revision(using: next) {
                 session = revision
             } else { revisionFailed = true }

@@ -19,7 +19,7 @@ extension XCTestCase {
         let defaults = suppliedDefaults ?? isolatedDefaults()
         let history = FileManager.default.temporaryDirectory
             .appendingPathComponent(suite, isDirectory: true)
-        addTeardownBlock {
+        addTeardownBlock { @Sendable in
             if FileManager.default.fileExists(atPath: history.path) {
                 try FileManager.default.removeItem(at: history)
             }

@@ -43,6 +43,9 @@ enum AdmissionsSkill: String, CaseIterable, Sendable {
     case algebra = "Algebra and functions"
     case geometry = "Geometry and trigonometry"
     case calculus = "Calculus"
+    case biology = "Biology"
+    case chemistry = "Chemistry"
+    case physics = "Physics"
     case data = "Probability and data"
     case reasoning = "Mathematical reasoning"
     case critical = "Critical thinking"
@@ -70,6 +73,15 @@ enum AdmissionsSkill: String, CaseIterable, Sendable {
             case 15...21: .geometry
             default: .data
             }
+        case .mathematics2:
+            switch index {
+            case 11...16: .geometry
+            case 19...24: .calculus
+            default: .algebra
+            }
+        case .biology: .biology
+        case .chemistry: .chemistry
+        case .physics: .physics
         case .thinking: index.isMultiple(of: 2) ? .critical : .problem
         case .reading:
             switch index {
@@ -92,6 +104,9 @@ enum AdmissionsSkill: String, CaseIterable, Sendable {
         case .algebra: "Isolate the unknown or compare coefficients. Check the original restrictions on possible solutions."
         case .geometry: "Sketch the figure. Label the known lengths and angles before selecting a formula."
         case .calculus: "Identify the quantity you need. A derivative gives a slope and a definite integral gives signed area."
+        case .biology: "Identify the biological process. Follow the effect of each change from its cause to the final outcome."
+        case .chemistry: "Identify the particles involved. Check the atom counts, charges and ratios in any equation."
+        case .physics: "Write down the known quantities in consistent units. Check that the equation gives the units you need."
         case .data: "Identify the group or quantity that supplies the denominator. Check your units."
         case .reasoning: "Write down what is known and what must follow. Test a boundary case or look for a counterexample."
         case .critical: "Separate the claim from the evidence. What would have to be true for one to support the other?"
@@ -133,6 +148,8 @@ struct AdmissionsAttempt: Identifiable, Sendable {
         case 16: return item.stem.contains("garden")
             ? "Set width times length equal to area and solve for the positive width."
             : "Assume 100 tickets were sold. Count the balcony tickets in each group before finding the fraction."
+        case 21 where item.stem.contains("perimeter"):
+            return "Subtract the hypotenuse from the perimeter to get a + b. Expand (a + b)² and use Pythagoras to find the product ab."
         default: return item.stem.contains("disk")
             ? "Area scales with the square of the radius. Take the square root of the growth factor."
             : "Use the two perpendicular legs as the base and height of the right triangle."
@@ -143,25 +160,31 @@ struct AdmissionsAttempt: Identifiable, Sendable {
 struct AdmissionsSession: Identifiable {
     enum Mode: String, CaseIterable { case timed, study, short }
     enum Phase: Equatable { case answering, betweenModules, review }
+    enum Route { case foundation, advanced }
 
     let id = UUID()
     let paper: AdmissionsPaper
     let mode: Mode
+    let adaptive: Bool
+    private(set) var routes: [AdmissionsSection: Route] = [:]
     private(set) var sets: [[AdmissionsAttempt]]
     private(set) var phase: Phase = .answering
     private(set) var module = 0
     private(set) var index = 0
     private(set) var deadline: Date?
 
-    init(paper: AdmissionsPaper, mode: Mode, now: Date = Date()) {
+    private static func attempts(for source: AdmissionsModule) -> [AdmissionsAttempt] {
+        source.items.enumerated().map { index, item in
+            AdmissionsAttempt(item: item, module: source.title, section: source.section, number: index + 1,
+                              skill: .skill(section: source.section, module: source.number, index: index))
+        }
+    }
+
+    init(paper: AdmissionsPaper, mode: Mode, adaptive: Bool = true, now: Date = Date()) {
         self.paper = paper
         self.mode = mode
-        let modules = paper.modules.map { source in
-            source.items.enumerated().map { index, item in
-                AdmissionsAttempt(item: item, module: source.title, section: source.section, number: index + 1,
-                                  skill: .skill(section: source.section, module: source.number, index: index))
-            }
-        }
+        self.adaptive = adaptive && mode == .timed && paper.exam == .sat
+        let modules = paper.modules.map(Self.attempts)
         if mode == .short {
             let all = modules.flatMap { $0 }
             let start = (paper.variant ?? 0) % all.count
@@ -175,6 +198,7 @@ struct AdmissionsSession: Identifiable {
     private init(paper: AdmissionsPaper, revision: [AdmissionsAttempt]) {
         self.paper = paper
         mode = .study
+        adaptive = false
         sets = [revision]
     }
 
@@ -217,6 +241,16 @@ struct AdmissionsSession: Identifiable {
 
     mutating func submit(at now: Date = Date()) {
         guard phase == .answering else { return }
+        if adaptive && !finalModule && paper.modules[module].number == 1 {
+            let next = paper.modules[module + 1]
+            // Practice rule only. Each section starts afresh and unanswered items
+            // stay in the denominator, even when the clock submits the module.
+            let advanced = currentSet.filter(\.correct).count * 100 >= currentSet.count * 65
+            var generator = AdmissionsVariants(form: paper.variant ?? 0, section: next.section, module: 3)
+            let routed = generator.secondModule(next, advanced: advanced)
+            sets[module + 1] = Self.attempts(for: routed)
+            routes[next.section] = advanced ? .advanced : .foundation
+        }
         let finished = min(deadline ?? now, now)
         deadline = nil
         phase = finalModule ? .review : .betweenModules

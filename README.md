@@ -32,9 +32,9 @@ them as PDFs. The app covers:
 - AQA Accounting Papers 1–2, AQA Business Papers 1–3, AQA Computer Science Papers 1–2
   and topic banks, OCR Computer Science Papers 1–2, and AQA, OCR and Edexcel A
   Economics Papers 1–3.
-- Offline TMUA, historical Oxford TSA Section 1, SAT and ESAT Mathematics 1
+- Offline TMUA, historical Oxford TSA Section 1, SAT and all five ESAT modules for
   practice. Choose an original form, study with hints or run a timed attempt.
-  SAT uses fixed modules and raw scoring. ESAT covers Mathematics 1 only.
+  Printed papers have fixed questions. Scores are raw marks only.
 - Offline short exercises, classroom variants, separate answer keys and local
   marking of anonymous response sheets. The full-series action queues a
   board's complete papers in order, excluding topic banks.
@@ -122,6 +122,17 @@ For admissions practice, open **Admissions Tests**, select a test and choose
 Choose Form A for the original questions or a numbered form for a repeatable
 mix. Some items recur across forms. No model or account is required.
 **Official preparation resources** links to additional practice and the TSA archive.
+
+For **ESAT**, choose one module or turn on **Combine modules** to take
+Mathematics 1 with one or two of Biology, Chemistry, Physics and Mathematics 2.
+Each module has its own 40-minute timer, 27 questions and printed answer sheet.
+Check your course requirements before choosing modules.
+
+For **SAT**, timed practice can adapt the second module independently in
+Reading and Writing and in Math. Keldin uses a practice threshold of 65%
+correct in the first module, counting blanks as incorrect. This is an
+unofficial practice rule. It cannot predict an official score. Turn off
+**Adaptive second modules** to follow the same questions as the printed form.
 
 For A-level papers, follow these steps.
 
