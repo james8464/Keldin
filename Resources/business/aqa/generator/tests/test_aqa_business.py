@@ -1500,18 +1500,21 @@ def test_paper_two_mark_scheme_breaks_do_not_create_empty_body_pages(
                 clip=fitz.Rect(0, 25 * mm, page.rect.width, page.rect.height - 18 * mm)
             )
             assert body.strip(), f"Header/footer-only physical page {index + 1}"
-        text = "\n".join(page.get_text() for page in document)
+        pages = [" ".join(page.get_text().split()) for page in document]
         positions = []
         for section in paper.sections:
             for option in section.options:
                 for question in option.questions:
-                    # Every actual marking table still contains its public task
-                    # and all authored credit, in section/question order.
-                    normalised = re.sub(r"\s+", " ", text)
+                    # Check the credit on the page belonging to this task.
                     task = re.sub(r"\s+", " ", f"{question.number} {question.prompt}")
-                    positions.append(normalised.index(task))
+                    (page_index,) = (i for i, page in enumerate(pages) if task in page)
+                    positions.append(page_index)
                     for point in question.mark_scheme:
-                        assert re.sub(r"\s+", " ", point) in normalised
+                        # The printed columns read level, descriptor, then marks.
+                        expected = re.sub(
+                            r"^(Level \d+) \(([\d–]+)\): (.+)$", r"\1 \3 \2", point
+                        )
+                        assert " ".join(expected.split()) in pages[page_index]
         assert positions == sorted(positions)
 
 
