@@ -67,6 +67,7 @@ from Backend.Core.subjects.computer_science_contracts import (
 from Backend.Core.subjects.sql_contracts import (
     SQL_VALIDATION_VERSION,
     SQL_VERIFIED_SCOPE,
+    SQLSelectIntent,
     SQLSourceContract,
     SQLValidationFinding,
     SQLValidationResult,
@@ -699,10 +700,14 @@ def _solve_and_reconcile_part(
     contract = projection.sql_contract
     if (
         contract is not None
-        and contract.source_id == "aqa-7517-fitness-centre-paper2-source-v1"
+        and contract.source_id
+        in {
+            "aqa-7517-fitness-centre-paper2-source-v1",
+            "aqa-7517-fitness-centre-bank-v1",
+        }
         and solution.solution_source == "deterministic-candidate-inputs"
     ):
-        _check_paper2_sql_marking(part, contract, projection.sql_intent_id)
+        _check_sql_marking(part, contract, projection.sql_intent_id)
     credit_review = (
         review_open_credit(client, solver_item, solution)
         if part.open_credit_contract
@@ -735,10 +740,21 @@ def _solve_and_reconcile_part(
     return solution, credit_review
 
 
-def _check_paper2_sql_marking(
+def _check_sql_marking(
     part: QuestionPart, contract: SQLSourceContract, intent_id: str
 ) -> None:
     if intent_id == "2":
+        if contract.source_id == "aqa-7517-fitness-centre-bank-v1":
+            intent = contract.intents[intent_id]
+            if not isinstance(intent, SQLSelectIntent):
+                raise ValueError("printed SQL marking requires a SELECT intent")
+            if (
+                f"Use HAVING COUNT(*) >= {intent.minimum_count}."
+                not in part.marking.points
+            ):
+                raise ValueError(
+                    "printed SQL marking disagrees with the source threshold"
+                )
         label = "Worked exemplar (non-additive): "
         statements = [
             guidance.removeprefix(label)

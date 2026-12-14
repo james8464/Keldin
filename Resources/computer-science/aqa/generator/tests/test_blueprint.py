@@ -159,7 +159,8 @@ def test_paper1_algorithms_preserve_self_contained_parts_and_solve_without_a_mod
     assert "expected" in solutions[0].answer
     assert "binary search" in solutions[0].answer
     assert "first empty slot" in solutions[1].answer
-    assert "79" in solutions[-1].answer
+    size = int(question.parts[-1].prompt.split()[-2])
+    assert solutions[-1].answer_slots == {"passes": str(size - 1)}
     changed = question.parts[0].model_copy(
         update={
             "marking": question.parts[0].marking.model_copy(
@@ -2382,8 +2383,12 @@ def test_database_bank_select_retains_verified_five_mark_workload() -> None:
         results.append(workload)
 
     assert [workload.marks for workload in results] == [5, 6]
-    assert results[0].steps == results[1].steps
-    assert len(results[0].steps) == 4
+    for question, result in zip((bank_question, paper_question), results, strict=True):
+        assert len(result.steps) == 4
+        minimum = question.stimulus.sql_contract.intents["2"].minimum_count
+        assert f"at least {minimum} bookings" in result.steps[2]
+    assert results[0].steps[:2] == results[1].steps[:2]
+    assert results[0].steps[-1] == results[1].steps[-1]
 
 
 def test_database_bank_update_proves_both_filters_and_three_mark_workload() -> None:
@@ -2409,8 +2414,9 @@ def test_database_bank_update_proves_both_filters_and_three_mark_workload() -> N
 
     projection = _part_solver_projection(question, part)
     solution, _ = _solve_and_reconcile_part(object(), part, projection)
+    member, session = map(int, re.findall(r"\d+", part.prompt))
     assert solution.answer == (
-        "UPDATE BOOKING SET Attended = TRUE WHERE MemberID = 1842 AND SessionID = 27;"
+        f"UPDATE BOOKING SET Attended = TRUE WHERE MemberID = {member} AND SessionID = {session};"
     )
     assert solution.steps == workload.steps
     with sqlite3.connect(":memory:") as database:
@@ -2420,17 +2426,28 @@ def test_database_bank_update_proves_both_filters_and_three_mark_workload() -> N
         )
         database.executemany(
             "INSERT INTO BOOKING VALUES (?, ?, ?)",
-            [(1842, 27, False), (1842, 28, False), (1843, 27, False)],
+            [
+                (member, session, False),
+                (member, session + 1, False),
+                (member + 1, session, False),
+            ],
         )
         assert database.execute(solution.answer).rowcount == 1
         assert database.execute(
             "SELECT * FROM BOOKING ORDER BY MemberID, SessionID"
-        ).fetchall() == [(1842, 27, 1), (1842, 28, 0), (1843, 27, 0)]
+        ).fetchall() == [
+            (member, session, 1),
+            (member, session + 1, 0),
+            (member + 1, session, 0),
+        ]
     altered = part.model_copy(
         update={
             "marking": part.marking.model_copy(
                 update={
-                    "points": [*part.marking.points[:2], "OR SessionID = 27 used;"],
+                    "points": [
+                        *part.marking.points[:2],
+                        f"OR SessionID = {session} used;",
+                    ],
                 }
             )
         }
@@ -2461,8 +2478,9 @@ def test_database_bank_delete_diagnoses_both_errors_without_a_model() -> None:
         object(), part, _part_solver_projection(question, part)
     )
     assert solution.steps == workload.steps
+    session = int(re.search(r"session (\d+)", part.prompt).group(1))
     assert (
-        "DELETE FROM BOOKING WHERE SessionID = 27 AND Attended = FALSE"
+        f"DELETE FROM BOOKING WHERE SessionID = {session} AND Attended = FALSE"
         in solution.answer
     )
 
@@ -2522,8 +2540,13 @@ def test_database_bank_workshop_tasks_have_independent_answers() -> None:
 
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.10", seed=26094611)
     question = bank.questions[2]
+    length = int(
+        re.search(r"up to (\d+) characters", question.parts[1].prompt).group(1)
+    )
     for part, fragment in zip(
-        question.parts, ("REGISTRATION_LINE", "VARCHAR(80)", "overwrites"), strict=True
+        question.parts,
+        ("REGISTRATION_LINE", f"VARCHAR({length})", "overwrites"),
+        strict=True,
     ):
         candidate = aqa_cs_difficulty_candidate(
             question.model_dump(mode="json"), part.model_dump(mode="json")

@@ -1456,3 +1456,33 @@ def test_mcq_data_sources_preserve_exact_inputs_and_scale(tmp_path, seed):
                 if index == 25:
                     assert abs(bars[0].x0 - bars[1].x1) < 0.01
                     assert f"-{data['demand_decrease_percent']}%" in text
+
+
+def test_figure_two_uses_evaluation_readings_instead_of_annual_market_shares():
+    from ocregen.render_pdf import _activity_chart
+    from reportlab.graphics.shapes import String
+
+    from Backend.Core.subjects.economics_contracts import (
+        ocr_economics_activity_readings,
+        ocr_economics_activity_work,
+    )
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094615, live=True)
+    option = paper.sections[0].options[0]
+    question = option.questions[-1]
+    extracts = option.stimulus[1:]
+    pairs = ocr_economics_activity_readings(question.topic_id, extracts)
+    work = ocr_economics_activity_work(question.prompt, extracts)
+    assert work is not None
+    drawing = _activity_chart(option)
+    labels = [node.text for node in drawing.contents if isinstance(node, String)]
+    for i, (start, end) in enumerate(pairs, start=2):
+        assert f"Extract {i}" in labels
+        assert f"{start:.1f}" in labels and f"{end:.1f}" in labels
+        assert f"from {start} to {end}" in work[0]
+    assert not any("%" in label for label in labels)
+    option.stimulus[1] += " " + option.stimulus[1]
+    with pytest.raises(ValueError, match="cannot verify Extract 2"):
+        _activity_chart(option)
+    with pytest.raises(ValueError, match="cannot verify Extract 2"):
+        ocr_economics_activity_work(question.prompt, option.stimulus[1:])

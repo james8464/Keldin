@@ -33,6 +33,10 @@ final class ApplicationCoordinator: ObservableObject {
     }
     @Published var outputFolder = AppDefaults.defaultOutputFolder()
     @Published var dryRun = false
+    @Published private(set) var offlineMode = false
+    @Published private(set) var cleanOldCheckpoints = false
+    @Published private(set) var checkpointSummary: CheckpointPrivacy?
+    @Published private(set) var checkingCheckpoints = false
     @Published private(set) var preparingAdmissions = false
     @Published private var activeRun: BackendRun?
     private var localGuideEstimate: (guidance: LocalModelGuidance, expiresAt: Date)?
@@ -249,7 +253,60 @@ final class ApplicationCoordinator: ObservableObject {
         return providerGenerationBlockerResource
     }
 
+    var canChangeOfflineMode: Bool {
+        canImportPreviousData && !isRefreshingOllama && !isRefreshingAppleIntelligence
+    }
+
+    func setOfflineMode(_ enabled: Bool) {
+        guard offlineMode != enabled, canChangeOfflineMode else { return }
+        defaults.set(enabled, forKey: AppStorageKey.offlineMode)
+        offlineMode = enabled
+        invalidateLocalGuideEstimate()
+        if enabled {
+            cancelHostedAIConsent()
+            if showMLXSetupConfirmation || pendingMLXDownloadInfo != nil { cancelMLXSetup() }
+        }
+    }
+
+    func setCleanOldCheckpoints(_ enabled: Bool) {
+        defaults.set(enabled, forKey: AppStorageKey.cleanOldCheckpoints)
+        cleanOldCheckpoints = enabled
+    }
+
+    func refreshCheckpoints(removeStale: Bool = false) {
+        guard !checkingCheckpoints, !isImportingPreviousData else { return }
+        guard !removeStale || canImportPreviousData else { return }
+        checkingCheckpoints = true
+        let root = generationRecordsFolder
+        Task {
+            checkpointSummary = await Task.detached(priority: .utility) {
+                CheckpointPrivacy.scan(root: root, removeStale: removeStale)
+            }.value
+            checkingCheckpoints = false
+        }
+    }
+
+    private var localOllamaEndpoint: Bool {
+        guard let url = URLComponents(string: ollamaURL),
+              LocalPaperMemoryMonitor.watches(endpoint: ollamaURL),
+              let host = url.host?.lowercased() else { return false }
+        return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
+            && ["", "/"].contains(url.path) && url.query == nil && url.fragment == nil
+    }
+
     private var providerGenerationBlockerResource: LocalizedStringResource? {
+        if offlineMode {
+            if aiProvider.sendsPromptsOffDevice || aiProvider == .appleIntelligence {
+                return "Offline mode is on. Choose local Ollama or a prepared Apple MLX model."
+            }
+            if aiProvider == .ollama && !localOllamaEndpoint {
+                return "Offline mode requires an Ollama server on this Mac."
+            }
+            if MLXSetupPolicy.requiresSetup(provider: aiProvider, model: activeModelName,
+                                           preparedModels: preparedMLXModels, usesAI: true, dryRun: false) {
+                return "Choose a prepared Apple MLX model or turn off offline mode to download one."
+            }
+        }
         if activeModelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Choose a model before generating."
         }
@@ -378,7 +435,7 @@ final class ApplicationCoordinator: ObservableObject {
         defaults: UserDefaults = .standard,
         secrets: SecretStoring = KeychainSecretStore(),
         historyDirectory: URL? = nil,
-        backend: any BackendRunning = BackendClient(),
+        backend: (any BackendRunning)? = nil,
         distributionMode: DistributionMode = .current,
         appleIntelligenceChecker: @escaping @Sendable (URL) async -> AppleIntelligenceAvailability = { await AppleIntelligenceAvailability.check(helper: $0) },
         outputFolderBookmark: @escaping (URL) throws -> Data = { url in
@@ -393,6 +450,9 @@ final class ApplicationCoordinator: ObservableObject {
         localPaperMemoryMonitor: any LocalPaperMemoryMonitoring = LocalPaperMemoryMonitor()
     ) {
         self.defaults = defaults
+        offlineMode = defaults.bool(forKey: AppStorageKey.offlineMode)
+        cleanOldCheckpoints = defaults.bool(forKey: AppStorageKey.cleanOldCheckpoints)
+        let backend = backend ?? BackendClient(defaults: defaults)
         self.backend = backend
         self.localPaperMemoryMonitor = localPaperMemoryMonitor
         self.distributionMode = distributionMode
@@ -481,6 +541,7 @@ final class ApplicationCoordinator: ObservableObject {
         } else if aiProvider == .appleIntelligence {
             refreshAppleIntelligenceAvailability()
         }
+        if cleanOldCheckpoints && startupImportPlan == nil { refreshCheckpoints(removeStale: true) }
     }
 
     func inspectCustomAssessmentSources(
@@ -525,6 +586,10 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func refreshOllama(presentation: SettingsActionPresentation? = nil, background: Bool = false) {
+        if offlineMode && !localOllamaEndpoint {
+            if !background { setError("Offline mode requires an Ollama server on this Mac.", presentation: presentation) }
+            return
+        }
         guard !isRunning, !benchmarkCoordinator.isRunning, !isRefreshingOllama, !isImportingPreviousData else { return }
         isRefreshingOllama = true
         if background {
@@ -684,6 +749,10 @@ final class ApplicationCoordinator: ObservableObject {
 
     func prepareFrenchReferences() {
         guard canRunArchivedFrenchFixture else { return }
+        guard !offlineMode else {
+            setError("Turn off offline mode to download references.")
+            return
+        }
         startFrenchOperation(
             arguments: ["prepare-french-references", "--output", frenchReferencesFolder.path],
             seed: nil,
@@ -712,7 +781,7 @@ final class ApplicationCoordinator: ObservableObject {
             return
         }
         pendingFrenchLargePrint = largePrint
-        if aiProvider.sendsPromptsOffDevice, !hasHostedAIConsent {
+        if !offlineMode, aiProvider.sendsPromptsOffDevice, !hasHostedAIConsent {
             pendingHostedProvider = aiProvider
             showHostedAIConsent = true
             return
@@ -768,13 +837,14 @@ final class ApplicationCoordinator: ObservableObject {
             ), state: .pending, artifacts: [],
             qualification: QualificationSnapshot(engineeringValidated: false, visuallyCalibrated: false, empiricallyCalibrated: false)
         )
-        let environment = BackendEnvironment.make(
+        var environment = BackendEnvironment.make(
             provider: request.provider,
             distributionMode: distributionMode,
             parallelLocalReviews: settingsStore.parallelLocalReviews,
             parallelMLXGeneration: settingsStore.parallelMLXGeneration,
             hostedAPIKey: hostedAPIKey(for: request.provider)
         )
+        if offlineMode { BackendEnvironment.restrictToOffline(&environment) }
         let session = beginRunSession(
             intent: .paper, documents: RunDocuments(frameworkID: FrenchAssessmentRequest.assessmentID,
                 subject: "Baccalauréat général · NSI", paper: "Partie écrite · 2027", workingFolder: request.output),
@@ -1140,7 +1210,7 @@ final class ApplicationCoordinator: ObservableObject {
         canImportPreviousData && !preparingAdmissions && !hasCommandBlockingPresentation
     }
 
-    func createAdmissionsPaper(exam: AdmissionsExam, section: AdmissionsSection?) async {
+    func createAdmissionsPaper(exam: AdmissionsExam, section: AdmissionsSection?, variant: Int? = nil) async {
         guard canPrepareAdmissions, prepareOutputFolderForGeneration() else { return }
         preparingAdmissions = true
         defer { preparingAdmissions = false }
@@ -1149,7 +1219,7 @@ final class ApplicationCoordinator: ObservableObject {
         defer { try? FileManager.default.removeItem(at: staging) }
         do {
             let (paper, urls) = try await Task.detached(priority: .userInitiated) {
-                let paper = try AdmissionsPaper(exam: exam, section: section)
+                let paper = try AdmissionsPaper(exam: exam, section: section, variant: variant)
                 return (paper, try AdmissionsPDF.render(paper, in: staging))
             }.value
             try Task.checkCancellation()
@@ -1161,11 +1231,11 @@ final class ApplicationCoordinator: ObservableObject {
                 GeneratedFile(role: $0.0, url: $0.1, subject: exam.rawValue, paper: paper.title)
             }
             let published = try copyPaperFiles(documents, from: staging, to: output)
-            let form = "Form A"
+            let form = paper.form
             let job = GenerationJobRecord(
                 configuration: GenerationConfiguration(boardID: exam.rawValue, paperID: paper.title,
-                    provider: "offline", model: form, seed: nil, dryRun: false, educationSystem: "admissions",
-                    assessmentID: section?.rawValue ?? "full", documentLanguage: "en", authoringVersion: "original-v1"),
+                    provider: "offline", model: form, seed: variant, dryRun: false, educationSystem: "admissions",
+                    assessmentID: section?.rawValue ?? "full", documentLanguage: "en", authoringVersion: variant == nil ? "original-v1" : "variants-v1"),
                 provenance: GenerationProvenance(
                     appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
                     provider: "offline", model: form),
@@ -1263,6 +1333,28 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func generate() {
+        generateNext(remaining: [])
+    }
+
+    var canGenerateSeries: Bool {
+        let papers = selectedBoard.fullPapers
+        return canGenerate && papers.count > 1 && (dryRun || (
+            (!aiProvider.sendsPromptsOffDevice || hasHostedAIConsent)
+            && papers.allSatisfy { !$0.blockedLiveProviders.contains(aiProvider) }
+            && !MLXSetupPolicy.requiresSetup(provider: aiProvider, model: activeModelName,
+                preparedModels: preparedMLXModels, usesAI: selectedBoard.usesAI, dryRun: false)
+        ))
+    }
+
+    func generateSeries() {
+        guard canGenerateSeries else { return }
+        let papers = selectedBoard.fullPapers.map(\.id)
+        selectPaperID(papers[0])
+        guard selectedPaperID == papers[0] else { return }
+        generateNext(remaining: Array(papers.dropFirst()))
+    }
+
+    private func generateNext(remaining: [String]) {
         pendingFrenchLargePrint = nil
         guard canGenerate else { return }
         guard let backendSubject = selectedBoard.backendSubject else {
@@ -1396,6 +1488,7 @@ final class ApplicationCoordinator: ObservableObject {
                 backendEnvironment[key] = ""
             }
         }
+        if offlineMode { BackendEnvironment.restrictToOffline(&backendEnvironment) }
 
         let session = beginRunSession(
             intent: .paper,
@@ -1406,6 +1499,9 @@ final class ApplicationCoordinator: ObservableObject {
             model: backendModel, retryTarget: watchesMemory ? generationRetryTarget : nil
         )
         activeRun?.watchesLocalMemory = watchesMemory
+        if !remaining.isEmpty {
+            activeRun?.series = PaperSeries(remaining: remaining, target: generationRetryTarget, endpoint: ollamaURL)
+        }
         do {
             try generationCoordinator.begin(record)
             activeRun?.ownedJobID = record.id
@@ -1422,6 +1518,10 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func requestMLXDownloadInfo() {
+        guard !offlineMode else {
+            setError("Choose a prepared Apple MLX model or turn off offline mode to download one.")
+            return
+        }
         guard !isRunning, !benchmarkCoordinator.isRunning, !isImportingPreviousData else { return }
         let model = appleModel.trimmingCharacters(in: .whitespacesAndNewlines)
         if let issue = MLXModelAccessPolicy.issue(model: model, distributionMode: distributionMode) {
@@ -1455,6 +1555,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func confirmMLXSetup() {
+        guard !offlineMode else { cancelMLXSetup(); return }
         guard !isRunning, !benchmarkCoordinator.isRunning, !isImportingPreviousData else { return }
         let model = appleModel.trimmingCharacters(in: .whitespacesAndNewlines)
         if let issue = MLXModelAccessPolicy.issue(model: model, distributionMode: distributionMode) {
@@ -1599,6 +1700,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func confirmPullModel(_ request: ModelDownloadRequest, presentation: SettingsActionPresentation? = nil) {
+        guard !offlineMode else { return }
         guard !isRunning, !benchmarkCoordinator.isRunning, !isImportingPreviousData else { return }
         guard distributionMode.canManageOllama else {
             setError("The App Store build can detect Ollama, but cannot install or pull models.", presentation: presentation)
@@ -1646,6 +1748,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func openOllamaDownload() {
+        guard !offlineMode else { return }
         NSWorkspace.shared.open(AppLinks.ollamaDownload)
     }
 
@@ -1759,7 +1862,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     var canRequestModelDownload: Bool {
-        distributionMode.canManageOllama && !isRunning && !benchmarkCoordinator.isRunning && !isImportingPreviousData
+        !offlineMode && distributionMode.canManageOllama && !isRunning && !benchmarkCoordinator.isRunning && !isImportingPreviousData
     }
 
     var canUseLocalModelGuide: Bool {
@@ -2294,6 +2397,16 @@ final class ApplicationCoordinator: ObservableObject {
                 }
                 for file in published.reversed() { showReceivedFile(file) }
                 persistRecentDocuments()
+                if run.phase == .running, let series = run.series,
+                   let next = series.next(for: generationRetryTarget, endpoint: ollamaURL),
+                   canGenerate, !showError, dryRun || !aiProvider.sendsPromptsOffDevice || hasHostedAIConsent {
+                    pendingGenerationSeed = nil
+                    selectPaperID(next)
+                    if selectedPaperID == next, canGenerate {
+                        generateNext(remaining: Array(series.remaining.dropFirst()))
+                        return
+                    }
+                }
                 if let questionPaper = published.first(where: { $0.role == "question_paper" }) {
                     previewedFileID = questionPaper.id
                     sidebarSelection = .documents

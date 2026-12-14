@@ -176,21 +176,38 @@ def test_aqa_current_or_saved_blueprints_fail_closed_on_invalid_policy(mutation)
         validate_blueprint(paper, AQA)
 
 
-def test_sql_credit_matches_six_mark_query_and_independent_row_analysis():
-    question = build_paper2_blueprint(AQA, 26083125).questions[5]
+@pytest.mark.parametrize("seed", [26083125, 7, 42])
+def test_sql_credit_matches_six_mark_query_and_independent_row_analysis(seed):
+    import sqlite3
+    from contextlib import closing
+
+    paper = build_paper2_blueprint(AQA, seed)
+    question = paper.questions[5]
     assert [p.marks for p in question.parts] == [1, 1, 2, 6, 2]
     assert question.parts[3].assessment_objectives == {"AO2": 4, "AO3": 2}
     assert question.parts[2].assessment_objectives == {"AO3": 2}
-    assert question.parts[4].marking.closed_answers == {
-        "first-booking": ["(1842,27)", "1842,27"],
-        "second-booking": ["(1842,28)", "1842,28"],
-    }
-    assert question.parts[1].marking.closed_answers == {
-        "removed-booking": ["(1844,27)", "1844,27"]
-    }
+    rows = question.stimulus.sql_contract.sample_tables[0].rows
+    assert sum(attended for _, _, attended in rows) == 2
+    for index, slots in [
+        (1, ["removed-booking"]),
+        (4, ["first-booking", "second-booking"]),
+    ]:
+        part = question.parts[index]
+        statement = part.prompt.split(" by ")[1].split(".")[0]
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute(
+                "CREATE TABLE BOOKING(MemberID INT, SessionID INT, Attended BOOL)"
+            )
+            db.executemany("INSERT INTO BOOKING VALUES (?, ?, ?)", rows)
+            affected = db.execute(
+                statement + " RETURNING MemberID, SessionID"
+            ).fetchall()
+        pairs = [f"{m},{s}" for m, s in sorted(affected, key=lambda row: row[1])]
+        assert part.marking.closed_answers == {
+            slot: [f"({pair})", pair] for slot, pair in zip(slots, pairs, strict=True)
+        }
     assert "independently" in question.stem
-    assert "1844, 27, TRUE" in question.stimulus.code
-    validate_blueprint(build_paper2_blueprint(AQA, 26083125), AQA)
+    validate_blueprint(paper, AQA)
 
 
 def test_aqa_binary_validator_credits_an_equivalent_whole_string_expression():
@@ -237,19 +254,19 @@ def test_aqa_binary_validator_rejection_isolates_the_invalid_suffix():
     assert "complete input" in part.marking.points[2]
 
 
-def test_aqa_reachable_trace_defines_initial_state_and_complete_execution():
+@pytest.mark.parametrize("seed", [26083125, 270248, 7, 42])
+def test_aqa_reachable_trace_defines_initial_state_and_complete_execution(seed):
     import ast
     import re
 
-    question = build_paper1_blueprint(AQA, 26083125)[0].questions[2]
+    question = build_paper1_blueprint(AQA, seed)[0].questions[2]
     part = question.parts[4]
     call_text = re.search(r"Trace the call (.*?)\.", part.prompt).group(1)
     call = ast.parse(call_text, mode="eval").body
     source = ast.parse(question.stimulus.code)
     function = source.body[1]
     assert len(call.args) == len(function.args.args) == 3
-    assert ast.literal_eval(call.args[0]) == 3
-    assert ast.literal_eval(call.args[1]) == 6
+    start, target = map(ast.literal_eval, call.args[:2])
     assert (
         isinstance(call.args[2], ast.Call)
         and call.args[2].func.id == "set"
@@ -262,22 +279,26 @@ def test_aqa_reachable_trace_defines_initial_state_and_complete_execution():
 
     def visit(current):
         calls.append(current)
-        if current == 6:
+        if current == target:
             return True
         additions.append(current)
         return any(visit(n) for n in adjacency[current] if n not in additions)
 
-    assert visit(3) is True
-    assert calls == [3, 2, 1, 4, 5, 6]
-    assert additions == [3, 2, 1, 4, 5]
+    assert visit(start) is True
+    assert sorted(calls) == [1, 2, 3, 4, 5, 6]
+    assert additions == calls[:-1]
+    trace = ",".join(map(str, calls))
+    added = ",".join(map(str, additions))
     assert part.marking.closed_answers == {
-        "called-current-vertices-in-order": ["3,2,1,4,5,6", "[3,2,1,4,5,6]"],
-        "visited-additions-in-order": ["3,2,1,4,5", "[3,2,1,4,5]"],
+        "called-current-vertices-in-order": [trace, f"[{trace}]"],
+        "visited-additions-in-order": [added, f"[{added}]"],
         "result": ["True"],
     }
     guidance = " ".join(part.marking.points)
     assert (
-        "{}" in guidance and "{3,2,1,4,5}" in guidance and "6 is not added" in guidance
+        "{}" in guidance
+        and "{" + added + "}" in guidance
+        and f"{target} is not added" in guidance
     )
 
 

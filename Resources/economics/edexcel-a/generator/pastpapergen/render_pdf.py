@@ -5,10 +5,10 @@
 from __future__ import annotations
 
 import hashlib
-import math
 import os
 import re
 import sys
+from decimal import Decimal
 from functools import partial
 from html import escape
 from itertools import pairwise
@@ -59,6 +59,7 @@ from Backend.Core.subjects.economics_contracts import (
     paper_three_extracts,
     section_b_extract_indices,
 )
+from Backend.Core.vector_charts import chart_ticks, curve_height
 from pastpapergen import stimulus_diagrams
 from pastpapergen.exam_dates import economics_exam_schedule
 from pastpapergen.models import GraphParams, PaperBlueprint, QuestionBlueprint, Syllabus
@@ -2536,65 +2537,57 @@ def _table_rows(kind: str) -> list[list[str]]:
 def _draw_instance_chart(
     pdf: canvas.Canvas, x: float, y: float, source: EconomicsSource
 ) -> float:
-    values = [float(value) for value in source.values]
+    values = source.values
+    if len(values) < 2 or len(set(source.labels)) != len(values):
+        raise ValueError("Edexcel charts require distinct labels for each reading")
     width, height = 408, 126
     bottom = y - height - 20
     low, high = min(values), max(values)
-    if source.unit != "index" and source.kind != "inequality_line_chart":
-        low, high = min(0.0, low), max(0.0, high)
-    raw_step = (high - low or 1.0) / 5
-    magnitude = 10 ** math.floor(math.log10(raw_step))
-    tick_step = next(
-        multiplier * magnitude
-        for multiplier in (1, 2, 5, 10)
-        if multiplier * magnitude >= raw_step
-    )
-    low, high = (
-        math.floor(low / tick_step) * tick_step,
-        math.ceil(high / tick_step) * tick_step,
-    )
-    span = high - low or tick_step
+    bars = "bar_chart" in source.kind
+    if bars or (source.unit != "index" and source.kind != "inequality_line_chart"):
+        low, high = min(Decimal(0), low), max(Decimal(0), high)
+    ticks = chart_ticks(low, high)
+    low, high = ticks[0], ticks[-1]
 
     def ordinate(value):
-        return bottom + (value - low) / span * height
+        return bottom + float((value - low) / (high - low)) * height
 
     pdf.setFont(FONT_REGULAR, 8)
     pdf.drawString(x, y + 3, source.y_label)
     pdf.line(x, bottom, x, bottom + height)
-    for index in reversed(range(round(span / tick_step) + 1)):
-        tick = low + tick_step * index
+    pdf.setStrokeColor(colors.HexColor("#d2d2d2"))
+    labels = []
+    for tick in ticks:
         ty = ordinate(tick)
-        pdf.setStrokeColor(colors.HexColor("#d2d2d2"))
         pdf.line(x, ty, x + width, ty)
-        pdf.setFillColor(colors.black)
-        pdf.drawRightString(x - 5, ty - 3, f"{tick:.2f}".rstrip("0").rstrip("."))
+        labels.append((ty - 3, x - 5, format(tick.normalize(), "f"), True))
     pdf.setStrokeColor(colors.black)
-    pdf.line(
-        x,
-        ordinate(0) if low <= 0 <= high else bottom,
-        x + width,
-        ordinate(0) if low <= 0 <= high else bottom,
-    )
-    step = (width - 32) / max(1, len(values) - 1)
+    pdf.setFillColor(colors.black)
+    zero = ordinate(0) if low <= 0 <= high else bottom
+    pdf.line(x, zero, x + width, zero)
+    step = (width - 32) / (len(values) - 1)
     points = [(x + 16 + i * step, ordinate(value)) for i, value in enumerate(values)]
-    if "bar_chart" in source.kind:
+    if bars:
         for px, py in points:
-            pdf.rect(
-                px - 9,
-                min(py, ordinate(0)),
-                18,
-                abs(py - ordinate(0)),
-                stroke=1,
-                fill=0,
-            )
+            pdf.rect(px - 9, min(py, zero), 18, abs(py - zero), stroke=1, fill=0)
     else:
         for first, second in pairwise(points):
             pdf.line(*first, *second)
-    pdf.setFont(FONT_REGULAR, 7)
     labelled = list(zip(points, source.printed_points(), strict=True))
-    for (px, py), (_, printed_value) in sorted(labelled, key=lambda pair: -pair[0][1]):
+    for (px, py), (_, printed_value) in labelled:
         pdf.circle(px, py, 1.5, stroke=1, fill=1)
-        pdf.drawCentredString(px, py + 5, printed_value)
+        half = pdf.stringWidth(printed_value, FONT_REGULAR, 7) / 2
+        if 2 * half > step - 2:
+            raise ValueError("Printed Edexcel readings overlap adjacent periods")
+        peak = py if bars else curve_height(points, px - half, px + half)
+        labels.append((peak + 5, px, printed_value, False))
+    for baseline, px, text, is_tick in sorted(
+        labels, key=lambda row: (-row[0], row[1])
+    ):
+        pdf.setFont(FONT_REGULAR, 8 if is_tick else 7)
+        draw = pdf.drawRightString if is_tick else pdf.drawCentredString
+        draw(px, baseline, text)
+    pdf.setFont(FONT_REGULAR, 7)
     # Keep each time label together in the text stream. Only split a
     # label across lines when the adjacent tick would otherwise overlap.
     for (px, _), (label, _) in labelled:

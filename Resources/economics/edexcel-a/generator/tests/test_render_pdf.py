@@ -1180,3 +1180,35 @@ def _dark_pixels(
         return sum(1 for value in pixmap.samples if value < 160)
     finally:
         doc.close()
+
+
+def test_edexcel_chart_keeps_decimal_ticks_and_labels_above_steep_slopes(tmp_path):
+    import pymupdf
+    from pastpapergen.render_pdf import _draw_instance_chart
+    from reportlab.pdfgen.canvas import Canvas
+
+    from Backend.Core.subjects.economics_contracts import EconomicsSource
+
+    source = EconomicsSource(
+        source_id="gini-readings",
+        kind="inequality_line_chart",
+        values=["0.351", "0.349"] * 5 + ["0.351"],
+        labels=[str(2010 + i) for i in range(11)],
+        y_label="Gini coefficient",
+    )
+    path = tmp_path / "chart.pdf"
+    pdf = Canvas(str(path), pagesize=(600, 400))
+    _draw_instance_chart(pdf, 104, 330, source)
+    pdf.save()
+    with pymupdf.open(path) as output:
+        page = output[0]
+        words = page.get_text("words")
+        ticks = [word[4] for word in words if word[2] <= 100]
+        assert ticks == ["0.351", "0.3505", "0.35", "0.3495", "0.349"]
+        # The first valley rises 126 pt over 37.6 pt on either side.
+        # The entire printed value must clear the line under its bounding box.
+        valleys = [word for word in words if word[0] > 100 and word[4] == "0.349"]
+        assert len(valleys) == 5
+        for word in valleys:
+            width = word[2] - word[0]
+            assert word[3] < 216 - 126 * (width / 2) / 37.6

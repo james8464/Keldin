@@ -7,7 +7,7 @@ from html import escape
 from itertools import zip_longest
 from pathlib import Path
 
-from reportlab.graphics.shapes import Drawing, Line, PolyLine, Rect, String, Wedge
+from reportlab.graphics.shapes import Drawing, Line, PolyLine, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
@@ -63,7 +63,9 @@ from Backend.Core.fonts import register_fonts
 from Backend.Core.reportlab_theme import OCRAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
 from Backend.Core.shared_source_scope import bound_extract_scope
+from Backend.Core.subjects.economics_contracts import ocr_economics_activity_readings
 from Backend.Core.subjects.ocr_economics_choices import ocr_calculation_case
+from Backend.Core.vector_charts import time_series_chart
 from ocregen.investment_scenario import validate_investment_scenario
 from ocregen.market_diagram import MarginalCostChange
 from ocregen.market_structure_scenario import validate_market_structure_scenario
@@ -1248,7 +1250,7 @@ def _paper_one_two_pages(paper: GeneratedPaper) -> list[Flowable]:
         ]
     else:
         first_visuals = [_chart(data)]
-        second_visuals = [_market_share_chart(data)]
+        second_visuals = [_activity_chart(data)]
     pages: list[list[Flowable]] = [
         [
             *_intro(section_a),
@@ -1339,65 +1341,18 @@ def _paper_one_two_pages(paper: GeneratedPaper) -> list[Flowable]:
     return _page_sequence(pages)
 
 
-def _market_share_chart(option: GeneratedOption) -> Drawing:
-    values = [max(1.0, value) for value in option.chart_values[:5]]
-    total = sum(values)
-    drawing = Drawing(165 * mm, 55 * mm)
-    centre_x, centre_y, radius = 105, 78, 62
-    start = 0.0
-    shades = [
-        colors.HexColor("#333333"),
-        colors.HexColor("#666666"),
-        colors.HexColor("#999999"),
-        colors.HexColor("#bbbbbb"),
-        colors.HexColor("#dddddd"),
-    ]
-    for index, (value, shade) in enumerate(zip(values, shades, strict=True)):
-        angle = value / total * 360
-        drawing.add(
-            Wedge(
-                centre_x,
-                centre_y,
-                radius,
-                start,
-                start + angle,
-                strokeColor=INK,
-                fillColor=shade,
-                strokeWidth=0.5,
-            )
-        )
-        legend_y = 128 - index * 23
-        drawing.add(
-            Rect(
-                220,
-                legend_y,
-                12,
-                12,
-                fillColor=shade,
-                strokeColor=INK,
-                strokeWidth=0.4,
-            )
-        )
-        drawing.add(
-            String(
-                240,
-                legend_y + 2,
-                f"Market group {index + 1}: {value / total * 100:.0f}%",
-                fontName=FONT,
-                fontSize=8,
-            )
-        )
-        start += angle
-    drawing.add(
-        String(
-            20,
-            153,
-            "Figure 2: distribution of measured activity",
-            fontName=FONT_BOLD,
-            fontSize=9,
-        )
+def _activity_chart(option: GeneratedOption) -> Drawing:
+    pairs = ocr_economics_activity_readings(
+        option.questions[-1].topic_id, option.stimulus[1:]
     )
-    return drawing
+    return time_series_chart(
+        "Figure 2: index changes in Extracts 2 and 3",
+        ["Extract 2", "Extract 3"],
+        list(zip(*pairs, strict=True)),
+        legend=["Opening index", "Closing index"],
+        height=55 * mm,
+        bar_labels=(True, True),
+    )
 
 
 def _extra_answer_page(
@@ -1694,124 +1649,17 @@ def _paper_three_figure(
 ) -> Drawing:
     if figure is None:
         figure = _paper_three_figure_source(option, extract_number)
-    labels = [str(label) for label in figure.get("labels", option.chart_labels)]
-    series = figure.get("series", [])
-    if not labels or not series:
+    if not figure:
         return _chart(option)
-
-    drawing = Drawing(165 * mm, 66 * mm)
-    x0, y0, width, height = 42, 32, 380, 108
-    drawing.add(
-        String(
-            x0,
-            173,
-            f"Fig. {figure.get('number', f'{extract_number}.1')}",
-            fontName=FONT_BOLD,
-            fontSize=9,
-        )
+    series = figure.get("series", [])
+    return time_series_chart(
+        figure.get("title", option.chart_title),
+        figure.get("labels", option.chart_labels),
+        [row.get("values", []) for row in series],
+        legend=[row.get("label", "") for row in series],
+        caption=f"Fig. {figure.get('number', f'{extract_number}.1')}",
+        height=66 * mm,
     )
-    drawing.add(
-        String(
-            x0,
-            158,
-            str(figure.get("title", option.chart_title)),
-            fontName=FONT_BOLD,
-            fontSize=9,
-        )
-    )
-    all_values = [float(value) for item in series for value in item.get("values", [])]
-    low = min(all_values)
-    high = max(all_values)
-    padding = max(2.0, (high - low) * 0.12)
-    low -= padding
-    high += padding
-    span = max(1.0, high - low)
-    # Emit the tick labels in the order they appear on the printed page.
-    for grid_index in reversed(range(5)):
-        y = y0 + grid_index * height / 4
-        drawing.add(
-            Line(
-                x0,
-                y,
-                x0 + width,
-                y,
-                strokeColor=colors.HexColor("#c6c6c6"),
-                strokeWidth=0.35,
-            )
-        )
-        value = low + grid_index * span / 4
-        drawing.add(
-            String(
-                x0 - 7,
-                y - 2,
-                f"{value:.0f}",
-                fontName=FONT,
-                fontSize=6.5,
-                textAnchor="end",
-            )
-        )
-    drawing.add(Line(x0, y0, x0, y0 + height, strokeColor=INK))
-    drawing.add(Line(x0, y0, x0 + width, y0, strokeColor=INK))
-    strokes = [INK, colors.HexColor("#666666")]
-    for series_index, item in enumerate(series[:2]):
-        values = [float(value) for value in item.get("values", [])]
-        points: list[float] = []
-        for index, value in enumerate(values):
-            x = x0 + index * width / max(1, len(values) - 1)
-            y = y0 + (value - low) / span * height
-            points.extend([x, y])
-            drawing.add(
-                Rect(
-                    x - 1.8,
-                    y - 1.8,
-                    3.6,
-                    3.6,
-                    fillColor=strokes[series_index],
-                    strokeColor=strokes[series_index],
-                )
-            )
-        line = PolyLine(
-            points,
-            strokeColor=strokes[series_index],
-            strokeWidth=1.2,
-        )
-        if series_index == 1:
-            line.strokeDashArray = [5, 3]
-        drawing.add(line)
-        legend_x = x0 + series_index * 190
-        key_line = Line(
-            legend_x,
-            15,
-            legend_x + 20,
-            15,
-            strokeColor=strokes[series_index],
-            strokeWidth=1.2,
-        )
-        if figure.get("number") == "1" and series_index == 1:
-            key_line.strokeDashArray = line.strokeDashArray
-        drawing.add(key_line)
-        drawing.add(
-            String(
-                legend_x + 25,
-                12,
-                str(item.get("label", f"Series {series_index + 1}")),
-                fontName=FONT,
-                fontSize=6.5,
-            )
-        )
-    for index, label in enumerate(labels):
-        x = x0 + index * width / max(1, len(labels) - 1)
-        drawing.add(
-            String(
-                x,
-                y0 - 12,
-                label,
-                fontName=FONT,
-                fontSize=6.5,
-                textAnchor="middle",
-            )
-        )
-    return drawing
 
 
 def _question_paper_legal_page() -> list[Flowable]:
@@ -2282,33 +2130,13 @@ def _question_guidance(question: GeneratedQuestion) -> list[str]:
 
 
 def _chart(option: GeneratedOption) -> Drawing:
-    drawing = Drawing(165 * mm, 90 * mm)
-    x0, y0, width, height = 30, 28, 420, 190
-    drawing.add(String(30, 238, option.chart_title, fontName=FONT_BOLD, fontSize=11))
-    drawing.add(Line(x0, y0, x0, y0 + height))
-    drawing.add(Line(x0, y0, x0 + width, y0))
-    low, high = min(option.chart_values), max(option.chart_values)
-    span = max(1.0, high - low)
-    points: list[float] = []
-    value_labels = []
-    year_labels = []
-    for index, (year, value) in enumerate(
-        zip(option.chart_labels, option.chart_values, strict=True)
-    ):
-        x = x0 + index * width / 4
-        y = y0 + 7 + (value - low) / span * (height - 14)
-        points.extend([x, y])
-        drawing.add(Rect(x - 2, y - 2, 4, 4, fillColor=INK))
-        value_labels.append(
-            String(x + 4, y + 2, f"{value:.1f}", fontName=FONT, fontSize=7)
-        )
-        year_labels.append(String(x - 8, y0 - 13, year, fontName=FONT, fontSize=7))
-    drawing.add(PolyLine(points, strokeColor=INK, strokeWidth=1.2))
-    for label in (
-        sorted(value_labels, key=lambda label: (-label.y, label.x)) + year_labels
-    ):
-        drawing.add(label)
-    return drawing
+    return time_series_chart(
+        option.chart_title,
+        option.chart_labels,
+        [option.chart_values],
+        height=90 * mm,
+        title_size=11,
+    )
 
 
 def _cover_profile(paper: GeneratedPaper) -> CoverProfile:

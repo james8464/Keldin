@@ -1,0 +1,175 @@
+import Foundation
+import PDFKit
+import XCTest
+@testable import Keldin
+
+final class PracticeBuilderTests: XCTestCase {
+    private func sample() throws -> PracticeSet {
+        try PracticeSet.build(board: "cs", topics: [.binary, .storage, .addressing, .algorithms],
+                              level: .standard, count: 10, minutes: 15)
+    }
+
+    private func tempFolder() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    @MainActor
+    func testEveryReadyBoardOffersPracticeAndEquivalentTopicSlots() throws {
+        for board in ExamCatalog.readyBoards {
+            let topics = PracticeTopic.subjects(for: board.backendSubject ?? "")
+            XCTAssertFalse(topics.isEmpty, board.id)
+            for level in PracticeLevel.allCases {
+                let set = try PracticeSet.build(board: board.id, topics: topics, level: level, count: 30, minutes: 45)
+                let variant = try set.variant()
+                XCTAssertEqual(set.items.map(\.topic), variant.items.map(\.topic))
+                XCTAssertTrue(Set(set.items.map(\.prompt)).isDisjoint(with: variant.items.map(\.prompt)))
+                XCTAssertEqual(try set.mark(set.items.map(\.answer)), Array(repeating: true, count: 30))
+                XCTAssertTrue(set.items.allSatisfy { !$0.hint.isEmpty && !$0.solution.isEmpty })
+                XCTAssertEqual(variant.minutes, 45)
+                XCTAssertNotEqual(set.formID, variant.formID)
+            }
+        }
+    }
+
+    func testBinaryAnswersDerivedFromPrintedBits() throws {
+        for level in [PracticeLevel.foundation, .standard] {
+            for _ in 0..<24 {
+                let item = try PracticeTopic.binary.fresh(level: level, avoiding: [])
+                let byte = try XCTUnwrap(UInt8(item.prompt.split(separator: " ")[1], radix: 2))
+                let expected = level == .foundation ? Int(byte) : Int(Int8(bitPattern: byte))
+                XCTAssertEqual(item.answer, String(expected))
+                XCTAssertTrue(item.accepts("\(expected).00"))
+                XCTAssertFalse(item.accepts("\(expected)units"))
+                XCTAssertFalse(item.accepts("\(expected)e0"))
+            }
+        }
+    }
+
+    func testTeacherQuestionsAndVariantsRemainBoundToForm() throws {
+        var paper = try sample()
+        let fixed = try PracticeItem.gapFill(passage: "An algorithm is a finite sequence of steps.", term: "algorithm")
+        XCTAssertFalse(fixed.prompt.contains("algorithm"))
+        XCTAssertTrue(fixed.accepts("  ALGORITHM "))
+        XCTAssertThrowsError(try PracticeItem.gapFill(passage: "Data and more data.", term: "Data"))
+        XCTAssertThrowsError(try PracticeItem.gapFill(passage: "Data structures.", term: "struct"))
+        paper.items[0].locked = true
+        paper.items.append(fixed)
+        let another = try paper.variant()
+        XCTAssertEqual(paper.items[0], another.items[0])
+        XCTAssertEqual(paper.items.last, another.items.last)
+        XCTAssertThrowsError(try paper.variant(replacing: paper.items[0].id))
+        XCTAssertThrowsError(try another.markClass(paper.answerTemplate))
+        XCTAssertThrowsError(try paper.mark([]))
+        let columns = (["S001", paper.formID] + paper.items.map(\.answer)).joined(separator: "\t")
+        let scores = try paper.markClass(paper.answerTemplate.replacingOccurrences(of: "S001", with: "S002") + columns + "\r\n")
+        XCTAssertTrue(scores.contains("S001\t11\t11"))
+        XCTAssertTrue(scores.contains("S002\t0\t11"))
+        XCTAssertTrue(scores.contains("Q11\t1\t2"))
+        XCTAssertThrowsError(try paper.markClass(paper.answerTemplate + columns))
+        XCTAssertThrowsError(try paper.markClass(paper.answerTemplate.replacingOccurrences(of: "S001", with: "=1+2")))
+    }
+
+    func testTimedAttemptCutoffAndReviewSchedule() throws {
+        let paper = try sample(), now = Date()
+        var run = PracticeAttempt(paper: paper, timed: true, now: now)
+        let deadline = try XCTUnwrap(run.deadline)
+        for i in paper.items.indices {
+            run.enter(paper.items[i].answer, at: i, now: i == 0 ? deadline : deadline.addingTimeInterval(-1))
+        }
+        let answers = try XCTUnwrap(run.submit())
+        XCTAssertFalse(answers[0])
+        XCTAssertNil(run.submit())
+        XCTAssertEqual(run.missed?.items, [paper.items[0]])
+        var history = PracticeProgress()
+        history.record(paper, results: answers, at: now)
+        let failed = try XCTUnwrap(history.topics[paper.items[0].topic])
+        let passed = try XCTUnwrap(history.topics[paper.items[1].topic])
+        XCTAssertLessThan(failed.due, passed.due)
+        XCTAssertEqual(history.recent, paper.items.map(\.fingerprint))
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(history), as: UTF8.self).contains(paper.items[0].prompt))
+    }
+
+    func testImportKeepsOnlyStandaloneQuestionsFromSameBoard() throws {
+        let valid: [String: Any] = [
+            "marks": 1, "prompt": "Which option is an even number?", "choices": ["3", "7", "8", "9"],
+            "context": [String](), "correct_choice": 2, "source_dependency": "none",
+            "mark_scheme": ["C. Eight is divisible by two."],
+        ]
+        var figure = valid, invalid = valid
+        figure["prompt"] = "Read Figure 1 to find the price."
+        invalid["correct_choice"] = 4
+        let data = try JSONSerialization.data(withJSONObject: [
+            "subject": "accounting_aqa", "preview": true, "items": [valid, valid, figure, invalid],
+        ])
+        XCTAssertThrowsError(try PracticeQuestionImport.questions(data, subject: "economics_aqa"))
+        let questions = try PracticeQuestionImport.questions(data, subject: "accounting_aqa")
+        XCTAssertEqual(questions.count, 1)
+        let first = try XCTUnwrap(questions.first)
+        XCTAssertTrue(first.locked)
+        XCTAssertEqual(first.topic, "Preview question")
+        XCTAssertTrue(first.accepts("c"))
+        XCTAssertFalse(first.accepts("2"))
+        XCTAssertTrue(first.prompt.contains("C    8"))
+    }
+
+    func testPacksRoundTripWithoutExposingSolutions() throws {
+        var form = try sample()
+        let root = try tempFolder()
+        form.items.append(try .gapFill(passage: "A private keyword is kiwi.", term: "kiwi"))
+        let dir = try PracticeFiles.export([form, form.variant()], title: "Computing", to: root)
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("Student").path)
+        XCTAssertEqual(files.count, 2)
+        XCTAssertTrue(files.allSatisfy { $0.hasSuffix(".pdf") })
+        let questions = dir.appendingPathComponent("Student/Questions \(form.formID).pdf")
+        let key = dir.appendingPathComponent("Teacher/Solutions \(form.formID).pdf")
+        let student = try PracticeFiles.readPages(questions).joined()
+        XCTAssertFalse(student.contains("kiwi"))
+        XCTAssertTrue(student.contains(form.formID))
+        XCTAssertTrue(try PracticeFiles.readPages(key).joined().contains("kiwi"))
+        let json = dir.appendingPathComponent("Teacher/Form \(form.formID).json")
+        XCTAssertEqual(try PracticeFiles.openForm(json, board: "cs"), form)
+        XCTAssertThrowsError(try PracticeFiles.openForm(json, board: "other"))
+        XCTAssertThrowsError(try PracticeFiles.readPages(json))
+        let link = root.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: questions)
+        XCTAssertThrowsError(try PracticeFiles.readPages(link))
+        form.items[0].prompt = String(repeating: "A\n", count: 90)
+        XCTAssertThrowsError(try PracticeFiles.export([form], title: "Computing", to: root))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).count, 2)
+    }
+
+    @MainActor
+    func testSeriesAdvancesOnlyOnSuccessfulPublicationWithMatchingSettings() throws {
+        let board = try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "accounting_aqa" })
+        for mode in ["success", "failure", "changed"] {
+            let backend = ControlledRunBackend()
+            let defaults = isolatedDefaults()
+            defaults.set(true, forKey: AppStorageKey.hasSeenWelcome)
+            defaults.set(false, forKey: AppStorageKey.notificationsEnabled)
+            let app = isolatedApplication(defaults: defaults, backend: backend)
+            app.outputFolder = try tempFolder()
+            app.selectBoard(board)
+            app.setDryRun(true)
+            XCTAssertTrue(app.canGenerateSeries, app.generationBlocker ?? "Expected two complete papers")
+            app.generateSeries()
+            XCTAssertEqual(backend.requests.count, 1)
+            for (index, paper) in board.fullPapers.enumerated() {
+                let request = try XCTUnwrap(backend.requests.last)
+                XCTAssertEqual(app.selectedPaperID, paper.id)
+                if mode == "failure" { request.onFinish(.success(1)); break }
+                if mode == "changed" { app.outputFolder = try tempFolder() }
+                try request.emitPaperFixture(roles: ["question_paper", "mark_scheme", "assessment_package", "package_manifest"])
+                request.onEvent(.done(message: "Done"))
+                request.onFinish(.success(0))
+                if mode == "changed" { break }
+                XCTAssertFalse(app.showError, app.errorMessage)
+                XCTAssertEqual(backend.requests.count, min(index + 2, board.fullPapers.count))
+            }
+            XCTAssertFalse(app.isRunning)
+            XCTAssertEqual(backend.requests.count, mode == "success" ? board.fullPapers.count : 1)
+        }
+    }
+}

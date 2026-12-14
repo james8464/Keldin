@@ -95,6 +95,20 @@ def _open_source(filename: str, flags: int) -> int:
     return os.open(filename, flags | os.O_NONBLOCK | os.O_NOFOLLOW)
 
 
+def require_passive_pdf(document: pymupdf.Document) -> None:
+    """Only import page content, never embedded files or document actions."""
+    catalog = document.pdf_catalog()
+    if catalog <= 0:
+        raise ValueError("Source must be a readable PDF")
+    for key in ("Names/EmbeddedFiles", "Names/JavaScript", "AA"):
+        if document.xref_get_key(catalog, key)[0] != "null":
+            raise ValueError("Use a PDF without embedded files or automatic actions.")
+    # Initial page navigation is common in ordinary papers.
+    kind, action = document.xref_get_key(catalog, "OpenAction/S")
+    if kind != "null" and action != "/GoTo":
+        raise ValueError("Use a PDF without embedded files or automatic actions.")
+
+
 def _extract_pages(
     source: LocalSource, remaining: int
 ) -> tuple[tuple[LocalPageEvidence, ...], str | None]:
@@ -109,6 +123,7 @@ def _extract_pages(
                 raise ValueError("Each source must be a readable PDF")
             if document.page_count > MAX_PAGES_PER_SOURCE:
                 raise ValueError("A source exceeds the page limit")
+            require_passive_pdf(document)
             pages = []
             has_visual_content = False
             for number, page in enumerate(document, start=1):

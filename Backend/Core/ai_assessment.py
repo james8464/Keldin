@@ -37,6 +37,7 @@ from Backend.Core.business_scheme_content import (
     validate_business_level_projection,
 )
 from Backend.Core.candidate_identity import (
+    DifficultyCandidateProjection,
     candidate_content_identity,
     shared_difficulty_candidate_projection,
 )
@@ -284,6 +285,7 @@ from Backend.Core.subjects.ocr_structure_recall import (
 from Backend.Core.subjects.selected_response import (
     SelectedResponseContract,
     business_choice_printed_source,
+    choice_identity,
     solve_selected_response,
 )
 from Backend.Core.whole_paper_review import PaperFinding
@@ -302,7 +304,7 @@ _question_uses_option_source = _assessment_prompts.question_uses_option_source
 _SEMANTIC_STOPWORDS = _assessment_prompts._SEMANTIC_STOPWORDS
 
 LOGGER = logging.getLogger(__name__)
-ASSESSMENT_REVIEW_VERSION = "assessment-review-v27-economics-discussion-evidence"
+ASSESSMENT_REVIEW_VERSION = "assessment-review-v28-numeric-choice-validation"
 
 
 class AssessmentLLMClient(JSONGenerationClient, Protocol):
@@ -1709,6 +1711,7 @@ def _generate_item_transaction(
                         attempt=attempt,
                         previous_failure=failure,
                         demand_profile=demand_profile,
+                        compact=compact_local,
                     )
                     if previous_repair is None
                     else _repair_prompt(
@@ -1718,6 +1721,7 @@ def _generate_item_transaction(
                         seed=seed,
                         attempt=attempt,
                         demand_profile=demand_profile,
+                        compact=compact_local,
                     )
                 )
                 request = make_request(
@@ -2412,26 +2416,10 @@ def _parse_batch(
     return candidates
 
 
-def _choice_identity(choice: str) -> tuple[str, ...]:
-    normalised = " ".join(choice.casefold().split())
-    # Only these two account noun phrases share one explicit predicate. Do not
-    # reorder debit/credit clauses or treat a whole sentence as a bag of words.
-    coordinate = re.fullmatch(
-        r"(.+\b(?:increases|decreases)) "
-        r"(the (?:[a-z]+ ){0,4}account) and "
-        r"(the (?:[a-z]+ ){0,4}account)\.?",
-        normalised,
-    )
-    if coordinate:
-        prefix, left, right = coordinate.groups()
-        return (prefix, *sorted((left, right)))
-    return (normalised,)
-
-
 def _require_unique_mcq_choices(choices: list[str], number: str) -> None:
     if len(choices) != 4 or not all(choice.strip() for choice in choices):
         raise ValueError(f"question {number} requires four nonempty unique choices")
-    if len({_choice_identity(choice) for choice in choices}) != len(choices):
+    if len({choice_identity(choice) for choice in choices}) != len(choices):
         raise ValueError(f"question {number} requires four unique choices")
 
 
@@ -3958,6 +3946,7 @@ def _checkpointed_difficulty(
     stage_id: str,
 ) -> DifficultyReviewResult:
     projection = _difficulty_candidate(task, candidate)
+    source = projection.review_content["parent_source"]
     return checkpoint_stage(
         store,
         stage_id,
@@ -3966,9 +3955,11 @@ def _checkpointed_difficulty(
             client,
             item_id=task.id,
             subject=subject,
-            target=build_item_demand_target(_demand_item(task), demand_profile),
+            target=build_item_demand_target(
+                _demand_item(task, source=source), demand_profile
+            ),
             candidate=projection,
-            specification=_difficulty_specification(task),
+            specification=_difficulty_specification(task, source),
             canonical_solution=canonical_solution,
         ),
         evidence_identity=candidate_content_identity(projection).model_dump_json()
@@ -3986,7 +3977,11 @@ def _review_batch(
     canonical_solutions: dict[str, CanonicalSolution | None] | None = None,
 ) -> dict[str, ReviewResult]:
     prompt = _review_prompt(
-        tasks, candidates, subject=subject, canonical_solutions=canonical_solutions
+        tasks,
+        candidates,
+        subject=subject,
+        canonical_solutions=canonical_solutions,
+        compact=getattr(client, "compact_local_ollama", False) is True,
     )
     raw = request_json(
         client,
@@ -4033,7 +4028,7 @@ def _bounded_text(value: Any, *, name: str, limit: int) -> str:
 def _difficulty_candidate(
     task: _Task,
     candidate: GeneratedQuestion,
-) -> object:
+) -> DifficultyCandidateProjection:
     projection = shared_difficulty_candidate_projection(
         question=candidate,
         option=task.option,
@@ -4041,14 +4036,16 @@ def _difficulty_candidate(
     return _assessment_prompts.with_task_review_source(projection, task)
 
 
-def _difficulty_specification(task: _Task) -> dict[str, object]:
+def _difficulty_specification(
+    task: _Task, source: dict[str, object]
+) -> dict[str, object]:
     return {
         "topic_id": str(task.topic.id),
         "topic_title": str(task.topic.title),
         "specification_points": [
             str(point) for point in getattr(task.topic, "points", [])
         ],
-        "source": _task_source(task),
+        "source": source,
     }
 
 

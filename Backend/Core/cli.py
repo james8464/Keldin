@@ -25,6 +25,7 @@ from Backend.Core.model_recommendations import (
     default_ollama_model,
     handle_local_model_guidance,
 )
+from Backend.Core.offline import check_command, offline_mode, restrict_bridge_process
 from Backend.Core.ollama import (
     OLLAMA_API,
     handle_list_models,
@@ -393,6 +394,13 @@ def _check_archived_french_catalogue() -> tuple[int, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    # A bridge process serves one command. Library callers using main(argv)
+    # must not inherit permanent audit hooks or changes to their environment.
+    if argv is None and (
+        offline_mode()
+        or args.command in {"inspect-custom-assessment", "inspect-custom-page-layout"}
+    ):
+        restrict_bridge_process()
     if args.handler is handle_mlx_runtime_probe:
         return handle_mlx_runtime_probe(args)
     emit(
@@ -402,6 +410,12 @@ def main(argv: list[str] | None = None) -> int:
         message="Backend ready",
     )
     handler: Callable[[argparse.Namespace], int] = args.handler
+    if offline_mode():
+        try:
+            check_command(args)
+        except ValueError as error:
+            emit("error", code="offline_mode", message=str(error))
+            return 1
     try:
         return handler(args)
     except KeyboardInterrupt:

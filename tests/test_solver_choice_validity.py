@@ -256,6 +256,7 @@ def test_independent_solver_sends_source_bound_grammar_and_keeps_final_validatio
         "assessment-review-v7-trusted-generation-requests",
         "assessment-review-v11-accounting-equal-priority",
         "assessment-review-v12-exact-review-rows",
+        "assessment-review-v27-economics-discussion-evidence",
     ],
 )
 def test_stricter_review_keeps_old_checkpoints_out_of_current_job(

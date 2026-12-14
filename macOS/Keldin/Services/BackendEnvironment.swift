@@ -3,6 +3,38 @@
 import Foundation
 
 enum BackendEnvironment {
+    static func launch(
+        command: String?, inherited: [String: String], overrides: [String: String], offline: Bool
+    ) -> [String: String] {
+        var result = inherited.merging(overrides) { _, value in value }
+        // Every private import gets its own local-only process, even when
+        // the user has enabled hosted AI for unrelated generation jobs.
+        let privateImport = command == "inspect-custom-assessment" || command == "inspect-custom-page-layout"
+        if privateImport || offline || inherited["KELDIN_OFFLINE"] == "1" || result["KELDIN_OFFLINE"] == "1" {
+            restrictToOffline(&result)
+        }
+        return result
+    }
+
+    /// Apply to the final, merged environment so inherited keys and proxies
+    /// cannot override an offline run, including status and benchmark commands.
+    static func restrictToOffline(_ environment: inout [String: String]) {
+        for key in environment.keys where key.uppercased().hasSuffix("_API_KEY") {
+            environment.removeValue(forKey: key)
+        }
+        for key in ["HF_TOKEN",
+                    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                    "http_proxy", "https_proxy", "all_proxy"] {
+            environment.removeValue(forKey: key)
+        }
+        environment["KELDIN_OFFLINE"] = "1"
+        environment["HF_HUB_OFFLINE"] = "1"
+        environment["HF_HUB_DISABLE_TELEMETRY"] = "1"
+        environment["TRANSFORMERS_OFFLINE"] = "1"
+        environment["NO_PROXY"] = "*"
+        environment["no_proxy"] = "*"
+    }
+
     /// Keys understood by the Python backend for a single run.
     ///
     /// Callers supply run metadata (job identity, timestamps) so this builder

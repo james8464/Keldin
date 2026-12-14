@@ -64,6 +64,19 @@ struct BackendRun {
     var failureKind: GenerationFailureKind = .generationFailed
     var mlxDownloadInfo: MLXDownloadInfo?
     var receivedArtifactRoles = Set<String>()
+    var series: PaperSeries?
+}
+
+/// Scope continuation to the exact run the user confirmed, including its endpoint.
+struct PaperSeries {
+    let remaining: [String]
+    let target: GenerationRetryTarget
+    let endpoint: String
+
+    func next(for current: GenerationRetryTarget, endpoint: String) -> String? {
+        guard target == current, self.endpoint == endpoint else { return nil }
+        return remaining.first
+    }
 }
 
 struct GenerationRetryTarget: Equatable {

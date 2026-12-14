@@ -163,7 +163,8 @@ def legacy_review_digest(question):
 
 def test_cropped_projection_review_cannot_be_reused_as_a_complete_source_review():
     blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=42)
-    question = blueprint.questions[5].model_dump(mode="json")
+    fsm = next(q for q in blueprint.questions if q.style_id == "finite_state_machine")
+    question = fsm.model_dump(mode="json")
     question["stimulus"]["headers"][0] = LONG_HEADER
     digest = legacy_review_digest(question)
     stored = deepcopy(question)

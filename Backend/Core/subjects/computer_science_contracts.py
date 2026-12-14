@@ -302,11 +302,43 @@ _AQA_PAPER_ONE_ALGORITHMS = {
             "Each comparison reduces the interval to at most half, so reaching a single entry takes at most logarithmically many comparisons.",
         ),
     ),
+    "search-comparison": (
+        "Explain why the worst-case time complexity of linear search is O(n) but that of binary search on an ordered list is O(log n).",
+        "explain",
+        (
+            "In the worst case every item is examined once;",
+            "Each comparison discards half of the remaining search interval;",
+        ),
+        (
+            "An absent key can require all n comparisons in a sequential scan.",
+            "Binary search eliminates half of the sorted candidates at each step, requiring logarithmically many comparisons.",
+        ),
+    ),
     "unordered": (
         "State one advantage of linear search over binary search.",
         "retrieve",
         ("The records do not need to be ordered;",),
         ("Linear search works without sorting the records first.",),
+    ),
+    "linear-stop": (
+        "State when a linear search for a single matching record can stop early.",
+        "retrieve",
+        ("The search may stop as soon as the first matching record is found;",),
+        ("One hit satisfies the request, so subsequent records need not be checked.",),
+    ),
+    "binary-interval": (
+        "State what happens to the search interval in binary search when the middle key is smaller than the target in an ascending list.",
+        "retrieve",
+        ("The interval is reduced to the keys after the middle key;",),
+        ("Set the lower bound to the position immediately after the midpoint.",),
+    ),
+    "bubble-stop": (
+        "Explain why bubble sort can stop after a complete pass with no swaps.",
+        "explain",
+        ("Every adjacent pair is already in order, so the list is sorted;",),
+        (
+            "A full pass checks each neighbouring pair. With no inversion, transitivity gives the required order for the whole list.",
+        ),
     ),
     "merge": (
         "Explain why merge sort is considered tractable.",
@@ -452,6 +484,13 @@ def aqa_paper_one_record_class(stem: object) -> str | None:
 AQA_HASH_STEM = (
     "Integer keys are stored in a fixed-size hash table with linear probing."
 )
+AQA_HASH_STEMS = (
+    AQA_HASH_STEM,
+    *(
+        f"{AQA_HASH_STEM} For a key k, the initial index is k MOD {size} in a table of {size} slots."
+        for size in (7, 11, 13, 17, 19, 23)
+    ),
+)
 AQA_LINEAR_PROBING_TASK = (
     "Describe how to insert a new key into a hash table using linear probing. "
     "Include collision handling and the full-table case."
@@ -486,6 +525,13 @@ _QUEUE_STORAGE_COMPARE_TASK = "Discuss advantages and disadvantages: dynamic vs 
 AQA_CIRCULAR_QUEUE_STEM = (
     "A fixed-capacity circular queue uses an array, a front pointer and a count."
 )
+AQA_CIRCULAR_QUEUE_STEMS = (
+    AQA_CIRCULAR_QUEUE_STEM,
+    *(
+        f"A circular queue uses a {size}-slot array, a front pointer and a count."
+        for size in (5, 8, 10, 12, 16, 20)
+    ),
+)
 AQA_CIRCULAR_DEQUEUE_TASK = (
     "Describe a safe dequeue operation for this circular queue, including how "
     "an empty queue is handled."
@@ -500,11 +546,11 @@ AQA_CIRCULAR_REUSE_REASONING = (
 
 
 def aqa_circular_dequeue_task(stem: object, prompt: object) -> bool:
-    return stem == AQA_CIRCULAR_QUEUE_STEM and prompt == AQA_CIRCULAR_DEQUEUE_TASK
+    return stem in AQA_CIRCULAR_QUEUE_STEMS and prompt == AQA_CIRCULAR_DEQUEUE_TASK
 
 
 def aqa_circular_reuse_task(stem: object, prompt: object) -> bool:
-    return stem == AQA_CIRCULAR_QUEUE_STEM and prompt == AQA_CIRCULAR_REUSE_TASK
+    return stem in AQA_CIRCULAR_QUEUE_STEMS and prompt == AQA_CIRCULAR_REUSE_TASK
 
 
 def aqa_structure_credit_matches(scope: str, points: list[str]) -> bool:
@@ -762,7 +808,7 @@ _MATRIX_ISOLATED_MARKING = (
 
 
 def aqa_paper_one_fsm_stimulus(stimulus: dict[str, Any]) -> dict[str, Any] | None:
-    """Project the arrows drawn in Figure 6 alongside its incomplete table."""
+    """Project the arrows drawn alongside the incomplete transition table."""
     if (
         stimulus.get("kind") != "fsm"
         or stimulus.get("headers") != ["Current state", "Input 0", "Input 1"]
@@ -1072,7 +1118,7 @@ def _paper_recursive_calls(item: dict[str, Any]) -> dict[str, str] | None:
         or not prompt.startswith(_CALL_TASK)
     ):
         return None
-    match = re.fullmatch(re.escape(_CALL_TASK) + r"([56])\.", prompt)
+    match = re.fullmatch(re.escape(_CALL_TASK) + r"([4-9]|[12]\d)\.", prompt)
     if not match or item.get("response_slots") != list(_CALL_SLOTS):
         raise ValueError("unsupported recursive call function or public inputs")
     _require_printed_value_function(item)
@@ -1105,10 +1151,10 @@ def aqa_published_recursive_calls(points: list[str]) -> dict[str, str] | None:
     if len(points) != 2:
         return None
     first = re.fullmatch(
-        r"The initial call makes the recursive call value\(([1-5])\);", points[0]
+        r"The initial call makes the recursive call value\(([1-9]\d?)\);", points[0]
     )
     second = re.fullmatch(
-        r"That call then makes the recursive call value\(([1-5])\);", points[1]
+        r"That call then makes the recursive call value\(([1-9]\d?)\);", points[1]
     )
     if first is None or second is None:
         return None
@@ -2216,7 +2262,7 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
         return classification
     if (
         item.get("kind") == "data_structures_hash"
-        and item.get("context") == AQA_HASH_STEM
+        and item.get("context") in AQA_HASH_STEMS
         and not item.get("stimulus")
         and not item.get("response_slots")
     ):

@@ -32,7 +32,7 @@ final class AdmissionsPDF {
         var box = CGRect(x: 0, y: 0, width: width, height: height)
         let info: [CFString: Any] = [
             kCGPDFContextAuthor: "Keldin",
-            kCGPDFContextTitle: "\(paper.exam.rawValue) • \(paper.title) • \(answers ? "Worked answers" : "Question paper")"
+            kCGPDFContextTitle: "\(paper.exam.rawValue) • \(paper.form) • \(paper.title) • \(answers ? "Worked answers" : "Question paper")"
         ]
         guard let context = CGContext(url as CFURL, mediaBox: &box, info as CFDictionary) else {
             throw CocoaError(.fileWriteUnknown)
@@ -43,14 +43,25 @@ final class AdmissionsPDF {
     static func render(_ paper: AdmissionsPaper, in folder: URL) throws -> [URL] {
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-        return try ["question-paper", "mark-scheme"].enumerated().map { index, role in
-            let url = folder.appendingPathComponent("\(paper.exam.rawValue.lowercased())-form-a-\(role).pdf")
-            guard !manager.fileExists(atPath: url.path) else { throw CocoaError(.fileWriteFileExists) }
-            let renderer = try AdmissionsPDF(paper, answers: index == 1, url: url)
-            try renderer.draw()
-            guard let doc = CGPDFDocument(url as CFURL), doc.numberOfPages == renderer.page,
-                  doc.numberOfPages > 1, !doc.isEncrypted else { throw CocoaError(.fileReadCorruptFile) }
-            return url
+        let files = ["question-paper", "mark-scheme"].map { role in
+            folder.appendingPathComponent("\(paper.exam.rawValue.lowercased())-form-\(paper.variant.map(String.init) ?? "a")-\(role).pdf")
+        }
+        guard files.allSatisfy({ !manager.fileExists(atPath: $0.path) }) else {
+            throw CocoaError(.fileWriteFileExists)
+        }
+        var created: [URL] = []
+        do {
+            for (index, url) in files.enumerated() {
+                let renderer = try AdmissionsPDF(paper, answers: index == 1, url: url)
+                created.append(url)
+                try renderer.draw()
+                guard let doc = CGPDFDocument(url as CFURL), doc.numberOfPages == renderer.page,
+                      doc.numberOfPages > 1, !doc.isEncrypted else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            return created
+        } catch {
+            for url in created { try? manager.removeItem(at: url) }
+            throw error
         }
     }
 
@@ -74,7 +85,7 @@ final class AdmissionsPDF {
                 let number = offset + 1
                 let block = try place(item, number: number, draw: false)
                 let needsWorkingPage = !answers && paper.exam == .tmua && offset > 0
-                let needsNewPair = !answers && paper.exam == .tsa && offset > 0 && offset.isMultiple(of: 2)
+                let needsNewPair = !answers && (paper.exam == .tsa || paper.exam == .esat) && offset > 0 && offset.isMultiple(of: 2)
                 if needsWorkingPage || needsNewPair || y + block > height - 61 {
                     if twoColumns && columnX == margin {
                         columnX = width - margin - columnWidth
@@ -91,7 +102,7 @@ final class AdmissionsPDF {
                     if answers {
                         separator(y + 7, pale: true)
                         y += 22
-                    } else if paper.exam == .tsa {
+                    } else if paper.exam == .tsa || paper.exam == .esat {
                         y = max(y + 48, 430)
                     } else {
                         y += 28
@@ -106,7 +117,7 @@ final class AdmissionsPDF {
     }
 
     private func cover() {
-        begin("Form A")
+        begin(paper.form)
         let name = paper.exam.rawValue
         label(name, margin, 122, 38, bold: true)
         let subtitle = paper.exam == .sat && paper.modules.count == 4
@@ -114,6 +125,8 @@ final class AdmissionsPDF {
         label(subtitle, margin, 154, 17)
         if paper.exam == .tsa {
             label("Historical Oxford format", margin, 177, 11)
+        } else if paper.exam == .esat {
+            label("Single module practice", margin, 177, 11)
         }
         separator(196)
         label(answers ? "Worked answers" : "Question paper", margin, 234, 21, bold: true)
@@ -156,9 +169,11 @@ final class AdmissionsPDF {
         label("Answer sheet", margin, y, 18, bold: true)
         label("Use a pencil. Fill one circle per row and erase any changes completely.", margin, y + 24, 11)
         let groups: [(String, ArraySlice<AdmissionsItem>)]
-        if paper.exam == .tsa {
+        if paper.exam == .tsa || paper.exam == .esat {
             let items = paper.modules[0].items
-            groups = [("Questions 1 to 25", items.prefix(25)), ("Questions 26 to 50", items.suffix(25))]
+            let split = (items.count + 1) / 2
+            groups = [("Questions 1 to \(split)", items.prefix(split)),
+                      ("Questions \(split + 1) to \(items.count)", items.dropFirst(split))]
         } else {
             groups = paper.modules.map { ($0.section == .applications ? "Paper 1" : "Paper 2", $0.items[...]) }
         }
@@ -180,25 +195,26 @@ final class AdmissionsPDF {
         }
     }
 
+    static let mathReferenceRows = [
+        ("Circle", "Area = πr²     Circumference = 2πr     Diameter = 2r"),
+        ("Rectangle", "Area = length × width"),
+        ("Triangle", "Area = base × perpendicular height / 2"),
+        ("Right triangle", "a² + b² = c², where c is the hypotenuse"),
+        ("45°, 45°, 90° triangle", "Side lengths in increasing order are x, x, x√2."),
+        ("30°, 60°, 90° triangle", "Side lengths in increasing order are x, x√3, 2x."),
+        ("Rectangular prism", "Volume = length × width × height"),
+        ("Right circular cylinder", "Volume = πr²h"),
+        ("Sphere", "Volume = 4πr³ / 3"),
+        ("Right circular cone", "Volume = πr²h / 3"),
+        ("Pyramid", "Volume = base area × perpendicular height / 3"),
+        ("Angles", "A full turn is 360° or 2π radians. Triangle angles total 180°.")
+    ]
+
     private func mathReference() {
         begin("Math reference")
         label("Math reference", margin, y, 18, bold: true)
         label("Use these relationships in either Math module.", margin, y + 26, 12)
-        let rows = [
-            ("Circle", "Area = πr²     Circumference = 2πr     Diameter = 2r"),
-            ("Rectangle", "Area = length × width"),
-            ("Triangle", "Area = base × perpendicular height / 2"),
-            ("Right triangle", "a² + b² = c², where c is the hypotenuse"),
-            ("45°, 45°, 90° triangle", "Side lengths in increasing order are x, x, x√2."),
-            ("30°, 60°, 90° triangle", "Side lengths in increasing order are x, x√3, 2x."),
-            ("Rectangular prism", "Volume = length × width × height"),
-            ("Right circular cylinder", "Volume = πr²h"),
-            ("Sphere", "Volume = 4πr³ / 3"),
-            ("Right circular cone", "Volume = πr²h / 3"),
-            ("Pyramid", "Volume = base area × perpendicular height / 3"),
-            ("Angles", "A full turn is 360° or 2π radians. Triangle angles total 180°.")
-        ]
-        for (index, row) in rows.enumerated() {
+        for (index, row) in Self.mathReferenceRows.enumerated() {
             let baseline = 150 + CGFloat(index * 47)
             separator(baseline - 24, pale: true)
             label(row.0, margin, baseline, 11, bold: true)
@@ -228,7 +244,7 @@ final class AdmissionsPDF {
         label(title, width - margin, 36, 10, right: true)
         separator(47)
         separator(height - 39)
-        label("Keldin    /    Unofficial practice    /    Form A", margin, height - 22, 9)
+        label("Keldin    /    Unofficial practice    /    \(paper.form)", margin, height - 22, 9)
         label(String(page), width - margin, height - 22, 10, bold: true, right: true)
         y = 75
     }

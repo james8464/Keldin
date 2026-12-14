@@ -9,10 +9,10 @@ import random
 from Backend.Core.subjects.aqa_sql_derivation import AQA_DATABASE_DESIGN_STEM
 from Backend.Core.subjects.computer_science_contracts import (
     AQA_CIRCULAR_DEQUEUE_TASK,
-    AQA_CIRCULAR_QUEUE_STEM,
+    AQA_CIRCULAR_QUEUE_STEMS,
     AQA_CIRCULAR_REUSE_TASK,
     AQA_HASH_LOAD_TASK,
-    AQA_HASH_STEM,
+    AQA_HASH_STEMS,
     AQA_LINEAR_PROBING_TASK,
 )
 from cspapergen.models import MarkingGuidance, Question, QuestionPart, Stimulus
@@ -73,13 +73,26 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
         queued_items = rng.choice(
             ["print jobs", "delivery requests", "maintenance requests"]
         )
+        # A labelled cycle preserves the second part's premise. An optional
+        # chord changes the degree pattern. Derive every cell from the edges.
+        vertices = "ABCD"
+        cycle = rng.sample(vertices, 4)
+        edges = list(zip(cycle, cycle[1:] + cycle[:1], strict=True))
+        if rng.choice((True, False)):
+            edges.append((cycle[0], cycle[2]))
+        rows = {
+            f"row-{u}": ",".join(
+                "1" if (u, v) in edges or (v, u) in edges else "0" for v in vertices
+            )
+            for u in vertices
+        }
         return [
             _question(
                 1,
                 topic,
                 "data_structures_stack_queue",
                 "Circular queues",
-                AQA_CIRCULAR_QUEUE_STEM,
+                rng.choice(AQA_CIRCULAR_QUEUE_STEMS),
                 [
                     _part(
                         1,
@@ -110,7 +123,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                 topic,
                 "data_structures_hash",
                 "Hash-table insertion and load",
-                AQA_HASH_STEM,
+                rng.choice(AQA_HASH_STEMS),
                 [
                     _part(
                         1,
@@ -192,17 +205,12 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                         2,
                         "Complete an adjacency matrix for this graph using the vertex order A, B, C, D. Use 1 for an edge and 0 otherwise.",
                         [
-                            "Rows A and B are 0,1,0,1 and 1,0,1,0.",
-                            "Rows C and D are 0,1,0,1 and 1,0,1,0; the matrix is symmetric.",
+                            f"Rows A and B are {rows['row-A']} and {rows['row-B']}.",
+                            f"Rows C and D are {rows['row-C']} and {rows['row-D']}; the matrix is symmetric.",
                         ],
                         "represent",
                         "AO2",
-                        {
-                            "row-A": "0,1,0,1",
-                            "row-B": "1,0,1,0",
-                            "row-C": "0,1,0,1",
-                            "row-D": "1,0,1,0",
-                        },
+                        rows,
                     ),
                     _part(
                         2,
@@ -228,7 +236,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                         {"row-E": "0,0,0,0,0", "column-E": "0,0,0,0,0"},
                     ),
                 ],
-                "Edges: A-B, B-C, C-D, D-A",
+                "Edges: " + ", ".join(f"{u}-{v}" for u, v in edges),
             ),
             _question(
                 5,
@@ -265,36 +273,74 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
             ),
         ]
     if topic == "4.10":
-        from cspapergen.question_bank import QUESTION_STYLES, build_question
+        from Backend.Core.subjects.sql_contracts import (
+            fitness_centre_sql_contract,
+            render_sql_intent_prompt,
+            render_sql_schema,
+        )
 
-        # Keep the independently executable SELECT/INSERT intents and original
-        # scenario, but put the previously unsupported DELETE into error analysis.
-        style = next(s for s in QUESTION_STYLES if s.id == "sql_normalisation")
-        sql = build_question(style, 1, 12, rng)
-        selected = sql.parts[1].model_copy(deep=True)
-        selected.label = "1"
-        selected.marks = 5
-        selected.task_operation = "program"
+        minimum = rng.randint(2, 12)
+        member = rng.randint(1000, 1899)
+        new_member = rng.randint(1900, 2999)
+        session = rng.randint(10, 99)
+        length = rng.choice((40, 50, 60, 80, 100, 120))
+        name = rng.choice(("Amira Khan", "Sam Patel", "Alex Chen", "Eva Jones"))
+        email = name.split()[0].lower() + "@example.org"
+        contract = fitness_centre_sql_contract(
+            source_id="aqa-7517-fitness-centre-bank-v1",
+            minimum_count=minimum,
+            member_id=new_member,
+            full_name=name,
+            email=email,
+        )
+        selected = _part(
+            1,
+            5,
+            render_sql_intent_prompt(contract.intents["2"]),
+            [
+                "Join SESSION to BOOKING on SessionID.",
+                "Select Activity and COUNT(*).",
+                "Group by Activity.",
+                f"Use HAVING COUNT(*) >= {minimum}.",
+                "Sort COUNT(*) descending.",
+            ],
+            "program",
+        )
         selected.assessment_objectives = {"AO2": 3, "AO3": 2}
-        selected.marking.points = [
-            "Join SESSION to BOOKING on SessionID.",
-            "Select Activity and COUNT(*).",
-            "Group by Activity.",
-            "Use HAVING COUNT(*) >= 5.",
-            "Sort COUNT(*) descending.",
+        selected.sql_intent_id = "2"
+        selected.marking.accept = [
+            "Worked exemplar (non-additive): SELECT S.Activity, COUNT(*) FROM SESSION AS S "
+            "JOIN BOOKING AS B ON S.SessionID = B.SessionID GROUP BY S.Activity "
+            f"HAVING COUNT(*) >= {minimum} ORDER BY COUNT(*) DESC;"
         ]
-        inserted = sql.parts[2].model_copy(deep=True)
-        inserted.label = "2"
-        inserted.assessment_objectives = {"AO3": 2}
-        inserted.task_operation = "program"
-        updated = sql.parts[3].model_copy(deep=True)
-        updated.label = "3"
-        updated.assessment_objectives = {"AO3": 3}
-        updated.task_operation = "program"
+        inserted = _part(
+            2,
+            2,
+            render_sql_intent_prompt(contract.intents["3"]),
+            [
+                "INSERT INTO MEMBER (MemberID, FullName, Email) used;",
+                f"VALUES ({new_member}, '{name}', '{email}') used in matching order;",
+            ],
+            "program",
+            "AO3",
+        )
+        inserted.sql_intent_id = "3"
+        updated = _part(
+            3,
+            3,
+            f"Write one UPDATE statement that marks member {member} as having attended session {session}. Your statement must not change any other booking.",
+            [
+                "UPDATE BOOKING SET Attended = TRUE (or an equivalent valid Boolean value);",
+                f"WHERE MemberID = {member} used;",
+                f"AND SessionID = {session} used in the same WHERE condition;",
+            ],
+            "program",
+            "AO3",
+        )
         deleted = _part(
             4,
             2,
-            "Describe two errors in this DELETE statement intended to remove only unattended bookings for session 27:\nDELETE FROM BOOKING, SESSION WHERE SessionID = 27 OR Attended = FALSE;",
+            f"Describe two errors in this DELETE statement intended to remove only unattended bookings for session {session}:\nDELETE FROM BOOKING, SESSION WHERE SessionID = {session} OR Attended = FALSE;",
             [
                 "DELETE must target BOOKING only, not two tables.",
                 "Use AND, not OR, so both session and attendance restrictions apply.",
@@ -302,7 +348,20 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
             "analyse",
             "AO2",
         )
-        sql.parts = [selected, inserted, updated, deleted]
+        sql = _question(
+            1,
+            topic,
+            "sql_normalisation",
+            "Relational databases",
+            "A community fitness centre stores members, activity sessions and bookings in a relational database.",
+            [selected, inserted, updated, deleted],
+        )
+        sql.stimulus = Stimulus(
+            kind="code",
+            title="Database schema",
+            code=render_sql_schema(contract),
+            sql_contract=contract,
+        )
         return [
             sql,
             _question(
@@ -383,10 +442,10 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         2,
                         3,
-                        "Write a CREATE TABLE statement for WORKSHOP with integer WorkshopID as its primary key, a text Title up to 80 characters, and an integer Capacity.",
+                        f"Write a CREATE TABLE statement for WORKSHOP with integer WorkshopID as its primary key, a text Title up to {length} characters, and an integer Capacity.",
                         [
                             "WorkshopID INTEGER PRIMARY KEY.",
-                            "Title VARCHAR(80) and Capacity INTEGER.",
+                            f"Title VARCHAR({length}) and Capacity INTEGER.",
                             "CREATE TABLE WORKSHOP (...) with correct separators and complete syntax.",
                         ],
                         "program",
@@ -407,6 +466,17 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
         ]
     if topic == "4.12":
         x, y, z = rng.sample(range(2, 10), 3)
+        a, b, c = rng.sample(range(1, 10), 3)
+        first, second = rng.choice(((4, 8), (9, 6), (7, 3)))
+        codomain, meaning = rng.choice(
+            (
+                ("Real", "real numbers"),
+                ("Integer", "integers"),
+                ("Boolean", "Boolean values"),
+            )
+        )
+        calls = [f"[{c}]", f"[{b},{c}]", f"[{a},{b},{c}]", "[]"]
+        values = [c, b + 2 * c, a + 2 * (b + 2 * c), 0]
         filtered_answer = str([value for value in (x, y, z) if value > 4])
         mapped_answer = str([2 * value for value in (x, y, z)])
         return [
@@ -464,7 +534,8 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                 topic,
                 "functional_recursion",
                 "Recursive accumulation",
-                "In the functional code below, [] is empty and (x:xs) splits a list into head x and tail xs.",
+                "In the functional code below, [] is empty and (x:xs) splits a list into head x and tail xs. "
+                f"Consider the input list [{x}, {y}, {z}].",
                 [
                     _part(
                         1,
@@ -519,13 +590,13 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                 topic,
                 "functional_type_short",
                 "Function types and distribution",
-                "The function f maps natural numbers to real numbers.",
+                f"The function f maps natural numbers to {meaning}.",
                 [
                     _part(
                         1,
                         1,
                         "Describe the co-domain of function f.",
-                        ["The set of real numbers."],
+                        [f"The set of {meaning}."],
                         "analyse",
                         "AO2",
                     ),
@@ -541,7 +612,7 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                         "describe",
                     ),
                 ],
-                "f: Natural -> Real",
+                f"f: Natural -> {codomain}",
             ),
             _question(
                 4,
@@ -553,11 +624,14 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         1,
                         4,
-                        "Complete a trace table giving the returned value for h [2], h [3,2], h [1,3,2], and h [].",
-                        ["h [2] = 2.", "h [3,2] = 7.", "h [1,3,2] = 15.", "h [] = 0."],
+                        f"Complete a trace table giving the returned value for h {calls[0]}, h {calls[1]}, h {calls[2]}, and h [].",
+                        [
+                            f"h {call} = {value}."
+                            for call, value in zip(calls, values, strict=True)
+                        ],
                         "trace",
                         "AO2",
-                        {"call-1": "2", "call-2": "7", "call-3": "15", "call-4": "0"},
+                        {f"call-{i}": str(v) for i, v in enumerate(values, 1)},
                     ),
                     _part(
                         2,
@@ -573,10 +647,10 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         3,
                         2,
-                        "Given add a b = a + b, describe which of add 7 and add 7 3 is a partial application, and what the other expression returns.",
+                        f"Given add a b = a + b, describe which of add {first} and add {first} {second} is a partial application, and what the other expression returns.",
                         [
-                            "add 7 is the partial application because b is still to be supplied.",
-                            "add 7 3 supplies both arguments and returns the number 10.",
+                            f"add {first} is the partial application because b is still to be supplied.",
+                            f"add {first} {second} supplies both arguments and returns the number {first + second}.",
                         ],
                         "describe",
                     ),

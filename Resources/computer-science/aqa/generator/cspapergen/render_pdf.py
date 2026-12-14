@@ -1204,8 +1204,8 @@ def _draw_on_screen_footer(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> Non
 def _draw_traversal_graph(pdf: canvas.Canvas, stimulus: Stimulus, y: float) -> float:
     adjacency = aqa_graph_adjacency(candidate_stimulus_data(stimulus))
     positions = {
-        vertex: (190 + 123 * ((vertex - 1) % 3), y - 25 - 85 * ((vertex - 1) // 3))
-        for vertex in adjacency
+        vertex: (190 + 123 * (index % 3), y - 25 - 85 * (index // 3))
+        for index, vertex in enumerate(adjacency)
     }
     pdf.saveState()
     pdf.setLineWidth(1.1)
@@ -1225,7 +1225,7 @@ def _draw_traversal_graph(pdf: canvas.Canvas, stimulus: Stimulus, y: float) -> f
 
 def _draw_graph_workspace(pdf: canvas.Canvas, part: QuestionPart, y: float) -> float:
     if part.label == "3" and len(part.response_slots) == 36:
-        # The answer document collects one matrix. Keep its axes in AL order.
+        # Use numerical axes even when the listing follows the diagram layout.
         pdf.setFont(FONT_BOLD, 10)
         pdf.drawCentredString(313, y + 8, "Adjacency matrix")
         _draw_indexed_matrix(pdf, 236, y - 3, 22, [[""] * 6 for _ in range(6)])
@@ -1311,7 +1311,7 @@ def _render_question(
     if question.stimulus:
         if graph_task:
             state.y = _draw_traversal_graph(pdf, question.stimulus, state.y)
-        state = _render_stimulus(pdf, question.stimulus, state)
+        state = _render_stimulus(pdf, question.stimulus, state, question.number)
         state.y -= 8
     for part in question.parts:
         if graph_task and part.label == "3":
@@ -1441,7 +1441,10 @@ def _render_part(
 
 # Describe visible figure content for text-only independent solvers.
 def _render_stimulus(
-    pdf: canvas.Canvas, stimulus: Stimulus, state: _QuestionRenderState
+    pdf: canvas.Canvas,
+    stimulus: Stimulus,
+    state: _QuestionRenderState,
+    number: int | None = None,
 ) -> _QuestionRenderState:
     if stimulus.kind == "external-skeleton":
         return state
@@ -1477,7 +1480,7 @@ def _render_stimulus(
     elif stimulus.kind == "optical":
         state.y = _draw_optical_diagram(pdf, stimulus.diagram, 118, state.y)
     elif stimulus.kind == "fsm":
-        state.y = _draw_fsm_stimulus(pdf, stimulus, 118, state.y)
+        state.y = _draw_fsm_stimulus(pdf, stimulus, 118, state.y, number)
     else:
         for line in stimulus.lines:
             _draw_exam_text(pdf, 118, state.y, line)
@@ -1590,6 +1593,7 @@ def _draw_fsm_stimulus(
     stimulus: Stimulus,
     x: float,
     y: float,
+    number: int | None = None,
 ) -> float:
     state_y = y - 54
     states = {
@@ -1612,7 +1616,9 @@ def _draw_fsm_stimulus(
     for state in ("S1", "S2"):
         _draw_fsm_self_loop(pdf, *states[state], "1")
     pdf.setFont(FONT, 8)
-    pdf.drawCentredString(x + 195, state_y - 34, "Figure 6")
+    pdf.drawCentredString(
+        x + 195, state_y - 34, f"Figure {number}" if number else "Finite-state machine"
+    )
 
     return _draw_table(pdf, stimulus, x, state_y - 50)
 

@@ -105,8 +105,8 @@ from Backend.Core.subjects.accounting_selected_response import (
 )
 from Backend.Core.subjects.aqa_cpu_derivation import (
     AQA_CPU_BENEFIT_SCOPE,
-    AQA_CPU_CIR_SCOPE,
     AQA_CPU_CYCLE_SCOPE,
+    AQA_CPU_REGISTER_WORKLOADS,
     AQA_STORED_PROGRAM_SCOPE,
     stored_program_steps,
 )
@@ -3741,12 +3741,7 @@ _SOURCE_WORKLOADS = {
         6,
         "describe the three instruction stages and counter update",
     ),
-    AQA_CPU_CIR_SCOPE: (
-        "retrieve",
-        "low",
-        1,
-        "state what the current instruction register holds",
-    ),
+    **AQA_CPU_REGISTER_WORKLOADS,
     AQA_CPU_BENEFIT_SCOPE: (
         "retrieve",
         "low",
@@ -7027,6 +7022,35 @@ _SKILL_CHECKS = {
 }
 
 
+def compact_review_credit(question: dict[str, Any]) -> dict[str, Any]:
+    """Omit only empty optional arrays and exact duplicate plain-text credit."""
+    rows = question.get("structured_mark_scheme")
+    if (
+        not isinstance(rows, list)
+        or not rows
+        or not all(
+            isinstance(row, dict) and isinstance(row.get("text"), str) for row in rows
+        )
+    ):
+        return question
+    result = dict(question)
+    if result.get("mark_scheme") == [row["text"] for row in rows]:
+        del result["mark_scheme"]
+    optional = {"alternatives", "allow", "ignore", "depends_on", "do_not_accept"}
+    result["structured_mark_scheme"] = [
+        {key: value for key, value in row.items() if key not in optional or value != []}
+        for row in rows
+    ]
+    return result
+
+
+def _same_json(left: object, right: object) -> bool:
+    # Preserve conflicts between numbers and booleans, which Python equates.
+    return left is right or json.dumps(left, sort_keys=True) == json.dumps(
+        right, sort_keys=True
+    )
+
+
 def _compact_difficulty_review(
     client: JSONClient,
     item_id: str,
@@ -7039,18 +7063,45 @@ def _compact_difficulty_review(
     """Ask for concrete work before ratings. Keep the same downstream checks."""
     task = dict(candidate.review_content)
     spec = _serialise(specification)
-    if candidate.route == "edexcel-economics":
+    if candidate.route == "shared":
+        source = task.get("parent_source")
+        if isinstance(task.get("part"), dict):
+            part = compact_review_credit(task["part"])
+            if (
+                isinstance(source, dict)
+                and isinstance(source.get("question_context"), dict)
+                and _same_json(
+                    source["question_context"], part.get("authoring_context")
+                )
+            ):
+                part = {
+                    key: value
+                    for key, value in part.items()
+                    if key != "authoring_context"
+                }
+            task["part"] = part
+        if (
+            isinstance(source, dict)
+            and isinstance(spec, dict)
+            and _same_json(source, spec.get("source"))
+        ):
+            spec = {key: value for key, value in spec.items() if key != "source"}
+    elif candidate.route == "edexcel-economics":
         # A printed scheme may also occur three times in the editorial record.
         # Keep conflicting versions visible and never modify the signed input.
         scheme = task.get("mark_scheme")
-        if scheme and task.get("indicative_content") == scheme:
+        if scheme and _same_json(task.get("indicative_content"), scheme):
             del task["indicative_content"]
         contract = task.get("assessment_contract")
         if isinstance(contract, dict):
             task["assessment_contract"] = {
                 k: v
                 for k, v in contract.items()
-                if not (scheme and k in {"credit", "published_scheme"} and v == scheme)
+                if not (
+                    scheme
+                    and k in {"credit", "published_scheme"}
+                    and _same_json(v, scheme)
+                )
             }
         if isinstance(spec, dict) and isinstance(spec.get("rendered_stimulus"), dict):
             stimulus = task.get("stimulus") or {}
@@ -7059,7 +7110,7 @@ def _compact_difficulty_review(
                 "rendered_stimulus": {
                     k: v
                     for k, v in spec["rendered_stimulus"].items()
-                    if k not in stimulus or stimulus[k] != v
+                    if k not in stimulus or not _same_json(stimulus[k], v)
                 },
             }
     payload = {

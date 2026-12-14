@@ -174,6 +174,49 @@ def business_choice_printed_source(
     )
 
 
+# Match only a complete displayed scalar. Leading-zero strings may be codes
+# or binary data. Currency, percentage and unitless amounts stay distinct.
+_CHOICE_SCALAR = re.compile(
+    r"(?P<sign>[+−-])? ?(?:(?P<currency>[£€$]) ?(?P<currency_sign>[+−-])? ?)?"
+    r"(?P<integer>0|[1-9][0-9]*|[1-9][0-9]{0,2}(?:,[0-9]{3})+)"
+    r"(?:\.(?P<fraction>[0-9]+))? ?(?P<percent>%|per cent|percent)?"
+)
+
+
+def numeric_choice_identity(choice: str) -> tuple[str, ...] | None:
+    scalar = _CHOICE_SCALAR.fullmatch(" ".join(choice.casefold().split()))
+    if (
+        not scalar
+        or (scalar["sign"] and scalar["currency_sign"])
+        or (scalar["currency"] and scalar["percent"])
+    ):
+        return None
+    integer = scalar["integer"].replace(",", "")
+    fraction = (scalar["fraction"] or "").rstrip("0")
+    signed = scalar["sign"] or scalar["currency_sign"]
+    negative = signed in {"-", "−"} and (integer != "0" or bool(fraction))
+    unit = scalar["currency"] or ("%" if scalar["percent"] else "")
+    return ("scalar", unit, "-" if negative else "", integer, fraction)
+
+
+def choice_identity(choice: str) -> tuple[str, ...]:
+    if scalar := numeric_choice_identity(choice):
+        return scalar
+    normalised = " ".join(choice.casefold().split())
+    # Only these two account noun phrases share one explicit predicate. Do not
+    # reorder debit/credit clauses or treat a whole sentence as a bag of words.
+    coordinate = re.fullmatch(
+        r"(.+\b(?:increases|decreases)) "
+        r"(the (?:[a-z]+ ){0,4}account) and "
+        r"(the (?:[a-z]+ ){0,4}account)\.?",
+        normalised,
+    )
+    if coordinate:
+        prefix, left, right = coordinate.groups()
+        return (prefix, *sorted((left, right)))
+    return (normalised,)
+
+
 def solve_business_concept_choice(item: dict[str, Any]) -> dict[str, Any] | None:
     if item.get("kind") != "multiple_choice" or item.get("marks") != 1:
         return None

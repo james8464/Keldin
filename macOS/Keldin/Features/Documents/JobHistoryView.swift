@@ -66,7 +66,7 @@ struct JobHistoryView: View {
                     }
                     TableColumn("Model") { record in
                         if record.isAdmissionsPractice {
-                            Text("Form A · Offline")
+                            Text(InterfaceText.localizedResource(record.admissionsFormLabel, locale: locale))
                         } else if record.configuration.dryRun {
                             Text("Layout preview")
                         } else {
