@@ -313,9 +313,20 @@ final class AdmissionsPDF {
         pdf.strokePath()
     }
 
+    // Keep each face and size alive until the document closes. Under memory
+    // pressure Quartz can otherwise embed a separate subset for every label.
+    private var fonts: [String: [CGFloat: CTFont]] = [:]
+
     private func string(_ value: String, _ font: String, _ size: CGFloat, inverse: Bool = false) -> NSAttributedString {
-        NSAttributedString(string: value, attributes: [
-            .init(kCTFontAttributeName as String): CTFontCreateWithName(font as CFString, size, nil),
+        let face: CTFont
+        if let cached = fonts[font]?[size] {
+            face = cached
+        } else {
+            face = CTFontCreateWithName(font as CFString, size, nil)
+            fonts[font, default: [:]][size] = face
+        }
+        return NSAttributedString(string: value, attributes: [
+            .init(kCTFontAttributeName as String): face,
             .init(kCTForegroundColorAttributeName as String): inverse ? CGColor(gray: 1, alpha: 1) : ink
         ])
     }
