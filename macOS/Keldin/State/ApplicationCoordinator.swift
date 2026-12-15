@@ -1210,7 +1210,8 @@ final class ApplicationCoordinator: ObservableObject {
         canImportPreviousData && !preparingAdmissions && !hasCommandBlockingPresentation
     }
 
-    func createAdmissionsPaper(exam: AdmissionsExam, section: AdmissionsSection?, variant: Int? = nil) async {
+    func createAdmissionsPaper(exam: AdmissionsExam, section: AdmissionsSection?, variant: Int? = nil,
+                               esatSections: [AdmissionsSection]? = nil) async {
         guard canPrepareAdmissions, prepareOutputFolderForGeneration() else { return }
         preparingAdmissions = true
         defer { preparingAdmissions = false }
@@ -1219,7 +1220,12 @@ final class ApplicationCoordinator: ObservableObject {
         defer { try? FileManager.default.removeItem(at: staging) }
         do {
             let (paper, urls) = try await Task.detached(priority: .userInitiated) {
-                let paper = try AdmissionsPaper(exam: exam, section: section, variant: variant)
+                let paper: AdmissionsPaper
+                if exam == .esat, let esatSections {
+                    paper = try AdmissionsPaper(esatSections: esatSections, variant: variant)
+                } else {
+                    paper = try AdmissionsPaper(exam: exam, section: section, variant: variant)
+                }
                 return (paper, try AdmissionsPDF.render(paper, in: staging))
             }.value
             try Task.checkCancellation()
@@ -1235,7 +1241,8 @@ final class ApplicationCoordinator: ObservableObject {
             let job = GenerationJobRecord(
                 configuration: GenerationConfiguration(boardID: exam.rawValue, paperID: paper.title,
                     provider: "offline", model: form, seed: variant, dryRun: false, educationSystem: "admissions",
-                    assessmentID: section?.rawValue ?? "full", documentLanguage: "en", authoringVersion: variant == nil ? "original-v1" : "variants-v1"),
+                    assessmentID: exam == .esat ? paper.modules.map(\.section.rawValue).joined(separator: "+") : section?.rawValue ?? "full",
+                    documentLanguage: "en", authoringVersion: variant == nil ? "original-v1" : "variants-v1"),
                 provenance: GenerationProvenance(
                     appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
                     provider: "offline", model: form),

@@ -362,6 +362,13 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
             code=render_sql_schema(contract),
             sql_contract=contract,
         )
+        contact = rng.choice(("Email", "Phone", "Postcode"))
+        detail = rng.choice(("Venue", "Duration", "Activity"))
+        repeated, parent = rng.choice(((contact, "MEMBER"), (detail, "SESSION")))
+        attempts = rng.randint(2, 6)
+        extra = rng.choice(("Phone", "Postcode", "Organisation"))
+        capacity = rng.randint(20, 90)
+        first, last = rng.sample(range(1, 10), 2)
         return [
             sql,
             _question(
@@ -385,10 +392,10 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         2,
                         2,
-                        "Describe the limitation of using the composite primary key (MemberID, SessionID) when all booking attempts, including cancelled attempts, must be retained.",
+                        f"Member {member} has made {attempts} successive booking attempts for session {session}. Describe why the composite primary key (MemberID, SessionID) cannot store this history and how to fix it.",
                         [
-                            "A second booking by the same member for the same session repeats the key.",
-                            "It cannot be stored separately; a BookingID or attempt identifier is needed.",
+                            f"All {attempts} attempts have key ({member}, {session}), so only one can be stored.",
+                            "Give each attempt its own BookingID or include an attempt number in the composite key.",
                         ],
                         "analyse",
                         "AO2",
@@ -406,16 +413,16 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         4,
                         2,
-                        "Describe one advantage and one disadvantage of an additional redundant Activity field in BOOKING when SESSION already stores the activity for each session.",
+                        f"Describe one advantage and one disadvantage of an additional redundant {repeated} field in BOOKING when {parent} already stores this value.",
                         [
-                            "Queries about bookings can obtain the activity without joining SESSION.",
-                            "Changing an activity requires consistent updates to every redundant copy, otherwise conflicting values arise.",
+                            f"Queries can obtain {repeated} from BOOKING without joining {parent}.",
+                            f"A change to {repeated} in {parent} must reach all corresponding bookings or their values may disagree.",
                         ],
                         "analyse",
                         "AO2",
                     ),
                 ],
-                "MEMBER(MemberID, FullName)\nSESSION(SessionID, Activity)\nBOOKING(MemberID, SessionID, Attended)",
+                f"MEMBER(MemberID, FullName, {contact})\nSESSION(SessionID, {detail})\nBOOKING(MemberID, SessionID, Attended)",
             ),
             _question(
                 3,
@@ -427,13 +434,13 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         1,
                         5,
-                        "Develop a fully normalised relational design by giving the three additional relations needed besides WORKSHOP(WorkshopID, Title). List their attributes, identify primary keys, and identify foreign keys.",
+                        f"Develop a fully normalised design with three additional relations besides WORKSHOP(WorkshopID, Title). Include one {extra} per client. List attributes, primary keys and foreign keys.",
                         [
-                            "CLIENT(ClientID, Name, Email), primary key ClientID.",
+                            f"CLIENT(ClientID, Name, Email, {extra}), primary key ClientID.",
                             "REGISTRATION(RegistrationID, ClientID, BookingDate), primary key RegistrationID.",
                             "REGISTRATION_LINE(RegistrationID, WorkshopID, Places).",
                             "The line relation has composite primary key (RegistrationID, WorkshopID).",
-                            "Foreign keys: REGISTRATION.ClientID, LINE.RegistrationID and LINE.WorkshopID reference their corresponding parent relations.",
+                            "REGISTRATION.ClientID references CLIENT. The two REGISTRATION_LINE keys reference REGISTRATION and WORKSHOP respectively.",
                         ],
                         "represent",
                         "AO2",
@@ -454,10 +461,10 @@ def build_reference_bank_questions(topic: str, rng: random.Random) -> list[Quest
                     _part(
                         3,
                         2,
-                        "Describe how simultaneous updates to the same database record can cause a lost update when concurrent access is unmanaged.",
+                        f"Two concurrent users both read {capacity} places remaining. One books {first} and the other books {last}. Each saves a new count, in that order. Describe the lost update, giving the final and correct counts.",
                         [
-                            "Two users read the same original value and compute different updates.",
-                            "The later write overwrites the earlier write, losing one user's change.",
+                            f"The second write overwrites the first, leaving {capacity - last} places because both users read {capacity}.",
+                            f"The first booking is lost from the count. The correct number remaining is {capacity - first - last}.",
                         ],
                         "describe",
                     ),

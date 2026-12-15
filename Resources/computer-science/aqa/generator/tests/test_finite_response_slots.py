@@ -100,7 +100,11 @@ def test_finite_outputs_are_keyed_and_reject_a_changed_value(
         independent_solver, "_deterministic_subject_solution", lambda _: None
     )
     style = next(style for style in QUESTION_STYLES if style.id == style_id)
-    question = build_question(style, 1, style.totals[0], random.Random(7))
+    # Retain the signed mantissa and positive shift exercised by the original fixture.
+    seed = 426 if style_id == "floating_point" else 7
+    question = build_question(style, 1, style.totals[0], random.Random(seed))
+    if style_id == "floating_point":
+        assert question.stimulus.rows == [["101010", "0010"]]
     part = question.parts[part_index]
     assert set(part.response_slots) == set(answers)
     assert reconcile_solution(
@@ -113,17 +117,18 @@ def test_finite_outputs_are_keyed_and_reject_a_changed_value(
 
 
 @pytest.mark.parametrize(
-    "question_index,part_index,answers",
+    "seed,question_index,part_index,answers",
     [
-        (0, 7, {"passes": "55"}),
-        (5, 0, {"S2-input-0": "S1", "S2-input-1": "S2"}),
-        (5, 4, {"answer": "no"}),
+        (7, 0, 7, {"passes": "55"}),
+        (123, 5, 0, {"S2-input-0": "S1", "S2-input-1": "S2"}),
+        (7, 5, 0, {"S2-input-0": "S2", "S2-input-1": "S1"}),
+        (7, 5, 4, {"answer": "no"}),
     ],
 )
 def test_paper1_finite_outputs_are_checked_exhaustively(
-    question_index, part_index, answers
+    seed, question_index, part_index, answers
 ):
-    paper, _ = build_paper1_blueprint(load_syllabus(), seed=7)
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=seed)
     question = paper.questions[question_index]
     part = question.parts[part_index]
     assert set(part.response_slots) == set(answers)

@@ -6,9 +6,12 @@ import random
 import secrets
 from itertools import pairwise
 
+from Backend.Core.subjects.aqa_cpu_derivation import AQA_STORE_STEM, AQA_STORE_TASK
 from Backend.Core.subjects.computer_science_contracts import (
-    AQA_START_ONE_PARITY_TABLE,
+    AQA_PARITY_STEMS,
     PAPER_TRACE_INSTRUCTIONS,
+    aqa_algorithm_task,
+    aqa_parity_table,
 )
 from Backend.Core.subjects.sql_contracts import (
     SQLSampleTableContract,
@@ -579,6 +582,24 @@ def _repartition_paper2_question(
                 }
             )
         )
+    if question.style_id == "stored_program" and rng.choice((True, False)):
+        question = question.model_copy(update={"stem": AQA_STORE_STEM})
+        cycle = rebuilt[1]
+        cycle.prompt = AQA_STORE_TASK
+        cycle.marking.points = [
+            "The program counter supplies the instruction address to the memory address register;",
+            "The address bus carries the address and the control bus carries a read signal;",
+            "The instruction travels over the data bus via the memory data register to the current instruction register;",
+            "The program counter advances and the control unit decodes the store instruction;",
+            "The memory address register receives the destination address and the memory data register receives the accumulator value;",
+            "A write signal causes the value on the data bus to be stored at the address on the address bus;",
+        ]
+        cycle.marking.accept = [
+            "Accept MAR, MDR or MBR, CIR and PC. Allow the PC to advance at any appropriate point during fetch.",
+        ]
+        cycle.marking.reject = [
+            "Do not credit reading the operand instead of writing the accumulator to memory.",
+        ]
     if question.style_id == "ipv4_extended":
         rebuilt[0].prompt = (
             "Explain the purpose and one operating mechanism of each of these six "
@@ -619,6 +640,16 @@ def _repartition_paper2_question(
 
 
 _REGISTER_QUESTIONS = {
+    "accumulator": (
+        "It holds intermediate results from arithmetic or logic operations;",
+        "Accept the register holding the result of an ALU calculation.",
+        "Do not accept a generic reference to storing data.",
+    ),
+    "status register": (
+        "It holds flags indicating the result of processor operations;",
+        "Accept a specific flag and its meaning, such as a zero flag set when the result is zero.",
+        "Do not confuse condition flags with a count of the instructions executed.",
+    ),
     "program counter": (
         "It holds the address of the next instruction to be fetched;",
         "Accept the location in memory from which the next instruction will be read.",
@@ -970,37 +1001,21 @@ def _build_paper1_questions(
 ) -> list[Question]:
     recursive_n = rng.randint(4, 29)
     list_size = rng.randint(55, 80)
-    search_prompt, search_credit = rng.choice(
-        (
-            (
-                "State one advantage of linear search over binary search.",
-                "The records do not need to be ordered;",
-            ),
-            (
-                "State when a linear search for a single matching record can stop early.",
-                "The search may stop as soon as the first matching record is found;",
-            ),
-            (
-                "State what happens to the search interval in binary search when the middle key is smaller than the target in an ascending list.",
-                "The interval is reduced to the keys after the middle key;",
-            ),
-        )
-    )
-    sort_prompt, sort_credit = rng.choice(
-        (
-            (
-                "Explain why merge sort is considered tractable.",
-                "Its polynomial/log-linear time complexity is practical for realistic input sizes;",
-            ),
-            (
-                "Explain why bubble sort can stop after a complete pass with no swaps.",
-                "Every adjacent pair is already in order, so the list is sorted;",
-            ),
-        )
-    )
+    search_task = rng.choice(("unordered", "linear-stop", "binary-interval"))
+    sort = rng.choice(("merge", "bubble-stop"))
     combine_search = rng.choice((False, True))
     test_stem = f"The ADD command must accept an unused integer identifier, one of {', '.join(context.category_names)}, and a value from 0 to 100."
     adjacency, calls, cycle = _traversal_case(rng)
+    # Draw the new theory choices after traversal to preserve existing graph seeds.
+    hash_insert = "chain" if rng.getrandbits(1) else "insert"
+    hash_recall = "collision" if rng.getrandbits(1) else "lookup"
+    hash_search = "cluster" if rng.getrandbits(1) else "load"
+    toggle = rng.getrandbits(1)
+    if rng.randrange(4) == 0:
+        search_task = "binary-stop"
+    if rng.randrange(3) == 0:
+        sort = "stable"
+    table = aqa_parity_table(toggle)
     entries = [
         f"{v}:[{','.join(map(str, neighbours))}]" for v, neighbours in adjacency.items()
     ]
@@ -1023,36 +1038,12 @@ def _build_paper1_questions(
             _paper1_part(
                 "1",
                 1,
-                "Explain why a record can normally be found more quickly in a hash table than in an ordered list.",
-                [
-                    "A hash function gives direct access to the expected storage location;"
-                ],
+                *aqa_algorithm_task(hash_recall),
                 2,
                 "AO1",
             ),
-            _paper1_part(
-                "2",
-                4,
-                "On a collision, this fixed-size hash table rehashes by trying the next "
-                "slot, wrapping to the first slot after the last. Describe how to insert a new "
-                "record, including what happens if all slots are occupied.",
-                [
-                    "Use the hash of the key as the starting index;",
-                    "If a slot is occupied, probe each successive slot with wraparound;",
-                    "Store the record in the first empty slot;",
-                    "Report that the table is full if every slot has been checked and none is empty;",
-                ],
-                6,
-                "AO2",
-            ),
-            _paper1_part(
-                "3",
-                1,
-                "Explain why looking up a record may take longer as this hash table fills.",
-                ["More occupied slots can mean more probes before reaching the key;"],
-                2,
-                "AO2",
-            ),
+            _paper1_part("2", 4, *aqa_algorithm_task(hash_insert), 6, "AO2"),
+            _paper1_part("3", 1, *aqa_algorithm_task(hash_search), 2, "AO2"),
             _paper1_part(
                 "4",
                 1,
@@ -1072,12 +1063,11 @@ def _build_paper1_questions(
             _paper1_part(
                 "6",
                 1,
-                search_prompt,
-                [search_credit],
+                *aqa_algorithm_task(search_task),
                 2,
                 "AO1",
             ),
-            _paper1_part("7", 1, sort_prompt, [sort_credit], 2, "AO1"),
+            _paper1_part("7", 1, *aqa_algorithm_task(sort), 2, "AO1"),
             _paper1_part(
                 "8",
                 1,
@@ -1535,7 +1525,7 @@ def _build_paper1_questions(
             "result": ["True"],
         }
     )
-    incomplete_state, *destinations = AQA_START_ONE_PARITY_TABLE[-1]
+    incomplete_state, *destinations = table[-1]
     parts_by_question[6][0].set_closed_answers(
         {
             f"{incomplete_state}-input-{symbol}": [destination]
@@ -1546,8 +1536,32 @@ def _build_paper1_questions(
         f"{incomplete_state} with input {symbol} transitions to {destination};"
         for symbol, destination in enumerate(destinations)
     ]
+    if toggle == 1:
+        parts_by_question[6][1] = _paper1_part(
+            "2",
+            2,
+            "Write a regular expression for the binary strings accepted by this validator.",
+            [
+                "Requires an initial 1 and allows only binary symbols thereafter;",
+                "Requires pairs of further 1s, with any number of 0s between or around the pairs;",
+            ],
+            4,
+            "AO2",
+        )
+        parts_by_question[6][5] = _paper1_part(
+            "6",
+            2,
+            "Explain why the strings 01 and 10 give different results although each contains one 1.",
+            [
+                "There is no transition from S0 on 0, so 01 is rejected;",
+                "In 10 the 1 reaches S1 and the 0 loops at S1, so the string is accepted;",
+            ],
+            4,
+            "AO2",
+        )
+    regex = ("1(1|01*0)*", "1(0|10*1)*")[toggle]
     parts_by_question[6][1].marking.accept = [
-        "For example, 1(1|01*0)*. Accept any equivalent expression applied to the whole string.",
+        f"For example, {regex}. Accept any equivalent expression applied to the whole string.",
     ]
     parts_by_question[6][4].set_closed_answers({"answer": ["no"]})
     return [
@@ -1618,13 +1632,13 @@ def _build_paper1_questions(
             "4.4",
             "finite_state_machine",
             "Finite-state machines",
-            "A validator accepts binary strings that begin with 1 and contain an even number of 0 digits.",
+            AQA_PARITY_STEMS[toggle],
             Stimulus(
                 kind="fsm",
                 title="Finite-state machine and incomplete transition table",
                 headers=["Current state", "Input 0", "Input 1"],
                 rows=[
-                    *map(list, AQA_START_ONE_PARITY_TABLE[:-1]),
+                    *table[:-1],
                     [incomplete_state, "", ""],
                 ],
             ),

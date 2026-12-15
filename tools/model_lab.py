@@ -20,7 +20,13 @@ from pathlib import Path
 
 from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.generation_requests import GenerationRequest
-from Backend.Core.mlx_setup import ensure_mlx_memory_capacity, resolve_local_mlx_model
+from Backend.Core.mlx_setup import (
+    MLXRuntimeError,
+    MLXRuntimeStatus,
+    ensure_mlx_memory_capacity,
+    probe_mlx_runtime,
+    resolve_local_mlx_model,
+)
 from Backend.Core.providers import OllamaClient, _mlx_json_prompt, parse_json_object
 from Backend.Core.subjects.computer_science import truth_table
 from Backend.Core.subjects.ocr_economics_choices import (
@@ -378,6 +384,10 @@ def _load_mlx(path: Path, manifest: dict, adapter: Path | None = None):
     if not path.expanduser().is_dir():
         raise ValueError("use an installed local MLX directory")
     local = resolve_local_mlx_model(str(path))
+    ensure_mlx_memory_capacity(local)
+    status = probe_mlx_runtime()
+    if status is not MLXRuntimeStatus.READY:
+        raise MLXRuntimeError(status)
     digest = _model_digest("apple", local, LOCAL)
     if not digest:
         raise ValueError("could not identify the local MLX weights")
@@ -388,7 +398,6 @@ def _load_mlx(path: Path, manifest: dict, adapter: Path | None = None):
             raise ValueError(
                 "adapter, base model or dataset differs from the training run"
             )
-    ensure_mlx_memory_capacity(local)
     from mlx_lm import load
 
     model, tokenizer = load(
@@ -399,6 +408,40 @@ def _load_mlx(path: Path, manifest: dict, adapter: Path | None = None):
     if not tokenizer.has_chat_template:
         raise ValueError("the answer reviewer requires a model with a chat template")
     return digest, model, tokenizer, receipt
+
+
+class _ReviewDataset(list):
+    # MLX-LM's CacheDataset calls process on each row. Reuse the validated tokens.
+    @staticmethod
+    def process(row):
+        return row
+
+
+def _review_dataset(examples, tokenizer, limit):
+    data = _ReviewDataset()
+    for example in examples:
+        messages = example.chat()["messages"]
+        prompt = _mlx_json_prompt(tokenizer, messages[0]["content"])
+        rendered = tokenizer.apply_chat_template(
+            messages, tokenize=False, enable_thinking=False
+        )
+        # A hybrid model can insert reasoning markers between the user and
+        # the answer. Mask exactly the prefix the evaluator supplies.
+        completion = rendered[len(prompt) :]
+        if not rendered.startswith(prompt) or not completion.lstrip().startswith(
+            messages[1]["content"]
+        ):
+            raise ValueError(
+                "chat template does not align the reviewer prompt and answer"
+            )
+        prefix = tokenizer.encode(prompt, add_special_tokens=False)
+        tokens = prefix + tokenizer.encode(completion, add_special_tokens=False)
+        if not 0 < len(prefix) < len(tokens) <= limit:
+            raise ValueError(
+                "training would truncate the answer or include an empty target"
+            )
+        data.append((tokens, len(prefix)))
+    return data
 
 
 def train(folder: Path, model_path: Path, output: Path, iterations: int) -> dict:
@@ -413,7 +456,6 @@ def train(folder: Path, model_path: Path, output: Path, iterations: int) -> dict
     digest, model, tokenizer, _ = _load_mlx(model_path, manifest)
     import numpy as np
     from mlx_lm.lora import CONFIG_DEFAULTS, train_model
-    from mlx_lm.tuner.datasets import ChatDataset
 
     # The trainer never sees the held-out test fold, even via its data path.
     args = argparse.Namespace(
@@ -438,19 +480,8 @@ def train(folder: Path, model_path: Path, output: Path, iterations: int) -> dict
         )
     )
 
-    def dataset(split):
-        data = ChatDataset(
-            [e.chat() for e in folds[split]], tokenizer, mask_prompt=True
-        )
-        for i in range(len(data)):
-            tokens, offset = data.process(data[i])
-            if not 0 < offset < len(tokens) <= args.max_seq_length:
-                raise ValueError(
-                    "training would truncate the answer or include an empty target"
-                )
-        return data
-
-    training, validation = dataset("train"), dataset("valid")
+    training = _review_dataset(folds["train"], tokenizer, args.max_seq_length)
+    validation = _review_dataset(folds["valid"], tokenizer, args.max_seq_length)
     output.mkdir(parents=True, exist_ok=False)
     np.random.seed(args.seed)
     train_model(args, model, training, validation)
@@ -466,7 +497,9 @@ def _mlx_predictor(model, tokenizer):
         result = generate(
             model,
             tokenizer,
-            prompt=_mlx_json_prompt(tokenizer, prompt),
+            prompt=tokenizer.encode(
+                _mlx_json_prompt(tokenizer, prompt), add_special_tokens=False
+            ),
             max_tokens=64,
             verbose=False,
         )

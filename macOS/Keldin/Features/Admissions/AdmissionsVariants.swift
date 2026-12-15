@@ -15,7 +15,7 @@ struct AdmissionsVariants {
         return Int((state >> 32) % UInt64(count))
     }
 
-    private mutating func choice(_ stem: String, _ correct: String, _ distractors: [String],
+    mutating func choice(_ stem: String, _ correct: String, _ distractors: [String],
                                  _ explanation: String) -> AdmissionsItem {
         var choices = distractors
         // A single out-of-order number among sorted distractors reveals the key.
@@ -39,7 +39,7 @@ struct AdmissionsVariants {
     mutating func apply(to items: [AdmissionsItem], section: AdmissionsSection, module: Int) -> [AdmissionsItem] {
         var result = items
         switch section {
-        case .mathematics1: return esatMathematics()
+        case .mathematics1, .biology, .chemistry, .physics, .mathematics2: return esat(section)
         case .applications:
             let sum = 7 + draw(7), product = 2 + draw(6)
             let cubes = sum * sum * sum - 3 * product * sum
@@ -261,6 +261,316 @@ struct AdmissionsVariants {
     }
 }
 
+// Timed SAT practice retains some common questions in each second module.
+// The replacements have the same domain and response type as the source slot.
+// Use a separate seed stream so earlier variant draws cannot change a route.
+extension AdmissionsVariants {
+    mutating func secondModule(_ source: AdmissionsModule, advanced: Bool) -> AdmissionsModule {
+        var items = source.items
+        switch source.section {
+        case .math: routeMath(&items, advanced: advanced)
+        case .reading: routeReading(&items, advanced: advanced)
+        default: return source
+        }
+        return AdmissionsModule(section: source.section, number: source.number, items: items)
+    }
+
+    private mutating func routeMath(_ items: inout [AdmissionsItem], advanced: Bool) {
+        let fee = 15 + draw(18), rate = 4 + draw(6), hours = 5 + draw(8)
+        let cost = fee + rate * hours
+        let slope = 3 + draw(8)
+        if advanced {
+            items[0] = numeric(
+                "A studio charges $\(fee + rate) for the first hour and $\(rate) for each additional hour. A second studio charges $\(fee - hours) per booking plus $\(rate + 1) for every hour. For how many whole hours will the two studios cost the same?",
+                hours, [rate, -1, 1],
+                "For h hours the first cost is \(fee + rate) + \(rate)(h − 1) = \(fee) + \(rate)h. Setting this equal to \(fee - hours) + \(rate + 1)h gives h = \(hours).")
+            items[1] = numeric(
+                "The equations kx + 3y = 11 and \(3 * slope)x + 9y = 32 have no common solution. What is k?",
+                slope, [-1, slope, 2 * slope],
+                "Multiply the first equation by 3. The y coefficients now match but the constants differ. The x coefficients must also match for parallel lines, so 3k = \(3 * slope).")
+        } else {
+            items[0] = numeric(
+                "A studio charges $\(fee) per booking plus $\(rate) per hour. How much, in dollars, is a \(hours)-hour booking?",
+                cost, [-fee, -rate, rate],
+                "Add the booking fee to the charge for \(hours) hours. The total is \(fee) + \(hours) × \(rate) = \(cost).")
+            items[1] = numeric(
+                "In the xy-plane, a line has equation y = \(slope)x + \(slope + 2). What is the slope of this line?",
+                slope, [-2 * slope, 2, slope],
+                "The coefficient of x in slope-intercept form is the slope, \(slope).")
+        }
+
+        let group = 8 + draw(10), share = 2 + draw(6)
+        let radios = group * share
+        let batch = 6 + draw(9), count = 4 + draw(7)
+        if advanced {
+            items[2] = numeric(
+                "A survey included \(18 * group) households. Of these, \(8 * group) own a car, \(radios + 3 * group) own a radio, and \(3 * group) own both. A household without a car is selected at random. What is the probability, expressed as a percent, that it owns a radio?",
+                10 * share, [-10, 10, 30],
+                "Of the \(10 * group) households without a car, \(radios + 3 * group) − \(3 * group) = \(radios) own a radio. Their share is \(10 * share)%.")
+            items[4] = numeric(
+                "Three identical ovens working at a constant rate bake \(3 * batch * count) rolls in \(count) minutes. How many rolls can five such ovens bake in \(count + 2) minutes?",
+                5 * batch * (count + 2), [-10 * batch, -2 * batch * (count + 2), 5 * batch],
+                "One oven bakes \(batch) rolls per minute. Multiply that rate by five ovens and \(count + 2) minutes to obtain \(5 * batch * (count + 2)).")
+        } else {
+            items[2] = numeric(
+                "A radio station called \(10 * group) households. Of these, \(radios) listened to the station that morning. What percentage of the households called listened that morning?",
+                10 * share, [-10, 5, 10],
+                "The fraction is \(radios)/\(10 * group). Multiply by 100 to get \(10 * share)%.")
+            items[4] = numeric(
+                "A bakery packs \(batch) rolls in each box. How many rolls are in \(count) full boxes?",
+                batch * count, [-batch, batch, 2 * batch],
+                "Multiply the number of rolls per box by the number of boxes. This gives \(batch * count) rolls.")
+        }
+
+        let radius = 4 + 4 * draw(6), eighths = 1 + 2 * draw(4)
+        let a = 4 + draw(7), b = a + 1 + draw(6)
+        let scale = 2 + draw(4)
+        if advanced {
+            items[6] = numeric(
+                "A sector of a circle of radius \(radius) has area \(eighths * radius * radius / 8)π. What is the measure in degrees of the sector’s central angle?",
+                45 * eighths, [],
+                "The sector covers \(eighths * radius * radius / 8)/\(radius * radius) of the disk, or \(eighths)/8. Multiply by 360° to get \(45 * eighths)°.")
+            items[8] = numeric(
+                "The solutions of x² + kx − \(a * b) = 0 differ by \(a + b). If k is positive, what is k?",
+                b - a, [a, 2 * a, -2 * (b - a)],
+                "The product is negative. The roots \(a) and −\(b) have the required product and difference. Since the sum equals −k, the larger root in absolute value must be negative. Thus k = \(b - a).")
+            items[9] = numeric(
+                "Two similar triangles have areas \(a * a) and \(b * b) square centimeters. The smaller has a side of length \(scale * a) cm. What is the corresponding length in centimeters in the larger triangle?",
+                scale * b, [a - b, b, -b],
+                "The ratio of lengths is the square root of the ratio of areas, or \(b)/\(a). Multiply \(scale * a) by that ratio to get \(scale * b).")
+        } else {
+            items[6] = numeric(
+                "A sector of a circle of radius \(radius) has central angle 180°. Its area is kπ. What is k?",
+                radius * radius / 2, [],
+                "A semicircle has half the area of its disk. Divide \(radius)² by 2 to get \(radius * radius / 2).")
+            items[8] = numeric(
+                "What is the greater solution of (x − \(a))(x + \(b)) = 0?",
+                a, [-2 * a, b - a, -(a + b)],
+                "One factor must be zero. The roots are \(a) and −\(b), so the greater is \(a).")
+            items[9] = numeric(
+                "A triangle has perimeter \(a * b) centimeters. Each side is multiplied by \(scale). What is the new perimeter in centimeters?",
+                a * b * scale, [a * b, -a * b, a * b * scale * (scale - 1)],
+                "Each term in the sum of the three sides is multiplied by \(scale), so the perimeter is \(a * b * scale).")
+        }
+
+        let power = 2 + draw(8), shift = 2 + draw(5)
+        let h = 3 + draw(11), gain = 5 + draw(16)
+        let speed = 2 + draw(7), minutes = 4 + draw(8)
+        if advanced {
+            items[11] = numeric(
+                "If 4 raised to the power (x + \(shift)) is equal to 8 raised to the power (x − \(power)), what is x?",
+                2 * shift + 3 * power, [],
+                "The powers of 2 must agree. From 2x + \(2 * shift) = 3x − \(3 * power), x = \(2 * shift + 3 * power).")
+            items[12] = numeric(
+                "For real x the maximum value of f(x) = −2x² + \(4 * h)x + c is \(2 * h * h + gain). What is c?",
+                gain, [h * h, 2 * h * h, -2 * h * h],
+                "Completing the square gives −2(x − \(h))² + \(2 * h * h) + c. The squared term vanishes at the maximum, so c = \(gain).")
+            items[17] = numeric(
+                "A train travels \(speed * minutes) kilometers in \(minutes) minutes and then covers the same distance in \(2 * minutes) minutes. What is its average speed for the entire trip in kilometers per hour?",
+                40 * speed, [5 * speed, 20 * speed, -10 * speed],
+                "The total distance is \(2 * speed * minutes) km in \(3 * minutes) minutes. Multiply distance divided by time by 60 to get \(40 * speed) km/h.")
+        } else {
+            items[11] = numeric(
+                "If 4 raised to the power x equals 2 raised to the power \(2 * power), what is x?",
+                power, [],
+                "Since 4 is 2², equate exponents to get 2x = \(2 * power), so x = \(power).")
+            items[12] = numeric(
+                "For real x what is the maximum value of f(x) = −2(x − \(h))² + \(h + gain)?",
+                h + gain, [-gain, -2 * (h + gain), 2],
+                "The squared expression is at least zero. Setting x equal to \(h) leaves the greatest possible value, \(h + gain).")
+            items[17] = numeric(
+                "A train moves at a constant speed of \(speed * 60) kilometers per hour. How far, in kilometers, does it travel in \(minutes) minutes?",
+                speed * minutes, [-speed, speed, 2 * speed],
+                "Divide the hourly speed by 60 to get \(speed) kilometers per minute. In \(minutes) minutes the train covers \(speed * minutes) kilometers.")
+        }
+
+        let vertex = 4 + draw(6), intercept = 3 + draw(7)
+        let leg = 2 + draw(9)
+        if advanced {
+            items[19] = numeric(
+                "The graphs of y = x² − \(2 * vertex - 2)x + \(vertex * vertex + intercept) and y = 2x + c have exactly one point in common. What is c?",
+                intercept, [vertex * vertex, -vertex * vertex, 2 * vertex - 1],
+                "Equating the expressions gives (x − \(vertex))² = c − \(intercept). Exactly one solution requires c = \(intercept).")
+            items[20] = numeric(
+                "A right triangle has perimeter \(12 * leg) and hypotenuse \(5 * leg). What is its area?",
+                6 * leg * leg, [],
+                "For legs a and b, a + b = \(7 * leg) and a² + b² = \(25 * leg * leg). Subtract a² + b² from (a + b)² to obtain 2ab. The area ab/2 is \(6 * leg * leg).")
+        } else {
+            items[19] = numeric(
+                "The graph of y = (x − \(vertex))² + \(vertex + intercept) has a minimum at (p, q). What is p?",
+                vertex, [-2 * vertex, intercept, -vertex],
+                "The square is zero at x = \(vertex), and positive elsewhere. The x-coordinate of the vertex is \(vertex).")
+            items[20] = numeric(
+                "The two perpendicular sides of a right triangle have lengths \(3 * leg) and \(4 * leg). What is the area of this triangle?",
+                6 * leg * leg, [],
+                "Multiply the lengths of the perpendicular sides and divide by two to get \(6 * leg * leg).")
+        }
+    }
+
+    private mutating func routeReading(_ items: inout [AdmissionsItem], advanced: Bool) {
+        let count = 12 + draw(18)
+        if advanced {
+            items[0] = choice(
+                "Most surveys of the composer’s career treat her early songs as little more than exercises. The resemblance of their rhythms to those of her celebrated late quartets, however, makes it difficult to _____ the songs as works of little consequence. Which choice most precisely completes the text?",
+                "dismiss", ["reproduce", "extol", "emulate"],
+                "The songs anticipate the quartets, which gives them significance. To dismiss the songs is to treat them as unimportant.")
+            items[1] = choice(
+                "The historian had no wish to _____ the village council’s influence. Yet by calling the council’s vote decisive, she gave it credit for a change already under way months before its members met. Which choice most precisely completes the text?",
+                "inflate", ["circumscribe", "exercise", "corroborate"],
+                "The historian overstates the council’s role by crediting it with an earlier change. To inflate its influence is to exaggerate it.")
+            items[5] = choice(
+                "“Each morning I struck a neat line through the name of the town we had left. By evening I had written it back in the margin, with the color of a door or the price of an apple beside it.” Which choice best describes the function of the second sentence?",
+                "It complicates an apparent act of finality by revealing a desire to preserve details.",
+                ["It shows that an earlier entry contained an error about the order of the towns.",
+                 "It explains why the narrator has abandoned an interest in recording the journey.",
+                 "It identifies the practical difficulty that prevented the narrator from leaving town."],
+                "Crossing out a name suggests the visit is over. Restoring it with small details shows a competing impulse to remember.")
+            items[6] = choice(
+                "Text 1\nAll \(count) jars found in the storeroom bear the same mark. A single potter probably supplied them.\n\nText 2\nClay analysis links the jars to three distant workshops. The mark was cut through the fired surface, a feature consistent with a merchant marking incoming goods.\n\nHow would the author of Text 2 most likely respond to Text 1?",
+                "The mark could record a common destination even if the jars had different makers.",
+                ["The absence of marks on some jars rules out a common supplier.",
+                 "The clay proves that a single potter worked at three different sites.",
+                 "The potter had to mark each jar while its clay was still soft."],
+                "Different clay sources point to multiple workshops. A mark made after firing could have been applied when a merchant received the jars.")
+        } else {
+            items[0] = choice(
+                "From the path, the nest looked empty. When the bird shifted slightly, its brown feathers became _____ against the green leaves, and the guide could point it out to the group. Which choice most precisely completes the text?",
+                "visible", ["fragile", "silent", "distant"],
+                "Movement allowed the guide to see the bird against the leaves. Visible means able to be seen.")
+            items[1] = choice(
+                "The coach wanted to _____ the number of people who could attend the free lessons. She added a second class each week and hired another instructor. Which choice most precisely completes the text?",
+                "increase", ["estimate", "reduce", "record"],
+                "The extra class and instructor create room for additional learners, increasing the number who can attend.")
+            items[5] = choice(
+                "“My brother could find the faintest track in the snow. Once, after an hour of steady snowfall, he pointed out the tiny trail a mouse had left beside a fence.” What does the second sentence do?",
+                "It gives an example of a skill described in the first sentence.",
+                ["It questions the accuracy of the first sentence.",
+                 "It explains how the brother learned a skill.",
+                 "It describes a change in the narrator’s opinion."],
+                "Spotting a small trail after more snow had fallen illustrates the brother’s skill in noticing faint tracks.")
+            items[6] = choice(
+                "Text 1\nThe new library has \(count) quiet rooms. The local paper praised the design because people can read there without interruptions.\n\nText 2\nMy favorite place in the library is a small room away from the busy entrance. There I can finish a chapter without losing my place.\n\nWhat feature do both texts praise?",
+                "Spaces that help readers concentrate",
+                ["The number of books available", "The location of the entrance", "The length of the opening hours"],
+                "The first text mentions reading without interruptions. The second describes finishing a chapter without losing concentration.")
+        }
+
+        let groups = 3 + draw(6), year = 1850 + draw(40)
+        if advanced {
+            items[8] = choice(
+                "A librarian predicted that the branch with the most loans would also have the most loans per open day. In April, North issued \(20 * count) loans in 20 days, South issued \(15 * (count + 1)) in 15 days, and West issued \(18 * (count - 1)) in 18 days. Which finding most directly challenges the prediction?",
+                "North issued the most loans, but South averaged more per day than North.",
+                ["North issued the most loans, but West averaged more per day than South.",
+                 "South averaged the most loans per day and issued the most loans overall.",
+                 "West opened for more days than South and averaged the same number of loans per day."],
+                "The daily rates were \(count), \(count + 1), and \(count - 1) for North, South, and West. The highest total and the highest rate belong to different branches.")
+            items[9] = choice(
+                "A landscape signed in \(year) appears to show a bridge completed in \(year + 6). Several scholars have therefore questioned the signature’s date. An art historian proposes that the painting was signed in \(year) but that a later owner had the bridge added. Which finding would most strongly support the historian’s proposal?",
+                "A dated photograph from \(year + 2) shows the signed painting with an empty river crossing.",
+                ["The artist had access to a design for the bridge several years before construction.",
+                 "The paint used for the bridge was commercially available by \(year - 5).",
+                 "Another painting by the artist, signed in \(year + 9), depicts the same bridge."],
+                "The photograph establishes that the signature was present before the bridge appeared in the painting. Access to an early design would instead support an alternative explanation.")
+            items[13] = choice(
+                "Farms in a valley grew \(groups) varieties of apple in \(year). A survey a decade later found twice as many varieties, each occupying exactly the same area as every other variety that year. The total area of apple orchards had increased by 50%. Which conclusion follows?",
+                "The average area per variety fell by 25%.",
+                ["The average area per variety fell by 50%.",
+                 "Each original variety lost exactly 25% of its area.",
+                 "The average area per variety increased by 50%."],
+                "Divide the area factor of 1.5 by the variety factor of 2. The new average is 75% of the earlier one. Individual starting areas are unknown.")
+            items[14] = choice(
+                "The \(count) surviving copies of a poem omit the same line, although the line appears in a letter from its author. A scholar argues that every surviving copy descends from a single damaged manuscript. Which discovery would most directly weaken this explanation?",
+                "The author instructed several printers working from separate complete manuscripts to remove the line.",
+                ["Copies in two libraries contain the same unusual spelling in their titles.",
+                 "An early inventory lists a manuscript of the poem with a torn page.",
+                 "The author quoted the missing line in a second letter."],
+                "Separate complete manuscripts and an instruction to omit the line explain the omission without a shared damaged source.")
+        } else {
+            items[8] = choice(
+                "A librarian compared book loans at three branches open for the same number of days in April. North issued \(count * 20) loans, South issued \(count * 20 + 15), and West issued \(count * 20 - 10). Which statement is supported by these data?",
+                "South issued 15 more loans than North.",
+                ["West issued 10 more loans than North.", "North issued the most loans.", "South and West issued the same number of loans."],
+                "Subtract the North total from the South total. The difference is \(count * 20 + 15) − \(count * 20) = 15 loans.")
+            items[9] = choice(
+                "A museum curator thinks that a painting was already on display in the town hall by \(year). Which piece of evidence would most directly support that claim?",
+                "A newspaper review from \(year) describes the painting hanging in the town hall.",
+                ["The painter lived near the town hall in \(year).",
+                 "The town hall opened to the public in \(year - 5).",
+                 "An undated sketch shows the outside of the town hall."],
+                "Only the dated review places this particular painting in the town hall by the specified year.")
+            items[13] = choice(
+                "In spring, volunteers counted \(groups * 10) apple trees in an orchard. By autumn the count had risen to \(groups * 10 + 12). Every tree counted in spring was still there in autumn. What can be concluded from this information?",
+                "There were 12 more trees in autumn than in spring.",
+                ["Every tree produced apples in autumn.", "The number of trees doubled.", "The trees were planted on the same day."],
+                "Subtract the spring count from the autumn count. The difference is 12. The counts give no information about fruit production or planting dates.")
+            items[14] = choice(
+                "On each trip, the photographer stayed by the lake until the last visitors had gone. She wanted a picture of the pier with no people in the frame. Why did the photographer wait?",
+                "She wanted to show the pier without visitors.",
+                ["She was waiting for a boat.", "She planned to photograph a crowd.", "She needed to speak with a visitor."],
+                "The stated aim of an empty pier explains why she waited for the visitors to leave.")
+        }
+
+        let standard = "Which choice completes the text so that it conforms to the conventions of Standard English?"
+        if advanced {
+            items[15] = choice(
+                "Among the \(count) objects that the divers recovered from the wreck _____ a copper bowl bearing the initials of the ship’s cook. \(standard)",
+                "was", ["were", "have been", "being"],
+                "The subject follows the verb. It is the singular noun phrase “a copper bowl,” so the past-tense verb is “was.”")
+            items[18] = choice(
+                "Having examined the fibers under a microscope, _____ the fabric had been woven from two kinds of thread. \(standard)",
+                "the conservators concluded that",
+                ["it was concluded by the conservators that", "the conclusion reached by the conservators was that",
+                 "the analysis led the conservators to conclude that"],
+                "The subject immediately following the opening modifier must name those who examined the fibers. That subject is “the conservators.”")
+            items[19] = choice(
+                "The north wall of the theater, the only part of the building to survive the fire of \(year) _____ still bears traces of its original blue paint. \(standard)",
+                "intact,", ["intact", "intact and", "intact."],
+                "The phrase beginning with “the only part” adds optional information about the north wall. A second comma closes that phrase before “still bears.”")
+            items[21] = choice(
+                "Although the samples came from different parts of the _____ their mineral compositions were nearly identical. \(standard)",
+                "island,", ["island", "island, and", "island."],
+                "The opening dependent clause begins with “Although.” It takes a comma before the main clause, which starts with “their mineral compositions.”")
+            items[23] = choice(
+                "One might expect a detailed map of a city’s transit lines to make planning a trip easier. The city’s designers found that travelers chose routes more quickly when minor streets were omitted. _____ removing information had made the map more useful. Which transition most logically completes the text?",
+                "In other words,", ["By contrast,", "In the meantime,", "For instance,"],
+                "The final sentence restates the finding about quicker route choices in broader terms. It neither contrasts with that finding nor gives a specific instance of it.")
+            items[25] = choice(
+                "A student has these notes.\n• \(year) edition of the atlas, \(count) maps, all coastal.\n• \(year + 4) edition, \(count + groups) maps, including \(groups) inland maps.\n• Both editions were printed in Leeds.\n\nWhich choice most effectively emphasizes a change in geographic coverage while identifying a feature that remained the same?",
+                "The atlas expanded beyond coastal regions in \(year + 4), though it continued to be printed in Leeds.",
+                ["The \(year + 4) edition included \(groups) inland maps among its \(count + groups) maps.",
+                 "Both editions of the atlas were printed in Leeds and included maps of the coast.",
+                 "Between \(year) and \(year + 4), the atlas gained \(groups) maps while keeping the same place of publication."],
+                "The correct choice names the new inland coverage and the unchanged printing location. A change in the number of maps alone does not establish a change in geographic coverage.")
+        } else {
+            items[15] = choice(
+                "The \(count) letters in the museum’s collection _____ written by the same person in \(year). \(standard)",
+                "were", ["was", "is", "being"],
+                "The plural subject “letters” requires a plural verb. “Were written” describes an event in the past.")
+            items[18] = choice(
+                "To see the entire valley, _____ to the top of the hill. \(standard)",
+                "the hikers climbed", ["the path led", "a steep slope rose", "a stone wall extended"],
+                "The opening phrase gives the purpose of the climb. Only the hikers could have intended to see the valley.")
+            items[19] = choice(
+                "The local museum opens at nine every _____ it closes at five. \(standard)",
+                "morning, and", ["morning,", "morning", "morning and,"],
+                "The two clauses can each stand alone. A comma followed by “and” joins them correctly.")
+            items[21] = choice(
+                "When the final bell _____ the actors returned to the stage. \(standard)",
+                "rang,", ["rang.", "rang, and", "ringing,"],
+                "A comma separates the introductory clause “When the final bell rang” from the main clause about the actors.")
+            items[23] = choice(
+                "A heavy storm covered the mountain trail in deep snow. _____ the park closed the trail until the snow could be cleared. Which transition most logically completes the text?",
+                "As a result,", ["In contrast,", "For example,", "Similarly,"],
+                "The deep snow caused the closure. “As a result” connects a cause with its consequence.")
+            items[25] = choice(
+                "A student has these notes.\n• A local atlas was printed in \(year).\n• It contained \(count) maps.\n• It was printed in Leeds.\n\nWhich choice most effectively tells the reader both when and where the atlas was printed?",
+                "The atlas was printed in Leeds in \(year).",
+                ["The atlas contained \(count) maps.", "The \(year) atlas included \(count) maps.", "The atlas printed in Leeds contained \(count) maps."],
+                "The requested details are the year, \(year), and the place, Leeds. Only one choice gives both.")
+        }
+    }
+}
+
 private extension AdmissionsSection {
     var index: Int {
         switch self {
@@ -270,6 +580,10 @@ private extension AdmissionsSection {
         case .reading: 4
         case .math: 5
         case .mathematics1: 6
+        case .biology: 7
+        case .chemistry: 8
+        case .physics: 9
+        case .mathematics2: 10
         }
     }
 }

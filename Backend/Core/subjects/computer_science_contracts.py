@@ -197,6 +197,24 @@ _AQA_PAPER_ONE_FSM_TASKS = {
         2,
         (),
     ),
+    "aqa-paper1-fsm-odd-regex-v1": (
+        "Write a regular expression for the binary strings accepted by this validator.",
+        "analyse",
+        2,
+        (
+            "Requires an initial 1 and allows only binary symbols thereafter;",
+            "Requires pairs of further 1s, with any number of 0s between or around the pairs;",
+        ),
+    ),
+    "aqa-paper1-fsm-prefix-v1": (
+        "Explain why the strings 01 and 10 give different results although each contains one 1.",
+        "analyse",
+        2,
+        (
+            "There is no transition from S0 on 0, so 01 is rejected;",
+            "In 10 the 1 reaches S1 and the 0 loops at S1, so the string is accepted;",
+        ),
+    ),
     "aqa-paper1-fsm-regex-v1": (
         "Write a regular expression that accepts exactly the same strings as the finite-state machine.",
         "analyse",
@@ -253,6 +271,52 @@ _AQA_PAPER_ONE_FSM_TASKS = {
 _AQA_PAPER_ONE_RECURSION_BASE_SCOPE = "aqa-paper1-recursion-purpose-v1"
 _AQA_PAPER_ONE_RECURSION_LIMIT_SCOPE = "aqa-paper1-recursion-no-base-v1"
 _AQA_PAPER_ONE_ALGORITHMS = {
+    "collision": (
+        "Explain why two different keys can produce the same hash value.",
+        "explain",
+        ("There can be more possible keys than available table indices;",),
+        (
+            "If the set of keys is larger than the set of indices, at least two keys must map to the same index.",
+        ),
+    ),
+    "chain": (
+        "A hash table uses a linked list at each index. Describe how to add a record at the front of the correct list, including when that list is empty.",
+        "explain",
+        (
+            "Hash the record key to find the index;",
+            "Create a node containing the record;",
+            "Link the node to the previous head, using a null link for an empty list;",
+            "Replace the head at this index with a pointer to the new node;",
+        ),
+        (
+            "Compute the bucket from the key and allocate a record node.",
+            "Set its next link to the current head, which may be null, before changing the bucket to point to this node.",
+        ),
+    ),
+    "cluster": (
+        "Explain why a poor hash function may make some searches as slow as a linear search.",
+        "explain",
+        ("If all keys map to one index, a search may examine every record;",),
+        (
+            "Under extreme clustering a failed lookup can visit all n records even with many unused buckets.",
+        ),
+    ),
+    "binary-stop": (
+        "State how a binary search detects that the target is absent.",
+        "retrieve",
+        ("The lower bound exceeds the upper bound of the inclusive search interval;",),
+        ("When the remaining interval contains no records, no candidate key remains.",),
+    ),
+    "stable": (
+        "Explain why a bubble sort that swaps only strictly out-of-order pairs is stable.",
+        "explain",
+        (
+            "Equal keys are never swapped, so they retain their original relative order;",
+        ),
+        (
+            "A pair can reverse its order only by being swapped when adjacent. Equal keys never satisfy the swap condition.",
+        ),
+    ),
     "lookup": (
         "Explain why a record can normally be found more quickly in a hash table than in an ordered list.",
         "explain",
@@ -351,6 +415,14 @@ _AQA_PAPER_ONE_ALGORITHMS = {
         ),
     ),
 }
+
+
+def aqa_algorithm_task(name: str) -> tuple[str, list[str]]:
+    """Publish the fixed task and its credit, keeping solver reasoning separate."""
+    prompt, _, points, _ = _AQA_PAPER_ONE_ALGORITHMS[name]
+    return prompt, list(points)
+
+
 _AQA_BUBBLE_PASSES = re.compile(
     r"State the maximum number of passes needed to bubble-sort a list containing ([1-9][0-9]{0,5}) items\."
 )
@@ -735,11 +807,20 @@ def aqa_lossless_credit_matches(steps: list[str], points: list[str]) -> bool:
 
 
 # Columns are state, destination on 0, and destination on 1. A dash rejects.
-AQA_START_ONE_PARITY_TABLE = (
-    ("S0 (start)", "-", "S1"),
-    ("S1 (accept)", "S2", "S1"),
-    ("S2", "S1", "S2"),
+AQA_PARITY_STEMS = (
+    "A validator accepts binary strings that begin with 1 and contain an even number of 0 digits.",
+    "A validator accepts binary strings that begin with 1 and contain an odd number of 1 digits in total.",
 )
+
+
+def aqa_parity_table(toggle: int) -> list[list[str]]:
+    # After the first 1 the machine accepts. Only the counted symbol changes parity.
+    return [
+        ["S0 (start)", "-", "S1"],
+        ["S1 (accept)", *("S2" if bit == toggle else "S1" for bit in (0, 1))],
+        ["S2", *("S1" if bit == toggle else "S2" for bit in (0, 1))],
+    ]
+
 
 _PAPER_MATRIX_PROMPT = (
     "Complete every cell of the adjacency matrix for the graph represented by AL. "
@@ -809,11 +890,15 @@ _MATRIX_ISOLATED_MARKING = (
 
 def aqa_paper_one_fsm_stimulus(stimulus: dict[str, Any]) -> dict[str, Any] | None:
     """Project the arrows drawn alongside the incomplete transition table."""
+    rows = stimulus.get("rows")
+    toggle = next(
+        (bit for bit in (0, 1) if rows == [*aqa_parity_table(bit)[:2], ["S2", "", ""]]),
+        None,
+    )
     if (
         stimulus.get("kind") != "fsm"
         or stimulus.get("headers") != ["Current state", "Input 0", "Input 1"]
-        or stimulus.get("rows")
-        != [*map(list, AQA_START_ONE_PARITY_TABLE[:-1]), ["S2", "", ""]]
+        or toggle is None
         or any(
             stimulus.get(key) for key in ("code", "lines", "diagram", "sql_contract")
         )
@@ -821,7 +906,7 @@ def aqa_paper_one_fsm_stimulus(stimulus: dict[str, Any]) -> dict[str, Any] | Non
         return None
     transitions = [
         [state.split()[0], str(symbol), destination]
-        for state, *destinations in AQA_START_ONE_PARITY_TABLE
+        for state, *destinations in aqa_parity_table(toggle)
         for symbol, destination in enumerate(destinations)
         if destination != "-"
     ]
@@ -1746,8 +1831,7 @@ def _paper_one_graph_explanation(item: dict[str, Any]) -> dict[str, Any] | None:
 def _paper_one_fsm_solution(item: dict[str, Any]) -> dict[str, Any] | None:
     if (
         item.get("kind") != "finite_state_machine"
-        or item.get("context")
-        != "A validator accepts binary strings that begin with 1 and contain an even number of 0 digits."
+        or item.get("context") not in AQA_PARITY_STEMS
     ):
         return None
     scope = next(
@@ -1764,13 +1848,22 @@ def _paper_one_fsm_solution(item: dict[str, Any]) -> dict[str, Any] | None:
     if stimulus is None:
         raise ValueError("unsupported printed finite-state machine")
     edges = {(left, value): right for left, value, right in stimulus["transitions"]}
+    counted = str(AQA_PARITY_STEMS.index(item["context"]))
+    if edges["S1", counted] != "S2":
+        raise ValueError("the validator rule disagrees with the printed transitions")
+    if scope in (
+        ("aqa-paper1-fsm-odd-regex-v1", "aqa-paper1-fsm-prefix-v1")
+        if counted == "0"
+        else ("aqa-paper1-fsm-regex-v1", "aqa-paper1-fsm-leading-zero-v1")
+    ):
+        return None
     if scope == AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE:
         answers = {f"S2-input-{symbol}": edges["S2", symbol] for symbol in ("0", "1")}
         return {
             "answer": answers,
             "mark_points": answers,
             "steps": [
-                f"Read the two arrows leaving S2: 0 reaches {answers['S2-input-0']} and 1 returns to {answers['S2-input-1']}."
+                f"Read the two arrows leaving S2: 0 reaches {answers['S2-input-0']} and 1 reaches {answers['S2-input-1']}."
             ],
             "verified_scope": scope,
         }
@@ -1784,13 +1877,21 @@ def _paper_one_fsm_solution(item: dict[str, Any]) -> dict[str, Any] | None:
             "verified_scope": scope,
         }
     steps = {
+        "aqa-paper1-fsm-odd-regex-v1": [
+            "The required 1 enters S1. Reading 0 leaves either parity unchanged.",
+            "Each additional pair of 1s leaves and re-enters S1, giving 1(0|10*1)*.",
+        ],
+        "aqa-paper1-fsm-prefix-v1": [
+            "The first 0 cannot be consumed at S0, so 01 fails.",
+            "In 10 the first 1 enters S1 and 0 stays there. The final state is accepting.",
+        ],
         "aqa-paper1-fsm-regex-v1": [
             "The only first transition reads 1, and its destination is accepting.",
             "The accepting state can loop on 1, or leave on 0 and return on a second 0 with any number of intervening 1s, giving 1(1|01*0)*.",
         ],
         "aqa-paper1-fsm-examples-v1": [
             f"The string 1 ends at {edges['S0', '1']}, an accepting state.",
-            f"The string 10 ends at {edges['S1', '0']}, a non-accepting state.",
+            f"The string 1{counted} ends at {edges['S1', counted]}, a non-accepting state.",
         ],
         "aqa-paper1-fsm-loop-v1": [
             "Read the input on the loop and leave the current state unchanged.",

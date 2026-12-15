@@ -68,7 +68,13 @@ final class AdmissionsPDF {
     private func draw() throws {
         defer { pdf.closePDF() }
         cover()
-        if !answers && paper.exam != .sat { responseSheet() }
+        if !answers && paper.exam != .sat {
+            if paper.exam == .esat {
+                for module in paper.modules { responseSheet(for: module) }
+            } else {
+                responseSheet()
+            }
+        }
         for module in paper.modules {
             if !answers && module.section == .math && module.number == 1 { mathReference() }
             begin(module.title)
@@ -126,7 +132,7 @@ final class AdmissionsPDF {
         if paper.exam == .tsa {
             label("Historical Oxford format", margin, 177, 11)
         } else if paper.exam == .esat {
-            label("Single module practice", margin, 177, 11)
+            label(paper.modules.count == 1 ? "Single module practice" : "Time each module separately", margin, 177, 11)
         }
         separator(196)
         label(answers ? "Worked answers" : "Question paper", margin, 234, 21, bold: true)
@@ -150,6 +156,8 @@ final class AdmissionsPDF {
                "A raw score cannot be converted into an official admissions score."]
             : ["Work through each part in order. Observe its time limit.",
                paper.exam == .sat ? "Circle one letter or enter a numerical answer. Attempt every question."
+                   : paper.exam == .esat && paper.modules.count > 1
+                   ? "Use the answer sheet for each module. Mark only one circle per question."
                    : "Use the answer sheet on the next page. Mark only one circle for each question.",
                paper.exam == .sat ? "Use a calculator only in the Math section. This paper is non-adaptive."
                    : "Do not use a calculator. Use the space alongside the questions for working.",
@@ -164,13 +172,14 @@ final class AdmissionsPDF {
         label("Independent practice material. No affiliation with the test provider.", margin, height - 65, 10)
     }
 
-    private func responseSheet() {
-        begin("Answer sheet")
-        label("Answer sheet", margin, y, 18, bold: true)
+    private func responseSheet(for module: AdmissionsModule? = nil) {
+        let heading = module.map { "Answer sheet   /   \($0.title)" } ?? "Answer sheet"
+        begin(heading)
+        label(heading, margin, y, 18, bold: true)
         label("Use a pencil. Fill one circle per row and erase any changes completely.", margin, y + 24, 11)
         let groups: [(String, ArraySlice<AdmissionsItem>)]
         if paper.exam == .tsa || paper.exam == .esat {
-            let items = paper.modules[0].items
+            let items = module?.items ?? paper.modules[0].items
             let split = (items.count + 1) / 2
             groups = [("Questions 1 to \(split)", items.prefix(split)),
                       ("Questions \(split + 1) to \(items.count)", items.dropFirst(split))]
@@ -304,9 +313,20 @@ final class AdmissionsPDF {
         pdf.strokePath()
     }
 
+    // Keep each face and size alive until the document closes. Under memory
+    // pressure Quartz can otherwise embed a separate subset for every label.
+    private var fonts: [String: [CGFloat: CTFont]] = [:]
+
     private func string(_ value: String, _ font: String, _ size: CGFloat, inverse: Bool = false) -> NSAttributedString {
-        NSAttributedString(string: value, attributes: [
-            .init(kCTFontAttributeName as String): CTFontCreateWithName(font as CFString, size, nil),
+        let face: CTFont
+        if let cached = fonts[font]?[size] {
+            face = cached
+        } else {
+            face = CTFontCreateWithName(font as CFString, size, nil)
+            fonts[font, default: [:]][size] = face
+        }
+        return NSAttributedString(string: value, attributes: [
+            .init(kCTFontAttributeName as String): face,
             .init(kCTForegroundColorAttributeName as String): inverse ? CGColor(gray: 1, alpha: 1) : ink
         ])
     }

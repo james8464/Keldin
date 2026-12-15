@@ -24,7 +24,7 @@ final class PreviousDataImportInteractiveTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         let source = folder.appendingPathComponent("previous")
         let destination = folder.appendingPathComponent("imported")
-        addTeardownBlock { @MainActor in
+        addTeardownBlock { @MainActor () async in
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: folder)
         }

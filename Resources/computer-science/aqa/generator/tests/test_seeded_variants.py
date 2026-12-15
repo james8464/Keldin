@@ -31,7 +31,7 @@ def solve(question, part):
 def test_distinct_seeded_papers_keep_independently_solvable_answer_keys():
     syllabus = load_syllabus()
     layouts, graphs, rows, registers = set(), set(), set(), set()
-    for seed in range(16):
+    for seed in range(20):
         paper, _ = build_paper1_blueprint(syllabus, seed)
         written = build_paper2_blueprint(syllabus, seed)
         validate_blueprint(paper, syllabus)
@@ -58,8 +58,18 @@ def test_distinct_seeded_papers_keep_independently_solvable_answer_keys():
         for parts in (38, 39)
     }
     assert len(graphs) >= 10
-    assert len(rows) == 16
-    assert len(registers) == 4
+    assert len(rows) == 20
+    assert registers == {
+        f"State the role of the {name}."
+        for name in (
+            "program counter",
+            "current instruction register",
+            "memory address register",
+            "memory data register",
+            "accumulator",
+            "status register",
+        )
+    }
 
 
 def test_swapped_register_marking_is_rejected():

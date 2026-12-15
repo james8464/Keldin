@@ -118,6 +118,62 @@ def test_evaluate_keeps_raw_outputs_private_and_checks_model_tag(monkeypatch, tm
         lab.evaluate(folder, "test", ollama_model="local:latest")
 
 
+def test_mlx_refuses_unavailable_resources_before_hashing(monkeypatch, mlx_snapshot):
+    from Backend.Core import ollama_admission
+
+    monkeypatch.setattr(lab, "_model_digest", lambda *_: pytest.fail("hashed model"))
+    monkeypatch.setattr(lab, "probe_mlx_runtime", lambda: lab.MLXRuntimeStatus.CRASHED)
+    with pytest.raises(lab.MLXRuntimeError, match="stopped during startup"):
+        lab._load_mlx(mlx_snapshot, {})
+    monkeypatch.setattr(lab, "probe_mlx_runtime", lambda: pytest.fail("started MLX"))
+    monkeypatch.setattr(ollama_admission, "_headroom_snapshot", lambda _: 0)
+    with pytest.raises(ollama_admission.ResourceAdmissionError, match="headroom"):
+        lab._load_mlx(mlx_snapshot, {})
+
+
+class ReasoningTokenizer:
+    has_chat_template = True
+
+    @staticmethod
+    def apply_chat_template(
+        messages, *, tokenize, enable_thinking=True, add_generation_prompt=False
+    ):
+        assert not tokenize
+        prefix = messages[0]["content"] + "<assistant>"
+        if add_generation_prompt:
+            return prefix if enable_thinking else prefix + "<think></think>"
+        return prefix + "<think></think>" + messages[1]["content"] + "<end>"
+
+    @staticmethod
+    def encode(text, *, add_special_tokens):
+        assert not add_special_tokens
+        return list(text.encode())
+
+
+def test_mlx_masks_exact_evaluation_prefix_and_rejects_truncation(monkeypatch):
+    example = lab.build_examples("all", 1, 42)["train"][0]
+    tokenizer = ReasoningTokenizer()
+    data = lab._review_dataset([example], tokenizer, 512)
+    tokens, offset = data.process(data[0])
+    assert (
+        bytes(tokens[offset:]).decode()
+        == example.chat()["messages"][1]["content"] + "<end>"
+    )
+
+    def generate(_, __, *, prompt, **kwargs):
+        assert prompt == tokens[:offset]
+        return '{"answer": "A", "valid": true}'
+
+    monkeypatch.setitem(sys.modules, "mlx_lm", SimpleNamespace(generate=generate))
+    predict = lab._mlx_predictor(None, tokenizer)
+    assert predict(example.prompt()) == {"answer": "A", "valid": True}
+    with pytest.raises(ValueError, match="truncate"):
+        lab._review_dataset([example], tokenizer, len(tokens) - 1)
+    monkeypatch.setattr(lab, "_mlx_json_prompt", lambda *_: "different prefix")
+    with pytest.raises(ValueError, match="does not align"):
+        lab._review_dataset([example], tokenizer, 512)
+
+
 def test_optional_trainer_never_receives_test_examples(monkeypatch, tmp_path):
     folder = tmp_path / "dataset"
     manifest = lab.prepare(folder, "economics", 2, 31)
@@ -126,27 +182,21 @@ def test_optional_trainer_never_receives_test_examples(monkeypatch, tmp_path):
     model.mkdir()
     _, folds = lab.checked_examples(folder)
 
-    class Dataset(list):
-        def __init__(self, examples, tokenizer, mask_prompt):
-            assert mask_prompt
-            super().__init__(examples)
-
-        def process(self, item):
-            return list(range(10)), 7
-
     def fit(args, _, training, validation):
         assert args.num_layers == 4 and args.iters == 2 and args.mask_prompt
-        assert training == [e.chat() for e in folds["train"]]
-        assert validation == [e.chat() for e in folds["valid"]]
+        for data, split in [(training, "train"), (validation, "valid")]:
+            assert [bytes(tokens).decode() for tokens, _ in data] == [
+                ReasoningTokenizer.apply_chat_template(
+                    e.chat()["messages"], tokenize=False
+                )
+                for e in folds[split]
+            ]
         assert args.data == lab.VERSION
         (adapter / "adapters.safetensors").write_bytes(b"fixture")
         (adapter / "adapter_config.json").write_text("{}")
 
     monkeypatch.setitem(
         sys.modules, "mlx_lm.lora", SimpleNamespace(CONFIG_DEFAULTS={}, train_model=fit)
-    )
-    monkeypatch.setitem(
-        sys.modules, "mlx_lm.tuner.datasets", SimpleNamespace(ChatDataset=Dataset)
     )
     monkeypatch.setitem(
         sys.modules,
@@ -157,12 +207,19 @@ def test_optional_trainer_never_receives_test_examples(monkeypatch, tmp_path):
         scoped.setattr(
             lab,
             "_load_mlx",
-            lambda *_: ("b" * 64, SimpleNamespace(layers=range(5)), object(), None),
+            lambda *_: (
+                "b" * 64,
+                SimpleNamespace(layers=range(5)),
+                ReasoningTokenizer(),
+                None,
+            ),
         )
         receipt = lab.train(folder, model, adapter, 2)
     assert receipt["dataset"] == manifest
     assert receipt["model_digest"] == "b" * 64
     monkeypatch.setattr(lab, "_model_digest", lambda *_: "b" * 64)
+    monkeypatch.setattr(lab, "ensure_mlx_memory_capacity", lambda _: None)
+    monkeypatch.setattr(lab, "probe_mlx_runtime", lambda: lab.MLXRuntimeStatus.READY)
     (adapter / "adapters.safetensors").write_bytes(b"changed")
     with pytest.raises(ValueError, match="differs"):
         lab._load_mlx(model, manifest, adapter)

@@ -3,14 +3,26 @@
 from typing import Any
 
 AQA_STORED_PROGRAM_SCOPE = "aqa-stored-program-v1"
+AQA_STORE_STEM = (
+    "A computer executes machine-code instructions on a processor with a single accumulator. Its STORE instruction copies the "
+    "accumulator value to the memory address given in the instruction."
+)
+AQA_STORE_TASK = (
+    "Describe how the processor fetches, decodes and executes STORE. Include "
+    "the registers, buses and control signals used for both memory transfers."
+)
+_CPU_STEMS = (
+    "A computer executes machine-code instructions using the stored program concept.",
+    AQA_STORE_STEM,
+)
+_STORE_SCOPE = "aqa-register-store-cycle-v1"
 
 
 def stored_program_steps(item: dict[str, Any]) -> list[str] | None:
     if (
         item.get("kind") == "stored_program"
         and item.get("subject") == "AQA Computer Science"
-        and item.get("context")
-        == "A computer executes machine-code instructions using the stored program concept."
+        and item.get("context") in _CPU_STEMS
         and item.get("prompt") == "Explain the stored program concept."
         and item.get("marks") == 2
         and not item.get("stimulus")
@@ -50,6 +62,39 @@ _CPU_TASKS = {
             "The control unit issues control signals and the instruction is executed using the ALU, registers or memory as required",
         ],
     ),
+    AQA_STORE_TASK: (
+        _STORE_SCOPE,
+        [
+            "Copy the address of the next instruction from PC into MAR.",
+            "Send that address over the address bus and request a read on the control bus.",
+            "Receive the instruction on the data bus into MDR and copy it to CIR.",
+            "Advance PC for the next fetch and decode the STORE opcode in CIR.",
+            "Copy the operand address to MAR and the accumulator contents to MDR.",
+            "Signal a write on the control bus with the destination on the address bus and the value on the data bus.",
+        ],
+        [
+            "The program counter supplies the instruction address to the memory address register",
+            "The address bus carries the address and the control bus carries a read signal",
+            "The instruction travels over the data bus via the memory data register to the current instruction register",
+            "The program counter advances and the control unit decodes the store instruction",
+            "The memory address register receives the destination address and the memory data register receives the accumulator value",
+            "A write signal causes the value on the data bus to be stored at the address on the address bus",
+        ],
+    ),
+    "State the role of the accumulator.": (
+        "aqa-accumulator-v1",
+        [
+            "The ALU can place its intermediate result in the accumulator for a subsequent operation."
+        ],
+        ["It holds intermediate results from arithmetic or logic operations"],
+    ),
+    "State the role of the status register.": (
+        "aqa-status-register-v1",
+        [
+            "The processor records condition flags such as zero or carry for later tests."
+        ],
+        ["It holds flags indicating the result of processor operations"],
+    ),
     "State the role of the current instruction register.": (
         AQA_CPU_CIR_SCOPE,
         [
@@ -88,15 +133,14 @@ AQA_CPU_REGISTER_WORKLOADS = {
     scope: ("retrieve", "low", 1, prompt)
     for prompt, (scope, _, _) in _CPU_TASKS.items()
     if prompt.startswith("State the role of the ")
-}
+} | {_STORE_SCOPE: ("describe", "standard", 6, AQA_STORE_TASK)}
 
 
 def solve_cpu_application(item: dict[str, Any]) -> dict[str, Any] | None:
     if (
         item.get("kind") != "stored_program"
         or item.get("subject") != "AQA Computer Science"
-        or item.get("context")
-        != "A computer executes machine-code instructions using the stored program concept."
+        or item.get("context") not in _CPU_STEMS
         or item.get("stimulus")
         or item.get("response_slots")
     ):
@@ -105,6 +149,10 @@ def solve_cpu_application(item: dict[str, Any]) -> dict[str, Any] | None:
     if task is None or item.get("marks") != len(task[2]):
         return None
     scope, steps, _ = task
+    if scope in (_STORE_SCOPE, AQA_CPU_CYCLE_SCOPE) and (scope == _STORE_SCOPE) != (
+        item["context"] == AQA_STORE_STEM
+    ):
+        return None
     return {
         "answer": " ".join(steps),
         "mark_points": steps,
