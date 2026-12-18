@@ -12,9 +12,17 @@ final class AdmissionsESATTests: XCTestCase {
             XCTAssertEqual(paper.count, 27)
             XCTAssertEqual(paper.modules[0].section.minutes, 40)
             let items = paper.modules[0].items
-            let inputs = items.map { item in
-                item.stem.matches(of: /[0-9]+/).compactMap { Int($0.output) }
+            let inputs = items.enumerated().map { index, item in
+                if index == 3 {
+                    return item.stem.matches(of: /10([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/).compactMap {
+                        Int(String($0.1).precomposedStringWithCompatibilityMapping)
+                    }
+                }
+                return item.stem.matches(of: /[0-9]+/).compactMap { Int($0.output) }
             }
+            XCTAssertEqual(inputs[3].count, 2)
+            guard inputs[3].count == 2 else { return }
+            XCTAssertTrue(items[3].stem.contains("10ⁿ"))
             for (index, item) in items.enumerated() {
                 let key = try XCTUnwrap(Array("ABCDEFGH").firstIndex(of: try XCTUnwrap(item.key.first)))
                 XCTAssertTrue(item.choices.indices.contains(key))
@@ -33,7 +41,7 @@ final class AdmissionsESATTests: XCTestCase {
         case 0: return 2 * n[1] * n[2] / (n[1] + n[2])
         case 1: return 1_000_000 * n[1] / (n[0] * n[0] * n[0])
         case 2: return (1...1000).first { $0 % n[0] == 0 && $0 % n[1] == 0 } ?? 0
-        case 3: return 2 * n[2] - n[5]
+        case 3: return 2 * n[0] - n[1]
         case 4: return n[2] * 10000 / ((100 + n[0]) * (100 - n[1]))
         case 5: return n[0] * (n[1] - n[3]) / (n[3] - n[2])
         case 6: return n[0] * n[1] * n[1] / (n[2] * n[2])
@@ -101,6 +109,54 @@ extension AdmissionsESATTests {
         for group in invalid { XCTAssertThrowsError(try AdmissionsPaper(esatSections: group, variant: nil)) }
     }
 
+    func testScienceTopicsGuideHintsAndTargetedRevision() throws {
+        for (section, topics) in [
+            (AdmissionsSection.biology, [6, 8, 7, 3, 3]),
+            (.chemistry, [7, 10, 2, 2, 2, 4]),
+            (.physics, [7, 7, 6, 5, 2])
+        ] {
+            let paper = try AdmissionsPaper(exam: .esat, section: section)
+            let session = AdmissionsSession(paper: paper, mode: .study)
+            XCTAssertEqual(session.breakdown.map(\.total), topics)
+            XCTAssertEqual(Set(session.all.map(\.skill.strategy)).count, topics.count)
+        }
+        let sections: [AdmissionsSection] = [.mathematics1, .physics, .mathematics2]
+        let paper = try AdmissionsPaper(esatSections: sections, variant: 17)
+        let next = try AdmissionsPaper(esatSections: sections, variant: 49)
+        for (section, skill) in [(AdmissionsSection.physics, AdmissionsSkill.decay), (.mathematics2, .geometry)] {
+            var session = AdmissionsSession(paper: paper, mode: .study)
+            for module in paper.modules.indices {
+                if module > 0 { session.beginNext() }
+                for index in session.currentSet.indices {
+                    session.go(to: index)
+                    if session.current.section == section && session.current.skill == skill { continue }
+                    session.answer(session.current.item.key)
+                }
+                session.submit()
+            }
+            let revision = try XCTUnwrap(session.revision(using: next))
+            XCTAssertFalse(revision.all.isEmpty)
+            XCTAssertTrue(revision.all.allSatisfy { $0.skill == skill && $0.section == section })
+            XCTAssertEqual(revision.breakdown.count, 1)
+        }
+    }
+
+    func testDistractorsIncludeCalculationErrorsAcrossForms() throws {
+        for variant in 1...20 {
+            let physics = try AdmissionsPaper(exam: .esat, section: .physics, variant: variant)
+            let charge = physics.modules[0].items[0]
+            let n = charge.stem.matches(of: /[0-9]+/).compactMap { Int($0.output) }
+            XCTAssertTrue(charge.choices.contains(String(n[0] * n[1]))) // minutes used as seconds
+            let echo = physics.modules[0].items[21]
+            let ms = try XCTUnwrap(echo.stem.matches(of: /[0-9]+/).first.flatMap { Int($0.output) })
+            XCTAssertTrue(echo.choices.contains(String(ms * 34))) // return journey counted twice
+            let biology = try AdmissionsPaper(exam: .esat, section: .biology, variant: variant)
+            let codons = biology.modules[0].items[11]
+            let bases = try XCTUnwrap(codons.stem.matches(of: /[0-9]+/).first.flatMap { Int($0.output) })
+            XCTAssertTrue(codons.choices.contains(String(bases / 3))) // stop counted as an amino acid
+        }
+    }
+
     func testThreeModulesHaveSeparateTimersAndAnswerSheets() throws {
         let sections: [AdmissionsSection] = [.mathematics1, .biology, .chemistry]
         let paper = try AdmissionsPaper(esatSections: sections, variant: 17)
@@ -125,6 +181,8 @@ extension AdmissionsESATTests {
             let sheet = try XCTUnwrap(questions.page(at: index + 1)?.string)
             XCTAssertTrue(sheet.contains("Answer sheet") && sheet.contains(section.title))
             XCTAssertTrue(scheme.contains(section.title))
+            let first = paper.modules[index].items[0]
+            XCTAssertTrue(scheme.contains(first.displayAnswer(first.key)), first.stem)
         }
     }
 

@@ -850,8 +850,8 @@ final class ApplicationCoordinator: ObservableObject {
                 subject: "Baccalauréat général · NSI", paper: "Partie écrite · 2027", workingFolder: request.output),
             model: request.model, retryTarget: generationRetryTarget
         )
-        activeRun?.watchesLocalMemory = request.provider == .ollama
-            && LocalPaperMemoryMonitor.watches(endpoint: endpoint)
+        activeRun?.watchesLocalMemory = request.provider == .apple
+            || (request.provider == .ollama && LocalPaperMemoryMonitor.watches(endpoint: endpoint))
         do {
             try generationCoordinator.begin(record)
             activeRun?.ownedJobID = record.id
@@ -1465,9 +1465,12 @@ final class ApplicationCoordinator: ObservableObject {
         ]
 
         let effectiveProvider = selectedBoard.usesAI ? backendProvider : .ollama
-        let watchesMemory = !dryRun && selectedBoard.usesAI && effectiveProvider == .ollama
+        // Both local engines can come under pressure after admission. Only
+        // loopback Ollama supports resuming accepted work from a checkpoint.
+        let liveAI = !dryRun && selectedBoard.usesAI
+        let checkpoints = liveAI && effectiveProvider == .ollama
             && LocalPaperMemoryMonitor.watches(endpoint: ollamaURL)
-        if watchesMemory {
+        if checkpoints {
             arguments += ["--checkpoint-root", generationRecordsFolder.path]
         }
         var backendEnvironment = BackendEnvironment.make(
@@ -1503,9 +1506,9 @@ final class ApplicationCoordinator: ObservableObject {
                 subject: "\(selectedBoard.subjectTitle) \(selectedBoard.shortTitle)", paper: selectedPaper.title,
                 workingFolder: processOutputFolder, requiredUKOutputRoles: selectedPaper.outputRoles
             ),
-            model: backendModel, retryTarget: watchesMemory ? generationRetryTarget : nil
+            model: backendModel, retryTarget: checkpoints ? generationRetryTarget : nil
         )
-        activeRun?.watchesLocalMemory = watchesMemory
+        activeRun?.watchesLocalMemory = checkpoints || (liveAI && effectiveProvider == .apple)
         if !remaining.isEmpty {
             activeRun?.series = PaperSeries(remaining: remaining, target: generationRetryTarget, endpoint: ollamaURL)
         }

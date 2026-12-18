@@ -43,9 +43,23 @@ enum AdmissionsSkill: String, CaseIterable, Sendable {
     case algebra = "Algebra and functions"
     case geometry = "Geometry and trigonometry"
     case calculus = "Calculus"
-    case biology = "Biology"
-    case chemistry = "Chemistry"
-    case physics = "Physics"
+    case cells = "Cells and transport"
+    case genetics = "Genetics and variation"
+    case physiology = "Enzymes and physiology"
+    case ecology = "Ecology and sampling"
+    case plants = "Plant physiology"
+    case structure = "Atoms and bonding"
+    case amounts = "Chemical calculations"
+    case redox = "Redox and electrolysis"
+    case separation = "Separating mixtures"
+    case acids = "Acids and bases"
+    case kinetics = "Rates and energetics"
+    case circuits = "Circuits and fields"
+    case mechanics = "Forces and motion"
+    case matter = "Heat and matter"
+    case waves = "Waves and optics"
+    case decay = "Radioactive decay"
+    case sequences = "Sequences and series"
     case data = "Probability and data"
     case reasoning = "Mathematical reasoning"
     case critical = "Critical thinking"
@@ -75,13 +89,36 @@ enum AdmissionsSkill: String, CaseIterable, Sendable {
             }
         case .mathematics2:
             switch index {
+            case 6...8, 10: .sequences
             case 11...16: .geometry
             case 19...24: .calculus
             default: .algebra
             }
-        case .biology: .biology
-        case .chemistry: .chemistry
-        case .physics: .physics
+        case .biology:
+            switch index {
+            case 0...5: .cells
+            case 6...13: .genetics
+            case 14...20: .physiology
+            case 21...23: .ecology
+            default: .plants
+            }
+        case .chemistry:
+            switch index {
+            case 0...3, 12, 13, 24: .structure
+            case 11, 22: .redox
+            case 14, 15: .separation
+            case 16, 17: .acids
+            case 18...21: .kinetics
+            default: .amounts
+            }
+        case .physics:
+            switch index {
+            case 0...6: .circuits
+            case 7...13: .mechanics
+            case 14...19: .matter
+            case 20...24: .waves
+            default: .decay
+            }
         case .thinking: index.isMultiple(of: 2) ? .critical : .problem
         case .reading:
             switch index {
@@ -104,9 +141,23 @@ enum AdmissionsSkill: String, CaseIterable, Sendable {
         case .algebra: "Isolate the unknown or compare coefficients. Check the original restrictions on possible solutions."
         case .geometry: "Sketch the figure. Label the known lengths and angles before selecting a formula."
         case .calculus: "Identify the quantity you need. A derivative gives a slope and a definite integral gives signed area."
-        case .biology: "Identify the biological process. Follow the effect of each change from its cause to the final outcome."
-        case .chemistry: "Identify the particles involved. Check the atom counts, charges and ratios in any equation."
-        case .physics: "Write down the known quantities in consistent units. Check that the equation gives the units you need."
+        case .cells: "Sketch the cell boundary. Compare the scale, the concentrations and what can cross the membrane."
+        case .genetics: "Track one round of copying or inheritance at a time. Distinguish single copies of a gene from pairs."
+        case .physiology: "Identify the process and its input and output. For a rate, check what happens in one unit of time."
+        case .ecology: "Write down the fraction transferred or sampled at each stage. Identify the whole that each fraction refers to."
+        case .plants: "Trace the movement of water, gases or sugars. Decide which tissues supply each substance and which use it."
+        case .structure: "Track the outer electrons. Relate their arrangement and mobility to the properties of the material."
+        case .amounts: "Convert the quantities to a common basis. Use the formula or balanced equation to set up a ratio."
+        case .redox: "Balance the charges. Track the number of electrons lost or gained per atom or ion."
+        case .separation: "Identify the property that makes one component travel faster or evaporate more readily than another."
+        case .acids: "Distinguish concentration from amount. Check whether the question needs a pH change or a mole ratio."
+        case .kinetics: "Sketch the change between the starting and final states. Separate the size of the change from how fast it occurs."
+        case .circuits: "Draw the circuit or mark the field directions. Identify which quantities stay fixed when the arrangement changes."
+        case .mechanics: "Draw the forces and mark the direction of motion. Choose a relation for the quantity that changes or is conserved."
+        case .matter: "Separate properties of a material from the amount present. Check the units of mass, volume, area and energy."
+        case .waves: "Sketch the wave or ray path. Mark one full cycle or the relevant angles and distances."
+        case .decay: "Write a row for each half-life. Track the source activity separately from any background count."
+        case .sequences: "List the first few terms. Decide whether the same number is added, a factor is applied or an earlier term is needed."
         case .data: "Identify the group or quantity that supplies the denominator. Check your units."
         case .reasoning: "Write down what is known and what must follow. Test a boundary case or look for a counterexample."
         case .critical: "Separate the claim from the evidence. What would have to be true for one to support the other?"
@@ -268,11 +319,25 @@ struct AdmissionsSession: Identifiable {
         deadline = mode == .timed ? now.addingTimeInterval(Double(current.section.minutes * 60)) : nil
     }
 
-    var breakdown: [(skill: AdmissionsSkill, correct: Int, total: Int)] {
-        let groups = Dictionary(grouping: all, by: \.skill)
-        return AdmissionsSkill.allCases.compactMap { skill in
-            guard let attempts = groups[skill] else { return nil }
-            return (skill, attempts.filter(\.correct).count, attempts.count)
+    struct TopicScore: Identifiable {
+        let section: AdmissionsSection
+        let skill: AdmissionsSkill
+        let correct: Int
+        let total: Int
+
+        var id: String { "\(section.rawValue)-\(skill.rawValue)" }
+    }
+
+    var breakdown: [TopicScore] {
+        let sections = Dictionary(grouping: all, by: \.section)
+        return paper.modules.filter { $0.number == 1 }.flatMap { source -> [TopicScore] in
+            guard let attempts = sections[source.section] else { return [] }
+            let groups = Dictionary(grouping: attempts, by: \.skill)
+            return AdmissionsSkill.allCases.compactMap { skill in
+                guard let group = groups[skill] else { return nil }
+                return TopicScore(section: source.section, skill: skill,
+                                  correct: group.filter(\.correct).count, total: group.count)
+            }
         }
     }
 
@@ -285,15 +350,17 @@ struct AdmissionsSession: Identifiable {
         return missed.isEmpty ? nil : Self(paper: paper, revision: missed)
     }
 
-    // Use same-section questions first, then include repeated practice only if
-    // the skill has no other items. This is a drill, never a scaled SAT score.
+    // Keep overlapping skills (e.g. Mathematics 1 and 2) in their own section.
+    // Repeat items only when there are no fresh questions on this topic.
     func revision(using next: AdmissionsPaper) -> Self? {
         guard phase == .review, next.exam == paper.exam,
               let weakest = breakdown.filter({ $0.correct < $0.total }).min(by: {
                   $0.correct * $1.total < $1.correct * $0.total
               }) else { return nil }
         let seen = Set(all.map(\.item.stem))
-        let eligible = Self(paper: next, mode: .study).all.filter { $0.skill == weakest.skill }
+        let eligible = Self(paper: next, mode: .study).all.filter {
+            $0.section == weakest.section && $0.skill == weakest.skill
+        }
         let fresh = eligible.filter { !seen.contains($0.item.stem) }
         let chosen = Array((fresh.isEmpty ? eligible : fresh).prefix(10))
         return chosen.isEmpty ? nil : Self(paper: next, revision: chosen)

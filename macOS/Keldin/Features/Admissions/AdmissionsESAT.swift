@@ -22,8 +22,9 @@ extension AdmissionsVariants {
             36 * factor, [-32, -27, -23, -18, 36].map { $0 * factor },
             "The first coincidence is at the least common multiple. Removing the shared factor \(factor) leaves 4 and 9, which are coprime. The wait is \(36 * factor) s."))
         let power = 4 + draw(8), shift = 2 + draw(6)
+        let powers = ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹", "¹⁰", "¹¹"]
         items.append(numeric(
-            "The number (6 × 10^\(power))² ÷ (9 × 10^\(shift)) is written as 4 × 10^n. What is n?",
+            "The number (6 × 10\(powers[power]))² ÷ (9 × 10\(powers[shift])) is written as 4 × 10ⁿ. What is n?",
             2 * power - shift, near,
             "The numerical coefficient is 36 ÷ 9 = 4. Squaring doubles the first exponent and division subtracts the second, giving n = \(2 * power - shift)."))
         let price = 3 + draw(13)
@@ -169,11 +170,17 @@ extension AdmissionsVariants {
         }
     }
 
-    private mutating func problem(_ stem: String, _ key: Int, _ working: String, step: Int = 1) -> AdmissionsItem {
-        // Vary the rank of the correct value as well as the order of the choices.
+    private mutating func problem(_ stem: String, _ key: Int, _ working: String,
+                                  step: Int = 1, mistakes: [Int] = []) -> AdmissionsItem {
+        // Keep the draw count fixed so new distractors never reseed later questions.
         let lower = draw(1 + min(5, max(0, key / step)))
-        let offsets = (-lower...(5 - lower)).filter { $0 != 0 }.map { $0 * step }
-        return numeric(stem, key, offsets, working + " This gives \(key).")
+        let neighbours = (-lower...(5 - lower)).map { key + $0 * step }
+        var distractors: [Int] = []
+        for value in mistakes + neighbours where value != key && !distractors.contains(value) {
+            distractors.append(value)
+            if distractors.count == 5 { break }
+        }
+        return choice(stem, String(key), distractors.map(String.init), working + " This gives \(key).")
     }
 }
 
@@ -200,13 +207,13 @@ extension AdmissionsVariants {
         // MM2. Sequences and series
         let d = 2 + draw(5), t = 2 + draw(5)
         items.append(problem("The fifth term of an arithmetic sequence is \(t+4*d) and the eighth is \(t+7*d). Find its tenth term.",
-            t+9*d, "Divide the difference by three to find a step of \(d). Add two steps to the eighth term.", step: d))
+            t+9*d, "Divide the difference by three to find a step of \(d). Add two steps to the eighth term.", step: d, mistakes: [t+7*d, t+10*d, t+13*d]))
         items.append(problem("The sum of the first five terms of an arithmetic sequence is \(5*(t+2*d)). Its first term is \(t). Find the common difference.",
             d, "The third term is the mean, \(t+2*d). The increase from the first term represents two steps."))
         items.append(problem("A geometric sequence begins \(t), \(2*t), \(4*t). Find the sum of its first six terms.",
-            63*t, "Multiply \(t) by 1 + 2 + 4 + 8 + 16 + 32.", step: t))
+            63*t, "Multiply \(t) by 1 + 2 + 4 + 8 + 16 + 32.", step: t, mistakes: [31*t, 32*t, 64*t, 127*t]))
         items.append(problem("What is the coefficient of x² in (1 + \(d)x)⁴?",
-            6*d*d, "Choose the x term from two of four brackets. Each of the six selections contributes \(d*d).", step: d*d))
+            6*d*d, "Choose the x term from two of four brackets. Each of the six selections contributes \(d*d).", step: d*d, mistakes: [d*d, 4*d*d, 6*d, 12*d*d]))
         items.append(problem("A sequence starts with u₁ = \(t) and satisfies uₙ₊₁ = 2uₙ + \(d). What is u₄?",
             8*t+7*d, "Applying the recurrence three times gives 8u₁ + 7 × \(d).", step: d))
 
@@ -215,11 +222,11 @@ extension AdmissionsVariants {
         items.append(problem("A line through (2, \(p)) is perpendicular to a line of gradient −1/\(k). Find its y-coordinate at x = 5.",
             p+3*k, "The perpendicular gradient is \(k). A horizontal change of three adds \(3*k).", step: k))
         items.append(problem("A circle has centre (\(p), \(k)) and passes through (\(p+3), \(k+4)). Find the square of its radius.",
-            25, "Use the horizontal and vertical displacements in Pythagoras’ theorem."))
+            25, "Use the horizontal and vertical displacements in Pythagoras’ theorem.", mistakes: [5, 7, 12, 49]))
         items.append(problem("The point (\(p), \(k)) bisects a segment from (−2, 1) to (x, y). Find x + y.",
             2*p+2*k+1, "Doubling each midpoint coordinate and subtracting the known endpoint gives (\(2*p+2), \(2*k-1))."))
         items.append(problem("Two sides of lengths \(2*p) and \(2*k) include an angle of 30°. Find the area of the triangle.",
-            p*k, "Use half the product of the sides times sin 30°, which is one half.", step: p))
+            p*k, "Use half the product of the sides times sin 30°, which is one half.", step: p, mistakes: [2*p*k, 4*p*k, p+k]))
         items.append(problem("Two sides of a triangle have lengths \(p) and \(k) with included angle 60°. Find the square of the third side.",
             p*p+k*k-p*k, "Use the cosine rule with cos 60° equal to one half."))
         items.append(problem("For 0° ≤ θ < 360°, how many solutions are there to sin(\(k)θ) = 1/2?",
@@ -230,7 +237,7 @@ extension AdmissionsVariants {
         items.append(problem("If 2ˣ × 4ᵐ = 8ⁿ, where m = \(m) and n = \(m+n), find x.",
             m+3*n, "Equate powers of 2. Subtract \(2*m) from \(3*(m+n))."))
         items.append(problem("If log₂ x = \(m) and log₂ y = \(n), find log₂(x²y).",
-            2*m+n, "Apply the product rule and bring down the power of two."))
+            2*m+n, "Apply the product rule and bring down the power of two.", mistakes: [m+n, m+2*n, 2*(m+n)]))
         items.append(problem("Find the gradient of y = x³ − \(m)x at x = \(n).",
             3*n*n-m, "Differentiate to get 3x² − \(m), then substitute \(n).", step: 2))
         items.append(problem("The curve y = x² − \(2*m)x + \(n) has a stationary point. Find its x-coordinate.",
@@ -240,7 +247,7 @@ extension AdmissionsVariants {
         items.append(problem("If f′(x) = \(2*m)x + \(n) and f(0) = 3, find f(2).",
             4*m+2*n+3, "Integrate to obtain \(m)x² + \(n)x + 3 and evaluate at 2.", step: 2))
         items.append(problem("Find the area under y = \(3*m)x² between x = 1 and x = 2.",
-            7*m, "Evaluate \(m)x³ at the upper and lower bounds and subtract.", step: m))
+            7*m, "Evaluate \(m)x³ at the upper and lower bounds and subtract.", step: m, mistakes: [6*m, 8*m, 9*m, 21*m]))
         items.append(problem("The integral of \(2*m)x from 0 to a positive b is \(m*n*n). Find b.",
             n, "The integral is \(m)b². Divide by \(m) and take the positive square root."))
         items.append(problem("The function f has a unique minimum at (\(n), \(m)). At what x-coordinate does y = f(x − \(m)) + 4 reach its minimum?",
@@ -258,15 +265,15 @@ extension AdmissionsVariants {
         // P1 and P2. Circuits and fields
         let i = 2 + draw(4), r = 3 + draw(5), t = 2 + draw(5)
         items.append(problem("A current of \(i) A passes through a resistor for \(t) minutes. How much charge passes in coulombs?",
-            60*i*t, "Convert the time to \(60*t) seconds and use charge = current × time.", step: 60))
+            60*i*t, "Convert the time to \(60*t) seconds and use charge = current × time.", step: 60, mistakes: [i*t, 60*t, 60*i, 60*(i+t)]))
         items.append(problem("Two resistors of \(r) Ω and \(2*r) Ω in series draw \(i) A. What is the supply voltage in volts?",
-            3*r*i, "The series resistance is \(3*r) Ω. Multiply this by the current.", step: r))
-        items.append(problem("Two identical \(2*r) Ω resistors are in parallel across a \(r*i) V supply. What total current in amperes does the supply deliver?",
+            3*r*i, "The series resistance is \(3*r) Ω. Multiply this by the current.", step: r, mistakes: [r*i, 2*r*i, 3*r]))
+        items.append(problem("Two identical \(2*r) Ω resistors are connected in parallel. The supply voltage is \(r*i) V. What total current in amperes does the supply deliver?",
             i, "The equivalent resistance is half the resistance of one branch, so divide the voltage by \(r) Ω."))
         items.append(problem("A lamp takes \(i) A at \(2*r) V. How much electrical energy, in joules, does it use in \(t) s?",
-            2*r*i*t, "The power is \(2*r*i) W. Multiply by the time in seconds.", step: 2*r))
+            2*r*i*t, "The power is \(2*r*i) W. Multiply by the time in seconds.", step: 2*r, mistakes: [2*r*i, 2*r*t, i*t, 2*r*i*t*60]))
         items.append(problem("A fixed resistor is connected across a supply. If the voltage is multiplied by \(t) while resistance is unchanged, by what factor does its power increase?",
-            t*t, "Both current and voltage rise by the same factor. Power is their product."))
+            t*t, "Both current and voltage rise by the same factor. Power is their product.", mistakes: [1, t, 2*t, t*t*t]))
         items.append(choice("A wire carrying a current lies perpendicular to a magnetic field. What happens to the force when both the field and the current are reversed?",
             "It stays the same", ["It reverses", "It doubles", "It becomes zero", "It halves"],
             "Each reversal reverses the force. Two reversals restore its original direction and magnitude."))
@@ -283,10 +290,10 @@ extension AdmissionsVariants {
         items.append(problem("A trolley of mass \(m) kg moving at \(3*v) m/s couples to a stationary trolley of mass \(2*m) kg. Neglect external forces. Find their final speed in m/s.",
             v, "The initial momentum is \(3*v*m) kg m/s. Divide by the combined mass, \(3*m) kg."))
         items.append(problem("A cyclist and bicycle have a total mass of \(10*m) kg. Their speed rises from 2 m/s to 4 m/s. Find the increase in kinetic energy in joules.",
-            60*m, "Multiply half the mass by the difference in squared speeds, 16 − 4.", step: 10))
+            60*m, "Multiply half the mass by the difference in squared speeds, 16 − 4.", step: 10, mistakes: [10*m, 20*m, 80*m, 120*m]))
         items.append(problem("A \(m) kg mass is lifted \(a) m in 5 s at constant speed. Take g as 10 N/kg. What is the useful power in watts?",
-            2*m*a, "The gain in gravitational potential energy is \(10*m*a) J. Divide by five seconds.", step: 2))
-        items.append(problem("A balanced beam has a \(3*v) N force acting 20 cm to the left of the pivot. What downward force in newtons acts 30 cm to the right if both forces point down?",
+            2*m*a, "The gain in gravitational potential energy is \(10*m*a) J. Divide by five seconds.", step: 2, mistakes: [10*m*a, m*a, 5*m*a]))
+        items.append(problem("A horizontal beam pivots at its centre of mass. A force of \(3*v) N acts downwards 20 cm to the left of the pivot. What downward force in newtons applied 30 cm to the right will balance the beam?",
             2*v, "Equate the moments about the pivot. The right force is two thirds of the left force.", step: 2))
         items.append(problem("A spring extends by \(a) cm under \(a*m) N. Within the proportional region, how far in centimetres will it extend under \(m*(a+2)) N?",
             a+2, "The spring requires \(m) N per centimetre. Divide the new force by this value."))
@@ -302,7 +309,7 @@ extension AdmissionsVariants {
         items.append(problem("An object of mass \(h*q*5) g raises the reading on a water cylinder from 40 to \(40+h*5) cm³ when fully submerged. Find its density in g/cm³.",
             q, "Divide the mass by the displaced volume of \(h*5) cm³."))
         items.append(problem("A force of \(q*h) N acts normally over \(h) cm². Find the pressure in kPa.",
-            10*q, "There are 10,000 cm² in 1 m². One N/cm² is 10 kPa.", step: 10))
+            10*q, "There are 10,000 cm² in 1 m². One N/cm² is 10 kPa.", step: 10, mistakes: [q, 100*q, 10000*q]))
         items.append(choice("Gas in a sealed rigid container is heated. Which change explains the rise in pressure?",
             "Faster particles collide with the walls more often and harder", ["Each particle gains mass", "The number of particles increases", "The walls move inwards", "The particles expand in size"],
             "Greater mean kinetic energy increases momentum transfer to the walls per second."))
@@ -310,9 +317,9 @@ extension AdmissionsVariants {
         // P6 and P7. Waves and decay
         let f = 3 + draw(6), w = 2 + draw(6), cycles = 2 + draw(3)
         items.append(problem("A wave has frequency \(f*10) Hz and wavelength \(w*10) cm. What is its speed in m/s?",
-            f*w, "Convert wavelength to metres before multiplying it by the frequency.", step: f))
+            f*w, "Convert wavelength to metres before multiplying it by the frequency.", step: f, mistakes: [10*f*w, 100*f*w, f+w]))
         items.append(problem("A pulse returns from a wall after \(w*10) milliseconds. The speed of sound is 340 m/s. What is the distance to the wall in centimetres?",
-            170*w, "The pulse travels there and back. Multiply the time in seconds by 340, halve it, then convert to centimetres.", step: 170))
+            170*w, "The pulse travels there and back. Multiply the time in seconds by 340, halve it, then convert to centimetres.", step: 170, mistakes: [340*w, 17*w, 34*w, 1700*w]))
         items.append(problem("A source at constant frequency produces \(f*w*10) complete waves in \(w) s. How many complete waves are emitted in 0.5 s?",
             5*f, "Find the frequency by dividing by \(w), then multiply by half a second.", step: 5))
         items.append(choice("Light passes from air into glass at an oblique angle. Which quantities decrease?",
@@ -323,7 +330,7 @@ extension AdmissionsVariants {
         items.append(problem("A detector reads \(f*(1<<cycles)+3) counts per minute including a steady background of 3. What reading is expected after \(cycles) half-lives?",
             f+3, "Subtract the background, halve the source rate \(cycles) times, then add 3 again."))
         items.append(problem("A radioactive sample has a half-life of \(f) hours. What time in hours is required for its activity to fall to one eighth of its initial value?",
-            3*f, "One eighth is reached by three halvings. Multiply the half-life by three.", step: f))
+            3*f, "One eighth is reached by three halvings. Multiply the half-life by three.", step: f, mistakes: [2*f, 4*f, 8*f]))
         return items
     }
 }
@@ -347,7 +354,7 @@ extension AdmissionsVariants {
             "X forms 3+ ions. Two of these balance three oxide ions, each with charge 2−."))
         let n = 2 + draw(5)
         items.append(problem("An alkane has \(n) carbon atoms per molecule. In its complete combustion equation, how many molecules of water form for every two molecules of alkane?",
-            2*(n+1), "Each molecule contains \(2*n+2) hydrogen atoms. Each pair of hydrogen atoms gives one water molecule."))
+            2*(n+1), "Each molecule contains \(2*n+2) hydrogen atoms. Each pair of hydrogen atoms gives one water molecule.", mistakes: [n, n+1, 2*n, 4*(n+1)]))
 
         // Quantitative chemistry
         let x = 2 + draw(6)
@@ -359,13 +366,13 @@ extension AdmissionsVariants {
             k, "The amount of X is 60/120 mol. Divide \(9*k)/18 mol of water by this amount."))
         let v = 2 + draw(6)
         items.append(problem("A balance shows a mass increase of \(8*v) g when pure magnesium is completely converted into MgO. What was the initial mass of magnesium in grams? Use Mg = 24, O = 16.",
-            12*v, "The increase is oxygen. The magnesium mass is 24/16 times the increase.", step: 4))
+            12*v, "The increase is oxygen. The magnesium mass is 24/16 times the increase.", step: 4, mistakes: [8*v, 16*v, 20*v, 24*v]))
         let y = 11 + draw(8)
         items.append(problem("The theoretical yield of a salt is 40 g. A first crop gives \(2*y-4) g and a second gives 4 g. What is the total percentage yield?",
             5*y, "Add the two crops, divide by 40 and multiply by 100.", step: 5))
         let d = 3 + draw(5)
         items.append(problem("A solution of concentration \(2*d) g/dm³ has volume 250 cm³. Water is added until the volume is 500 cm³. What is the new concentration in g/dm³?",
-            d, "The solute mass is unchanged. Doubling the volume halves the concentration."))
+            d, "The solute mass is unchanged. Doubling the volume halves the concentration.", mistakes: [2*d, 4*d, 8*d]))
         let a = 2 + draw(6)
         items.append(problem("For the reaction 2A + 3B → 2C, a mixture contains \(2*a+3) mol of A and \(3*a) mol of B. How many moles of A remain after complete reaction?",
             3, "B is limiting. It consumes 2/3 × \(3*a) mol of A, leaving the excess."))
@@ -390,7 +397,7 @@ extension AdmissionsVariants {
         // Acids, rates and energy
         let h = 2 + draw(4)
         items.append(problem("An aqueous solution changes from pH \(h) to pH \(h+2). By what factor has its hydrogen ion concentration fallen?",
-            100, "Each unit increase in pH corresponds to a tenfold fall. Multiply 10 by 10.", step: 50))
+            100, "Each unit increase in pH corresponds to a tenfold fall. Multiply 10 by 10.", step: 50, mistakes: [2, 10, 20, 1000]))
         let b = 2 + draw(5)
         items.append(problem("One mole of an acid neutralises two moles of NaOH. What volume in cm³ of 0.20 mol/dm³ NaOH exactly neutralises \(10*b) cm³ of 0.10 mol/dm³ acid?",
             10*b, "Twice the moles are needed at twice the concentration, so the two volumes are equal.", step: 5))
@@ -402,15 +409,15 @@ extension AdmissionsVariants {
             "The alternative pathway lowers the activation energy in both directions. The equilibrium constant is unchanged."))
         let e = 3 + draw(8)
         items.append(problem("Products have energy \(10*e) kJ/mol below the reactants. The forward activation energy is 60 kJ/mol. Find the reverse activation energy in kJ/mol.",
-            60+10*e, "The reverse reaction starts lower and reaches the same maximum. Add the energy difference to 60.", step: 10))
+            60+10*e, "The reverse reaction starts lower and reaches the same maximum. Add the energy difference to 60.", step: 10, mistakes: [10*e, 60, 120+10*e]))
         let m = 2 + draw(5)
         items.append(problem("A change releases enough heat to warm \(50*m) g of water by 5 °C. How many kJ enter the water? Use 4 J per gram per °C.",
-            m, "Multiply mass by 4 and by 5, then divide by 1000 to convert joules to kilojoules."))
+            m, "Multiply mass by 4 and by 5, then divide by 1000 to convert joules to kilojoules.", mistakes: [5*m, 100*m, 1000*m]))
 
         // Electrolysis, organic chemistry and particles
         let j = 2 + draw(6)
         items.append(problem("In a half-equation, aluminium ions Al³⁺ gain a total of \(3*j) mol of electrons to form neutral atoms. How many moles of aluminium atoms are formed?",
-            j, "Each ion gains three electrons. Divide the number of moles of electrons by three."))
+            j, "Each ion gains three electrons. Divide the number of moles of electrons by three.", mistakes: [3*j, 9*j, j+3]))
         let c = 3 + draw(5)
         items.append(problem("An open-chain hydrocarbon contains one double bond and no other multiple bonds. Its relative molecular mass is \(14*c). How many carbon atoms does it have? Use C = 12, H = 1.",
             c, "The formula is CₙH₂ₙ, so each carbon contributes 14 to the total with its share of hydrogen."))
@@ -446,7 +453,7 @@ extension AdmissionsVariants {
             "Transport against the concentration gradient requires energy and membrane carriers."))
         let p = 2 + draw(7)
         items.append(problem("A piece of plant tissue weighs 20 g. In a solution its mass falls to \(20-p) g. What percentage of the initial mass has it lost?",
-            5*p, "Divide the loss of \(p) g by the initial 20 g and multiply by 100.", step: 5))
+            5*p, "Divide the loss of \(p) g by the initial 20 g and multiply by 100.", step: 5, mistakes: [p, 20-p, 100-5*p]))
         items.append(choice("Which cell would become turgid in pure water while retaining its normal outline?",
             "An intact onion epidermal cell", ["A human red blood cell", "A mammalian sperm cell", "A nerve cell without its nucleus", "An animal egg cell"],
             "Water enters by osmosis and the plant cell wall resists further expansion."))
@@ -454,7 +461,7 @@ extension AdmissionsVariants {
         // Cell division, inheritance, DNA and variation
         let n = 6 + draw(10)
         items.append(problem("A species has \(2*n) chromosomes in each diploid body cell. A gamete fuses with another normal gamete. How many chromosomes are in each cell after the zygote divides twice by mitosis?",
-            2*n, "Each gamete contributes \(n) chromosomes. Mitosis preserves the restored diploid number in every daughter cell.", step: 2))
+            2*n, "Each gamete contributes \(n) chromosomes. Mitosis preserves the restored diploid number in every daughter cell.", step: 2, mistakes: [n, 4*n, 8*n]))
         let m = 3 + draw(5)
         items.append(problem("Starting with three cells, all cells divide by mitosis in \(m) successive rounds. How many cells are present at the end if none dies?",
             3*(1 << m), "Each round doubles the population. Multiply three by 2 raised to the power \(m).", step: 1 << (m-1)))
@@ -463,13 +470,13 @@ extension AdmissionsVariants {
             "The equally likely combinations are AA, Aa, aA and aa. Excluding aa leaves two carriers among three outcomes."))
         let r = 4 + draw(7)
         items.append(problem("In a cross AaBb × aabb the genes assort independently. Both dominant traits require at least one dominant allele each. Out of \(4*r) offspring how many are expected to show both traits?",
-            r, "Each trait has probability one half. Multiply the two probabilities and then multiply by \(4*r)."))
+            r, "Each trait has probability one half. Multiply the two probabilities and then multiply by \(4*r).", mistakes: [2*r, 3*r, 4*r]))
         let d = 12 + draw(8)
         items.append(problem("In a double-stranded DNA sample \(d)% of all bases are adenine. What percentage are cytosine?",
-            50-d, "Thymine also accounts for \(d)%. Cytosine and guanine share the remaining \(100-2*d)% equally.", step: 2))
+            50-d, "Thymine also accounts for \(d)%. Cytosine and guanine share the remaining \(100-2*d)% equally.", step: 2, mistakes: [d, 2*d, 100-2*d, 100-d]))
         let k = 4 + draw(7)
         items.append(problem("A coding sequence contains \(3*k+3) bases, including one terminal stop codon and no introns. How many amino acids does it encode?",
-            k, "Each triplet represents one codon. Divide by three and exclude the terminal stop codon."))
+            k, "Each triplet represents one codon. Divide by three and exclude the terminal stop codon.", mistakes: [k+1, 3*k, 3*k+3]))
         items.append(choice("A DNA profile has bands absent from the biological mother. Ignoring mutation and laboratory error, what must be true of these bands?",
             "They occur in the biological father’s profile.", ["All are absent from both parents.", "They must occur in every sibling.", "They must be on the Y chromosome.", "They arose solely from diet."],
             "Each inherited allele comes from one parent. A band absent from the mother must be accounted for by the father."))
@@ -503,7 +510,7 @@ extension AdmissionsVariants {
         // Ecosystems and plant physiology
         let e = 3 + draw(6)
         items.append(problem("A food chain transfers 10% of energy from plants to herbivores and 20% from herbivores to carnivores. If plants store \(500*e) kJ, how many kJ reach the carnivores?",
-            10*e, "Multiply the plant energy by 1/10 and then by 1/5.", step: 5))
+            10*e, "Multiply the plant energy by 1/10 and then by 1/5.", step: 5, mistakes: [50*e, 100*e, 150*e]))
         let q = 3 + draw(8)
         items.append(problem("In eight randomly placed quadrats of area 0.25 m² each, \(2*q) daisies are counted in total. Estimate the number of daisies in a meadow of area 60 m².",
             60*q, "The sample area is 2 m². Multiply the count per square metre by 60.", step: 30))
@@ -515,7 +522,7 @@ extension AdmissionsVariants {
             "Closing stomata restricts diffusion of both gases across the leaf surface."))
         let w = 2 + draw(7)
         items.append(problem("An illuminated leaf produces a net \(3*w) cm³ of oxygen per hour. In darkness it consumes \(w) cm³ per hour. If respiration is unchanged by light, what is the gross oxygen production in cm³ per hour in the light?",
-            4*w, "Net production is gross production less respiratory use. Add the consumption to the net production.", step: 2))
+            4*w, "Net production is gross production less respiratory use. Add the consumption to the net production.", step: 2, mistakes: [2*w, 3*w, w]))
         items.append(choice("Which transport pathway carries newly made sucrose from a mature leaf to a developing fruit?",
             "Translocation through phloem", ["Transpiration through xylem", "Osmosis through the cuticle", "Diffusion along the stomata", "Active transport through xylem vessels"],
             "A mature leaf is a source and the developing fruit a sink. Phloem carries dissolved organic compounds between them."))

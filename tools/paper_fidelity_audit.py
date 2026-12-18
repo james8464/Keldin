@@ -11,6 +11,7 @@ import re
 import statistics
 import sys
 from collections import Counter
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -1224,7 +1225,7 @@ def _grayscale_page(page: fitz.Page, dpi: int) -> Image.Image:
         alpha=False,
         annots=True,
     )
-    return Image.frombytes("L", (pixmap.width, pixmap.height), pixmap.samples)
+    return Image.frombytes("L", (pixmap.width, pixmap.height), pixmap.samples_mv)
 
 
 def _translated(
@@ -1234,6 +1235,8 @@ def _translated(
     offset_y: int,
     fill: int = 255,
 ) -> Image.Image:
+    if offset_x == offset_y == 0:
+        return image
     translated = Image.new(image.mode, image.size, fill)
     translated.paste(image, (offset_x, offset_y))
     return translated
@@ -1247,7 +1250,6 @@ def _registration_shift(
     dpi: int,
 ) -> tuple[int, int]:
 
-    generated = generated.resize(reference.size, Image.Resampling.LANCZOS)
     thumbnail_width = min(420, reference.width)
     scale = thumbnail_width / reference.width
     thumbnail_size = (
@@ -1267,24 +1269,18 @@ def _registration_shift(
     maximum = max(1, round(7 * dpi / 72 * scale))
     coarse = sorted({-maximum, -maximum // 2, 0, maximum // 2, maximum})
 
+    # Each candidate lies inside the border. Crop the matching source region
+    # directly instead of translating a whole image on every trial.
+    border = min(maximum + 2, (min(thumbnail_size) - 1) // 2)
+    right = reference_edge.width - border
+    bottom = reference_edge.height - border
+    target = reference_edge.crop((border, border, right, bottom))
+
     def error(offset_x: int, offset_y: int) -> float:
-        moved = _translated(
-            generated_edge,
-            offset_x=offset_x,
-            offset_y=offset_y,
+        region = generated_edge.crop(
+            (border - offset_x, border - offset_y, right - offset_x, bottom - offset_y)
         )
-        border = maximum + 2
-        box = (
-            border,
-            border,
-            reference_edge.width - border,
-            reference_edge.height - border,
-        )
-        difference = ImageChops.difference(
-            reference_edge.crop(box),
-            moved.crop(box),
-        )
-        return ImageStat.Stat(difference).mean[0]
+        return ImageStat.Stat(ImageChops.difference(target, region)).mean[0]
 
     candidates = [
         (error(offset_x, offset_y), offset_x, offset_y)
@@ -1302,19 +1298,17 @@ def _registration_shift(
     return round(best_x * full_scale), round(best_y * full_scale)
 
 
-def _block_mask(
-    size: tuple[int, int],
+def _draw_blocks(
+    mask: Image.Image,
     blocks: list[dict[str, Any]],
     page_rect: fitz.Rect,
     *,
     fill: int,
-    background: int,
     padding: int = 2,
-) -> Image.Image:
-    mask = Image.new("L", size, background)
+) -> None:
     draw = ImageDraw.Draw(mask)
-    scale_x = size[0] / page_rect.width
-    scale_y = size[1] / page_rect.height
+    scale_x = mask.width / page_rect.width
+    scale_y = mask.height / page_rect.height
     for block in blocks:
         x0, y0, x1, y1 = block["bbox"]
         draw.rectangle(
@@ -1326,7 +1320,6 @@ def _block_mask(
             ),
             fill=fill,
         )
-    return mask
 
 
 # Mask question-specific prose while keeping matching boilerplate visible.
@@ -1399,16 +1392,18 @@ def _registered_page_comparison(
     dpi: int,
 ) -> dict[str, Any]:
     reference = _grayscale_page(reference_page, dpi)
-    generated = _grayscale_page(generated_page, dpi).resize(
-        reference.size,
-        Image.Resampling.LANCZOS,
-    )
+    size = reference.size
+    generated = _grayscale_page(generated_page, dpi)
+    if generated.size != size:
+        generated = generated.resize(size, Image.Resampling.LANCZOS)
     offset_x, offset_y = _registration_shift(reference, generated, dpi=dpi)
-    registered = _translated(
-        generated,
-        offset_x=offset_x,
-        offset_y=offset_y,
-    )
+    generated = _translated(generated, offset_x=offset_x, offset_y=offset_y)
+    blur = ImageFilter.GaussianBlur(dpi / 144)
+    reference = reference.filter(blur)
+    generated = generated.filter(blur)
+    difference = ImageChops.difference(reference, generated)
+    del reference, generated
+
     reference_blocks = _text_blocks(reference_page)
     generated_blocks = _text_blocks(generated_page)
     unstable_reference, unstable_generated = _unstable_blocks(
@@ -1417,68 +1412,42 @@ def _registered_page_comparison(
         first_rect=reference_page.rect,
         second_rect=generated_page.rect,
     )
-    comparison_mask = Image.new("L", reference.size, 255)
-    reference_variable = _block_mask(
-        reference.size,
-        unstable_reference,
-        reference_page.rect,
-        fill=0,
-        background=255,
-        padding=max(2, round(dpi / 36)),
-    )
-    generated_variable = _block_mask(
-        reference.size,
+    # The translated mask already excludes the sliver outside the source.
+    # Paint reference exclusions on it in place, keeping just one mask.
+    padding = max(2, round(dpi / 36))
+    comparison_mask = Image.new("L", size, 255)
+    _draw_blocks(
+        comparison_mask,
         unstable_generated,
         generated_page.rect,
         fill=0,
-        background=255,
-        padding=max(2, round(dpi / 36)),
+        padding=padding,
     )
-    generated_variable = _translated(
-        generated_variable,
-        offset_x=offset_x,
-        offset_y=offset_y,
-        fill=0,
+    comparison_mask = _translated(
+        comparison_mask, offset_x=offset_x, offset_y=offset_y, fill=0
     )
-    comparison_mask = ImageChops.multiply(
+    _draw_blocks(
         comparison_mask,
-        ImageChops.multiply(reference_variable, generated_variable),
-    )
-    # Ignore the sliver introduced by registration rather than treating it as
-    # missing design content.
-    valid_area = Image.new("L", reference.size, 255)
-    valid_area = _translated(
-        valid_area,
-        offset_x=offset_x,
-        offset_y=offset_y,
-        fill=0,
-    )
-    comparison_mask = ImageChops.multiply(comparison_mask, valid_area)
-    reference_blurred = reference.filter(ImageFilter.GaussianBlur(dpi / 144))
-    registered_blurred = registered.filter(ImageFilter.GaussianBlur(dpi / 144))
-    difference = ImageChops.difference(reference_blurred, registered_blurred)
-    rms = ImageStat.Stat(difference, mask=comparison_mask).rms[0]
-    render_similarity = max(0.0, 1 - rms / 255)
-
-    reference_layout = _block_mask(
-        reference.size,
-        reference_blocks,
+        unstable_reference,
         reference_page.rect,
-        fill=255,
-        background=0,
-    )
-    generated_layout = _block_mask(
-        reference.size,
-        generated_blocks,
-        generated_page.rect,
-        fill=255,
-        background=0,
-    )
-    generated_layout = _translated(
-        generated_layout,
-        offset_x=offset_x,
-        offset_y=offset_y,
         fill=0,
+        padding=padding,
+    )
+    stable_area = _mask_mean(comparison_mask)
+    if stable_area:
+        rms = ImageStat.Stat(difference, mask=comparison_mask).rms[0]
+        render_similarity = max(0.0, 1 - rms / 255)
+    else:
+        # A completely masked page provides no evidence of a matching render.
+        render_similarity = 0.0
+    del comparison_mask, difference
+
+    reference_layout = Image.new("L", size)
+    generated_layout = Image.new("L", size)
+    _draw_blocks(reference_layout, reference_blocks, reference_page.rect, fill=255)
+    _draw_blocks(generated_layout, generated_blocks, generated_page.rect, fill=255)
+    generated_layout = _translated(
+        generated_layout, offset_x=offset_x, offset_y=offset_y, fill=0
     )
     return {
         "registered_masked_render": round(render_similarity, 4),
@@ -1486,7 +1455,7 @@ def _registered_page_comparison(
             _dice_masks(reference_layout, generated_layout),
             4,
         ),
-        "stable_area": round(_mask_mean(comparison_mask), 4),
+        "stable_area": round(stable_area, 4),
         "registration_points": [
             round(offset_x * 72 / dpi, 2),
             round(offset_y * 72 / dpi, 2),
@@ -1504,36 +1473,36 @@ def _perceptual_page_comparisons(
 ) -> list[dict[str, Any]]:
     if dpi <= 0:
         return []
-    with fitz.open(generated_path) as generated:
-        with fitz.open(reference_path) as default_reference:
-            default_reference_count = default_reference.page_count
-        pairs = matches or [
-            RoleMatch(index, index, "unclassified", 1.0)
-            for index in range(min(generated.page_count, default_reference_count))
-        ]
-        documents: dict[str, fitz.Document] = {}
-        try:
-            result = []
-            for match in pairs:
-                source = match.reference_source or str(reference_path)
-                path = (reference_paths or {}).get(source, Path(source))
-                reference = documents.setdefault(source, fitz.open(path))
-                result.append(
-                    {
-                        "page": match.generated_index + 1,
-                        "reference_page": match.reference_index + 1,
-                        "reference_path": source,
-                        **_registered_page_comparison(
-                            reference[match.reference_index],
-                            generated[match.generated_index],
-                            dpi=dpi,
-                        ),
-                    }
-                )
-            return result
-        finally:
-            for document in documents.values():
-                document.close()
+    with fitz.open(generated_path) as generated, ExitStack() as stack:
+        documents: dict[Path, fitz.Document] = {}
+
+        def opened(path: Path) -> fitz.Document:
+            if path not in documents:
+                documents[path] = stack.enter_context(fitz.open(path))
+            return documents[path]
+
+        if matches is None:
+            count = min(generated.page_count, opened(reference_path).page_count)
+            matches = [
+                RoleMatch(index, index, "unclassified", 1.0) for index in range(count)
+            ]
+        result = []
+        for match in matches:
+            source = match.reference_source or str(reference_path)
+            reference = opened((reference_paths or {}).get(source, Path(source)))
+            result.append(
+                {
+                    "page": match.generated_index + 1,
+                    "reference_page": match.reference_index + 1,
+                    "reference_path": source,
+                    **_registered_page_comparison(
+                        reference[match.reference_index],
+                        generated[match.generated_index],
+                        dpi=dpi,
+                    ),
+                }
+            )
+        return result
 
 
 def _font_family(name: str) -> str:
@@ -1593,50 +1562,29 @@ def audit(
         if missing:
             families[family] = {"missing": missing}
             continue
-        question_references = _reference_peers(reference_question, maximum=3)
-        scheme_references = _reference_peers(reference_scheme, maximum=3)
-        question_profiles = {
-            "generated": profile(generated_question),
-            "reference": profile(
-                reference_question,
-                tolerate_reference_diagnostics=True,
-            ),
-            "reference_sources": {
+        families[family] = {}
+        for role, generated, reference in (
+            ("question_paper", generated_question, reference_question),
+            ("mark_scheme", generated_scheme, reference_scheme),
+        ):
+            peers = _reference_peers(reference, maximum=3)
+            sources = {
                 str(path): profile(path, tolerate_reference_diagnostics=True)
-                for path in question_references
-            },
-        }
-        scheme_profiles = {
-            "generated": profile(generated_scheme),
-            "reference": profile(
-                reference_scheme,
-                tolerate_reference_diagnostics=True,
-            ),
-            "reference_sources": {
-                str(path): profile(path, tolerate_reference_diagnostics=True)
-                for path in scheme_references
-            },
-        }
-        families[family] = {
-            "question_paper": _document_result(
-                generated_question,
-                reference_question,
-                question_profiles,
+                for path in peers
+            }
+            families[family][role] = _document_result(
+                generated,
+                reference,
+                {
+                    "generated": profile(generated),
+                    "reference": sources[str(reference)],
+                    "reference_sources": sources,
+                },
                 perceptual_dpi=perceptual_dpi,
-                reference_paths=question_references,
+                reference_paths=peers,
                 print_profile=print_profile,
-                document_role="question_paper",
-            ),
-            "mark_scheme": _document_result(
-                generated_scheme,
-                reference_scheme,
-                scheme_profiles,
-                perceptual_dpi=perceptual_dpi,
-                reference_paths=scheme_references,
-                print_profile=print_profile,
-                document_role="mark_scheme",
-            ),
-        }
+                document_role=role,
+            )
     comparable = [value for value in families.values() if "missing" not in value]
     overall = (
         statistics.mean(
