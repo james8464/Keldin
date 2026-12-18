@@ -221,9 +221,15 @@ struct AdmissionsSessionView: View {
                     }
                     Divider()
                 }
-                ForEach(session.breakdown, id: \.skill) { row in
+                ForEach(session.breakdown) { row in
                     HStack {
-                        Text(verbatim: row.skill.rawValue).frame(width: 230, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            if session.paper.exam == .esat && session.paper.modules.count > 1 {
+                                Text(verbatim: row.section.title).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Text(verbatim: row.skill.rawValue)
+                        }
+                        .frame(width: 230, alignment: .leading)
                         ProgressView(value: Double(row.correct), total: Double(row.total))
                         Text(verbatim: "\(row.correct) / \(row.total)").monospacedDigit()
                     }

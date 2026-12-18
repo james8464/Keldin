@@ -12,6 +12,7 @@ from tools.paper_fidelity_audit import (
     PageEvidence,
     PageRoleMatcher,
     PrintProfile,
+    RoleMatch,
     _compact_profile,
     _comparison_identity,
     _document_page_roles,
@@ -22,6 +23,7 @@ from tools.paper_fidelity_audit import (
     _grid_dimensions,
     _matrix_documents,
     _metric_callout,
+    _perceptual_page_comparisons,
     _print_policy_failures,
     _reference_peers,
     _registered_page_comparison,
@@ -68,6 +70,40 @@ def test_fidelity_summary_retains_order_evidence_provenance(tmp_path: Path) -> N
     assert summary["reading_order_basis"] == "content_block_geometry_v1"
     assert summary["semantic_order"] == "not_assessed"
     assert path.read_bytes() == original
+
+
+def test_comparison_opens_each_reference_once_and_honours_empty_matches(
+    tmp_path: Path,
+) -> None:
+    generated, reference = tmp_path / "paper.pdf", tmp_path / "reference.pdf"
+    with fitz.open() as document:
+        for index in range(2):
+            document.new_page(width=120, height=150).insert_text(
+                (20, 45), f"Page {index}"
+            )
+        document.save(generated)
+    reference.write_bytes(generated.read_bytes())
+
+    with patch("tools.paper_fidelity_audit.fitz.open", wraps=fitz.open) as opened:
+        pairs = [RoleMatch(i, i, "question_content", 1.0) for i in range(2)]
+        scores = _perceptual_page_comparisons(
+            generated, reference, dpi=72, matches=pairs
+        )
+    assert [call.args[0] for call in opened.call_args_list] == [generated, reference]
+    assert [score["registered_masked_render"] for score in scores] == [1, 1]
+    assert _perceptual_page_comparisons(generated, reference, dpi=72, matches=[]) == []
+
+
+def test_fully_masked_page_cannot_claim_matching_pixels() -> None:
+    with fitz.open() as doc:
+        page = doc.new_page(width=90, height=90)
+        full = [{"bbox": tuple(page.rect), "text": "Question"}]
+        with patch(
+            "tools.paper_fidelity_audit._unstable_blocks", return_value=(full, [])
+        ):
+            score = _registered_page_comparison(page, page, dpi=72)
+    assert score["stable_area"] == 0
+    assert score["registered_masked_render"] == 0
 
 
 def test_covered_content_does_not_change_visual_score_or_role(tmp_path: Path) -> None:

@@ -62,6 +62,41 @@ final class RunIsolationTests: XCTestCase {
     }
 
     @MainActor
+    func testMLXPressureStopsTheHelperWithoutPublishingOrOfferingCheckpointRecovery() throws {
+        let backend = ControlledRunBackend()
+        let monitor = ControlledMemoryMonitor()
+        let defaults = isolatedDefaults()
+        let model = "fixture/prepared-model"
+        defaults.set([model], forKey: AppStorageKey.preparedMLXModels)
+        let application = application(backend: backend, defaults: defaults, localPaperMemoryMonitor: monitor)
+        application.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.usesAI && $0.supports(.apple) }))
+        application.aiProvider = .apple
+        application.appleModel = model
+        application.setDryRun(false)
+        application.generate()
+
+        let request = try XCTUnwrap(backend.requests.first)
+        let process = try XCTUnwrap(backend.lastProcess)
+        let job = try XCTUnwrap(application.generationCoordinator.activeJob)
+        XCTAssertEqual(request.arguments.first, "generate")
+        XCTAssertFalse(request.arguments.contains("--checkpoint-root"))
+        request.onEvent(.file(role: "question_paper", path: "/private/tmp/mlx-staged.pdf"))
+        let signal = try XCTUnwrap(monitor.signals.first)
+        signal()
+        signal()
+        XCTAssertEqual(backend.cancelledProcessIDs, [ObjectIdentifier(process)])
+        XCTAssertTrue(application.isRunning)
+        request.onFinish(.success(0))
+        XCTAssertFalse(application.isRunning)
+        XCTAssertTrue(application.errorMessage.contains("memory pressure"))
+        XCTAssertTrue(application.currentGenerationFiles.isEmpty)
+        let failed = try XCTUnwrap(application.recentDocumentStore.records.first { $0.id == job.id })
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertNotEqual(failed.failureKind, .memoryPaused)
+        XCTAssertTrue(failed.artifacts.isEmpty)
+    }
+
+    @MainActor
     func testBackendMemoryPauseReusesSeedOnlyForTheSameSelection() throws {
         let backend = ControlledRunBackend()
         let application = application(backend: backend, localPaperMemoryMonitor: ControlledMemoryMonitor())

@@ -276,12 +276,11 @@ final class AdmissionsPDF {
             label(String(number), columnX + 5, y, 11, bold: true, inverse: paper.exam == .sat)
         }
         if answers {
-            let answer = item.choices.isEmpty ? "Answer: " + item.key : item.key
-            if draw { label(answer, x, y, 12, bold: true) }
-            let inset: CGFloat = item.choices.isEmpty ? 0 : 30
-            if item.choices.isEmpty { distance += 20 }
-            distance += try paragraph(item.explanation, x: x + inset, top: y + distance,
-                                      width: available - inset, size: 12, draw: draw)
+            let answer = item.choices.isEmpty ? "Answer: " + item.key : item.displayAnswer(item.key)
+            distance += try paragraph(answer, x: x, top: y, width: available,
+                                      size: 12, draw: draw, font: "Arial-BoldMT") + 4
+            distance += try paragraph(item.explanation, x: x, top: y + distance,
+                                      width: available, size: 12, draw: draw)
         } else {
             distance += try paragraph(item.stem, x: x, top: y + distance, width: available, size: size, draw: draw)
             distance += paper.exam == .tmua ? 24 : 10
