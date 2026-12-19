@@ -6,10 +6,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from reportlab.graphics.shapes import Drawing, Ellipse, Rect
+from reportlab.graphics.shapes import Drawing, Ellipse, Line, Rect, String
 from reportlab.lib.colors import Color
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Flowable, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 
@@ -17,6 +18,10 @@ class QuestionHeaderData(Protocol):
     number: str
     prompt: str
     marks: int
+
+
+class MultipleChoiceData(QuestionHeaderData, Protocol):
+    choices: list[str]
 
 
 class SectionHeaderData(Protocol):
@@ -92,6 +97,145 @@ def aqa_lozenge(ink: Color) -> Drawing:
     return drawing
 
 
+def aqa_mcq_intro(
+    section: SectionHeaderData, ink: Color, *, compact: bool = False
+) -> list[Flowable]:
+    """The first objective-test page includes a full-size, illustrated response key."""
+    guide_height = 156.7 if compact else 161.5
+    guide = Drawing(486, guide_height)
+    guide.add(
+        Rect(
+            0,
+            0,
+            486,
+            guide_height,
+            rx=26.125,
+            ry=26.125,
+            strokeColor=ink,
+            strokeWidth=0.25,
+            fillColor=None,
+        )
+    )
+    for y, instruction in (
+        (136, "Choose one answer for each multiple-choice question."),
+        (111, "Fill the oval beside your chosen answer completely in black ink."),
+        (
+            60,
+            "To change your answer, cross out the original box and fill a different oval.",
+        ),
+        (34, "To choose a crossed-out answer again, ring the whole box"),
+        (20, "as shown."),
+    ):
+        guide.add(
+            String(10, y, instruction, fontName="AQAArial", fontSize=11, fillColor=ink)
+        )
+    for x, label in ((10, "CORRECT METHOD"), (155, "WRONG METHODS")):
+        guide.add(String(x, 86, label, fontName="AQAArial", fontSize=7, fillColor=ink))
+    for state, x, y in (
+        ("chosen", 92, 81),
+        ("tick", 224, 81),
+        ("cross", 246, 81),
+        ("partial", 268, 81),
+        ("outside", 290, 81),
+        ("cancelled", 427, 55),
+        ("restored", 66, 14),
+    ):
+        box = aqa_lozenge(ink)
+        if state in {"chosen", "cancelled", "restored"}:
+            box.add(Ellipse(12, 7.5, 4, 2.2, fillColor=ink, strokeColor=None))
+        if state in {"cancelled", "restored"}:
+            box.add(Line(0, 0, 24, 15, strokeColor=ink))
+            box.add(Line(0, 15, 24, 0, strokeColor=ink))
+        if state == "restored":
+            box.add(Ellipse(12, 7.5, 15, 10.5, fillColor=None, strokeColor=ink))
+        elif state == "tick":
+            box.add(Line(8, 8, 11, 4, strokeColor=ink))
+            box.add(Line(11, 4, 18, 12, strokeColor=ink))
+        elif state == "cross":
+            box.add(Line(8, 4, 16, 11, strokeColor=ink))
+            box.add(Line(8, 11, 16, 4, strokeColor=ink))
+        elif state in {"partial", "outside"}:
+            box.add(
+                Ellipse(
+                    11 if state == "partial" else 19,
+                    7.5,
+                    1.8,
+                    1.8,
+                    fillColor=ink,
+                    strokeColor=None,
+                )
+            )
+        box.translate(x, y)
+        guide.add(box)
+    heading = Drawing(486, 49 if compact else 56)
+    heading.add(
+        String(
+            243,
+            heading.height - 15,
+            f"Section {section.id}",
+            fontName="AQAArial-Bold",
+            fontSize=11,
+            fillColor=ink,
+            textAnchor="middle",
+        )
+    )
+    heading.add(
+        String(
+            243,
+            heading.height - (34 if compact else 41),
+            section.instructions,
+            fontName="AQAArial",
+            fontSize=11,
+            fillColor=ink,
+            textAnchor="middle",
+        )
+    )
+    heading.add(
+        Line(-6, 0, 492, 0, strokeColor=Color(0.53, 0.53, 0.53), strokeWidth=0.45)
+    )
+    return [heading, Spacer(1, 14 if compact else 12), guide, Spacer(1, 20)]
+
+
+def _choice_answer(text: str, style: ParagraphStyle, ink: Color) -> Paragraph | Drawing:
+    """Set simple accounting ratios as fractions, preserving complex expressions verbatim."""
+    numerator, division, lower = text.partition(" ÷ ")
+    denominator, multiply, factor = lower.partition(" × ")
+    if not (
+        division
+        and numerator
+        and denominator
+        and numerator.replace(" ", "").isalpha()
+        and denominator.replace(" ", "").isalpha()
+        and (not multiply or factor.isdecimal())
+    ):
+        return Paragraph(text, style)
+    face, size = style.fontName, style.fontSize
+    width = max(stringWidth(t, face, size) for t in (numerator, denominator)) + 6
+    suffix = multiply + factor
+    overall = width + stringWidth(suffix, face, size)
+    if overall > 350:
+        return Paragraph(text, style)
+    drawing = Drawing(overall, 40)
+    for y, part in ((25, numerator), (8, denominator)):
+        drawing.add(
+            String(
+                width / 2,
+                y,
+                part,
+                fontName=face,
+                fontSize=size,
+                fillColor=ink,
+                textAnchor="middle",
+            )
+        )
+    drawing.add(Line(0, 20, width, 20, strokeWidth=0.55, strokeColor=ink))
+    if suffix:
+        drawing.add(
+            String(width, 16, suffix, fontName=face, fontSize=size, fillColor=ink)
+        )
+    return drawing
+
+
 # Pair a family-profiled question header with measured trailing space.
 def flowable_question_block(
     question: QuestionHeaderData,
@@ -141,6 +285,87 @@ class AQAQuestionHeaderFactory:
             ],
             colWidths=[14 * mm, 134 * mm, 19 * mm],
             style=TableStyle(commands),
+        )
+
+    def multiple_choice(
+        self,
+        question: MultipleChoiceData,
+        context: Sequence[Flowable] = (),
+        *,
+        indent: float = 46.9,
+    ) -> Flowable:
+        # Keep the tariff below the stem. The boxes form one vertical column
+        # just beyond the longest answer, including when a choice wraps.
+        style = self.body_style
+        answers = [
+            _choice_answer(choice, style, self.ink) for choice in question.choices
+        ]
+        longest = max(
+            a.width
+            if isinstance(a, Drawing)
+            else stringWidth(a.getPlainText(), style.fontName, style.fontSize)
+            for a in answers
+        )
+        answer_width = min(366, max(144, longest + 18))
+        label = ParagraphStyle("letter", parent=style, fontName=self.bold_font)
+        cells = [
+            [Paragraph(letter, label), answer, aqa_lozenge(self.ink)]
+            for letter, answer in zip("ABCD", answers, strict=True)
+        ]
+        options = self.table_class(
+            cells,
+            colWidths=[14.2, answer_width, 25],
+            hAlign="LEFT",
+            style=TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (1, 0), (1, -1), 12),
+                    ("TOPPADDING", (0, 0), (-1, -1), 6.67),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6.67),
+                ]
+            ),
+        )
+        block = self.prompt_with_tariff(
+            question, indent=indent, context=context, after=(Spacer(1, 12), options)
+        )
+        block.spaceAfter = 21
+        return block
+
+    def prompt_with_tariff(
+        self,
+        question: QuestionHeaderData,
+        *,
+        indent: float,
+        context: Sequence[Flowable] = (),
+        after: Sequence[Flowable] = (),
+    ) -> Table:
+        """Align the marks below the prompt on papers with a full-width stem."""
+        unit = "mark" if question.marks == 1 else "marks"
+        return self.table_class(
+            [
+                [
+                    self.question_reference(question.number),
+                    [
+                        Paragraph(question.prompt, self.body_style),
+                        *context,
+                        Paragraph(f"[{question.marks} {unit}]", self.marks_style),
+                        *after,
+                    ],
+                ]
+            ],
+            colWidths=[indent, 486 - indent],
+            hAlign="LEFT",
+            style=TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 1),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                ]
+            ),
         )
 
     def question_reference(self, number: str) -> Table:

@@ -223,21 +223,13 @@ def test_aqa_answer_frame_warning_stays_inside_print_margin(
         warning = [
             word
             for word in page.get_text("words")
-            if word[0] > 198 * mm and word[1] < 32 * mm
+            if word[0] > 538.6 and word[1] < 32 * mm
         ]
         assert " ".join(word[4] for word in warning) == "Do not write outside the box"
-        warning_blocks = [
-            block
-            for block in page.get_text("blocks")
-            if block[0] > 198 * mm and block[1] < 32 * mm
-        ]
-        assert [" ".join(block[4].split()) for block in warning_blocks] == [
-            "Do not write outside the box"
-        ]
+        assert len({word[1] for word in warning}) == 3
         assert min(page.rect.x1 - word[2] for word in warning) >= 5 * mm
         assert any(
-            draw["rect"].x1 == pytest.approx(198 * mm, abs=0.2)
-            and draw["rect"].width == pytest.approx(184 * mm, abs=0.2)
+            tuple(draw["rect"]) == pytest.approx((39.7, 54, 538.6, 765.8), abs=0.2)
             for draw in page.get_drawings()
         )
 
@@ -272,6 +264,28 @@ def test_accounting_first_mcq_page_explains_selection_and_correction_before_ques
         assert abs(corners[0][-1].x - corners[0][1].x) == pytest.approx(26.125, abs=0.2)
         prompt = paper.sections[0].options[0].questions[0].prompt
         assert 295 < page.search_for(prompt)[0].y0 < 330
+        # The four ratios in question two must fit below the guide on page two.
+        rules = [
+            d["rect"]
+            for d in page.get_drawings()
+            if 500 < d["rect"].y0 < 750
+            and d["rect"].height < 1
+            and 45 < d["rect"].width < 120
+        ]
+        assert len(rules) == 4
+        assert "÷" not in page.get_text()
+        assert page.search_for("Current assets")[0].y1 < rules[0].y0
+        assert page.search_for("current liabilities")[0].y0 > rules[0].y0
+        lines = [
+            d["rect"]
+            for d in document[23].get_drawings()
+            if 415 < d["rect"].width < 422 and d["rect"].height < 1
+        ]
+        assert len(lines) == 27
+        assert all(114 < line.x0 < 116 for line in lines)
+        assert [line.y0 for line in lines] == pytest.approx(
+            [79.5 + 25.5 * index for index in range(27)], abs=0.25
+        )
         assert len(document) == 36
 
 

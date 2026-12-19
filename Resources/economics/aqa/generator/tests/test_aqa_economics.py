@@ -72,7 +72,9 @@ def test_paper_three_cover_counts_all_compulsory_mcqs(tmp_path):
     with fitz.open(output) as document:
         cover = document[0]
         text = cover.get_text()
-        assert "A\n30\nB\n50\nTOTAL\n80" in text
+        assert "For Examiner's Use" in text
+        assert "A\nB\nTOTAL" in text
+        assert "The maximum mark for this paper is 80." in text
         assert "Use the separate source insert to answer Section B." in text
         assert "separate answer booklet" not in text
         assert "additional answer pages" in text
@@ -1624,13 +1626,13 @@ def test_paper_three_mcq_tariffs_and_long_choices_have_clear_geometry(
         note = next(block for block in blocks if "Do not write" in block[4])
         first_tariff = next(block for block in blocks if "[1 mark]" in block[4])
         first_choice = next(block for block in blocks if block[4].startswith("A\n83.2"))
-        frame_top = min(
-            drawing["rect"].y0
-            for drawing in page_six.get_drawings()
-            if drawing["rect"].width > 480 and drawing["rect"].height > 600
+        frame = max(
+            (d["rect"] for d in page_six.get_drawings()), key=lambda r: r.get_area()
         )
-        assert note[3] <= frame_top - 2
-        assert page_six.rect.width - note[2] >= 8 * 72 / 25.4
+        # The published warning sits in the outer gutter alongside the top rule.
+        assert frame.x1 + 2 <= note[0]
+        assert frame.y0 < note[3] < frame.y0 + 26
+        assert page_six.rect.width - note[2] >= 5 * 72 / 25.4
         assert first_choice[1] - first_tariff[3] >= 18
 
         words = page_six.get_text("words")

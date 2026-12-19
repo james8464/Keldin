@@ -257,7 +257,7 @@ def test_aqa_candidate_cover_has_room_to_write_and_a_separate_footer(tmp_path):
         )
 
         writing_rules = [
-            d for d in drawings if 195 < d.y0 < 258 and d.height < 0.1 and d.width > 350
+            d for d in drawings if 195 < d.y0 < 266 and d.height < 0.1 and d.width > 350
         ]
         assert len(writing_rules) == 3
         signature = _bbox(page, "Candidate signature")
@@ -266,12 +266,17 @@ def test_aqa_candidate_cover_has_room_to_write_and_a_separate_footer(tmp_path):
         assert declaration.y1 > writing_rules[-1].y1 + 10
         assert declaration.x0 == pytest.approx(writing_rules[-1].x0, abs=0.5)
 
-        marks = _bbox(page, "Marks available")
+        marks = _bbox(page, "For Examiner's Use")
         assert marks.x0 > 440
         assert _bbox(page, "You will need:").x1 < marks.x0
-        advice = _bbox(page, "Check your answers if you have time at the end.")
+        assert _bbox(page, "TOTAL").y0 > _bbox(page, "Section").y1
+        assert _bbox(page, "The maximum mark for this paper is 120.").x1 < marks.x0
+        assert any(
+            tuple(rect) == pytest.approx((41.04, 113.5, 545.64, 277.9), abs=0.25)
+            for rect in drawings
+        )
         footer_rule = next(d for d in drawings if d.y0 > 770 and d.width > 450)
-        assert advice.y1 < footer_rule.y0
+        assert _bbox(page, "TOTAL").y1 < footer_rule.y0
         code = _bbox(page, "7127/1")
         assert code.y0 > footer_rule.y1
         assert _bbox(page, "Unofficial independent practice").x1 < code.x0
@@ -492,6 +497,17 @@ def test_ocr_question_cover_uses_ocr_identity_and_materials_grid(tmp_path):
             if 220 < d["rect"].width < 225 and 115 < d["rect"].height < 122
         ]
         assert len(materials) == 1
+        bars = [d["rect"] for d in page.get_drawings() if d["type"] == "f"]
+        side = [r for r in bars if 20 < r.width < 22 and r.x0 < 30]
+        front = [r for r in bars if 24 < r.height < 26 and r.y0 < 300]
+        assert len(side) > 20 and len(front) > 20
+        assert min(r.y0 for r in side) == pytest.approx(224, abs=1)
+        assert max(r.y1 for r in side) == pytest.approx(338, abs=1)
+        assert min(r.x0 for r in front) == pytest.approx(378, abs=1)
+        assert max(r.x1 for r in front) == pytest.approx(519, abs=1)
+        assert page.search_for("Answer all questions.")[0].x0 == pytest.approx(
+            109, abs=1
+        )
 
 
 @pytest.mark.parametrize("module_name", ["ocrcsgen.render_pdf", "ocregen.render_pdf"])

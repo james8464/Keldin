@@ -11,9 +11,15 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen.canvas import Canvas
-from reportlab.platypus import Flowable, NextPageTemplate, PageBreak
+from reportlab.platypus import Flowable, Frame, NextPageTemplate, PageBreak
 
-from Backend.Core.document_dsl import BlankPage, ContinuationPage, RuleSet
+from Backend.Core.document_dsl import (
+    BlankPage,
+    CanvasBarcodeStyle,
+    ContinuationPage,
+    RuleSet,
+    draw_barcode,
+)
 
 Board = Literal["aqa", "ocr"]
 PageVariant = Literal["additional", "continuation", "blank"]
@@ -89,18 +95,58 @@ def draw_ocr_footer(canvas: Canvas, doc, code: str, kind: str) -> None:
 def draw_aqa_gutter_warning(
     pdf: Canvas, *, width: float, height: float, font: str
 ) -> None:
-    """Wrap the external answer-frame label inside the 5 mm print inset."""
-    left = width - 11.5 * mm
-    # Leave half a point beyond the advance widths for glyph overhang.
-    text_width = width - 5 * mm - left - 0.5
-    font_size = 5.6
-    lines = simpleSplit("Do not write outside the box", font, font_size, text_width)
-    # Keep the narrow label together as one reading block ahead of the body.
-    warning = pdf.beginText(left, height - 19 * mm)
-    warning.setFont(font, font_size, leading=8)
-    for line in lines:
-        warning.textLine(line)
-    pdf.drawText(warning)
+    # The warning sits outside the frame but within the 5 mm print inset.
+    pdf.setFont(font, 6.5)
+    for index, line in enumerate(("Do not write", "outside the", "box")):
+        pdf.drawCentredString(width - 33.2, height - 59 - 8 * index, line)
+
+
+def _aqa_answer_bounds(page_height: float) -> tuple[float, float, float, float]:
+    return 39.7, page_height - 765.8, 498.9, 711.8
+
+
+def aqa_answer_frame(page_height: float) -> Frame:
+    return Frame(*_aqa_answer_bounds(page_height), id="body")
+
+
+def draw_aqa_answer_frame(pdf: Canvas, page: int, *, standalone: bool) -> None:
+    width, height = pdf._pagesize
+    pdf.saveState()
+    pdf.setFont("AQAArial", 11)
+    pdf.drawCentredString(290.73, height - 39, str(page))
+    if not standalone:
+        pdf.setStrokeGray(0.5)
+        pdf.setLineWidth(0.45)
+        pdf.rect(*_aqa_answer_bounds(height))
+        draw_aqa_gutter_warning(pdf, width=width, height=height, font="AQAArial")
+    pdf.restoreState()
+
+
+ANSWER_PAGE_CODE = CanvasBarcodeStyle(
+    widths=(2, 1, 1, 1, 3, 1, 1, 2, 2, 1, 1, 2),
+    repetitions=2,
+    height=25,
+    bar_y_offset=9,
+    gap=0.8,
+    font="AQAArial",
+    font_size=8,
+    caption_center_offset=27,
+)
+
+
+def draw_aqa_answer_footer(
+    pdf: Canvas, page: int, code: str, *, last_question: int | None = None
+) -> None:
+    pdf.saveState()
+    pdf.setFont("AQAArial-Bold", 11)
+    if page == last_question:
+        pdf.drawCentredString(290.73, 130, "END OF QUESTIONS")
+    elif page % 2 and (last_question is None or page < last_question):
+        pdf.drawRightString(538.6, 60, "Turn over >")
+    draw_barcode(pdf, x=50, y=18, caption=f"{page:02d}", style=ANSWER_PAGE_CODE)
+    pdf.setFont("AQAArial", 7)
+    pdf.drawRightString(538.6, 7 * mm, f"PRACTICE/{code}")
+    pdf.restoreState()
 
 
 @dataclass(frozen=True)
