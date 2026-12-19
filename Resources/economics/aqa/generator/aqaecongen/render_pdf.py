@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from reportlab.graphics.shapes import Drawing, Ellipse, Line, PolyLine, Rect, String
+from reportlab.graphics.shapes import Drawing, Line, PolyLine, String
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -32,11 +32,10 @@ from aqaecongen.configs import (
 from aqaecongen.level_policy import level_guidance, level_rows
 from Backend.Core.document_dsl import (
     AQAQuestionHeaderFactory,
-    CanvasBarcodeStyle,
     DocumentRole,
     SingleCellPanelFactory,
     aqa_lozenge,
-    draw_barcode,
+    aqa_mcq_intro,
     flowable_question_block,
     renderer_contract,
 )
@@ -53,6 +52,9 @@ from Backend.Core.exam_cover import (
 from Backend.Core.exam_pages import (
     ExamPage,
     ExamPageProfile,
+    aqa_answer_frame,
+    draw_aqa_answer_footer,
+    draw_aqa_answer_frame,
     draw_aqa_scheme_folio,
     draw_aqa_scheme_header,
     use_standalone_exam_page_template,
@@ -60,8 +62,7 @@ from Backend.Core.exam_pages import (
 from Backend.Core.fonts import register_fonts
 from Backend.Core.generation_date import formatted_generation_date
 from Backend.Core.preview_presentation import preview_paragraph
-from Backend.Core.reportlab_theme import AQACompactAnswerLines as AnswerLines
-from Backend.Core.reportlab_theme import themed_table_class
+from Backend.Core.reportlab_theme import AQAAnswerLines, themed_table_class
 from Backend.Core.subjects.selected_response import SelectedResponseContract
 from Backend.Core.vector_charts import time_series_chart
 
@@ -72,18 +73,9 @@ AQA_A4 = (595.32, 841.92)
 PAGE_WIDTH, PAGE_HEIGHT = AQA_A4
 FONT = "AQAArial"
 FONT_BOLD = "AQAArial-Bold"
-ANSWER_PAGE_CODE = CanvasBarcodeStyle(
-    widths=(2, 1, 1, 1, 3, 1, 1, 2, 2, 1, 1, 2),
-    repetitions=2,
-    height=25,
-    bar_y_offset=9,
-    gap=0.8,
-    font=FONT,
-    font_size=8,
-    caption_center_offset=27,
-)
 register_fonts(FONT, FONT_BOLD)
 Table = themed_table_class(Table, FONT)
+AnswerLines = partial(AQAAnswerLines, pitch=25.5)
 RENDERER_CONTRACT = renderer_contract(
     "aqa",
     roles=(
@@ -863,7 +855,11 @@ def _document(path: Path, paper: GeneratedPaper, document_type: str) -> BaseDocT
         author="Keldin",
         subject="Independent A-level Economics practice material",
     )
-    frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="body")
+    frame = (
+        aqa_answer_frame(PAGE_HEIGHT)
+        if is_answer_booklet
+        else Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="body")
+    )
 
     def record_exam_page(flowable) -> None:
         # Standalone answer leaves paint and own their own footer.
@@ -1006,8 +1002,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
     for page_index, question_count in enumerate(PAPER3_MCQ_PAGE_COUNTS):
         flowables.append(PageBreak())
         if page_index == 0:
-            flowables.extend(_section_intro(mcq_section.id, mcq_section.instructions))
-            flowables.extend([_response_guide(), Spacer(1, 6 * mm)])
+            flowables.extend(aqa_mcq_intro(mcq_section, BLACK))
         for option in mcq_section.options[cursor : cursor + question_count]:
             question_number = int(option.questions[0].number)
             flowables.extend(
@@ -1046,9 +1041,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                     Spacer(1, 4 * mm),
                 ]
             )
-        flowables.extend(
-            [_question_table(question), Spacer(1, 4 * mm), AnswerLines(28)]
-        )
+        flowables.extend([_question_table(question), Spacer(1, 4 * mm), AnswerLines()])
         for _ in range(continuation_pages):
             flowables.extend(
                 [
@@ -1057,7 +1050,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                         f"Question {question.number} continued", STYLES["continuation"]
                     ),
                     Spacer(1, 3 * mm),
-                    AnswerLines(34),
+                    AnswerLines(),
                 ]
             )
 
@@ -1215,50 +1208,6 @@ def _no_questions_page() -> list[Flowable]:
 
 def _option_questions(option: GeneratedOption) -> list[Flowable]:
     return [item for question in option.questions for item in _question_block(question)]
-
-
-def _response_guide() -> Drawing:
-    guide = Drawing(464, 116)
-    guide.add(
-        Rect(
-            0,
-            0,
-            464,
-            116,
-            rx=16,
-            ry=16,
-            strokeColor=BLACK,
-            strokeWidth=0.6,
-            fillColor=None,
-        )
-    )
-    for y, instruction in (
-        (94, "Fill the oval beside your chosen answer completely in black ink."),
-        (65, "Chosen answer"),
-        (
-            39,
-            "To change your answer, cross out the whole box and fill a different oval.",
-        ),
-        (14, "To choose a crossed-out answer again, circle the whole box."),
-    ):
-        guide.add(
-            String(12, y, instruction, fontName=FONT, fontSize=11, fillColor=BLACK)
-        )
-    for state, x, y in (
-        ("chosen", 98, 61),
-        ("cancelled", 409, 35),
-        ("restored", 409, 10),
-    ):
-        box = aqa_lozenge(BLACK)
-        box.add(Ellipse(12, 7.5, 4, 2.2, fillColor=BLACK, strokeColor=None))
-        if state != "chosen":
-            box.add(Line(0, 0, 24, 15, strokeColor=BLACK))
-            box.add(Line(0, 15, 24, 0, strokeColor=BLACK))
-        if state == "restored":
-            box.add(Ellipse(12, 7.5, 17, 11, fillColor=None, strokeColor=BLACK))
-        box.translate(x, y)
-        guide.add(box)
-    return guide
 
 
 def _mcq_block(
@@ -1676,35 +1625,19 @@ def _page_chrome(
     if document_type == "Mark scheme":
         draw_aqa_scheme_header(canvas, "ECONOMICS", paper_code)
         return
+    if document_type == "Question paper" and paper_code == "7136/3":
+        draw_aqa_answer_frame(canvas, doc.page, standalone=standalone)
+        return
     canvas.saveState()
     canvas.setFillColor(BLACK)
     canvas.setFont(FONT, 11)
     canvas.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 13 * mm, str(doc.page))
     if document_type == "Question paper" and not standalone:
-        if paper_code == "7136/3":
-            frame_x = 14 * mm
-            frame_y = 27 * mm
-            frame_width = 177 * mm
-            frame_height = 249 * mm
-            canvas.setStrokeColor(colors.HexColor("#777777"))
-            canvas.setLineWidth(0.45)
-            canvas.rect(frame_x, frame_y, frame_width, frame_height)
-            canvas.setFont(FONT, 6)
-            for i, line in enumerate(("Do not write", "outside the", "box")):
-                canvas.drawCentredString(
-                    frame_x + frame_width + 10,
-                    frame_y + frame_height + 19 - 7 * i,
-                    line,
-                )
-        else:
-            canvas.setStrokeColor(colors.HexColor("#777777"))
-            canvas.setLineWidth(0.45)
-            canvas.line(
-                14 * mm,
-                PAGE_HEIGHT - 18 * mm,
-                PAGE_WIDTH - 15 * mm,
-                PAGE_HEIGHT - 18 * mm,
-            )
+        canvas.setStrokeColor(colors.HexColor("#777777"))
+        canvas.setLineWidth(0.45)
+        canvas.line(
+            14 * mm, PAGE_HEIGHT - 18 * mm, PAGE_WIDTH - 15 * mm, PAGE_HEIGHT - 18 * mm
+        )
     canvas.restoreState()
 
 
@@ -1718,24 +1651,17 @@ def _page_footer(canvas, doc, paper_code: str, document_type: str) -> None:
     if document_type == "Question paper":
         if doc.page == 1 or getattr(doc, "_standalone_exam_page", None) == doc.page:
             return
-        canvas.saveState()
-        canvas.setFillColor(BLACK)
-        if doc.page % 2 == 1:
-            canvas.setFont(FONT_BOLD, 9)
-            if paper_code != "7136/3":
-                canvas.drawRightString(PAGE_WIDTH - 15 * mm, 10 * mm, "Turn over >")
-            elif doc.page < 44:
-                canvas.drawRightString(186 * mm, 19 * mm, "Turn over >")
         if paper_code == "7136/3":
-            draw_barcode(
-                canvas, x=50, y=18, caption=f"{doc.page:02d}", style=ANSWER_PAGE_CODE
-            )
-            canvas.setFont(FONT, 7)
-            canvas.drawRightString(186 * mm, 7 * mm, f"PRACTICE/{paper_code}")
+            draw_aqa_answer_footer(canvas, doc.page, paper_code)
         else:
+            canvas.saveState()
+            canvas.setFillColor(BLACK)
+            if doc.page % 2 == 1:
+                canvas.setFont(FONT_BOLD, 9)
+                canvas.drawRightString(PAGE_WIDTH - 15 * mm, 10 * mm, "Turn over >")
             canvas.setFont(FONT, 6.5)
             canvas.drawString(14 * mm, 7 * mm, f"PRACTICE/{paper_code}")
-        canvas.restoreState()
+            canvas.restoreState()
         return
     if doc.page > 1:
         draw_aqa_scheme_folio(canvas, doc.page)

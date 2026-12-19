@@ -1627,6 +1627,13 @@ def test_paper_three_reserves_blank_leaf_and_three_additional_pages(
     )
 
     pages = PdfReader(paths["question_paper"]).pages
+    assert "separate source booklet" in pages[1].extract_text()
+    for index, marks in zip(
+        (1, 4, 7, 10, 13, 17), (12, 12, 16, 16, 20, 24), strict=True
+    ):
+        assert f"[{marks} marks]" in pages[index].extract_text()
+        assert "Extra space" in pages[index + 1].extract_text()
+    assert "END OF QUESTIONS" in pages[23].extract_text()
     assert "There are no questions printed on this page" in (
         pages[24].extract_text() or ""
     )
@@ -1647,6 +1654,10 @@ def test_paper_two_matches_section_transitions_and_final_answer_leaves(
     )
 
     pages = PdfReader(paths["question_paper"]).pages
+    for index in (1, 9, 15):
+        case = pages[index].extract_text() or ""
+        assert all(f"Extract {number}." in case for number in (1, 2, 3))
+    assert "END OF QUESTIONS" in pages[20].extract_text()
     for index in (8, 14, 21):
         assert "DO NOT WRITE ON THIS PAGE" in (pages[index].extract_text() or "")
     assert all(
@@ -1701,6 +1712,27 @@ def test_paper_one_mcq_labels_and_question_text_stay_inside_print_geometry(
     )
 
     with fitz.open(paths["question_paper"]) as document:
+        cover = document[0].get_text("words")
+        grid = [word for word in cover if word[0] > 440 and 485 < word[1] < 680]
+        assert [word[4] for word in grid] == [
+            "Section",
+            "A",
+            *(str(q) for q in range(16, 25)),
+            "TOTAL",
+        ]
+        assert all(word[2] < 501 for word in grid)  # examiner's mark column stays blank
+        assert "CORRECT METHOD" in document[1].get_text()
+        assert "WRONG METHODS" in document[1].get_text()
+        lines = [
+            drawing["rect"]
+            for drawing in document[16].get_drawings()
+            if drawing["rect"].width > 439 and drawing["rect"].height < 1
+        ]
+        assert len(lines) == 27
+        assert [line.y0 for line in lines] == pytest.approx(
+            [79.5 + 25.75 * index for index in range(27)], abs=0.25
+        )
+        assert all(92 < line.x0 < 93 and 532 < line.x1 < 534 for line in lines)
         financial_page = document[4]
         words = financial_page.get_text("words")
         diversification = next(word for word in words if word[4] == "Diversification")
@@ -1709,7 +1741,10 @@ def test_paper_one_mcq_labels_and_question_text_stay_inside_print_geometry(
             for word in words
             if word[4] == "A" and abs(word[1] - diversification[1]) < 1
         )
-        assert diversification[0] - label[2] >= 24
+        # On 7132/1 the label and answer start at 92.6 and 106.8 pt.
+        assert label[0] == pytest.approx(92.6, abs=1)
+        assert diversification[0] == pytest.approx(106.8, abs=1)
+        assert diversification[0] - label[2] >= 5
 
         strategy_page = document[6]
         strategy_text = strategy_page.get_text()
@@ -1721,7 +1756,7 @@ def test_paper_one_mcq_labels_and_question_text_stay_inside_print_geometry(
             for word in strategy_page.get_text("words")
             if word[4] == "Which" and word[1] < 100
         )
-        assert first_prompt_word[0] >= 100
+        assert first_prompt_word[0] == pytest.approx(label[0], abs=0.25)
         body_drawings = [
             drawing["rect"]
             for drawing in strategy_page.get_drawings()

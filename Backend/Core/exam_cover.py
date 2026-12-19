@@ -37,6 +37,7 @@ class CoverProfile:
     title_font_size: float = 27.0
     mark_scheme_series: str | None = None
     materials_intro: str | None = None
+    examiner_questions: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.mark_rows and (
@@ -107,7 +108,7 @@ class QuestionPaperCover(Flowable):
         )
         pdf.saveState()
         pdf.setFillColor(colors.HexColor("#141414"))
-        self._wordmark(0, top - 1 * mm, PDF_WORDMARK, PDF_WORDMARK_DETAIL)
+        self._wordmark(0, top - 22, PDF_WORDMARK, PDF_WORDMARK_DETAIL)
         if booklet:
             # The 2025 Economics booklet has no candidate form or barcode.
             # Keep its separator rails independent of the branding artwork.
@@ -116,7 +117,7 @@ class QuestionPaperCover(Flowable):
 
         if self.profile.candidate_fields:
             self._candidate_box(top)
-        y = top - ((311.16 if self.profile.candidate_fields else 150.0) - 54.0)
+        y = top - ((312.36 if self.profile.candidate_fields else 150.0) - 54.0)
         pdf.setFont("ExamCover-Medium", self.profile.title_font_size)
         pdf.drawString(0, y, "A-level")
         y -= 36.12 if self.profile.candidate_fields else 38.16
@@ -134,10 +135,16 @@ class QuestionPaperCover(Flowable):
         pdf.line(0, y, self.width, y)
         y -= 27.18 if self.profile.candidate_fields else 22.74
 
-        pdf.setFont(self.font, 13)
-        pdf.drawString(0, y, formatted_generation_date())
-        pdf.drawCentredString(self.width * 0.58, y, "Practice session")
-        pdf.drawRightString(self.width, y, f"Time allowed: {self.profile.duration}")
+        date = formatted_generation_date()
+        duration = f"Time allowed: {self.profile.duration}"
+        # A long month name must not collide with the timing or session.
+        size = 15 if self.profile.candidate_fields else 13
+        pdf.setFont(self.font, size)
+        pdf.drawString(0, y, date)
+        start = pdf.stringWidth(date)
+        end = self.width - pdf.stringWidth(duration)
+        pdf.drawCentredString((start + end) / 2, y, "Practice")
+        pdf.drawRightString(self.width, y, duration)
         y -= 27.6
         if self.profile.mark_rows:
             self._examiner_table(y)
@@ -192,7 +199,8 @@ class QuestionPaperCover(Flowable):
         left, right = 94.96, 537.5
         pdf.saveState()
         pdf.setFillColor(colors.black)
-        pdf.setFont(self.bold_font, 26)
+        _draw_ocr_heading_pattern(pdf, left, top)
+        pdf.setFont(self.bold_font, 30)
         pdf.drawString(left, top - 80, PDF_WORDMARK)
         pdf.setFont(self.font, 8)
         pdf.drawString(left, top - 95, preview_copy("Independent unofficial practice"))
@@ -203,19 +211,42 @@ class QuestionPaperCover(Flowable):
         pdf.setFont(self.bold_font, 14)
         pdf.drawString(left, top - 176.26, self.profile.code)
         pdf.setFont(self.font, 14)
-        pdf.drawString(151, top - 176.26, self.profile.paper_title)
+        pdf.drawString(155.5, top - 176.26, self.profile.paper_title)
         pdf.setFont(self.bold_font, 11)
         pdf.drawString(left, top - 197.26, f"Time allowed: {self.profile.duration}")
 
         pdf.setLineWidth(0.5)
-        pdf.roundRect(left, top - 328.6, 223.4, 118.6, 5, stroke=1, fill=0)
+        pdf.setFillColor(colors.white)
+        pdf.roundRect(left, top - 328.6, 223.4, 118.6, 5, stroke=1, fill=1)
+        pdf.setFillColor(colors.black)
+        pdf.setFont(self.bold_font, 9)
+        pdf.drawString(101.13, top - 223.49, "Materials")
         pdf.setFont(self.font, 9)
-        y = top - 223.49
+        y = top - 234.49
         for item in self.profile.materials:
-            for line in _wrap(item, self.font, 9, 208):
-                pdf.drawString(101.13, y, line)
+            pdf.drawString(101.13, y, "•")
+            for line in _wrap(item, self.font, 9, 198):
+                pdf.drawString(112.13, y, line)
                 y -= 11
-        self._barcode(top - 320, x=378)
+
+        _draw_cover_barcode(
+            pdf, self.profile.code, x=378, y=top - 320, target_width=141, bar_height=25
+        )
+        pdf.setFont(self.font, 7)
+        pdf.drawCentredString(448.5, top - 327, "  ".join(self.profile.code))
+        pdf.saveState()
+        pdf.translate(48, top - 338)
+        pdf.rotate(90)
+        _draw_cover_barcode(
+            pdf,
+            f"practice-{self.profile.code}",
+            x=0,
+            y=0,
+            target_width=114,
+            bar_height=21,
+        )
+        pdf.drawCentredString(57, 23, "P R A C T I C E")
+        pdf.restoreState()
 
         # OCR uses a two-name, no-signature identity panel. Sharing the AQA
         # signature form changed both its geometry and its required fields.
@@ -254,14 +285,9 @@ class QuestionPaperCover(Flowable):
             y -= 13
             pdf.setFont(self.font, 11)
             for item in items:
-                for index, line in enumerate(
-                    _wrap(item, self.font, 11, right - left - 14)
-                ):
-                    pdf.drawString(
-                        left if index == 0 else left + 14,
-                        y,
-                        f"• {line}" if index == 0 else line,
-                    )
+                pdf.drawString(left, y, "•")
+                for line in _wrap(item, self.font, 11, right - left - 14):
+                    pdf.drawString(left + 14, y, line)
                     y -= 13
             y -= 13
         pdf.setFont(self.font, 8)
@@ -274,34 +300,34 @@ class QuestionPaperCover(Flowable):
         pdf = self.canv
         pdf.setFont(self.bold_font, 27)
         pdf.drawString(x, y, first)
-        pdf.setFont(self.bold_font, 16)
+        pdf.setFont(self.bold_font, 10)
         pdf.drawString(x, y - 5 * mm, preview_copy(second))
 
     def _candidate_box(self, top: float) -> None:
         pdf = self.canv
-        y = top - 55
-        box_height = 164
+        y = top - 59.5
+        box_height = 164.4
         pdf.setLineWidth(0.45)
-        pdf.roundRect(0, y - box_height, self.width, box_height, 11, stroke=1, fill=0)
+        pdf.rect(0, y - box_height, self.width, box_height, stroke=1, fill=0)
         pdf.setFont(self.font, 11)
         label_x = 15.6
-        pdf.drawString(label_x, y - 21, "Please write clearly in block capitals.")
-        row_y = y - 54
+        pdf.drawString(label_x, y - 23, "Please write clearly in block capitals.")
+        row_y = y - 55.8
         pdf.drawString(label_x, row_y, "Centre number")
         self._digit_boxes(98, row_y - 7, 5)
         pdf.drawString(271, row_y, "Candidate number")
         self._digit_boxes(373, row_y - 7, 4)
         writing_left = 125.8
         for label, offset in (
-            ("Surname", 38),
-            ("Forename(s)", 63.5),
-            ("Candidate signature", 89),
+            ("Surname", 39.7),
+            ("Forename(s)", 65.3),
+            ("Candidate signature", 91.2),
         ):
             baseline = row_y - offset
             pdf.drawString(label_x, baseline, label)
             pdf.line(writing_left, baseline - 2.5, self.width - 17.2, baseline - 2.5)
-        pdf.setFont(self.font, 10)
-        pdf.drawString(writing_left, row_y - 102, "I declare this is my own work.")
+        pdf.setFont(self.font, 9.5)
+        pdf.drawString(writing_left, row_y - 104.5, "I declare this is my own work.")
 
     def _digit_boxes(self, x: float, y: float, count: int) -> None:
         cell = 28.35
@@ -312,26 +338,36 @@ class QuestionPaperCover(Flowable):
 
     def _examiner_table(self, y: float) -> None:
         pdf = self.canv
-        rows = (*self.profile.mark_rows, ("TOTAL", self.profile.total_marks))
-        width = 35 * mm
-        row_height = 17.1
-        x = self.width - width
-        top = y + 1 * mm
-        height = (len(rows) + 2) * row_height
-        pdf.setLineWidth(0.45)
-        pdf.rect(x, top - height, width, height, stroke=1, fill=0)
-        pdf.line(x + 21 * mm, top - row_height, x + 21 * mm, top - height)
-        for index in range(1, len(rows) + 2):
-            row_y = top - index * row_height
-            pdf.line(x, row_y, x + width, row_y)
+        labels = self.profile.examiner_questions or tuple(
+            label for label, _ in self.profile.mark_rows
+        )
+        x = self.width - 100
+        top = y + 10
+        row = 17.04
+        bottom = top - (len(labels) + 3) * row - 5
+        pdf.saveState()
+        pdf.setLineWidth(0.5)
+        pdf.setFillColor(colors.HexColor("#d9d9d9"))
+        pdf.rect(x, top - row, 100, row, stroke=0, fill=1)
+        pdf.rect(x + 50, bottom, 50, top - row - bottom, stroke=0, fill=1)
+        pdf.rect(x, bottom, 50, row + 5, stroke=0, fill=1)
+        pdf.setFillColor(colors.black)
+        pdf.rect(x, bottom, 100, top - bottom)
+        pdf.line(x, top - row, x + 100, top - row)
+        pdf.line(x + 50, top - row, x + 50, bottom)
         pdf.setFont(self.font, 9)
-        pdf.drawCentredString(x + width / 2, top - 12, "Marks available")
-        pdf.drawCentredString(x + 10.5 * mm, top - row_height - 12, "Section")
-        pdf.drawCentredString(x + 28 * mm, top - row_height - 12, "Marks")
-        for index, (label, marks) in enumerate(rows, start=2):
-            baseline = top - (index + 0.72) * row_height
-            pdf.drawCentredString(x + 10.5 * mm, baseline, str(label))
-            pdf.drawCentredString(x + 28 * mm, baseline, str(marks))
+        pdf.drawCentredString(x + 50, top - 12, "For Examiner's Use")
+        column = "Question" if self.profile.examiner_questions else "Section"
+        pdf.drawCentredString(x + 25, top - row - 12, column)
+        pdf.drawCentredString(x + 75, top - row - 12, "Mark")
+        for index, label in enumerate(labels, start=2):
+            baseline = top - index * row
+            pdf.line(x, baseline, x + 100, baseline)
+            pdf.drawCentredString(x + 25, baseline - 12, label)
+        pdf.line(x, bottom + row + 5, x + 100, bottom + row + 5)
+        pdf.setFont(self.bold_font, 10)
+        pdf.drawCentredString(x + 25, bottom + 7, "TOTAL")
+        pdf.restoreState()
 
     def _sections(self, y: float) -> float:
         section_data = (
@@ -345,11 +381,7 @@ class QuestionPaperCover(Flowable):
                 ),
             ),
         )
-        # Economics Paper 3 needs the extra space for its source-insert instructions.
-        if (
-            self.profile.subject.lower() != "economics"
-            or not self.profile.candidate_fields
-        ):
+        if not self.profile.candidate_fields:
             section_data += (
                 (
                     "Advice",
@@ -390,7 +422,7 @@ class QuestionPaperCover(Flowable):
                             text_x, y, f"{'• ' if line_index == 0 else '  '}{wrapped}"
                         )
                     y -= 4.7 * mm
-            y -= 3 * mm
+            y -= 13
         return y
 
     def _barcode(self, y: float, *, x: float = 0) -> None:
@@ -568,6 +600,24 @@ def _draw_ocr_mark_scheme_cover(
         height - 824.5,
         f"{APP_NAME} • Independent unofficial practice",
     )
+
+
+# A light vector tint behind the OCR title. Decorative strokes keep the
+# pattern out of the extracted text and avoid embedding a full-page image.
+def _draw_ocr_heading_pattern(pdf: object, left: float, top: float) -> None:
+    pdf.saveState()
+    pdf.setLineWidth(2.5)
+    pdf.setDash(1.3, 0.8)
+    for row in range(24):
+        pdf.setStrokeGray(0.98 - 0.012 * row)
+        y = top - 128 - row * 6.4
+        wave = pdf.beginPath()
+        wave.moveTo(left, y)
+        for cycle in range(10):
+            x = left + cycle * 42
+            wave.curveTo(x + 14, y + 7, x + 28, y - 7, x + 42, y)
+        pdf.drawPath(wave)
+    pdf.restoreState()
 
 
 def _draw_cover_barcode(

@@ -1190,7 +1190,8 @@ def _cover_profile(paper: GeneratedPaper) -> CoverProfile:
         instructions=(
             "Use black ink. You can use an HB pencil for graphs and diagrams.",
             "Answer all questions.",
-            "Write your answers in the spaces provided.",
+            "Write your answers in the spaces provided. If you use extra space at the end, "
+            "label each answer with its question number.",
         ),
         information=(
             "The quality of extended responses will be assessed where indicated.",

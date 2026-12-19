@@ -65,14 +65,56 @@ class AnswerLineFlowable(Flowable):
 
 
 class AQAAnswerLines(AnswerLineFlowable):
-    def __init__(self, count: int) -> None:
+    """Use the printed pitch within a reserved working area or to the foot of the page."""
+
+    def __init__(
+        self,
+        count: int | None = None,
+        *,
+        reserve: float = 0,
+        pitch: float = 25.75,
+        gutter: float = 46.9,
+    ) -> None:
+        self.pitch = pitch
+        self.gutter = gutter
+        self.fill_remaining = count is None
+        self.reserve = reserve
         super().__init__(
-            count,
+            1 if count is None else count,
             spacing_mm=6,
-            colour="#b5b5b5",
+            colour="#424242",
             line_width=0.35,
             dashed=False,
         )
+
+    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
+        if self.fill_remaining:
+            self.height = max(self.pitch, availHeight - self.reserve)
+        self.width = availWidth
+        return self.width, self.height
+
+    def draw(self) -> None:
+        # A filled rule retains the sub-point weight at low preview resolutions.
+        # The pitch and left edge follow the paper's question number column.
+        self.canv.setFillColor(self.colour)
+        pitch = self.pitch
+        count = max(1, int((self.height + 5) / pitch))
+        if not self.fill_remaining and self.count <= 2:
+            count = self.count
+            pitch = self.spacing
+        first = min(
+            19.5 if self.fill_remaining else pitch, self.height - (count - 1) * pitch
+        )
+        for index in range(count):
+            y = self.height - first - index * pitch
+            self.canv.rect(
+                self.gutter,
+                y - self.rule_width / 2,
+                self.width - self.gutter,
+                self.rule_width,
+                stroke=0,
+                fill=1,
+            )
 
 
 class AQACompactAnswerLines(AnswerLineFlowable):

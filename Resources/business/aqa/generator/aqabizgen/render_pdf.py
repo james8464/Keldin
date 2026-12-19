@@ -15,7 +15,7 @@ from reportlab.platypus import (
     BaseDocTemplate,
     Flowable,
     Frame,
-    KeepTogether,
+    KeepInFrame,
     PageBreak,
     PageTemplate,
     Paragraph,
@@ -49,6 +49,7 @@ from Backend.Core.document_dsl import (
     DocumentRole,
     SingleCellPanelFactory,
     aqa_lozenge,
+    aqa_mcq_intro,
     aqa_section_intro,
     flowable_question_block,
     independent_practice_page,
@@ -68,7 +69,11 @@ from Backend.Core.exam_cover import (
 from Backend.Core.exam_pages import (
     ExamPage,
     ExamPageProfile,
-    draw_aqa_gutter_warning,
+    aqa_answer_frame,
+    draw_aqa_answer_footer,
+    draw_aqa_answer_frame,
+    draw_aqa_scheme_folio,
+    draw_aqa_scheme_header,
     use_standalone_exam_page_template,
 )
 from Backend.Core.fonts import register_fonts
@@ -158,7 +163,7 @@ def render_source_booklet(paper: GeneratedPaper, path: Path) -> None:
         [
             PageBreak(),
             Paragraph("Notes", STYLES["centre_bold"]),
-            AnswerLines(34),
+            AnswerLines(),
         ]
     )
     doc.build(story)
@@ -876,9 +881,12 @@ def _paper_one_pages(paper: GeneratedPaper) -> list[Flowable]:
     for start, stop in mcq_ranges:
         content: list[Flowable] = []
         if start == 0:
-            content.extend(_intro(mcq))
+            content.extend(aqa_mcq_intro(mcq, INK))
         for option in mcq.options[start:stop]:
-            content.extend(_mcq_block(option.questions[0]))
+            question = option.questions[0]
+            content.append(
+                _question_headers.multiple_choice(question, _mcq_context(question))
+            )
         pages.append(content)
     case = section_b.options[0]
     question_16, question_17, question_18, question_19, question_20 = case.questions
@@ -913,7 +921,7 @@ def _paper_one_pages(paper: GeneratedPaper) -> list[Flowable]:
                 _restructuring_table(case),
                 Spacer(1, 5 * mm),
                 *_question_block(question_18),
-                AnswerLines(23),
+                AnswerLines(),
             ],
             [
                 Paragraph("Extra space", STYLES["small"]),
@@ -921,14 +929,15 @@ def _paper_one_pages(paper: GeneratedPaper) -> list[Flowable]:
                 Spacer(1, 8 * mm),
                 Paragraph("Turn over for the next question", STYLES["centre_bold"]),
             ],
-            [*_question_block(question_19), AnswerLines(29)],
-            [*_question_block(question_20), AnswerLines(29)],
+            [*_question_block(question_19), AnswerLines()],
+            [*_question_block(question_20), AnswerLines()],
             [*_intro(section_c), *_choice_prompts(section_c)],
         ]
     )
-    pages.extend([[AnswerLines(34)] for _ in range(5)])
+    pages.extend([[AnswerLines()] for _ in range(5)])
     pages.append([*_intro(section_d), *_choice_prompts(section_d)])
-    pages.extend([[AnswerLines(34)] for _ in range(5)])
+    pages.extend([[AnswerLines()] for _ in range(4)])
+    pages.append([AnswerLines(reserve=90)])
     pages.extend(
         [
             _no_questions_page(paper_code=paper.paper_code),
@@ -942,7 +951,68 @@ def _paper_one_pages(paper: GeneratedPaper) -> list[Flowable]:
     return _page_sequence(pages)
 
 
+def _case_instructions(*lines: str) -> list[Flowable]:
+    height = 24 * len(lines) + 7
+    heading = Drawing(486, height)
+    for index, text in enumerate(lines):
+        heading.add(
+            String(
+                243,
+                height - 14 - index * 24,
+                text,
+                fontName=FONT,
+                fontSize=11,
+                textAnchor="middle",
+                fillColor=INK,
+            )
+        )
+    heading.add(Line(-6, 0, 492, 0, strokeWidth=0.5, strokeColor=INK))
+    return [heading, Spacer(1, 12)]
+
+
+def _case_reading_page(
+    option: GeneratedOption, number: str, *, first: bool
+) -> list[Flowable]:
+    # Keep the three numbered extracts together, including for longer live cases.
+    intro = (
+        _case_instructions("Answer all questions in the spaces provided.")
+        if first
+        else []
+    )
+    indent = 46.9 if first else 68.5
+    body = [
+        Paragraph(
+            "Read the case study and answer the questions that follow.", STYLES["body"]
+        ),
+        Spacer(1, 10),
+        Paragraph(escape(option.title), STYLES["centre_bold"]),
+    ]
+    for extract in option.stimulus:
+        body.extend([Spacer(1, 12), Paragraph(escape(extract), STYLES["body"])])
+    return [
+        *intro,
+        Table(
+            [
+                [
+                    _question_headers.question_reference(number),
+                    KeepInFrame(486 - indent, 638 if first else 680, body),
+                ]
+            ],
+            colWidths=[indent, 486 - indent],
+            hAlign="LEFT",
+            style=TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ]
+            ),
+        ),
+    ]
+
+
 def _paper_two_pages(paper: GeneratedPaper) -> list[Flowable]:
+    case_lines = partial(AnswerLines, gutter=68.5)
     case_marking = uses_business_paper_two_case_marking(paper)
     pages: list[list[Flowable]] = []
     for section_index, section in enumerate(paper.sections):
@@ -950,58 +1020,43 @@ def _paper_two_pages(paper: GeneratedPaper) -> list[Flowable]:
         questions = option.questions
         pages.extend(
             [
+                _case_reading_page(option, section.id, first=section_index == 0),
                 [
-                    *_intro(section),
-                    Paragraph(option.title, STYLES["option"]),
-                    Paragraph(option.stimulus[0], STYLES["extract"]),
-                    Spacer(1, 3 * mm),
-                    Paragraph(option.stimulus[1], STYLES["extract"]),
-                ],
-                [
-                    Paragraph(option.stimulus[2], STYLES["extract"]),
-                    Spacer(1, 4 * mm),
-                    (
-                        _paper_two_grouped_bar_chart(option)
-                        if section_index == 0
-                        else _chart(option)
-                    ),
-                    *_question_block(questions[0]),
-                    AnswerLines(5),
+                    _paper_two_grouped_bar_chart(option)
+                    if section_index == 0
+                    else _chart(option),
+                    Spacer(1, 16),
+                    _question_headers.prompt_with_tariff(questions[0], indent=68.5),
                     *(
-                        [*_question_block(questions[1]), AnswerLines(7)]
+                        [
+                            case_lines(10),
+                            Spacer(1, 12),
+                            _question_headers.prompt_with_tariff(
+                                questions[1], indent=68.5
+                            ),
+                        ]
                         if len(questions) == 4
                         else []
                     ),
+                    case_lines(),
                 ],
             ]
         )
-        analysis_index = 2 if len(questions) == 4 else 1
-        evaluation_index = 3 if len(questions) == 4 else 2
-        continuation_pages = (3, 1, 2)[section_index]
-        pages.extend(
-            [
+        # The final two prompts are always the analysis and evaluation tasks.
+        for question in questions[-2:]:
+            pages.append(
                 [
-                    _banner(f"Question {questions[analysis_index].number}"),
-                    *_question_block(questions[analysis_index]),
-                    AnswerLines(24),
-                ],
-                [
-                    _banner(f"Question {questions[evaluation_index].number}"),
-                    *_question_block(questions[evaluation_index]),
-                    AnswerLines(25),
-                ],
-                *[
-                    [
-                        Paragraph(
-                            f"Question {questions[evaluation_index].number} continued",
-                            STYLES["centre_bold"],
-                        ),
-                        AnswerLines(34),
-                    ]
-                    for _ in range(continuation_pages)
-                ],
-            ]
-        )
+                    _question_headers.prompt_with_tariff(question, indent=68.5),
+                    case_lines(),
+                ]
+            )
+        continuation = (3, 1, 2)[section_index]
+        for index in range(continuation):
+            heading = [Paragraph("Extra space", STYLES["body"])] if index == 0 else []
+            last = (
+                section_index == len(paper.sections) - 1 and index == continuation - 1
+            )
+            pages.append([*heading, case_lines(reserve=90 if last else 0)])
         if section_index < 2:
             pages.append(
                 _no_questions_page(
@@ -1026,29 +1081,30 @@ def _paper_two_pages(paper: GeneratedPaper) -> list[Flowable]:
 
 def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
     option = paper.sections[0].options[0]
-    allocations = [3, 3, 4, 4, 4, 5]
+    # Question starts on 7132/3 are pages 2, 5, 8, 11, 14 and 18.
+    allocations = (3, 3, 3, 3, 4, 7)
     pages: list[list[Flowable]] = []
     for question, allocation in zip(option.questions, allocations, strict=True):
+        intro = (
+            []
+            if pages
+            else _case_instructions(
+                "Answer all questions.",
+                "Read the case study in the separate source booklet.",
+            )
+        )
         pages.append(
             [
-                _banner(f"Question {question.number}"),
-                Spacer(1, 4 * mm),
-                *_question_block(question),
-                AnswerLines(25),
+                *intro,
+                _question_headers.prompt_with_tariff(question, indent=46.9),
+                AnswerLines(),
             ]
         )
-        pages.extend(
-            [
-                [
-                    Paragraph(
-                        f"Question {question.number} continued",
-                        STYLES["centre_bold"],
-                    ),
-                    AnswerLines(34),
-                ]
-                for _ in range(allocation - 1)
-            ]
+        pages.append(
+            [Spacer(1, 24), Paragraph("Extra space", STYLES["body"]), AnswerLines()]
         )
+        pages.extend([[AnswerLines()] for _ in range(allocation - 2)])
+    pages[-1] = [AnswerLines(reserve=90)]
     pages.append(_no_questions_page(paper_code=paper.paper_code))
     pages.extend([_additional_answer_page(paper.paper_code) for _ in range(3)])
     assert len(pages) == 27
@@ -1268,41 +1324,6 @@ def _additional_answer_page(paper_code: str) -> list[Flowable]:
     ]
 
 
-def _mcq_block(question: GeneratedQuestion) -> list[Flowable]:
-    choices = Table(
-        [
-            [
-                Paragraph(f"<b>{'ABCD'[index]}</b>", STYLES["choice_label"]),
-                Paragraph(text, STYLES["choices"]),
-                _lozenge(),
-            ]
-            for index, text in enumerate(question.choices)
-        ],
-        colWidths=[9 * mm, 119 * mm, 12 * mm],
-        style=TableStyle(
-            [
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                ("TOPPADDING", (0, 0), (-1, -1), 2),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-                ("RIGHTPADDING", (0, 0), (0, -1), 2 * mm),
-            ]
-        ),
-    )
-    return [
-        KeepTogether(
-            [
-                _question_table(question),
-                Spacer(1, 2 * mm),
-                *_mcq_context(question),
-                choices,
-                Spacer(1, 5 * mm),
-            ]
-        )
-    ]
-
-
 def _case_marking_table(question: GeneratedQuestion, credit: list[str]) -> Table:
     """Keep the tariff and its question together, ruling only the level descriptors."""
     style = STYLES["scheme_full"]
@@ -1498,15 +1519,30 @@ def _cover_profile(paper: GeneratedPaper) -> CoverProfile:
         total_marks=paper.total_marks,
         mark_scheme_series=business_scheme_generation_series(paper),
         materials_intro="You will need:",
-        materials=("A calculator.",),
+        materials=("A calculator.", "The separate source booklet.")
+        if paper.paper_id == "paper_3"
+        else ("A calculator.",),
         instructions=(
             "Use black ink or black ball-point pen.",
             "Fill in the boxes at the top of this page.",
             *selection_instructions,
             "Answer in the spaces provided. Do not write outside the box around each page or on blank pages.",
-            "Cross through any rough work you do not want to be marked.",
+            "Use the lined pages at the end for extra space. Label each answer with its question number. Cross through any rough work you do not want marked.",
         ),
         information=("The marks for questions are shown in brackets.",),
+        examiner_questions=tuple(
+            label
+            for section in paper.sections
+            for label in (
+                ["Section A"]
+                if paper.paper_id == "paper_1" and section.id == "A"
+                else [
+                    q.number.lstrip("0")
+                    for option in section.options
+                    for q in option.questions
+                ]
+            )
+        ),
         mark_rows=tuple(
             (
                 section.id,
@@ -1530,7 +1566,11 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
         author="Keldin",
         subject="Independent A-level Business practice material",
     )
-    frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="body")
+    frame = (
+        aqa_answer_frame(PAGE_HEIGHT)
+        if kind == "Question paper"
+        else Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="body")
+    )
 
     def record_exam_page(flowable) -> None:
         # Standalone answer leaves paint and own their own footer.
@@ -1563,46 +1603,14 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
 
 
 def _chrome(canvas, doc, code: str, kind: str, *, standalone: bool = False) -> None:
-    if kind == "Question paper" and doc.page == 1:
-        # The cover owns its own identifier and does not inherit body page chrome.
+    if kind in {"Question paper", "Mark scheme"}:
+        if doc.page > 1:
+            if kind == "Mark scheme":
+                draw_aqa_scheme_header(canvas, "BUSINESS", code)
+            else:
+                draw_aqa_answer_frame(canvas, doc.page, standalone=standalone)
         return
     canvas.saveState()
-    if kind == "Mark scheme":
-        if doc.page == 1:
-            canvas.restoreState()
-            return
-        canvas.setStrokeColor(INK)
-        canvas.setLineWidth(0.45)
-        canvas.line(
-            15 * mm,
-            PAGE_HEIGHT - 24 * mm,
-            PAGE_WIDTH - 15 * mm,
-            PAGE_HEIGHT - 24 * mm,
-        )
-        canvas.line(15 * mm, 14 * mm, PAGE_WIDTH - 15 * mm, 14 * mm)
-        canvas.setFillColor(INK)
-        canvas.setFont(FONT, 9.5)
-        canvas.drawCentredString(
-            PAGE_WIDTH / 2,
-            PAGE_HEIGHT - 16 * mm,
-            f"MARK SCHEME - A-LEVEL BUSINESS - {code} - PRACTICE",
-        )
-        canvas.restoreState()
-        return
-    if kind == "Question paper" and doc.page > 1:
-        if not standalone:
-            canvas.setStrokeColor(colors.HexColor("#666666"))
-            canvas.setLineWidth(0.45)
-            canvas.rect(14 * mm, 15 * mm, 184 * mm, 267 * mm, stroke=1, fill=0)
-        canvas.setFillColor(INK)
-        canvas.setFont(FONT, 9)
-        canvas.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 10 * mm, str(doc.page))
-        if not standalone:
-            draw_aqa_gutter_warning(
-                canvas, width=PAGE_WIDTH, height=PAGE_HEIGHT, font=FONT
-            )
-        canvas.restoreState()
-        return
     canvas.setStrokeColor(colors.HexColor("#aaaaaa"))
     canvas.line(
         18 * mm, PAGE_HEIGHT - 13 * mm, PAGE_WIDTH - 17 * mm, PAGE_HEIGHT - 13 * mm
@@ -1614,29 +1622,23 @@ def _chrome(canvas, doc, code: str, kind: str, *, standalone: bool = False) -> N
 
 
 def _page_footer(canvas, doc, code: str, kind: str) -> None:
-    if kind == "Mark scheme" and doc.page == 1:
-        return
-    if kind == "Question paper":
-        if doc.page == 1 or getattr(doc, "_standalone_exam_page", None) == doc.page:
-            return
+    if kind == "Mark scheme":
+        if doc.page > 1:
+            draw_aqa_scheme_folio(canvas, doc.page)
+    elif kind == "Question paper":
+        if doc.page > 1 and getattr(doc, "_standalone_exam_page", None) != doc.page:
+            draw_aqa_answer_footer(
+                canvas,
+                doc.page,
+                code,
+                last_question={"7132/1": 27, "7132/2": 21, "7132/3": 24}.get(code),
+            )
+    else:
         canvas.saveState()
-        canvas.setFillColor(INK)
-        canvas.setFont(FONT_BOLD, 9)
-        if code == "7132/1" and doc.page == 27:
-            canvas.drawCentredString(PAGE_WIDTH / 2, 17 * mm, "END OF QUESTIONS")
-        elif code != "7132/1" or doc.page < 27:
-            canvas.drawRightString(PAGE_WIDTH - 13 * mm, 11 * mm, "Turn over >")
-        canvas.setFont(FONT, 6.5)
-        canvas.drawString(14 * mm, 9 * mm, f"PRACTICE/{code}")
+        canvas.setFillColor(colors.HexColor("#666666"))
+        canvas.setFont(FONT, 7.5)
+        canvas.drawRightString(PAGE_WIDTH - 17 * mm, 9 * mm, f"Page {doc.page}")
         canvas.restoreState()
-        return
-    # Keep the printed position while emitting the footer after the body.
-    canvas.saveState()
-    canvas.setFillColor(INK if kind == "Mark scheme" else colors.HexColor("#666666"))
-    canvas.setFont(FONT, 7.5)
-    label = str(doc.page) if kind == "Mark scheme" else f"Page {doc.page}"
-    canvas.drawRightString(PAGE_WIDTH - 17 * mm, 9 * mm, label)
-    canvas.restoreState()
 
 
 _base = getSampleStyleSheet()
@@ -1709,22 +1711,6 @@ STYLES = {
         leading=13,
         alignment=TA_RIGHT,
     ),
-    "choices": ParagraphStyle(
-        "choices",
-        parent=_base["BodyText"],
-        fontName=FONT,
-        fontSize=11,
-        leading=17,
-        leftIndent=22,
-    ),
-    "choice_label": ParagraphStyle(
-        "choice_label",
-        parent=_base["BodyText"],
-        fontName=FONT_BOLD,
-        fontSize=11,
-        leading=17,
-        alignment=TA_RIGHT,
-    ),
     "answer": ParagraphStyle(
         "answer",
         parent=_base["BodyText"],
@@ -1742,13 +1728,14 @@ STYLES = {
         alignment=TA_CENTER,
     ),
 }
-_question_table = AQAQuestionHeaderFactory(
+_question_headers = AQAQuestionHeaderFactory(
     body_style=STYLES["body"],
     marks_style=STYLES["marks"],
     bold_font=FONT_BOLD,
     ink=INK,
     table_class=Table,
-).question_table
+)
+_question_table = _question_headers.question_table
 _banner = SingleCellPanelFactory(
     paragraph_style=STYLES["banner"],
     width=167 * mm,

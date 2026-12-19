@@ -54,7 +54,7 @@ from Backend.Core.document_dsl import (
     AQAQuestionHeaderFactory,
     DocumentRole,
     SingleCellPanelFactory,
-    aqa_lozenge,
+    aqa_mcq_intro,
     aqa_section_intro,
     independent_practice_page,
     renderer_contract,
@@ -72,15 +72,16 @@ from Backend.Core.exam_cover import (
 from Backend.Core.exam_pages import (
     ExamPage,
     ExamPageProfile,
-    draw_aqa_gutter_warning,
+    aqa_answer_frame,
+    draw_aqa_answer_footer,
+    draw_aqa_answer_frame,
     draw_aqa_scheme_folio,
     draw_aqa_scheme_header,
     use_standalone_exam_page_template,
 )
 from Backend.Core.fonts import register_fonts
 from Backend.Core.mark_scheme_front_matter import aqa_front_matter_pages
-from Backend.Core.reportlab_theme import AQAAnswerLines as AnswerLines
-from Backend.Core.reportlab_theme import themed_table_class
+from Backend.Core.reportlab_theme import AQAAnswerLines, themed_table_class
 
 AQA_A4 = (595.32, 841.92)
 PAGE_WIDTH, PAGE_HEIGHT = AQA_A4
@@ -90,6 +91,7 @@ FONT = "AQAArial"
 FONT_BOLD = "AQAArial-Bold"
 register_fonts(FONT, FONT_BOLD)
 Table = themed_table_class(Table, FONT)
+AnswerLines = partial(AQAAnswerLines, pitch=25.5, gutter=68.5)
 RENDERER_CONTRACT = renderer_contract(
     "aqa",
     roles=(DocumentRole.QUESTION_PAPER, DocumentRole.MARK_SCHEME),
@@ -1464,10 +1466,9 @@ def _paper_pages(paper: GeneratedPaper) -> list[list[Flowable]]:
     for start, stop in ((0, 2), (2, 5), (5, 8), (8, 10)):
         content: list[Flowable] = []
         if start == 0:
-            content.extend(_intro(section_a))
-            content.extend([Spacer(1, 6), _MultipleChoiceInstructions(), Spacer(1, 20)])
+            content.extend(aqa_mcq_intro(section_a, INK, compact=True))
         for question in a_option.questions[start:stop]:
-            content.extend(_mcq_block(question))
+            content.append(_question_headers.multiple_choice(question, indent=68.5))
         pages.append(content)
     if paper.paper_id == "paper_1":
         pages.extend(_paper_one_section_a_case_pages(a_option))
@@ -1501,7 +1502,7 @@ def _paper_pages(paper: GeneratedPaper) -> list[list[Flowable]]:
         pages.append(
             [
                 Paragraph("Section A answer continued", STYLES["centre_bold"]),
-                AnswerLines(34),
+                AnswerLines(),
             ]
         )
     assert len(pages) == 10
@@ -1549,15 +1550,15 @@ def _paper_two_section_c_pages(
     return [
         [*_intro(section), _accounting_system_case(question_16)],
         [*_question_page(question_16, option, lines=29)],
-        [AnswerLines(34)],
-        [Paragraph("Extra space", STYLES["small"]), AnswerLines(33)],
-        [AnswerLines(34)],
+        [AnswerLines()],
+        [Paragraph("Extra space", STYLES["small"]), AnswerLines()],
+        [AnswerLines()],
         _do_not_write_page(),
         [_shareholder_case(question_17)],
         [*_question_page(question_17, option, lines=29)],
-        [AnswerLines(34)],
-        [Paragraph("Extra space", STYLES["small"]), AnswerLines(33)],
-        [AnswerLines(34)],
+        [AnswerLines()],
+        [Paragraph("Extra space", STYLES["small"]), AnswerLines()],
+        [AnswerLines(reserve=90)],
         _no_questions_page(paper_code=paper_code),
         _additional_answer_page(paper_code),
         _additional_answer_page(paper_code),
@@ -1578,27 +1579,27 @@ def _paper_one_section_c_pages(
         [
             _question_table(question_16),
             Spacer(1, 4 * mm),
-            AnswerLines(29),
+            AnswerLines(),
         ],
-        [AnswerLines(34)],
+        [AnswerLines()],
         [
             Paragraph("Extra space", STYLES["small"]),
-            AnswerLines(33),
+            AnswerLines(),
         ],
-        [AnswerLines(34)],
+        [AnswerLines()],
         _do_not_write_page(),
         [_shareholder_case(question_17)],
         [
             _question_table(question_17),
             Spacer(1, 4 * mm),
-            AnswerLines(29),
+            AnswerLines(),
         ],
-        [AnswerLines(34)],
+        [AnswerLines()],
         [
             Paragraph("Extra space", STYLES["small"]),
-            AnswerLines(33),
+            AnswerLines(),
         ],
-        [AnswerLines(34)],
+        [AnswerLines(reserve=90)],
         _no_questions_page(paper_code=paper_code),
         _additional_answer_page(paper_code),
         _additional_answer_page(paper_code),
@@ -1889,13 +1890,13 @@ def _paper_one_section_b_pages(
                 f"<b>{option.title}</b><br/>Income statement for the year ended {IncomeStatementCase.YEAR_END}",
                 STYLES["centre_bold"],
             ),
-            AnswerLines(25),
+            AnswerLines(),
         ],
-        [AnswerLines(34)],
+        [AnswerLines()],
         [
             _question_table(question_14_2),
             Spacer(1, 4 * mm),
-            AnswerLines(29),
+            AnswerLines(),
         ],
         [
             _partnership_case(option),
@@ -1924,7 +1925,7 @@ def _paper_one_section_b_pages(
         [
             _question_table(question_15_3),
             Spacer(1, 4 * mm),
-            AnswerLines(29),
+            AnswerLines(),
         ],
     ]
 
@@ -2154,8 +2155,9 @@ def _appropriation_answer_table() -> Table:
     ]
     table = Table(
         data,
-        colWidths=[70 * mm, 48.5 * mm, 48.5 * mm],
+        colWidths=[70 * mm, 48 * mm, 48 * mm],
         rowHeights=[12 * mm, *([10 * mm] * 20)],
+        hAlign="RIGHT",
     )
     table.setStyle(
         TableStyle(
@@ -2188,7 +2190,7 @@ def _paper_one_section_a_case_pages(
             Spacer(1, 3 * mm),
             AnswerLines(12),
             Paragraph("Workings", STYLES["small"]),
-            AnswerLines(16),
+            AnswerLines(),
         ],
         [_sales_ledger_case(option)],
         [
@@ -2417,79 +2419,6 @@ def _response_line_count(question: GeneratedQuestion) -> int:
 
 
 # Explain the scannable response method before the first MCQ.
-class _MultipleChoiceInstructions(Flowable):
-    width = 167 * mm
-    height = 156.7
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.width = 167 * mm
-        self.height = 156.7
-
-    def draw(self) -> None:
-        pdf = self.canv
-        pdf.setStrokeColor(colors.black)
-        pdf.setFillColor(colors.black)
-        pdf.setLineWidth(0.35)
-        pdf.roundRect(0, 0, self.width, self.height, 26.125)
-        pdf.setFont(FONT, 11)
-        for text, offset in (
-            ("For multiple-choice questions, select one answer for each question.", 20),
-            ("Completely fill the circle alongside the answer you wish to select.", 45),
-            ("To change your answer, cross out the original selection as shown.", 96),
-            ("To return to a crossed-out answer, ring the selection you now wish", 122),
-            ("to use, as shown.", 135),
-        ):
-            pdf.drawString(10, self.height - offset, text)
-        pdf.setFont(FONT, 7)
-        pdf.drawString(10, self.height - 70, "CORRECT METHOD")
-        pdf.drawString(190, self.height - 70, "WRONG METHODS")
-        for x, filled in ((120, True), (282, False), (310, False)):
-            pdf.circle(x, self.height - 67, 5, stroke=1, fill=int(filled))
-        pdf.line(306, self.height - 71, 314, self.height - 63)
-        pdf.line(306, self.height - 63, 314, self.height - 71)
-        pdf.circle(430, self.height - 96, 5, stroke=1, fill=1)
-        pdf.line(421, self.height - 103, 439, self.height - 89)
-        pdf.line(421, self.height - 89, 439, self.height - 103)
-        pdf.circle(430, self.height - 135, 5, stroke=1, fill=1)
-        pdf.line(423, self.height - 140, 437, self.height - 130)
-        pdf.circle(430, self.height - 135, 10, stroke=1, fill=0)
-
-
-def _mcq_block(question: GeneratedQuestion) -> list[Flowable]:
-    choices = Table(
-        [
-            [
-                Paragraph(f"<b>{'ABCD'[index]}</b>", STYLES["choices"]),
-                Paragraph(text, STYLES["choices"]),
-                _lozenge(),
-            ]
-            for index, text in enumerate(question.choices)
-        ],
-        colWidths=[9 * mm, 119 * mm, 12 * mm],
-        style=TableStyle(
-            [
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (1, 0), (1, -1), 4 * mm),
-                ("TOPPADDING", (0, 0), (-1, -1), 2),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-            ]
-        ),
-    )
-    return [
-        KeepTogether(
-            [
-                _question_table(question),
-                Spacer(1, 2 * mm),
-                choices,
-                Spacer(1, 6 * mm),
-            ]
-        )
-    ]
-
-
 def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
     rows = [
         [
@@ -2576,7 +2505,11 @@ def _document(path: Path, paper: GeneratedPaper, kind: str) -> BaseDocTemplate:
         author="Keldin",
         subject="Independent A-level Accounting practice material",
     )
-    frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="body")
+    frame = (
+        aqa_answer_frame(PAGE_HEIGHT)
+        if kind == "Question paper"
+        else Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="body")
+    )
 
     def record_exam_page(flowable) -> None:
         # Standalone answer leaves paint and own their own footer.
@@ -2614,35 +2547,16 @@ def _chrome(canvas, doc, code: str, kind: str, *, standalone: bool = False) -> N
     if kind == "Mark scheme":
         draw_aqa_scheme_header(canvas, "ACCOUNTING", code)
         return
-    canvas.saveState()
-    if not standalone:
-        canvas.setStrokeColor(colors.HexColor("#666666"))
-        canvas.setLineWidth(0.45)
-        canvas.rect(14 * mm, 15 * mm, 184 * mm, 267 * mm, stroke=1, fill=0)
-    canvas.setFillColor(INK)
-    canvas.setFont(FONT, 9)
-    canvas.drawCentredString(PAGE_WIDTH / 2, PAGE_HEIGHT - 10 * mm, str(doc.page))
-    if not standalone:
-        draw_aqa_gutter_warning(canvas, width=PAGE_WIDTH, height=PAGE_HEIGHT, font=FONT)
-    canvas.restoreState()
+    draw_aqa_answer_frame(canvas, doc.page, standalone=standalone)
 
 
 def _page_footer(canvas, doc, code: str, kind: str) -> None:
     if kind == "Question paper":
         if doc.page == 1 or getattr(doc, "_standalone_exam_page", None) == doc.page:
             return
-        canvas.saveState()
-        canvas.setFillColor(INK)
-        canvas.setFont(FONT_BOLD, 9)
-        if (code, doc.page) in {("7127/1", 32), ("7127/2", 30)}:
-            canvas.drawCentredString(PAGE_WIDTH / 2, 17 * mm, "END OF QUESTIONS")
-        elif (code == "7127/1" and doc.page < 32) or (
-            code == "7127/2" and doc.page < 30
-        ):
-            canvas.drawRightString(PAGE_WIDTH - 13 * mm, 11 * mm, "Turn over >")
-        canvas.setFont(FONT, 6.5)
-        canvas.drawString(14 * mm, 9 * mm, f"PRACTICE/{code}")
-        canvas.restoreState()
+        draw_aqa_answer_footer(
+            canvas, doc.page, code, last_question={"7127/1": 32, "7127/2": 30}.get(code)
+        )
         return
     if doc.page > 1:
         draw_aqa_scheme_folio(canvas, doc.page)
@@ -2715,14 +2629,6 @@ STYLES = {
         leading=13,
         alignment=TA_RIGHT,
     ),
-    "choices": ParagraphStyle(
-        "choices",
-        parent=_base["BodyText"],
-        fontName=FONT,
-        fontSize=11,
-        leading=17,
-        leftIndent=22,
-    ),
     "answer": ParagraphStyle(
         "answer",
         parent=_base["BodyText"],
@@ -2758,4 +2664,3 @@ _banner = SingleCellPanelFactory(
 ).panel
 _intro = partial(aqa_section_intro, styles=STYLES, ink=INK, table_class=Table)
 _independent_practice_page = partial(independent_practice_page, styles=STYLES)
-_lozenge = partial(aqa_lozenge, INK)

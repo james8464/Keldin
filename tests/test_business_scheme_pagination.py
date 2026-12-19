@@ -243,9 +243,14 @@ def test_business_scheme_reads_marking_content_before_printed_footer(original):
         footer = next(
             i
             for i, block in enumerate(blocks)
-            if block[4].strip() == "5" and block[1] > 800
+            if block[4].strip() == "5" and 795 < block[1] < 799
         )
         assert heading < footer == len(blocks) - 1
+        # The 7132/2 scheme alternates page numbers on the outside edge.
+        assert blocks[footer][0] == pytest.approx(548.46, abs=1)
+        even_page = pdf[3].get_text("blocks")
+        assert even_page[-1][4].strip() == "4"
+        assert even_page[-1][0] == pytest.approx(42.54, abs=1)
 
 
 def _rewrite_package(paths, mutate, *, refresh_items=False):
