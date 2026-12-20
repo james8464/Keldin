@@ -374,6 +374,19 @@ models or Apple's on-device model, Keldin doesn't send paper prompts to a hosted
 AI provider. Downloading local models or following external help links connects
 to the services that provide them.
 
+### Network checks and model downloads
+
+When you run Mac Benchmark online, Keldin contacts www.apple.com to
+measure latency and download speed. Apple receives your connection’s IP
+address and a request identifying Keldin Benchmark. The requests contain
+no paper content or API keys. Offline mode skips these internet tests.
+The benchmark also checks whether Ollama is available on this Mac.
+
+Preparing a new MLX model can contact Hugging Face and its download
+infrastructure. These services receive the requested model identifier and
+network information such as your IP address. Downloads can take several
+gigabytes. Offline mode blocks new model downloads.
+
 ### Hosted AI
 
 You can use your own API key with an optional hosted provider. After you agree
