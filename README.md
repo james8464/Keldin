@@ -1,21 +1,21 @@
 # Keldin
 
-Native macOS app and Python backend for unofficial A-level and university
-admissions practice papers.
+Keldin makes unofficial practice papers and mark schemes for A-levels and university admissions tests. The Mac app runs a Python backend that checks the questions, marks and page layout before export.
 
-## Follow a question through marking
+[Run Keldin](#run) · [Model providers](#model-providers) · [Command line](#cli) · [Privacy](#privacy)
 
-**Question 01.1 · 2 marks**
-Name the two missing categories in the software classification diagram.
+## How a question gets marked
 
-| Evidence in the generated question | Accepted answer | Marks |
-| --- | --- | ---: |
-| Spreadsheet and image editor | Application software or applications | 1 |
-| Aster Backup and Lumen Scan under system software | Utility software | 1 |
+In one Computer Science paper, question 01.1 asks for two missing labels in a software classification diagram. Each label is worth one mark.
 
-In this unofficial Computer Science Paper 2 example, the spreadsheet and image editor point to **application software**. Backup and scanning point to **utility software**. The first marking row awards one mark for each classification and gives alternatives a marker can accept. This example summarises page 2 of the generated paper and page 6 of its mark scheme from the same December 2026 packaged baseline.
+| Examples in the diagram | Accepted label |
+| --- | --- |
+| Spreadsheet and image editor | Application software or applications |
+| Aster Backup and Lumen Scan under system software | Utility software |
 
-**What improved?** A separate OCR Computer Science preview at seed 270100 repeated a question and its marking points. Keldin now reserves the original syllabus points before selecting alternatives. Eight fixed seeds passed the same duplicate check after the repair. [Reproduction and limits](docs/quality/ocr-computer-science-preview-uniqueness-2026-11-02.md) · [Regression tests](tests/test_ocr_preview_uniqueness.py). This measures preview consistency. Live model output still needs independent review.
+The question is on page 2 of the December 2026 sample paper and the answers are on page 6 of its mark scheme.
+
+A separate OCR Computer Science preview repeated a question and its marking points. The failing seed was `270100`. Keldin now reserves the original syllabus points before choosing alternatives. All eight fixed seeds passed the [duplicate check](tests/test_ocr_preview_uniqueness.py) after the change. [Test notes](docs/quality/ocr-computer-science-preview-uniqueness-2026-11-02.md) explain why live model output still needs review.
 
 The app, build targets, backend helper, bundle identifier and new storage paths
 use Keldin. Earlier settings and local files are imported without replacing newer
