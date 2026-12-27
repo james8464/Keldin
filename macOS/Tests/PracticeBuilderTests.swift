@@ -92,6 +92,64 @@ final class PracticeBuilderTests: XCTestCase {
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(history), as: UTF8.self).contains(paper.items[0].prompt))
     }
 
+    func testNavigationWrapsAndSkipsTheCurrentQuestion() throws {
+        let paper = try sample(), now = Date()
+        var run = PracticeAttempt(paper: paper, timed: false)
+        for i in paper.items.indices {
+            run.enter(i == 7 ? " \t " : paper.items[i].answer, at: i, now: now)
+        }
+        XCTAssertEqual(run.indices(.unanswered), [7])
+        XCTAssertEqual(run.next(.unanswered, after: 8), 7)
+        XCTAssertNil(run.next(.unanswered, after: 7))
+        for index in [7, 2, 7, 60, -1] { run.flag(true, at: index, now: now) }
+        XCTAssertEqual(run.indices(.flagged), [2, 7])
+        XCTAssertEqual(run.next(.flagged, after: 7), 2)
+        XCTAssertEqual(run.next(.flagged, after: 2), 7)
+        run.flag(false, at: 7, now: now)
+        XCTAssertNil(run.next(.flagged, after: 2))
+        XCTAssertNil(run.retry(.flagged))
+        XCTAssertTrue(run.indices(.missed).isEmpty)
+    }
+
+    func testAFlaggedCorrectAnswerCanBeStudiedAgainWithoutChangingTheScore() throws {
+        let paper = try sample(), now = Date()
+        var run = PracticeAttempt(paper: paper, timed: true, now: now)
+        let deadline = try XCTUnwrap(run.deadline)
+        for i in paper.items.indices where i != 3 {
+            run.enter(i == 1 ? "wrong" : paper.items[i].answer, at: i, now: now)
+        }
+        run.flag(true, at: 2, now: now)
+        run.flag(true, at: 1, now: now)
+        run.flag(false, at: 2, now: deadline)
+        run.flag(true, at: 3, now: deadline)
+        let scores = try XCTUnwrap(run.submit())
+        XCTAssertEqual(scores.filter { $0 }.count, 8)
+        run.flag(false, at: 2, now: now)
+        run.enter("wrong", at: 2, now: now)
+        XCTAssertEqual(run.answers[2], paper.items[2].answer)
+        XCTAssertEqual(run.indices(.flagged), [1, 2])
+        XCTAssertEqual(run.indices(.missed), [1, 3])
+        XCTAssertEqual(run.retry(.unanswered)?.items, [paper.items[3]])
+        let retry = try XCTUnwrap(run.retry(.flagged))
+        XCTAssertEqual(retry.items, [paper.items[1], paper.items[2]])
+        let next = PracticeAttempt(paper: retry, timed: false)
+        XCTAssertTrue(next.flagged.isEmpty)
+        XCTAssertEqual(next.answers, ["", ""])
+        XCTAssertNil(next.deadline)
+        XCTAssertEqual(run.results, scores)
+    }
+
+    func testPerfectScoreWithoutFlagsHasNoFocusedRetry() throws {
+        let paper = try sample(), now = Date()
+        var run = PracticeAttempt(paper: paper, timed: false)
+        for i in paper.items.indices { run.enter(paper.items[i].answer, at: i, now: now) }
+        XCTAssertNotNil(run.submit())
+        XCTAssertEqual(run.indices(.all), Array(paper.items.indices))
+        XCTAssertNil(run.retry(.flagged))
+        XCTAssertNil(run.retry(.unanswered))
+        XCTAssertNil(run.missed)
+    }
+
     func testImportKeepsOnlyStandaloneQuestionsFromSameBoard() throws {
         let valid: [String: Any] = [
             "marks": 1, "prompt": "Which option is an even number?", "choices": ["3", "7", "8", "9"],

@@ -3,6 +3,8 @@
 Native macOS app and Python backend for unofficial A-level and university
 admissions practice papers.
 
+[First run](#first-run) · [Review a practice set](#reviewing-a-practice-set) · [Classroom packs](#classroom-packs) · [Build checks](#build-checks)
+
 ## Follow a question through marking
 
 **Question 01.1 · 2 marks**
@@ -159,6 +161,30 @@ Review the question and solution before sharing. Add a question, use a passage
 from a local PDF, or reuse standalone choices from the most recent paper when
 available. Lock any question you want to keep. New variants preserve topic and
 level for unlocked questions. Their difficulty has not been statistically equated.
+
+### Reviewing a practice set
+
+If I guess an answer and get it right, I still want to come back to it.
+Choose **Flag for review** on any question. **Next flag** and **Next blank**
+jump to the next matching question and wrap back to the start. A field
+containing only spaces counts as blank. The timer keeps running.
+
+Once you've submitted, try the filters above the worked answers.
+
+| Filter | What you can practise again |
+| --- | --- |
+| Missed | Every question that scored zero, including blanks |
+| Blank | Just the questions you left unanswered |
+| Flagged | Anything you marked for review, even if you got it right |
+
+Select **Study these questions** for a fresh, untimed attempt in the original
+order. On the full list, **Study missed questions** still retries all errors.
+Flags stay in the current attempt. They don't change the score or get saved
+to practice history. [Practice code](macOS/Keldin/Features/Practice/PracticeRunView.swift)
+and [the checks I use](macOS/Tests/PracticeBuilderTests.swift) cover the timer,
+marking and retries.
+
+### Classroom packs
 
 **Classroom** exports up to six forms. Share only the Student folder. The
 Teacher folder contains worked answers, editable JSON forms and tab-separated
