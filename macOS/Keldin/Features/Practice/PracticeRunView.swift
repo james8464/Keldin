@@ -208,6 +208,7 @@ struct PracticeRunView: View {
                 if !run.flagged.isEmpty { Text("Flagged · \(run.flagged.count)").tag(PracticeAttempt.Review.flagged) }
             }
             .pickerStyle(.segmented)
+            .tint(Color("ControlAccent"))
             List(run.indices(scope), id: \.self) { i in
                 let item = run.paper.items[i]
                 VStack(alignment: .leading, spacing: 7) {
