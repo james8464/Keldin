@@ -63,6 +63,7 @@ from Backend.Core.subjects.accounting import (
     ACCOUNTING_PARTNERSHIP_ASSESSMENT_SCOPE,
     ACCOUNTING_SHAREHOLDER_ASSESSMENT_SCOPE,
     ACCOUNTING_SYSTEM_ASSESSMENT_SCOPE,
+    accounting_partnership_source,
     verify_accounting_employee_dependency,
     verify_accounting_variance_dependency,
     verify_linked_accounting_assessment,
@@ -843,7 +844,7 @@ def _accounting_paper_one_review_context(
             return ()
         option = blueprint["sections"][0]["options"][0]
     elif item_path.startswith("sections.1.options.0.questions."):
-        from aqaaccountgen.case_data import IncomeStatementCase, PartnershipCase
+        from aqaaccountgen.case_data import IncomeStatementCase
 
         option = blueprint["sections"][1]["options"][0]
         if identity in (("14.1", "company_statement"), ("14.2", "company_adjustment")):
@@ -853,11 +854,9 @@ def _accounting_paper_one_review_context(
             ("15.2", "partnership_2"),
             ("15.3", "partnership_3"),
         ):
-            partnership = PartnershipCase.from_chart_values(option["chart_values"])
-            retirement = partnership.candidate_retirement_paragraphs()
-            if identity == ("15.1", "partnership_1"):
-                return retirement
-            return (*retirement, *partnership.candidate_appropriation_paragraphs())
+            return accounting_partnership_source(
+                option, include_appropriation=identity[1] != "partnership_1"
+            )
         else:
             return ()
     else:

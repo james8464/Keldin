@@ -20,7 +20,7 @@
       "id": "aqa/accounting",
       "checkpoint_namespace": {
         "identity_key": "aqa_accounting_source_binding_version",
-        "version": "aqa-accounting-client-decisions-v3"
+        "version": "aqa-accounting-workload-v4"
       },
       "board": "aqa",
       "subject": "accounting",

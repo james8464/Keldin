@@ -171,6 +171,7 @@ private struct AISettingsTab: View {
 
     @State private var localGuidance: LocalModelGuidance?
     @State private var guideSelection: String?
+    @State private var guideSuggestion: String?
     @State private var guideCheck: GuideCheck?
     @State private var checkedLocalGuidance = false
     @ObservedObject var presentation: SettingsActionPresentation
@@ -235,7 +236,7 @@ private struct AISettingsTab: View {
     }
 
     private var guideOption: OllamaModelRecommendation {
-        OllamaModelGuide.document.tiers.first { $0.model == guideSelection }
+        OllamaModelGuide.document.tiers.first { $0.model == (guideSelection ?? guideSuggestion) }
             ?? application.ollamaRecommendation
     }
 
@@ -255,6 +256,7 @@ private struct AISettingsTab: View {
     private func clearLocalGuide() {
         guideCheck = nil
         localGuidance = nil
+        guideSuggestion = nil
         checkedLocalGuidance = false
         if let request = downloadPresentation.request, !request.selectAfterDownload {
             downloadPresentation.dismiss(id: request.id)
@@ -273,6 +275,11 @@ private struct AISettingsTab: View {
         else { return }
         localGuidance = result
         checkedLocalGuidance = true
+        if check.downloadModel == nil {
+            guideSuggestion = result.flatMap {
+                OllamaModelGuide.document.fittingModel(guidance: $0, installed: application.availableModels)
+            }
+        }
         if let reason = result?.reasonCode {
             let environment = application.distributionMode.rawValue
             Logger(subsystem: "com.jamesdurup.Keldin", category: "LocalModelReadiness")
@@ -304,7 +311,7 @@ private struct AISettingsTab: View {
                     ProgressView("Checking memory and disk space…")
                 } else if checkedLocalGuidance {
                     if let localGuidance, let model = OllamaModelGuide.document.fittingModel(
-                        selected: guideOption.model, guidance: localGuidance
+                        selected: guideOption.model, guidance: localGuidance, installed: application.availableModels
                     ) {
                         if model != guideOption.model {
                             Text("The selected guide model does not fit the current estimate.")
@@ -385,7 +392,7 @@ private struct AISettingsTab: View {
                     get: { application.settingsStore.parallelLocalReviews },
                     set: { application.setParallelLocalReviews($0) }
                 ))
-                Text("For supported UK papers, generate and review two independent question groups at once. Requires Ollama configured for two parallel requests and uses more memory.")
+                Text("For supported UK papers, work on two question groups at once. Ollama must allow two parallel requests. Leave this off to use less memory and enable compact mode for small models.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

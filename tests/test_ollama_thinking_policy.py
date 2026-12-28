@@ -386,7 +386,7 @@ def test_smaller_local_context_controls_admission_and_wire_budget(
     prompt = "Solve using both fully supplied tables."
     monkeypatch.setattr(
         "Backend.Core.providers.require_local_ollama_capacity",
-        lambda *request: admissions.append(request),
+        lambda *request, workers: admissions.append(request),
     )
 
     def send(url, data, headers, **settings):
@@ -431,7 +431,8 @@ def test_smaller_local_context_controls_admission_and_wire_budget(
 @pytest.mark.parametrize("french_nsi", [False, True])
 def test_reduced_context_cannot_spend_whole_window_on_output(monkeypatch, french_nsi):
     monkeypatch.setattr(
-        "Backend.Core.providers.require_local_ollama_capacity", lambda *args: None
+        "Backend.Core.providers.require_local_ollama_capacity",
+        lambda *args, **kwargs: None,
     )
 
     def send(url, data, headers, **settings):

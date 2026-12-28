@@ -702,6 +702,30 @@ def test_accounting_choice_shows_reference_and_source_requirement(
     assert ("No external source is required" in prompt) is not context
 
 
+@pytest.mark.parametrize(
+    "scope,include_drawings",
+    [
+        (review.ACCOUNTING_RETIREMENT_SCOPE, False),
+        (review.ACCOUNTING_APPROPRIATION_SCOPE, True),
+    ],
+)
+def test_partnership_workload_uses_only_figures_printed_so_far(
+    accounting, scope, include_drawings
+):
+    from aqaaccountgen.case_data import PartnershipCase
+
+    candidate, workload = accounting[scope]
+    case = PartnershipCase.from_chart_values(
+        candidate.identity_content["parent_source"]["chart_values"]
+    )
+    prompt = review._WorkloadPrompt(candidate, workload, TARGET, "Check.").render()
+    printed, private = prompt.split("Private solution:")
+    assert all(text in printed for text in case.candidate_retirement_paragraphs())
+    for text in case.candidate_appropriation_paragraphs():
+        assert (text in printed) is include_drawings
+    assert all(step in private for step in workload.steps)
+
+
 def test_workload_distinguishes_printed_material_from_private_credit_and_step_limits():
     candidate, workload = _sample(review.AQA_SQL_SELECT_WORKLOAD)
     points = ["Filter by account", "Order by date"]

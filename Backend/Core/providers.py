@@ -135,6 +135,7 @@ def _admit_ollama_request(
     context: int,
     *,
     operation: str | None = None,
+    workers: int = 1,
     wait_for_memory: bool = False,
     wait_for_idle_release: bool = False,
 ) -> None:
@@ -151,7 +152,7 @@ def _admit_ollama_request(
         delays = (0.25, 0.5, None)
     for index, delay in enumerate(delays):
         try:
-            require_local_ollama_capacity(base_url, model, context)
+            require_local_ollama_capacity(base_url, model, context, workers=workers)
             return
         except ResourceAdmissionError as error:
             error.operation = operation
@@ -602,6 +603,9 @@ class HostedLLMClient:
                 self.model,
                 context,
                 operation=operation,
+                workers=self.parallel_review_workers
+                if operation is not None and not french_nsi
+                else 1,
                 wait_for_memory=serial_local_authoring,
                 wait_for_idle_release=compact_profile,
             )

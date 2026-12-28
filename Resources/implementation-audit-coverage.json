@@ -242,10 +242,10 @@
       "path": "Backend/Core/assessment_package.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Checked the distinct market comparison series, historical source binding and checkpoint isolation.",
-      "source_sha256": "dbdcf29e26dcb597c1fd2535ce40537a231d0225a20a1d194ea31ace4d106b0e",
-      "review_evidence": "docs/quality/business-market-2026-12-26.md",
-      "review_evidence_sha256": "3157d63c7e4cbb80c488aafa373cdac187a50b1a11f96d5635e98c3beb70896d"
+      "reason": "Compare the shared public partnership inputs with the original question-number and rule bindings.",
+      "source_sha256": "26dc047fb61c53db89e7ec44fde47afd72b3222cac19a2c498fca1c4186c5be2",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "Backend/Core/assessment_prompts.py",
@@ -1859,16 +1859,16 @@
       "reason": "Review active cold-load choices and legacy cloud guidance with and without a fitting model.",
       "source_sha256": "9fa6e0178f488c478120bc70ee4d8922b05db07837743642faa27d791cf29f57",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "Backend/Core/model_review.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Checked printed information, private working, required reference bounds and selected chart and extract inputs without changing reviewer verdicts. Checked the individual analysis requirements and both threshold wordings under identical validation.",
-      "source_sha256": "21608a437cc0febc54009c28e363c3a1e7c1c71f7925e4aefea8afb6b8594ada",
-      "review_evidence": "docs/quality/qualification-evidence-2026-12-27.md",
-      "review_evidence_sha256": "13451631284ab42a77d9ea0d9f5fc7169a1e49d585815fd78119e2967ace085b"
+      "reason": "Check the printed Section A direction, five written tariffs, and the figures made available before and after retirement.",
+      "source_sha256": "3da1059dc91c7cf692f77aa6d7760fe419e776c9b5bf52419ceb1702c9a7c8b8",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "Backend/Core/numeric_integrity.py",
@@ -1910,10 +1910,10 @@
       "path": "Backend/Core/ollama_admission.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Check combined native memory readings, invalid samples, the second pressure check and cancellation.",
-      "source_sha256": "3e3ed525e112b18c8d72c02fe59dc36b17f9560da5b1fcb3f1cb11026e911238",
+      "reason": "Check combined native memory readings, invalid samples, the second pressure check cancellation and parallel cold and resident workspace requirements.",
+      "source_sha256": "ec5604789ad86e34cb52f6c73f9c7c49149986064d9be04ef45d23ca669c45ca",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "Backend/Core/ollama_thinking.py",
@@ -2081,10 +2081,10 @@
       "path": "Backend/Core/providers.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Check compact context growth, UTF-8 sizing, model bounds, full output reservation and admission before send.",
-      "source_sha256": "a9ef30e50d0c43859d232285a84bfbbcb82ea44823fa3b29df10c954596de439",
+      "reason": "Check compact context growth, UTF-8 sizing, model bounds, full output reservation and admission before send and the configured UK worker count.",
+      "source_sha256": "1366473450d6d1f34e11245f829d8d8a88524b9600cb3f483443746d75a4ebe0",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "Backend/Core/psychometrics.py",
@@ -2225,10 +2225,10 @@
       "path": "Backend/Core/subjects/accounting.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Checked accounting cost and volume denominators.",
-      "source_sha256": "6f8de3a95cd8e0a04fdf1130315744dfed3711b9384c3f1cfbe6e40fcfb41d86",
-      "review_evidence": "docs/quality/publication-2026-12-26.md",
-      "review_evidence_sha256": "73ff87497703aa85962f004cfc80e0698886420e41aa640e229b339139311d5b"
+      "reason": "Confirm the partnership data comes from the typed rendering case and stops before later figures for part one.",
+      "source_sha256": "0dd1b5157c30e0495fe030ac2a45736bdfd95ac160e63162716df6c61e91fd37",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "Backend/Core/subjects/accounting_selected_response.py",
@@ -2573,10 +2573,10 @@
       "path": "Resources/accounting/aqa/generator/aqaaccountgen/cli.py",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Checked client-specific extended questions, indicative credit and the new recovery namespace.",
-      "source_sha256": "54f6940a6b07326726f826d206dc2e9ba953effa2e8e1fc514719bd5023b2488",
-      "review_evidence": "docs/quality/accounting-decisions-2026-12-26.md",
-      "review_evidence_sha256": "b920c97442339e4eac138050ce4ea90554d817760675a6e85d45609462f0975a"
+      "reason": "Verify that the Accounting adapter and registry select the same new live checkpoint version.",
+      "source_sha256": "70135eb5a16e0c6a844dc3c3f81271a93583081a836bea81b94fbd8a1097beb6",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "Resources/accounting/aqa/generator/aqaaccountgen/configs.py",
@@ -4193,10 +4193,10 @@
       "path": "Resources/generator-registry.json",
       "classification": "configuration-or-runtime-data",
       "status": "reviewed",
-      "reason": "Matched the Edexcel recovery namespace to the adapter and historical replay tests.",
-      "source_sha256": "e3b217ae2a000bd31a2ad18889d91411889cccd68e581d19042e857080cb4fcd",
-      "review_evidence": "docs/quality/qualification-evidence-2026-12-27.md",
-      "review_evidence_sha256": "13451631284ab42a77d9ea0d9f5fc7169a1e49d585815fd78119e2967ace085b"
+      "reason": "Confirm the updated Accounting checkpoint namespace is scoped to the one affected family.",
+      "source_sha256": "1678fff91468f7d54946a59e0fbff2cd4dfabc629ffba8a553367f0db0357e94",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "Resources/implementation-audit-coverage.json",
@@ -7352,10 +7352,10 @@
       "path": "macOS/Keldin/Domain/OllamaModelGuide.swift",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Inspect fallback and suggested fitting models under missing data, refusal, or an explicit guide selection.",
-      "source_sha256": "a2d3b964b69e920675682adfe954d467fcf9fb726293b5480ec61a2baf0373c8",
+      "reason": "Inspect fallback and suggested fitting models under missing data, refusal, or an explicit guide selection and prefer an installed fitting alternative.",
+      "source_sha256": "52b50f4de67ca6812a1e01a6fde8a9b4c3c22a6f071b5fc3a8ee232941fe868e",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "macOS/Keldin/Domain/PaperQualityGuidance.swift",
@@ -7607,7 +7607,7 @@
       "reason": "Review flags, wrapping navigation, time limits, result filtering and scoped retries from the updated upstream practice view.",
       "source_sha256": "15a1b8abb3d666cf582814a800cd10f2171e67555ef27ade2664d7e764a79df4",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "macOS/Keldin/Features/Practice/PracticeSet.swift",
@@ -7649,10 +7649,10 @@
       "path": "macOS/Keldin/Features/Settings/SettingsPane.swift",
       "classification": "maintained-source",
       "status": "reviewed",
-      "reason": "Check estimates against guide choices and separate the suggestion from downloads and user selection.",
-      "source_sha256": "4a7f865c633d9a7a1f4b3df2ae0c2cdd4740d5e748122e355da75723e443630c",
+      "reason": "Check estimates against guide choices and separate the suggestion from downloads and user selection, including a picker change during an active check.",
+      "source_sha256": "7efccf8cd7eebcf0cdfe12525c41b72dd62ff5d547e756f0e87d48750a3db668",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "macOS/Keldin/Info.plist",
@@ -7694,10 +7694,10 @@
       "path": "macOS/Keldin/Localizable.xcstrings",
       "classification": "configuration-or-runtime-data",
       "status": "reviewed",
-      "reason": "Review updated practice labels and removal of the unused cloud recommendation.",
-      "source_sha256": "8389b87811b99e65ef9a7d56b9b015491e364e44bd344f15e24261a984ee9f00",
+      "reason": "Review updated practice labels and removal of the unused cloud recommendation and verify both translations of serial context and parallel memory guidance.",
+      "source_sha256": "44637deabf43681ea5c0fa9a67bcf2e6a3205788cef7352f0713955adee0e946",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "macOS/Keldin/Navigation/ContentView.swift",
@@ -8234,10 +8234,10 @@
       "path": "macOS/Tests/ModelQualityGuidanceTests.swift",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Check the compact fallback, preserving the selected model, unavailable readings and unrecognised models.",
-      "source_sha256": "1ff104929b5ba6b8018e8af6d9f5358e4e90508f090346c78ace0a3dc3a0e72d",
+      "reason": "Check the compact fallback, preserving the selected model, unavailable readings installed alternatives and unrecognised models.",
+      "source_sha256": "445e50d5ec4f5269bad26b4a7fb5b9437d9824b64b3b149c0abd7ad725705f62",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "macOS/Tests/NativeInterfaceAuditTests.swift",
@@ -8282,7 +8282,7 @@
       "reason": "Confirm history and import regressions remain alongside incoming navigation, retry and flag tests.",
       "source_sha256": "5de8703bd1aada70edcae9673ee90b0c3c21b0958b47605bbf03d6277699a182",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "macOS/Tests/PreviousDataImportInteractiveTests.swift",
@@ -8630,10 +8630,10 @@
       "path": "tests/test_accounting_selected_response.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Checked the zero sales adjustment, double count, alternative answer rejection and continued editor veto.",
-      "source_sha256": "9042a3c88b2140ad486f4498b205c53c61541cf95165f439a168a91fce6acae8",
-      "review_evidence": "docs/quality/qualification-evidence-2026-12-27.md",
-      "review_evidence_sha256": "13451631284ab42a77d9ea0d9f5fc7169a1e49d585815fd78119e2967ace085b"
+      "reason": "Check that selected responses include the published instruction and the five affected written items include marks.",
+      "source_sha256": "d5ab560b1553843dfc162d395e3c61a191c5613a085db3c7ee42955501b7d95c",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_accounting_solver.py",
@@ -8714,7 +8714,7 @@
       "reason": "Check the new practice segmented control alongside the previous three controls.",
       "source_sha256": "8899fc2abbaba60736751e9c1ee710978159312bc95cb332273d66fc3ad01fa1",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_apple_intelligence_packaging.py",
@@ -9530,10 +9530,10 @@
       "path": "tests/test_economics_checkpoint_namespace.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Confirmed earlier editorial files are preserved and the new job starts without inherited accepted items. The previous workload namespace must leave its files in place without carrying accepted items into current jobs.",
-      "source_sha256": "5108d42ac17d73aaf167aeb6e162f4794973f86b50c214e44d7d97f9aad795ef",
-      "review_evidence": "docs/quality/qualification-evidence-2026-12-27.md",
-      "review_evidence_sha256": "13451631284ab42a77d9ea0d9f5fc7169a1e49d585815fd78119e2967ace085b"
+      "reason": "Exercise earlier Accounting checkpoint filenames including version three and check that their data is undisturbed.",
+      "source_sha256": "64e55edc90e280547d93f2c99275ea9cbcd732a299cd0c10d6d664fd04c788de",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_economics_generation_limits.py",
@@ -10475,10 +10475,10 @@
       "path": "tests/test_french_llm_runtime.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Reviewed French CLI provider routing and private metadata, cancellation and memory preflight fixtures, whole-review repair and refusals, hosted charge warnings, publish checks and changed source hashes.",
-      "source_sha256": "f787c249f4922a4c294027d2c61302966a74a8159dac87a1556d9bab5fb75dfd",
-      "review_evidence": "docs/quality/manual-review-2026-12-20.md",
-      "review_evidence_sha256": "89d818f99ffe7a6ff52e68d291ffd4f1eb43bd1d6a1ac0d35734ccd5b23f4202"
+      "reason": "Review the admission stub after worker counts became explicit and preserve the French serial generation checks.",
+      "source_sha256": "e654c30de4d9b6adaa1cffffb5fc22932ba96f65ec0f00bde80d0d9e1af2a88d",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_french_loan_case.py",
@@ -11006,10 +11006,10 @@
       "path": "tests/test_french_ui_provenance.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Checked the missing-question branch against the native dictionary traversal and the separate XCTest assertions.",
-      "source_sha256": "207ab17528b42ec99b43e30a962bcdba6ba9de8f05e271d0b7a1ce16af5d9847",
-      "review_evidence": "docs/quality/qualification-evidence-2026-12-27.md",
-      "review_evidence_sha256": "13451631284ab42a77d9ea0d9f5fc7169a1e49d585815fd78119e2967ace085b"
+      "reason": "Check that bilingual parallel Ollama guidance is present in Settings and the catalogue.",
+      "source_sha256": "83912ecd3c9917a9d7df02833cbbc597ea1c0d041fba05154d383262b6a5adda",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_french_v36_code_first.py",
@@ -11159,10 +11159,10 @@
       "path": "tests/test_generator_registry.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Matched the registered Edexcel version to its tested checkpoint policy.",
-      "source_sha256": "6a35a3380c92d07c594e38613086b7bcda9627e2cc171eb425c66a7b49a58136",
-      "review_evidence": "docs/quality/qualification-evidence-2026-12-27.md",
-      "review_evidence_sha256": "13451631284ab42a77d9ea0d9f5fc7169a1e49d585815fd78119e2967ace085b"
+      "reason": "Match the expected Accounting registry version to the live client version.",
+      "source_sha256": "cde849062dd8970666d9fd8e5097119b59942574bb79a7b1da0e4803fa9dc1b5",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_generator_render_transactions.py",
@@ -11484,9 +11484,9 @@
       "classification": "test",
       "status": "reviewed",
       "reason": "Check the cloud preference flag reflects verified resource availability.",
-      "source_sha256": "dc43c66cea2aeb0d11b8de7f7b9ff1086400c00341dd2b91331bcf88b6f2fa7b",
+      "source_sha256": "d2e151d5f3498f41947c111a10df8580550a7be8301f1a09af8897a62d20d6c8",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_model_review.py",
@@ -11780,10 +11780,10 @@
       "path": "tests/test_ollama_resource_admission.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Check UTF-8 prompt sizing, model bounds, no context oscillation, invalid sensor readings and pressure changes.",
-      "source_sha256": "306d64e309b8a84d96ca63291068d2dbb4b6076b3750159242b4004ef87825e5",
+      "reason": "Check UTF-8 prompt sizing, model bounds, no context oscillation, invalid sensor readings pressure changes and per-worker estimates, including two requests on an eight GiB machine.",
+      "source_sha256": "15b50ee3f26b726be51a3fe7d272413e535e7bc933deb54644c34f0fe47451d3",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
-      "review_evidence_sha256": "13f3465174b1f26aa6f00621ebf313ff0a0fb893803333cb09447db933a2db5b"
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_ollama_status.py",
@@ -11798,10 +11798,10 @@
       "path": "tests/test_ollama_thinking_policy.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Checked thinking controls, private reasoning omission, reduced-context budgets, metadata rejection, cancellation propagation and per-model cache isolation. Checked direct Ollama transport for standard chats.",
-      "source_sha256": "f153c4a8485b24ac26106f3651ef560174f706ea94e2a45577aabb1bb5b3d1b3",
-      "review_evidence": "docs/quality/manual-review-2026-12-20.md",
-      "review_evidence_sha256": "89d818f99ffe7a6ff52e68d291ffd4f1eb43bd1d6a1ac0d35734ccd5b23f4202"
+      "reason": "Keep the serial wire limit and admission assertions with the explicit worker parameter.",
+      "source_sha256": "ae0bb69f002b8595152c6b449fade7b3b99ea756a9246bdaf0678ecbd8ab14b1",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_open_credit_reconciliation.py",
@@ -12518,10 +12518,10 @@
       "path": "tests/test_workload_review_paths.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Checked printed data selection, omitted private metadata, reference and step separation, and rejection of a contradictory verdict.",
-      "source_sha256": "73183a16f5c8cf346bfe4b8e308706fabaa7f0ae8c5ed3a7a2cfb5626d372f9a",
-      "review_evidence": "docs/quality/qualification-evidence-2026-12-27.md",
-      "review_evidence_sha256": "13451631284ab42a77d9ea0d9f5fc7169a1e49d585815fd78119e2967ace085b"
+      "reason": "Verify the exact printed partnership paragraphs and private working boundaries for both parts.",
+      "source_sha256": "9f4b9e8db33c91c3e85905276d294432f7b457823acd9e694453a38604e12cf3",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
     {
       "path": "tests/test_workload_verification_limits.py",

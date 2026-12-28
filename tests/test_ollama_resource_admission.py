@@ -78,7 +78,8 @@ def test_provider_resamples_only_transient_memory_refusals(
     calls = []
     waits: list[float] = []
 
-    def check(url, model, context):
+    def check(url, model, context, *, workers):
+        assert workers == 1
         calls.append((url, model, context))
         if not recover or len(calls) == 1:
             raise admission.ResourceAdmissionError("refused", reason_code=reason)
@@ -108,7 +109,8 @@ def test_compact_wait_can_outlast_the_idle_lease_without_relaxing_admission(
         nonlocal elapsed
         elapsed += delay
 
-    def check(url, model, context):
+    def check(url, model, context, *, workers):
+        assert workers == 1
         checks.append((url, model, context))
         if not recovers or elapsed < providers.COMPACT_OLLAMA_IDLE_SECONDS:
             raise admission.ResourceAdmissionError(
@@ -147,7 +149,8 @@ def test_compact_serial_authoring_waits_without_sending_or_shortening_the_reques
         client, "_ollama_thinking_policy", lambda _: {"requested": False}
     )
 
-    def check(url, model, context):
+    def check(url, model, context, *, workers):
+        assert workers == 1
         checks.append(context)
         if len(checks) < 5:
             raise admission.ResourceAdmissionError(
@@ -195,7 +198,7 @@ def test_serial_context_grows_once_without_shortening_the_work(monkeypatch, limi
     monkeypatch.setattr(
         providers,
         "require_local_ollama_capacity",
-        lambda url, model, context: admissions.append(context),
+        lambda url, model, context, *, workers: admissions.append(context),
     )
     calls = []
 
@@ -247,7 +250,10 @@ def test_full_context_idle_lifetime_only_changes_for_serial_local_work(
             b'"eval_count":2,"message":{"content":"{}"}}'
         )
 
-    monkeypatch.setattr(providers, "require_local_ollama_capacity", lambda *args: None)
+    def check(url, model, context, *, workers):
+        assert workers == client.parallel_review_workers
+
+    monkeypatch.setattr(providers, "require_local_ollama_capacity", check)
     monkeypatch.setattr(providers, "urllib_request", request)
     job = GenerationRequest("Review all evidence.", "review", {"type": "object"})
     assert client.generate_request(job) == {}
@@ -330,6 +336,63 @@ def test_minimum_reserve_and_overhead_boundary(monkeypatch):
         admission.require_local_ollama_capacity("http://localhost:11434", "fixture")
 
 
+@pytest.mark.parametrize("workers", [0, 3, True, 1.0, "2"])
+def test_ollama_refuses_invalid_worker_counts(workers):
+    with pytest.raises(admission.ResourceAdmissionError, match="worker"):
+        admission.require_local_ollama_capacity(
+            "http://localhost:11434", "fixture", workers=workers
+        )
+
+
+@pytest.mark.parametrize("warm", [False, True])
+@pytest.mark.parametrize("size", [2 * GIB, 9 * GIB])
+def test_parallel_ollama_shares_weights_but_reserves_each_workspace(
+    monkeypatch, warm, size
+):
+    resources(monkeypatch, ram=24 * GIB)
+    monkeypatch.setattr(admission, "_installed_model_state", lambda *_: (size, warm))
+    allowance = 4 * GIB if size == 2 * GIB else 9 * GIB // 2
+    required = allowance if warm else size + allowance
+    args = ("http://localhost:11434", "fixture")
+    monkeypatch.setattr(admission, "_headroom_snapshot", lambda _: required)
+    admission.require_local_ollama_capacity(*args, workers=2)
+    monkeypatch.setattr(admission, "_headroom_snapshot", lambda _: required - 1)
+    with pytest.raises(admission.ResourceAdmissionError, match="parallel") as caught:
+        admission.require_local_ollama_capacity(*args, workers=2)
+    assert caught.value.reason_code == "headroom_low"
+    assert caught.value.memory["required_bytes"] == required
+
+
+@pytest.mark.parametrize("warm", [False, True])
+def test_parallel_setting_applies_to_uk_jobs_only(monkeypatch, warm):
+    resources(monkeypatch, ram=8 * GIB)
+    monkeypatch.setattr(admission, "_installed_model_state", lambda *_: (2 * GIB, warm))
+    monkeypatch.setenv("KELDIN_PARALLEL_LOCAL_REVIEWS", "1")
+    client = providers.OllamaClient("http://localhost:11434", "fixture:2b")
+    monkeypatch.setattr(
+        client, "_ollama_thinking_policy", lambda _: {"requested": False}
+    )
+    sent = []
+
+    def send(url, data, headers, **options):
+        sent.append(json.loads(data)["messages"][0]["content"])
+        return io.BytesIO(
+            b'{"done":true,"done_reason":"stop","prompt_eval_count":20,'
+            b'"eval_count":2,"message":{"content":"{}"}}'
+        )
+
+    monkeypatch.setattr(providers, "urllib_request", send)
+    schema = {"type": "object"}
+    with pytest.raises(admission.ResourceAdmissionError, match="parallel") as caught:
+        client.generate_request(GenerationRequest("UK", "review", schema))
+    assert caught.value.reason_code == "model_too_large"
+    assert caught.value.memory["required_bytes"] == 6 * GIB
+    assert not sent
+    client.generate_request(GenerationRequest("French", "french_nsi_authoring", schema))
+    client.generate_json("Serial")
+    assert sent == ["French", "Serial"]
+
+
 def test_remote_ollama_does_not_read_local_resources():
     admission.require_local_ollama_capacity("https://remote.example", "fixture")
 
@@ -409,7 +472,7 @@ def test_invalid_size_refused(monkeypatch, size):
 def test_refusal_bypasses_all_repair_and_generation(monkeypatch, kind):
     calls = []
 
-    def refuse(*args):
+    def refuse(*args, **kwargs):
         calls.append(args)
         raise admission.ResourceAdmissionError("Not enough memory headroom")
 
@@ -789,7 +852,9 @@ def test_compact_output_is_one_strict_json_object(monkeypatch, text):
     monkeypatch.setattr(
         client, "_ollama_thinking_policy", lambda _: {"requested": False}
     )
-    monkeypatch.setattr(providers, "require_local_ollama_capacity", lambda *args: None)
+    monkeypatch.setattr(
+        providers, "require_local_ollama_capacity", lambda *args, **kwargs: None
+    )
 
     def send(url, data, headers, **options):
         payload = json.loads(data)
@@ -827,7 +892,8 @@ def test_full_context_admission_requires_fresh_capacity_after_idle_expiry(
     delays = []
     sent = []
 
-    def check(url, model, context):
+    def check(url, model, context, *, workers):
+        assert workers == 1
         assert context == 16_384
         if not recovers or sum(delays) <= providers.SERIAL_OLLAMA_IDLE_SECONDS:
             raise admission.ResourceAdmissionError(

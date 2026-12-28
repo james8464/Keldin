@@ -275,7 +275,10 @@ def test_resource_backed_guidance_has_french_translations() -> None:
         "strings"
     ]
     document = payload()
-    keys = [document["other_model_warning"], "About %@ GB download · %@ app context"]
+    keys = [
+        document["other_model_warning"],
+        "About %@ GB download · up to %@ tokens in serial mode",
+    ]
     for tier in document["tiers"]:
         keys.extend(tier[field] for field in ["title", "detail", "quality_note"])
     for key in keys:

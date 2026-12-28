@@ -114,7 +114,12 @@ def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versi
 
 @pytest.mark.parametrize(
     "prior_version",
-    [None, "aqa-accounting-verified-choice-v1", "aqa-accounting-distinct-choices-v2"],
+    [
+        None,
+        "aqa-accounting-verified-choice-v1",
+        "aqa-accounting-distinct-choices-v2",
+        "aqa-accounting-client-decisions-v3",
+    ],
 )
 def test_aqa_accounting_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
     args = request("accounting_aqa")
@@ -126,7 +131,7 @@ def test_aqa_accounting_review_upgrade_keeps_old_checkpoint(tmp_path, prior_vers
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-accounting-client-decisions-v3.")
+    assert current.name.startswith("aqa-accounting-workload-v4.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 

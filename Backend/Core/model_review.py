@@ -77,6 +77,7 @@ from Backend.Core.subjects.accounting import (
     accounting_fixed_calculation_workload,
     accounting_income_statement_source,
     accounting_partnership_assessment_source,
+    accounting_partnership_source,
     accounting_sales_ledger_source,
     accounting_variance_workload,
     derive_accounting_open_response_context,
@@ -6136,13 +6137,17 @@ class _WorkloadPrompt:
     def accounting_choices(self) -> str | None:
         printed = self.candidate.review_content
         workload = self.workload
+        # The section instruction is printed once, outside the individual stems.
+        instruction = (
+            'Section A says "Choose one answer for each multiple-choice question." '
+        )
         if workload.scope in {
             ACCOUNTING_INTEGRITY_SCOPE,
             ACCOUNTING_PAPER_TWO_RECALL_SCOPE,
         }:
             part = printed["part"]
             return (
-                "Audit a one-mark Accounting recall question. "
+                f"Audit a one-mark Accounting recall question. {instruction}"
                 f"{self.accounting_choice_reference()}"
                 f"The student must {workload.completion_mode}. Check whether the printed question needs any "
                 "further work and whether choosing one answer in about 90 seconds is reasonable. "
@@ -6155,7 +6160,7 @@ class _WorkloadPrompt:
         }:
             part = printed["part"]
             return (
-                "Audit this one-mark Accounting calculation. The verified working shows the "
+                f"Audit this one-mark Accounting calculation. {instruction}The verified working shows the "
                 "required operations. Check that the question makes the candidate use the "
                 "given amounts and work out the result within about 90 seconds. Reject if a "
                 "required amount is absent, the wording gives away the answer, or the task "
@@ -6179,7 +6184,7 @@ class _WorkloadPrompt:
                 "gives away its answer or the work is outside this tariff or timing. "
             )
             return (
-                "Audit the workload of this one-mark A-level Accounting choice. "
+                f"Audit the workload of this one-mark A-level Accounting choice. {instruction}"
                 + self.accounting_choice_reference()
                 + semantic_check
                 + f"{self.output_instructions}\n\n"
@@ -6202,7 +6207,7 @@ class _WorkloadPrompt:
                 part, self.candidate.identity_content["parent_source"]
             )
             return (
-                "Audit whether the printed non-current asset extract requires the supplied worked stages. "
+                f"Audit whether this {workload.marks}-mark non-current asset extract requires the supplied worked stages. "
                 "Check the command, tariff and whether the source is necessary. "
                 f"{self.accounting_instructions}\n\n" + self.worked_question(*source)
             )
@@ -6215,7 +6220,7 @@ class _WorkloadPrompt:
                 part, self.candidate.identity_content["parent_source"]
             )
             return (
-                f"Audit the workload to {workload.completion_mode}. Check that the printed task requires "
+                f"Audit this {workload.marks}-mark task to {workload.completion_mode}. Check that the printed task requires "
                 "the listed bookkeeping stages and the journal source. "
                 f"{self.accounting_instructions}\n\n" + self.worked_question(*source)
             )
@@ -6225,7 +6230,7 @@ class _WorkloadPrompt:
                 part, self.candidate.identity_content["parent_source"]
             )
             return (
-                "Audit this income-statement workload. Check that the printed figures and adjustments "
+                f"Audit this {workload.marks}-mark income statement. Check that the printed figures and adjustments "
                 "require the verified stages, including finance costs and tax. "
                 f"{self.accounting_instructions}\n\n" + self.worked_question(*source)
             )
@@ -6235,10 +6240,20 @@ class _WorkloadPrompt:
             ACCOUNTING_RETIREMENT_SCOPE,
             ACCOUNTING_APPROPRIATION_SCOPE,
         }:
+            source = ()
+            if workload.scope in {
+                ACCOUNTING_RETIREMENT_SCOPE,
+                ACCOUNTING_APPROPRIATION_SCOPE,
+            }:
+                source = accounting_partnership_source(
+                    self.candidate.identity_content["parent_source"],
+                    include_appropriation=workload.scope
+                    == ACCOUNTING_APPROPRIATION_SCOPE,
+                )
             return (
                 f"Audit this {workload.marks}-mark calculation. The candidate must {workload.completion_mode}. "
                 "Check the task and verified stages. "
-                f"{self.accounting_instructions}\n\n" + self.worked_question()
+                f"{self.accounting_instructions}\n\n" + self.worked_question(*source)
             )
         if workload.scope in _ACCOUNTING_ASSESSMENT_RESPONSE_STEPS:
             part = printed["part"]
@@ -6311,7 +6326,7 @@ class _WorkloadPrompt:
                 else "Explain two distinct reasons using the printed order sizes and van capacity."
             )
             return (
-                f"Audit this Accounting explanation for workload. {demand} Check the worked reasons "
+                f"Audit this {workload.marks}-mark Accounting explanation. {demand} Check the worked reasons "
                 "are distinct and fit the stated wording and tariff. "
                 f"{self.accounting_instructions}\n\n" + self.worked_question()
             )

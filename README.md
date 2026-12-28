@@ -254,8 +254,7 @@ use the standard profile. Short requests start with a 4,096-token context.
 When more space is needed, Keldin requests up to 8,192 tokens and keeps that
 size for the rest of the session to avoid repeated model reloads. The full
 answer allowance is reserved at both sizes. Keldin rejects silent prompt
-truncation. If local memory
-runs low, Keldin briefly waits and rechecks. If it has to stop, create the same paper again with unchanged
+truncation. If local memory runs low, Keldin briefly waits and rechecks. If it has to stop, create the same paper again with unchanged
 settings to reuse any accepted work. Keldin does not switch to a hosted model.
 After relaunching, restore the paused run's configuration from History first.
 The compact profile asks Ollama to release the model after 30 seconds idle
@@ -267,9 +266,12 @@ The bundled guide offers five local choices, from the compact
 `qwen3.5:2b-q4_K_M` through `qwen3.5:4b-q4_K_M`, `qwen2.5:7b`,
 `qwen3.5:9b-q4_K_M`, and `gemma4:12b`. These are starting points, not
 guaranteed fits or approved models for paper generation. In Settings, **Check
-this Mac** checks the selected guide option against current memory and disk
-space. If it does not fit, the guide suggests the smallest option that does.
-You choose whether to use or download it. If none fits, try again when more
+this Mac** checks current memory and disk space. The guide prefers the
+smallest fitting model already installed. It keeps your explicit guide choice
+and shows an alternative if that choice does not fit. You choose whether to
+use or download it. Leave parallel Ollama generation off to keep memory use
+low. Parallel generation reserves space for two requests and uses the
+standard context window. If none fits, try again when more
 memory is free or make an offline layout preview.
 No listed model has passed the complete live paper
 matrix. Check generated questions and marking guidance before using them.

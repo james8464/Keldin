@@ -105,7 +105,7 @@ struct OllamaModelRecommendation: Identifiable, Hashable, Decodable {
         if !includeContext {
             return LocalizedStringResource("About \(size) GB", locale: locale)
         }
-        return LocalizedStringResource("About \(size) GB download · \(appContextWindow) app context", locale: locale)
+        return LocalizedStringResource("About \(size) GB download · up to \(appContextWindow) tokens in serial mode", locale: locale)
     }
 
     var detailResource: LocalizedStringResource {
@@ -148,11 +148,14 @@ struct OllamaModelGuideDocument: Decodable {
             ?? Self.fallback.tiers[0]
     }
 
-    func fittingModel(selected: String, guidance: LocalModelGuidance) -> String? {
+    func fittingModel(
+        selected: String? = nil, guidance: LocalModelGuidance, installed: [String] = []
+    ) -> String? {
         let fits = guidance.fittingModels
         let options = tiers.filter { fits.contains($0.model) }
-        if options.contains(where: { $0.model == selected }) { return selected }
-        return options.min { $0.downloadSizeGB < $1.downloadSizeGB }?.model
+        if let selected, options.contains(where: { $0.model == selected }) { return selected }
+        let local = options.filter { installed.contains($0.model) }
+        return (local.isEmpty ? options : local).min { $0.downloadSizeGB < $1.downloadSizeGB }?.model
     }
 
     // Without the guide, default to the smallest option. Downloads still require a live check.

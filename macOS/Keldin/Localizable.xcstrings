@@ -645,12 +645,12 @@
         }
       }
     },
-    "About %@ GB download · %@ app context" : {
+    "About %@ GB download · up to %@ tokens in serial mode" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Environ %@ Go à télécharger · contexte de %@ dans l’application"
+            "value" : "Environ %@ Go à télécharger · jusqu’à %@ jetons en mode séquentiel"
           }
         }
       }
@@ -3468,12 +3468,12 @@
         }
       }
     },
-    "For supported UK papers, generate and review two independent question groups at once. Requires Ollama configured for two parallel requests and uses more memory." : {
+    "For supported UK papers, work on two question groups at once. Ollama must allow two parallel requests. Leave this off to use less memory and enable compact mode for small models." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour les sujets britanniques compatibles, génère et vérifie deux groupes de questions indépendants à la fois. Ollama doit autoriser deux requêtes en parallèle, ce qui utilise davantage de mémoire."
+            "value" : "Pour les sujets britanniques compatibles, traite deux groupes de questions à la fois. Ollama doit autoriser deux requêtes en parallèle. Laissez cette option désactivée pour réduire la consommation de mémoire et activer le mode compact pour les petits modèles."
           }
         }
       }

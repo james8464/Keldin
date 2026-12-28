@@ -51,7 +51,7 @@ ADAPTER = FamilyAdapter(
 _LIVE_ADAPTER = replace(
     ADAPTER,
     build=partial(build_paper, live_choice_credit=True),
-    prompt_version="aqa-accounting-client-decisions-v3",
+    prompt_version="aqa-accounting-workload-v4",
     redundant_whole_paper_finding=redundant_budget_leakage,
     review_fixed_items_first=lambda rule: rule.id == "paper_2",
     staged_paper_review=lambda rule: (

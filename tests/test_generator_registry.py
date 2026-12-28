@@ -250,7 +250,7 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
     }
     accounting = policies["accounting_aqa"]
     assert accounting.identity_key == "aqa_accounting_source_binding_version"
-    assert accounting.version == "aqa-accounting-client-decisions-v3"
+    assert accounting.version == "aqa-accounting-workload-v4"
     business = policies["business_aqa"]
     assert business.identity_key == "aqa_business_source_binding_version"
     assert business.version == "aqa-business-market-series-v5"

@@ -39,8 +39,18 @@ Run `python -m pytest -q tests/test_compact_generation_efficiency.py` to compare
 
 For a serial compact Ollama request, the initial context is at most 4,096 tokens. Keldin estimates space using the prompt byte count, 512 tokens for chat formatting and the full requested output budget. The estimate only selects a window. The provider still disables truncation and shifting, checks the actual token counts and refuses an output that does not fit. A larger request raises the session limit to 8,192 tokens, subject to the model's lower limit. Following requests retain that size to avoid switching repeatedly. A model running at a different context gets no memory credit. Both pressure readings and the headroom check remain mandatory.
 
-On macOS each pressure reading now requests physical memory and pressure together. Missing, malformed or extra readings block admission. Settings suggests the smallest fitting guide option if the selection cannot load. Checking the Mac does not change the selected model, authorise a download or establish paper quality. The guide fallback uses the 2B choice.
+On macOS each pressure reading now requests physical memory and pressure together. Missing, malformed or extra readings block admission. Settings prefers the smallest fitting installed guide option, then the smallest fitting download. The guide preserves an explicit choice even if the check finishes after the selection changed. Checking the Mac does not change the active model, authorise a download or establish paper quality. The guide fallback uses the 2B choice.
 
 The focused checks cover full request transmission, growth after a longer multibyte prompt, lower model limits, a change in memory pressure between readings, and keeping an explicitly selected option that fits. The upstream practice review changes were checked alongside the local history and import tests. They retain flags and filters within the current attempt.
 
 A local review trial accepted an Accounting item containing its answer. A separate disclosure classifier also missed answer text in Computing items. These trials are excluded from the application. The existing reviewer retains its veto, including where individual checks contradict a positive verdict.
+
+## Parallel generation
+
+A local UK job configured for two Ollama workers reserves one copy of the weights and two workspaces. A verified resident runner can cover the weight cost only. At 8 GiB of physical memory, a 2 GiB model and one 2 GiB workspace fit within the 4 GiB physical limit, subject to current headroom. Two workspaces would require 6 GiB, so Keldin declines that configuration before dispatch. Serial mode keeps the compact context available. French NSI remains serial.
+
+## Accounting review inputs
+
+The reviewer now receives the printed Section A instruction for all 20 multiple-choice items across both papers. Paper 1 questions 11, 12, 13.1, 13.2 and 14.1 include their mark allocations in the workload request. For questions 15.1 and 15.2 the workload reviewer and the package reviewer read the same partnership case as the renderer. The capital accounts task sees only the retirement information. The appropriation task also sees profit, salary, interest and drawings. Worked answers remain separate from student material.
+
+The updated Accounting adapter uses the `aqa-accounting-workload-v4` checkpoint namespace. Previous checkpoints are left on disk and cannot certify the revised prompts. Other families retain their existing namespaces. The nine checks and the overall veto are unchanged.

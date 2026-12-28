@@ -836,6 +836,10 @@ def test_compact_accounting_workload_keeps_reference_target_and_binds_saved_evid
 
         def generate_json(self, prompt):
             assert question.prompt in prompt
+            if question.kind == "multiple_choice":
+                assert "Choose one answer for each multiple-choice question." in prompt
+            elif paper == "1":
+                assert f"{question.marks}-mark" in prompt
             if question.rule_id == "statement_extract":
                 from aqaaccountgen.case_data import NonCurrentAssetCase
 

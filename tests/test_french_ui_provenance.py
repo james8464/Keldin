@@ -88,7 +88,7 @@ def test_model_draft_statuses_and_parallel_limits_have_bilingual_copy():
     assert "Brouillon NSI généré par le modèle." in presentation
     settings = (ROOT / "Features/Settings/SettingsPane.swift").read_text()
     for key in (
-        "For supported UK papers, generate and review two independent question groups at once. Requires Ollama configured for two parallel requests and uses more memory.",
+        "For supported UK papers, work on two question groups at once. Ollama must allow two parallel requests. Leave this off to use less memory and enable compact mode for small models.",
         "For supported UK papers, run up to two MLX tasks together with one model. Uses more memory; unsupported models run one task at a time.",
     ):
         assert key in settings

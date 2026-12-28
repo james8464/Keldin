@@ -1005,6 +1005,19 @@ def accounting_scarce_labour_marking(
     ]
 
 
+def accounting_partnership_source(
+    option: dict[str, Any], *, include_appropriation: bool
+) -> tuple[str, ...]:
+    """Return only the partnership information printed by this point in the paper."""
+    from aqaaccountgen.case_data import PartnershipCase
+
+    case = PartnershipCase.from_chart_values(option["chart_values"])
+    retirement = case.candidate_retirement_paragraphs()
+    if not include_appropriation:
+        return retirement
+    return (*retirement, *case.candidate_appropriation_paragraphs())
+
+
 def accounting_partnership_assessment_source(
     item: dict[str, Any], option: dict[str, Any]
 ) -> tuple[str, ...]:
