@@ -27,6 +27,7 @@ from Backend.Core.subjects.economics_contracts import (
     OCR_ECONOMICS_IDENTIFICATION_PROMPT,
     OCR_ECONOMICS_POLICY_EVALUATION_PROMPT,
     OCR_MARKET_COST_DIAGRAM_PROMPT,
+    OCR_SPECIALISATION_POINTS,
     ocr_activity_comparison_work,
     ocr_definition_term,
     ocr_economics_activity_prompt,
@@ -1023,6 +1024,81 @@ def _evaluation_credit(
     return prompt, scheme
 
 
+# Each row supplies two separately awardable AO1 points for the printed draft.
+# Live authors supply their own credit and the solver sees only the question.
+_DEFINITION_CREDIT = {
+    "scarcity": (
+        "Resources are limited relative to human wants.",
+        "Meeting one want can therefore require giving up another.",
+    ),
+    "resource allocation": (
+        "Scarce resources are assigned to competing uses.",
+        "This determines which goods and services are produced and in what quantities.",
+    ),
+    "opportunity cost": (
+        "A decision involves forgoing an alternative.",
+        "The cost is the value of the next best alternative forgone.",
+    ),
+    "specialisation and trade": OCR_SPECIALISATION_POINTS,
+    "market equilibrium": (
+        "Quantity demanded equals quantity supplied at the market price.",
+        "There is no excess demand or supply to put pressure on price.",
+    ),
+    "price elasticity of demand": (
+        "It measures how responsive quantity demanded is to a change in the good's own price, other things equal.",
+        "Divide the percentage change in quantity demanded by the percentage change in price.",
+    ),
+    "economic profit": (
+        "Economic profit is total revenue less total economic cost.",
+        "Economic cost includes the opportunity cost of the owner's own resources.",
+    ),
+    "productive efficiency": (
+        "It means achieving the maximum possible output with given inputs.",
+        "On a production possibility frontier, producing more of one good requires producing less of another.",
+    ),
+    "profit maximisation": (
+        "A firm chooses the output that gives the largest possible profit.",
+        "It maximises the difference between total revenue and total cost.",
+    ),
+    "monopoly": (
+        "In a pure monopoly a single firm supplies the market.",
+        "Buyers have no close substitute for its product.",
+    ),
+    "market contestability": (
+        "It concerns how easily firms can enter and leave a market.",
+        "Low sunk costs make the threat of entry more credible.",
+    ),
+    "price discrimination": (
+        "A seller charges different prices for the same good or service.",
+        "Differences in the cost of supply do not explain the price differences.",
+    ),
+    "derived demand for labour": (
+        "Firms demand workers to produce goods or services.",
+        "Demand for those products therefore influences demand for labour.",
+    ),
+    "wage determination": (
+        "Labour demand and labour supply interact in a competitive labour market.",
+        "At the equilibrium wage, quantity of labour demanded equals quantity supplied.",
+    ),
+    "monopsony": (
+        "A pure monopsony has a single buyer in a market.",
+        "In a labour market this means workers face just one employer.",
+    ),
+    "a public good": (
+        "It is non-rival, so one person's use does not reduce availability to others.",
+        "It is non-excludable, so non-payers cannot readily be prevented from using it.",
+    ),
+    "information failure": (
+        "People make decisions with missing or inaccurate information.",
+        "Their choices can differ from those they would make with full information.",
+    ),
+    "a subsidy": (
+        "A government gives financial support to producers or consumers.",
+        "For example, a payment per unit of output reduces a producer's effective marginal cost.",
+    ),
+}
+
+
 def _question_source(
     rule: QuestionRule,
     topic: Topic,
@@ -1179,10 +1255,14 @@ def _question(
     elif rule.kind == "short_answer":
         term = ocr_definition_term(point) if rule.id == "definition" else point
         prompt = f"Explain what is meant by '{term}'."
-        scheme = [
-            f"Accurate explanation of {term}.",
-            "Accept an equivalent economic definition.",
-        ]
+        if not live and rule.id == "definition" and term in _DEFINITION_CREDIT:
+            authoring_context["item_specific_mark_scheme"] = True
+            scheme = list(_DEFINITION_CREDIT[term])
+        else:
+            scheme = [
+                f"Accurate explanation of {term}.",
+                "Accept an equivalent economic definition.",
+            ]
         if live and rule.id == "definition":
             authoring_context.update(
                 authoring_syllabus_point=point,

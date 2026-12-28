@@ -42,6 +42,39 @@ ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
 
 
+def test_definition_credit_uses_the_named_concept_across_the_syllabus():
+    from Backend.Core.subjects.economics_contracts import ocr_definition_term
+
+    expected = {
+        ocr_definition_term(point)
+        for topic in SYLLABUS.topics
+        if topic.id.startswith("micro-")
+        for point in topic.points
+    }
+    seen = set()
+    for seed in range(50):
+        paper = build_paper(RULES["paper_1"], SYLLABUS, seed)
+        question = paper.sections[0].options[0].questions[0]
+        term = question.prompt.split("'")[1]
+        if term in seen:
+            continue
+        seen.add(term)
+        credit = [point for point in question.structured_mark_scheme if point.marks]
+        assert [point.marks for point in credit] == [1, 1]
+        assert all(point.assessment_objective == "AO1" for point in credit)
+        assert all(point.text in question.mark_scheme for point in credit)
+        assert not any(
+            "accept a correct point about" in line for line in question.mark_scheme
+        )
+        if term == "price elasticity of demand":
+            assert "quantity demanded" in credit[0].text
+            assert "percentage change in price" in credit[1].text
+            assert "specialisation" not in " ".join(question.mark_scheme)
+        if seen == expected:
+            break
+    assert seen == expected
+
+
 def test_micro_definition_authors_two_credits_and_solves_from_the_printed_stem(
     monkeypatch,
 ):

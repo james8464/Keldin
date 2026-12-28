@@ -45,8 +45,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
 # Seed 123 includes the Paper 2 credit, percentage change and Paper 3 explanation repairs.
 BASELINE = {
-    # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
-    "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
+    # Q1(a) now gives one mark for each part of the price discrimination definition.
+    "paper_1": "3e9bec261324d2bb660e14ce9642de19d6a3d75d572fb51dc699f0f9df6f3d4c",
     "paper_2": "4e6fe0f41e94e19d21f05f6924ee8d85e7da6d2908daf3d9189fa8d3854419ab",
     # Q9 tests rival responses without supplying the ferry case's reasoning.
     "paper_3": "233c57c741f7429bf168649d4e14e5ebb3b44fd05de2a2ea43405cbf721a2db6",

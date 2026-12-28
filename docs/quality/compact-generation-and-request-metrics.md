@@ -76,3 +76,5 @@ An OCR Paper 1 syllabus heading can cover several concepts. For example, the hea
 For a fixed Edexcel question, the compact reviewer receives a single copy of each part's marking guidance when repeated fields are identical. Different wording, order or numeric types remain visible. The original assessment stays unchanged.
 
 Reviewers of verified workloads no longer see a general profile flag telling them that shortcuts may be acceptable. The mandatory nine checks, individual vetoes and the general profile itself remain unchanged. The shared checkpoint version was advanced to keep earlier approvals separate.
+
+The OCR Paper 1 preview also has two separate marking points for each of its 18 definitions. Previously the printed guidance could award marks for other points from the same topic. For example, it could reward specialisation in an answer about elasticity. Each point is now worth one AO1 mark. The preview credits stay out of the live author and solver inputs. A comparison of 52 seeds found no changes to live blueprints or to the rest of the preview.

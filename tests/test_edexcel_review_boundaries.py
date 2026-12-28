@@ -88,7 +88,8 @@ def test_fixed_review_preserves_disagreeing_credit_without_mutating_input():
             "published_scheme": ["Income rises", "Demand rises"],
         },
     }
-    item = {"parts": [part]}
+    missing_scheme = {"indicative_content": ["Check the supplied chart."]}
+    item = {"parts": [part, missing_scheme]}
     before = json.dumps(item)
     client = Examiner(verdict(["Conflicting credit"]))
     result = independent_review(
@@ -100,7 +101,10 @@ def test_fixed_review_preserves_disagreeing_credit_without_mutating_input():
         specification={},
     )
     assert not result.approved and json.dumps(item) == before
-    sent = json.loads(client.prompts[0].rsplit("\n", 1)[1])["blueprint"]["parts"][0]
+    sent, unchanged = json.loads(client.prompts[0].rsplit("\n", 1)[1])["blueprint"][
+        "parts"
+    ]
+    assert unchanged == missing_scheme
     assert sent["mark_scheme"] == part["mark_scheme"]
     assert sent["indicative_content"] == part["indicative_content"]
     assert sent["assessment_contract"] == {"credit": ["Demand rises", "Income rises"]}
