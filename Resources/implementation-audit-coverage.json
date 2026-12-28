@@ -7650,7 +7650,7 @@
       "classification": "maintained-source",
       "status": "reviewed",
       "reason": "Check estimates against guide choices and separate the suggestion from downloads and user selection, including a picker change during an active check.",
-      "source_sha256": "7efccf8cd7eebcf0cdfe12525c41b72dd62ff5d547e756f0e87d48750a3db668",
+      "source_sha256": "3f03f9786d969dbec4d1e39cf5b22729e5496451b2e3228a942b3122be525bef",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
       "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },
@@ -7695,7 +7695,7 @@
       "classification": "configuration-or-runtime-data",
       "status": "reviewed",
       "reason": "Review updated practice labels and removal of the unused cloud recommendation and verify both translations of serial context and parallel memory guidance.",
-      "source_sha256": "44637deabf43681ea5c0fa9a67bcf2e6a3205788cef7352f0713955adee0e946",
+      "source_sha256": "8cd5c87eca17a080fd3e5b381cedf465b6680c4e4e6f53d1bbd6c619d297c7fa",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
       "review_evidence_sha256": "dcd6b9c6bceea44345e96ddd4616b3b9505ee367751ac7d71cb6321f462f1bc9"
     },

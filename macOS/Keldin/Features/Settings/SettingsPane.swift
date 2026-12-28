@@ -317,7 +317,7 @@ private struct AISettingsTab: View {
                             Text("The selected guide model does not fit the current estimate.")
                         }
                         LabeledContent("Estimated to fit now", value: model)
-                        Text("This is a memory and disk estimate, not a paper-quality check.")
+                        Text("This is a memory and disk estimate with parallel generation off. Paper quality is unverified.")
                             .foregroundStyle(.secondary)
                     } else {
                         Text(InterfaceText.localizedResource(

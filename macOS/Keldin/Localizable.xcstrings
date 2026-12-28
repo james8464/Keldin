@@ -7997,12 +7997,12 @@
         }
       }
     },
-    "This is a memory and disk estimate, not a paper-quality check." : {
+    "This is a memory and disk estimate with parallel generation off. Paper quality is unverified." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cette estimation porte sur la mémoire et le stockage, pas sur la qualité des sujets."
+            "value" : "Cette estimation de la mémoire et du stockage suppose que la génération en parallèle est désactivée. La qualité des sujets reste à vérifier."
           }
         }
       }
