@@ -18,3 +18,4 @@ pillow>=13,<14
 certifi>=2026.10.18,<2027
 urllib3>=2.8,<3
 filelock>=4.3,<5
+llguidance==1.9.1; platform_system == "Darwin" and platform_machine == "arm64"
