@@ -32,7 +32,7 @@ def tour(voisins, ancien, destination):
 def cycle_depuis(
     depart, proprietaires, attentes
 ):
-    chemin = []
+    chemin: list[str] = []
     courant = depart
     while courant in attentes:
         if courant in chemin:

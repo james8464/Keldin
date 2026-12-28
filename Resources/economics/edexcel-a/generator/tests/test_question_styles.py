@@ -8,6 +8,8 @@ from pastpapergen.paper_configs import load_builtin_paper_config
 from pastpapergen.stimulus_data import line_chart_data, review_table_rows
 from pastpapergen.syllabus import load_syllabus
 
+from tests.generator_fixtures import json_array
+
 
 def test_paper_1_uses_edexcel_command_word_pattern():
     syllabus = load_syllabus(Path("data/syllabus_seed.json"))
@@ -238,6 +240,12 @@ def test_inequality_chart_has_visible_data_and_source_bound_marking() -> None:
         option.text for option in mcq.options if option.label == mcq.correct_option
     )
     assert keyed == "The Gini coefficient fell by 0.09 over the period shown"
+    assert {option.text for option in mcq.options} == {
+        f"The Gini coefficient {direction} by {change} over the period shown"
+        for direction in ("fell", "rose")
+        for change in ("0.09", "0.02")
+    }
+    assert "0.42 − 0.33 = 0.09" in " ".join(mcq.mark_scheme)
     y_label, x_label, values = line_chart_data(question.stimulus_kind)
     assert (y_label, x_label) == ("Gini coefficient", "Year")
     assert values == [0.42, 0.40, 0.38, 0.35, 0.33]
@@ -334,8 +342,10 @@ def test_custom_extended_schemes_include_standardisation_guidance() -> None:
 
     for question in (ten_marker, welfare_marker):
         guidance = " ".join(question.mark_scheme).casefold()
-        assert question.assessment_contract["kaa_bands"][0] == [1, 2]
-        assert len(question.assessment_contract["evaluation_descriptors"]) >= 2
+        assert json_array(question.assessment_contract["kaa_bands"])[0] == [1, 2]
+        assert (
+            len(json_array(question.assessment_contract["evaluation_descriptors"])) >= 2
+        )
         assert "accept an equivalent valid" in guidance
         assert "do not award" in guidance
 
@@ -510,7 +520,9 @@ def test_cost_revenue_draw_has_exact_objective_marking_and_context() -> None:
     assert "imperfectly competitive firm" in question.prompt
     assert "imperfectly competitive firm" in drawing.prompt
     assert "fictional imperfectly competitive firm" in question.source_text
-    assert "AR and MR curves downwards" in question.source_text
+    # Students must derive both maximising conditions and the direction of the shift.
+    for clue in ("AR", "MR", "MC", "downward", "higher output"):
+        assert clue not in question.source_text
     assert (
         "imperfectly competitive firm in the previous diagram" in multiple_choice.prompt
     )
@@ -566,6 +578,16 @@ def test_costs_item_uses_exact_short_run_shutdown_data() -> None:
     assert "price £18 exceeds AVC £14 but is below AC £22" in guidance
     assert "£2,000 operating loss" in guidance
     assert "£4,000 fixed-cost loss" in guidance
+    assert "explain why producing 500 units" in explanation.prompt
+    assert [row.split()[0] for row in explanation.mark_scheme] == [
+        "AO1",
+        "AO1",
+        "AO2",
+        "AO3",
+    ]
+    assert "Fixed costs" in explanation.mark_scheme[0]
+    assert "Contribution per unit" in explanation.mark_scheme[1]
+    assert "A contribution figure alone is insufficient" in explanation.mark_scheme[-1]
     keyed = next(
         option.text
         for option in multiple_choice.options
@@ -757,8 +779,8 @@ def test_paper_three_market_failure_discussion_is_welfare_focused() -> None:
     assert "without the service necessarily being a pure public good" in guidance
     assert "must not replace" in guidance
     assert "contracts, reputation, property rights" in guidance
-    assert question.assessment_contract["kaa_bands"][-1] == [6, 8]
-    assert question.assessment_contract["evaluation_bands"][-1] == [3, 4]
+    assert json_array(question.assessment_contract["kaa_bands"])[-1] == [6, 8]
+    assert json_array(question.assessment_contract["evaluation_bands"])[-1] == [3, 4]
     assert "streetlights" not in guidance
     assert question.mark_scheme == question.indicative_content
 
@@ -895,7 +917,7 @@ def test_section_a_stimulus_pool_is_wide_and_random():
     syllabus = load_syllabus(Path("data/syllabus_seed.json"))
     config = load_builtin_paper_config("paper_1")
 
-    seen_stimuli = set()
+    seen_stimuli: set[str] = set()
     for seed in range(100):
         blueprint = build_paper_blueprint(config, syllabus, seed=seed)
         seen_stimuli.update(
@@ -981,6 +1003,7 @@ def test_household_savings_calculation_is_answerable_from_the_chart() -> None:
 
     assert question.stimulus_kind == "household_savings_line_chart"
     assert "range" in calculation.prompt.casefold()
+    assert question.source_instance is not None
     values = question.source_instance.values
     assert f"Working: {max(values)} − {min(values)}" in calculation.mark_scheme
     assert (
@@ -1093,7 +1116,7 @@ def test_section_a_can_cover_all_allowed_paper_1_topics_across_random_seeds():
         "1.2.1"
     }
 
-    seen_topic_ids = set()
+    seen_topic_ids: set[str] = set()
     for seed in range(120):
         blueprint = build_paper_blueprint(config, syllabus, seed=seed)
         seen_topic_ids.update(
@@ -1525,3 +1548,12 @@ def _blueprint_with_section_b_topic(config, syllabus, topic_id: str):
         ):
             return blueprint
     raise AssertionError(f"No Section B blueprint found for topic {topic_id}")
+
+
+def test_four_mark_gini_calculation_uses_percentage_change() -> None:
+    topic = load_syllabus(Path("data/syllabus_seed.json")).get_topic("4.2")
+    part = _build_part(
+        "a", 4, "calculate", topic, "inequality_line_chart", 0, random.Random(5)
+    )
+    assert len(part.mark_scheme) == 4
+    assert "21.4%" in part.mark_scheme[-1]

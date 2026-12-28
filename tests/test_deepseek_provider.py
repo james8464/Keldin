@@ -1,6 +1,7 @@
 import io
 import json
 from argparse import Namespace
+from email.message import Message
 from urllib.error import HTTPError
 
 import pytest
@@ -382,7 +383,7 @@ def test_fixed_vendor_transport_disallows_redirects_and_redacts_exact_secret(
                 request.full_url,
                 401,
                 "Denied",
-                {},
+                Message(),
                 io.BytesIO(f"rejected credential {KEY}".encode()),
             )
 

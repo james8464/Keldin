@@ -10,7 +10,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ACCOUNTING_SELECTED_RESPONSE_VERSION = "accounting-selected-response-v1"
+ACCOUNTING_SELECTED_RESPONSE_VERSION: Literal["accounting-selected-response-v1"] = (
+    "accounting-selected-response-v1"
+)
 ACCOUNTING_PRIME_ENTRY_SCOPE = "accounting-prime-entry-v1"
 ACCOUNTING_GROSS_MARGIN_SCOPE = "accounting-gross-profit-margin-v1"
 ACCOUNTING_ACCRUALS_SCOPE = "accounting-accruals-recall-v1"
@@ -236,8 +238,10 @@ def _credit_sale(
     return AccountingChoiceWorking(
         answer,
         (
-            "A credit sale requires a debit to trade receivables and a credit to sales; the recorded sales credit is already correct.",
-            f"Transfer the incorrect cash debit to the receivable: {answer}.",
+            f"For this sale the sales credit is already correct at {value}. The sales adjustment is £0. "
+            f"Crediting sales again would record {pounds(amount * 2)} for one {value} sale.",
+            f"No cash was received. Reverse the incorrect {value} cash debit with a credit. "
+            f"Debit trade receivables for the {value} owed by the customer.",
         ),
         {"correction_amount": float(amount)},
         (
@@ -362,7 +366,7 @@ def material_variance_prompt(raw: dict[str, Any]) -> str:
     facts = _variance_facts(contract)
     if facts.variance == "price":
         verb = "buys" if facts.quantity_basis == "purchased" else "uses"
-        comparison = "at" if facts.comparison == "equal" else facts.comparison
+        comparison: str = "at" if facts.comparison == "equal" else facts.comparison
         return (
             f"A business {verb} a positive quantity of material {comparison} the standard price. "
             "What is the material price variance?"
@@ -503,6 +507,28 @@ def _professional_integrity(
 
 
 _PAPER_TWO_RECALL = {
+    "capital_employed_return": (
+        "Which profit figure is used to calculate return on capital employed for a limited company?",
+        "Profit from operations",
+        (
+            "Gross profit",
+            "Profit after tax",
+            "Profit after finance costs but before tax",
+        ),
+        "Capital employed includes debt and equity. Measure the operating return available to both lenders and shareholders before finance costs and tax.",
+    ),
+    "inventory_efficiency": (
+        "Which ratio is calculated by dividing cost of sales by average inventory?",
+        "Rate of inventory turnover",
+        ("Current ratio", "Gross profit margin", "Trade payables payment period"),
+        "The rate of inventory turnover measures how many times average inventory is sold in the period.",
+    ),
+    "professional_bias": (
+        "Which ethical principle requires accountants to keep bias out of professional judgements?",
+        "Objectivity",
+        ("Integrity", "Confidentiality", "Professional competence and due care"),
+        "Objectivity requires professional judgements to be free from bias and conflicts of interest.",
+    ),
     "credit_sale": (
         "What is the double entry for a credit sale?",
         "Debit receivables, credit sales",
@@ -859,6 +885,8 @@ def _checked_accounting_working(item: dict[str, Any]) -> AccountingChoiceWorking
             "Accounting selected-response contract belongs to another subject"
         )
     raw = context.get("selected_response_contract")
+    if not isinstance(raw, dict):
+        raise ValueError("Missing accounting selected-response contract")
     working = derive_accounting_choice(raw)
     if (
         working.paper_one_prompt is not None

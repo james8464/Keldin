@@ -8,6 +8,7 @@ from copy import deepcopy
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
+from typing import TypedDict
 
 from Backend.Core.education_context import NSI_2027, NSI_CONTEXT
 from Backend.Core.france import (
@@ -18,7 +19,10 @@ from Backend.Core.france import (
 from Backend.Core.france import extended_pipeline as retained
 from Backend.Core.france.nsi import LANGUAGE_RUBRIC_2027, NSIExercise
 from Backend.Core.france.print_policy import V35_PRINT_POLICY
-from Backend.Core.france.source_identity import implementation_identity
+from Backend.Core.france.source_identity import (
+    catalogue_identity,
+    implementation_identity,
+)
 from Backend.Core.france.synthesized_pipeline import _references
 from Backend.Core.scoped_references import ReferenceIndex
 
@@ -130,7 +134,7 @@ def _catalogue():
         "channel_case.py",
         "channel_exercise.py",
     )
-    return digest(
+    identity = digest(
         {
             "retained_v34": retained._catalogue(),
             "expanded": {
@@ -138,6 +142,7 @@ def _catalogue():
             },
         }
     )
+    return catalogue_identity(identity)
 
 
 def _build(seed, references, history):
@@ -239,6 +244,17 @@ def validate(package):
     )
 
 
+class _Failure(TypedDict):
+    error: str
+    cancelled: bool
+
+
+class _Checkpoint(TypedDict):
+    request: dict[str, object]
+    package: dict[str, object] | None
+    failures: list[_Failure]
+
+
 def generate(*, index_path, seed, checkpoint, progress=None, previous_texts=None):
     from Backend.Core.france.pipeline import atomic_json, digest
 
@@ -260,14 +276,14 @@ def generate(*, index_path, seed, checkpoint, progress=None, previous_texts=None
                     )
                 )
             references.append([asdict(hit) for hit in hits])
-    request = dict(
+    request: dict[str, object] = dict(
         version=VERSION,
         seed=seed,
         source=implementation_identity(),
         references=digest(references),
         history=digest(history),
     )
-    state = dict(request=request, package=None, failures=[])
+    state: _Checkpoint = dict(request=request, package=None, failures=[])
     if checkpoint.exists():
         state = json.loads(checkpoint.read_text(encoding="utf-8"))
         if (

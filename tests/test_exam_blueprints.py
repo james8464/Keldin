@@ -46,7 +46,7 @@ def rule() -> PaperRule:
 
 
 def paper() -> GeneratedPaper:
-    def question(number: int) -> GeneratedQuestion:
+    def question(number: str) -> GeneratedQuestion:
         return GeneratedQuestion(
             rule_id="q",
             number=number,
@@ -252,3 +252,35 @@ def test_generated_paper_rejects_contract_that_drifts_from_blueprint() -> None:
 
     with pytest.raises(ValueError, match="assessment contract"):
         validate_generated_paper(generated, rule(), {"a"})
+
+
+@pytest.mark.parametrize(
+    "package,count",
+    [
+        ("aqaaccountgen", 2),
+        ("aqabizgen", 3),
+        ("aqaecongen", 3),
+        ("ocrcsgen", 2),
+        ("ocregen", 3),
+    ],
+)
+def test_paper_aliases_select_independent_rules(package, count):
+    config = import_module(f"{package}.configs")
+    for number in range(1, count + 1):
+        template = config.RULES[f"paper_{number}"]
+        for alias in (
+            str(number),
+            f"Paper {number}",
+            f"paper-{number}",
+            f" PAPER_{number} ",
+            f"paper{number}",
+        ):
+            selected = config.load_rule(alias)
+            assert selected == template
+            assert selected.sections[0] is not template.sections[0]
+            selected.sections.clear()
+            assert config.load_rule(alias).sections
+    expected = "1 or 2" if count == 2 else "1, 2 or 3"
+    for invalid in ("0", "01", "paper__1", "paper", str(count + 1)):
+        with pytest.raises(ValueError, match=f"^paper must be {expected}$"):
+            config.load_rule(invalid)

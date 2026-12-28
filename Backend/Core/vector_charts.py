@@ -47,7 +47,7 @@ def _bounds(label: String) -> tuple[float, float, float, float]:
 
 def _finish(drawing: Drawing, labels: list[String]) -> Drawing:
     """Check actual glyph metrics and emit PDF text in visual reading order."""
-    placed = []
+    placed: list[tuple[float, float, float, float]] = []
     for label in sorted(labels, key=lambda node: (-node.y, node.x)):
         left, bottom, right, top = _bounds(label)
         if not (
@@ -69,7 +69,7 @@ def curve_height(
     points: Sequence[tuple[float, float]], left: float, right: float
 ) -> float:
     """Highest point of an ascending-x polyline under the full label width."""
-    heights = []
+    heights: list[float] = []
     for (x1, y1), (x2, y2) in pairwise(points):
         lo, hi = max(left, x1), min(right, x2)
         if lo <= hi:
@@ -116,7 +116,7 @@ def _values(values: Sequence[float | Decimal], count: int) -> list[Decimal]:
         if (
             not number.is_finite()
             or abs(number) > 10**9
-            or number.normalize().as_tuple().exponent < -6
+            or int(number.normalize().as_tuple().exponent) < -6
         ):
             raise ValueError("Chart value outside printable numeric range")
         result.append(number)
@@ -136,7 +136,7 @@ def time_series_chart(
 ) -> Drawing:
     """Draw labelled readings, keyed curves, or a zero-based pair of index bars."""
     bars = bar_labels is not None
-    if bars and len(bar_labels) != 2:
+    if bar_labels is not None and len(bar_labels) != 2:
         raise ValueError("Specify the printed labels for both bar series")
     if not 2 <= len(periods) <= 12 or len(set(periods)) != len(periods):
         raise ValueError("Chart requires 2 to 12 distinct periods")

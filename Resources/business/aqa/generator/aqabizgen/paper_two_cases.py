@@ -2,10 +2,29 @@
 
 from dataclasses import dataclass
 
+from Backend.Core.business_scheme_content import (
+    BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
+    BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
+    uses_written_business_credit,
+)
+from Backend.Core.credit_policy import alternative_permission
 from Backend.Core.exam_blueprints import GeneratedQuestion, MarkSchemePoint
+from Backend.Core.mark_scheme_enrichment import marking_boundaries
 from Backend.Core.subjects.business_case_explanations import (
     business_case_explanation_prompt,
 )
+
+# Award application for drawing an inference from the case, not copying the extract.
+_CASE_APPLICATIONS = {
+    "01.3": "The refund targets customers most at risk of leaving after delays, but may be worth little to buyers who needed an order by a deadline.",
+    "01.4": "If both invoices are dated on delivery, the firm must finance a 16-day gap even when approved customers pay on time.",
+    "02.3": "An incorrect specification caught at entry avoids two demands on staff time, amending a confirmed order and making a second call.",
+    "02.4": "Sales in the six-week window mix genuine new demand with purchases brought forward, so managers need to track full-price repeat orders.",
+    "03.1": "An order placed just after the weekly cut-off could be processed later that day instead of waiting almost a week.",
+    "03.2": "An extra authorised employee on a busy shift could release orders that would otherwise miss that shift's dispatch.",
+    "03.3": "With only partial backup capacity, managers would need to prioritise which customers to protect during another interruption.",
+}
 
 # Credit statements are authored separately from the public explanation routes.
 CASE_EXPLANATIONS = {"01.2", "02.2"}
@@ -45,8 +64,79 @@ _EXPLANATION_CREDIT = {
 }
 
 
+def _explanation_credit(
+    scope: str, *, applied_credit: bool
+) -> tuple[str, str, tuple[str, ...]]:
+    topic, extract, credit = _EXPLANATION_CREDIT[scope]
+    reference = f"Extract {extract}"
+    if applied_credit and scope == "aqa-business-case-transport-v1":
+        credit = (
+            *credit[:2],
+            "If the suppliers in Extract 2 pass on a freight surcharge, the firm pays more per delivery even at unchanged order volumes.",
+            "Without a matching price rise, each delivery leaves less revenue to cover other expenses, cutting operating profit.",
+        )
+    if applied_credit and scope == "aqa-business-case-engagement-v1":
+        credit = (
+            *credit[:2],
+            "An extra absence at the busiest site in Extract 2 puts pressure on colleagues covering peak demand.",
+            "If involvement encourages regular attendance there, fewer shifts need emergency cover.",
+        )
+    return topic, reference, credit
+
+
+def _explanation_points(credit: tuple[str, ...]) -> list[MarkSchemePoint]:
+    # Both the four- and six-mark tasks split knowledge and application equally.
+    return [
+        MarkSchemePoint(
+            text=text,
+            marks=1,
+            assessment_objective="AO1" if index < len(credit) // 2 else "AO2",
+        )
+        for index, text in enumerate(credit)
+    ]
+
+
+def verified_explanation_credit(
+    question: GeneratedQuestion, scope: str, business: str, *, revision: str
+) -> list[str] | None:
+    """Compare the fixed rubric with the scope derived from the printed extract."""
+    context = question.authoring_context
+    if (
+        scope not in _EXPLANATION_CREDIT
+        or revision not in BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS
+        or revision != context.get(BUSINESS_CASE_SOURCE_REVISION)
+    ):
+        return None
+    topic, reference, credit = _explanation_credit(
+        scope, applied_credit=revision in BUSINESS_PAPER_TWO_APPLIED_REVISIONS
+    )
+    half = len(credit) // 2
+    expected = list(credit)
+    permissions = alternative_permission("equivalent-assessed-route")
+    boundaries, guidance = marking_boundaries(
+        question, written_business=uses_written_business_credit(question)
+    )
+    rules = {**permissions, **boundaries}
+
+    if (
+        question.number != ("02.2" if reference == "Extract 3" else "01.2")
+        or question.topic_id != topic
+        or question.source_references != [reference]
+        or question.prompt != business_case_explanation_prompt(scope, business)
+        or question.marks != len(credit)
+        or question.assessment_objectives != {"AO1": half, "AO2": half}
+        or question.structured_mark_scheme != _explanation_points(credit)
+        or question.mark_scheme
+        != [*credit, *permissions["valid_alternatives"], *guidance]
+        or any(context.get(key) != value for key, value in rules.items())
+        or context.get("observable_mark_points") != expected
+    ):
+        return None
+    return expected
+
+
 def apply_case_explanation(
-    question: GeneratedQuestion, business: str
+    question: GeneratedQuestion, business: str, *, applied_credit: bool = False
 ) -> GeneratedQuestion:
     if question.number == "02.2":
         scope = "aqa-business-case-partnership-v1"
@@ -54,23 +144,14 @@ def apply_case_explanation(
         scope = "aqa-business-case-engagement-v1"
     else:
         scope = "aqa-business-case-transport-v1"
-    topic, extract, credit = _EXPLANATION_CREDIT[scope]
-    reference = f"Extract {extract}"
-    knowledge = question.assessment_objectives["AO1"]
+    topic, reference, credit = _explanation_credit(scope, applied_credit=applied_credit)
     return question.model_copy(
         update={
             "topic_id": topic,
             "source_references": [reference],
             "prompt": business_case_explanation_prompt(scope, business),
             "mark_scheme": list(credit),
-            "structured_mark_scheme": [
-                MarkSchemePoint(
-                    text=text,
-                    marks=1,
-                    assessment_objective="AO1" if index < knowledge else "AO2",
-                )
-                for index, text in enumerate(credit)
-            ],
+            "structured_mark_scheme": _explanation_points(credit),
             "authoring_context": {
                 **question.authoring_context,
                 "item_specific_mark_scheme": True,
@@ -92,7 +173,13 @@ class CaseAnalysis:
     analysis: str
     limitation: str
 
-    def apply(self, question: GeneratedQuestion, business: str) -> GeneratedQuestion:
+    def apply(
+        self,
+        question: GeneratedQuestion,
+        business: str,
+        *,
+        applied_credit: bool = False,
+    ) -> GeneratedQuestion:
         reference = f"Extract {self.extract}"
         return question.model_copy(
             update={
@@ -104,7 +191,7 @@ class CaseAnalysis:
                 ),
                 "mark_scheme": [
                     f"AO1: {self.knowledge}",
-                    f"AO2 ({reference}, {self.decision}): {self.facts}",
+                    f"AO2 ({reference}, {self.decision}): {_CASE_APPLICATIONS[question.number] if applied_credit else self.facts}",
                     f"AO3: {self.analysis}",
                     f"AO3, alternative or limitation: {self.limitation}",
                 ],
@@ -117,6 +204,30 @@ class CaseAnalysis:
                 },
             }
         )
+
+
+# Retained for exact replay of assessment packages through revision 7.
+REGIONAL_DISTRIBUTION = CaseAnalysis(
+    extract=3,
+    topic_id="business-9",
+    decision="distribution partnership",
+    outcome="the rate of revenue growth",
+    facts=(
+        "Under the proposed distribution partnership, the larger rival would "
+        "make room for the company's products in established sales channels. "
+        "It would take a share of the revenue from every sale through those channels."
+    ),
+    knowledge="A strategic partnership can give a business access to another firm's resources.",
+    analysis=(
+        "Access to existing channels can reach new customers before an organic "
+        "expansion could build its own network. If those channels generate "
+        "additional sales, revenue could rise sooner, increasing the rate of revenue growth."
+    ),
+    limitation=(
+        "If the partner promotes its own products first, access may yield few "
+        "sales. The revenue share also reduces funds available for later expansion."
+    ),
+)
 
 
 CASE_ANALYSES = {
@@ -167,19 +278,19 @@ CASE_ANALYSES = {
         decision="distribution partnership",
         outcome="the rate of revenue growth",
         facts=(
-            "Under the proposed distribution partnership, the larger rival would "
-            "make room for the company's products in established sales channels. "
-            "It would take a share of the revenue from every sale through those channels."
+            "Under the proposed distribution partnership, an online platform would "
+            "process orders twice daily instead of weekly. The platform would "
+            "charge a fixed annual fee and could limit orders at peak times."
         ),
-        knowledge="A strategic partnership can give a business access to another firm's resources.",
+        knowledge="Revenue growth measures the percentage change in sales revenue over a period.",
         analysis=(
-            "Access to existing channels can reach new customers before an organic "
-            "expansion could build its own network. If those channels generate "
-            "additional sales, revenue could rise sooner, increasing the rate of revenue growth."
+            "Twice-daily processing could shorten waits, so fewer customers cancel. "
+            "Completing more sales at the same price would increase revenue this year "
+            "relative to last year and raise the rate of revenue growth."
         ),
         limitation=(
-            "If the partner promotes its own products first, access may yield few "
-            "sales. The revenue share also reduces funds available for later expansion."
+            "If the platform limits peak orders, customers may still cancel. "
+            "The annual fee affects profit directly, not sales revenue."
         ),
     ),
     "03.2": CaseAnalysis(
@@ -219,7 +330,13 @@ class CaseEvaluation:
     drawback: str
     judgement: str
 
-    def apply(self, question: GeneratedQuestion, business: str) -> GeneratedQuestion:
+    def apply(
+        self,
+        question: GeneratedQuestion,
+        business: str,
+        *,
+        applied_credit: bool = False,
+    ) -> GeneratedQuestion:
         reference = f"Extract {self.extract}"
         return question.model_copy(
             update={
@@ -231,7 +348,7 @@ class CaseEvaluation:
                 ),
                 "mark_scheme": [
                     f"AO1: {self.knowledge}",
-                    f"AO2 ({reference}, {self.decision}): {self.facts}",
+                    f"AO2 ({reference}, {self.decision}): {_CASE_APPLICATIONS[question.number] if applied_credit else self.facts}",
                     f"AO3: {self.benefit}",
                     f"AO3, counterargument: {self.drawback}",
                     f"AO4, judgement: {self.judgement}",

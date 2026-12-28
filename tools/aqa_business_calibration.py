@@ -7,9 +7,9 @@ import re
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .atomic_json import write_json_atomically
     from .calibration_common import (
         CALIBRATION_CONTENT_POLICY,
@@ -98,6 +98,8 @@ def build_reference_profile(corpus_root: Path = CORPUS_ROOT) -> dict[str, Any]:
 def build_generated_profile(
     reference: dict[str, Any], seeds: range = range(100, 120)
 ) -> dict[str, Any]:
+    if not seeds:
+        raise ValueError("calibration requires at least one seed")
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     if str(GENERATOR_ROOT) not in sys.path:
@@ -180,7 +182,7 @@ def build_generated_profile(
         if paper_number == "1":
             mcqs = [option.questions[0] for option in sample.sections[0].options]
             quantitative = sum(
-                question.number in {"05", "10", "15"} for question in mcqs
+                question.task_operation == "transform" for question in mcqs
             )
             checks["mcq_demand_mix"] = quantitative == 3 and len(mcqs) == 15
             checks["distinct_mcq_choices"] = all(

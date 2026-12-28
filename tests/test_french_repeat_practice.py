@@ -73,7 +73,7 @@ def test_repeat_practice_prefers_unused_then_repeats_without_clearing_history(
 ):
     args, calls = practice_runtime
     output = Path(args.output)
-    saved = []
+    saved: list[int] = []
     retained = {}
     for index in range(7):
         existing = {

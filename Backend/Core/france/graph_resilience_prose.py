@@ -6,6 +6,7 @@ import json
 from decimal import Decimal
 from hashlib import sha256
 from itertools import pairwise
+from typing import Protocol
 
 from Backend.Core.france.graph_resilience_contract import GraphResilienceContract
 from Backend.Core.france.graph_tree_binding import graph_edge_manifest
@@ -114,7 +115,11 @@ def graph_resilience_catalogue_digest() -> str:
     ).hexdigest()
 
 
-def graph_resilience_selection_schema(contract: GraphResilienceContract) -> dict:
+class GraphSelection(Protocol):
+    def to_dict(self) -> dict: ...
+
+
+def graph_resilience_selection_schema(contract: GraphSelection) -> dict:
     if contract.to_dict()["task_ids"] != list(_IDS):
         raise ValueError("Incompatible graph resilience contract")
 
@@ -142,7 +147,7 @@ def graph_resilience_selection_schema(contract: GraphResilienceContract) -> dict
 
 
 def validate_graph_resilience_selection(
-    contract: GraphResilienceContract, selection: dict
+    contract: GraphSelection, selection: dict
 ) -> dict:
     schema = graph_resilience_selection_schema(contract)["properties"]
     if not isinstance(selection, dict) or set(selection) != set(schema):
@@ -241,7 +246,7 @@ def render_graph_resilience_candidate(
         raise ValueError("Graph resilience blueprint structure mismatch")
     totals = tuple(item.get("points") for item in task_specs if isinstance(item, dict))
     total = (
-        str(sum((Decimal(value) for value in totals), Decimal()).normalize())
+        str(sum((Decimal(str(value)) for value in totals), Decimal()).normalize())
         if len(totals) == 10
         else ""
     )

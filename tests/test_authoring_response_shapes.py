@@ -12,6 +12,7 @@ from Backend.Core.generation_requests import (
     make_request,
 )
 from Backend.Core.providers import _mlx_decoder_schema
+from tests.support.fixtures import OfflineAssessmentClient
 
 
 def question_payload(identifier="0/0/0", *, multiple_choice=True):
@@ -180,7 +181,7 @@ def test_actual_accounting_mcq_authoring_binds_public_response_shape():
     )
     requests = []
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         provider = "apple"
         model = "fixture"
 

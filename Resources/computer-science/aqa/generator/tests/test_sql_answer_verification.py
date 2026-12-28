@@ -37,6 +37,7 @@ from Backend.Core.subjects.sql_contracts import (
     sql_source_intent_sha256,
     validate_sql_response,
 )
+from tests.generator_fixtures import OfflineClient, required
 from tests.support.solver_responses import complete_solver_response
 
 
@@ -174,6 +175,7 @@ def test_public_sql_contract_is_one_render_solver_export_and_hash_source(tmp_pat
 
     assert json.loads(projection.evidence[0].text) == public
     assert projection.evidence[0].id == contract.source_id == public["source_id"]
+    assert isinstance(projection.item["authoring_context"], dict)
     assert projection.item["authoring_context"]["sql_answer_contract"][
         "intent"
     ] == contract.intents["2"].model_dump(mode="json")
@@ -194,6 +196,13 @@ def test_public_sql_contract_is_one_render_solver_export_and_hash_source(tmp_pat
         assert f"{member}, {session}, {str(attended).upper()}" in rendered_source
     bank_contract = _sql_question(bank=True).stimulus.sql_contract
     assert bank_contract.sample_tables == []
+    assert "require_analysis" not in bank_contract.intents["2"].model_dump()
+    assert contract.intents["2"].model_dump()["require_analysis"] is True
+    instructions = projection.item["authoring_context"][
+        "independent_solver_instructions"
+    ]
+    assert "executable SQL statement in answer" in instructions[0]
+    assert "justifications in steps" in instructions[0]
 
     path = tmp_path / "paper.pdf"
     paper = build_paper2_blueprint(load_syllabus(), seed=26083134)
@@ -204,6 +213,7 @@ def test_public_sql_contract_is_one_render_solver_export_and_hash_source(tmp_pat
         assert name in text
     assert "Activity NOT NULL" in text
     assert "BookedAt NULL" in text
+    assert "In separate notes, justify four choices" in " ".join(text.split())
 
     items = _extract_items(
         paper.model_dump(mode="json"), subject="computer_science", paper_number="2"
@@ -695,7 +705,9 @@ def test_one_structured_solver_correction_preserves_first_failure_and_stops_if_s
     assert not solution.program_first_failure.validation_result.passed
     assert (
         solution.program_first_failure.validation_result.source_intent_sha256
-        == sql_source_intent_sha256(projection.sql_contract, projection.sql_intent_id)
+        == sql_source_intent_sha256(
+            required(projection.sql_contract), projection.sql_intent_id
+        )
     )
     assert solution.program_first_failure.validation_result.findings
     assert {
@@ -725,6 +737,8 @@ def test_one_structured_solver_correction_preserves_first_failure_and_stops_if_s
     ) as captured:
         _solve_part_with_sql_validation(failed, projection)
     assert len(failed.prompts) == 2
+    assert wrong not in str(captured.value)
+    assert "Still not SQL" not in str(captured.value)
     assert captured.value.first_attempt.answer == wrong
     assert captured.value.replacement_attempt.answer == "Still not SQL"
 
@@ -732,10 +746,12 @@ def test_one_structured_solver_correction_preserves_first_failure_and_stops_if_s
 def test_actual_captured_count_table_response_is_unsupported_not_silently_accepted():
     question = _sql_question()
     projection = _part_solver_projection(question, _select_part(question))
+    assert isinstance(CAPTURED_COUNT_BOOKING_RESPONSE["answer"], str)
+    assert isinstance(CAPTURED_COUNT_BOOKING_RESPONSE["mark_points"], list)
     direct = validate_sql_response(
         CAPTURED_COUNT_BOOKING_RESPONSE["answer"],
         CAPTURED_COUNT_BOOKING_RESPONSE["mark_points"],
-        projection.sql_contract,
+        required(projection.sql_contract),
         projection.sql_intent_id,
     )
     assert any(
@@ -917,6 +933,7 @@ def test_real_pipeline_persists_model_and_public_task_operation_sources(
         "describe",
         "judge",
     ]
+    assert isinstance(evidence["public_task_operation_evidence"], dict)
     assert evidence["public_task_operation_evidence"]["verified_operations"] == [
         "program"
     ]
@@ -1032,7 +1049,7 @@ def test_compact_offline_sql_solution_is_derived_and_validated():
         assert validate_sql_response(
             solution.answer,
             solution.mark_points,
-            projection.sql_contract,
+            required(projection.sql_contract),
             projection.sql_intent_id,
         ).passed
         _solve_and_reconcile_part(Offline(), part, projection)
@@ -1040,6 +1057,7 @@ def test_compact_offline_sql_solution_is_derived_and_validated():
             _part_demand_item(question, part), profile_for("aqa/computer-science", "2")
         )
         candidate = _difficulty_candidate(question, part)
+        assert isinstance(projection.item["id"], str)
         review = require_difficulty_review(
             Offline(),
             item_id=projection.item["id"],
@@ -1101,6 +1119,23 @@ def test_paper2_sql_analysis_uses_the_printed_rows_and_checks_the_scheme():
             )
 
 
+def test_paper2_select_requires_separate_analysis_and_implementation():
+    question = _sql_question()
+    part = _select_part(question)
+    projection = _part_solver_projection(question, part)
+    assert "SQL clauses alone earn no AO2 marks" in " ".join(part.marking.accept)
+    assert len([row for row in part.marking.points if row.startswith("AO2:")]) == 4
+    assert len([row for row in part.marking.points if row.startswith("AO3:")]) == 2
+    changed = part.model_copy(deep=True)
+    changed.marking.points[0] = "AO2: project the Activity field from SESSION."
+
+    class Local(OfflineClient):
+        compact_local_ollama = True
+
+    with pytest.raises(ValueError, match="SQL analysis and implementation"):
+        subject._solve_and_reconcile_part(Local(), changed, projection)
+
+
 def test_paper2_null_analysis_comes_from_printed_nullable_email():
     from cspapergen.generator import build_paper2_blueprint
     from cspapergen.ollama_client import _solve_and_reconcile_part
@@ -1108,13 +1143,99 @@ def test_paper2_null_analysis_comes_from_printed_nullable_email():
     question = build_paper2_blueprint(load_syllabus(), seed=1342863761).questions[5]
     part = question.parts[0]
     projection = _part_solver_projection(question, part)
-    solution, _ = _solve_and_reconcile_part(None, part, projection)
+    solution, _ = _solve_and_reconcile_part(OfflineClient(), part, projection)
     assert solution.verified_scope == "aqa-sql-null-analysis-v1"
     assert "Email IS NULL" in solution.answer
+    assert "IS NULL" not in part.marking.points[0]
+    assert "No correction is required" in part.marking.accept[0]
     changed = part.marking.model_copy(
         update={"points": ["Use equality to select null email values."]}
     )
     with pytest.raises(ValueError, match="verified marking criteria"):
         _solve_and_reconcile_part(
-            None, part.model_copy(update={"marking": changed}), projection
+            OfflineClient(), part.model_copy(update={"marking": changed}), projection
         )
+
+
+@pytest.mark.parametrize("duplicate", ["primary-key", "insert-column", "join"])
+def test_sql_source_rejects_duplicate_declarations(duplicate):
+    contract, _ = _contract_and_intent("3")
+    raw = contract.model_dump(mode="json")
+    if duplicate == "primary-key":
+        raw["tables"][0]["primary_key"].append("memberid")
+    elif duplicate == "insert-column":
+        raw["intents"]["3"]["values"]["memberid"] = {"kind": "integer", "value": 999}
+    else:
+        raw["joins"].append(
+            {
+                "left_table": "booking",
+                "left_column": "sessionid",
+                "right_table": "session",
+                "right_column": "sessionid",
+            }
+        )
+    with pytest.raises(ValueError, match="unique"):
+        SQLSourceContract.model_validate(raw)
+
+
+@pytest.mark.parametrize(
+    "field,kind,value",
+    [
+        ("MemberID", "text", "1900"),
+        ("MemberID", "integer", -1),
+        ("FullName", "integer", 123),
+        ("Email", "integer", 123),
+    ],
+)
+def test_member_intent_requires_values_the_printed_task_can_use(field, kind, value):
+    contract, _ = _contract_and_intent("3")
+    raw = contract.model_dump(mode="json")
+    raw["intents"]["3"]["values"][field] = {"kind": kind, "value": value}
+    with pytest.raises(ValueError, match="INSERT intent"):
+        SQLSourceContract.model_validate(raw)
+
+
+def test_member_prompt_and_validator_agree_on_column_case():
+    from Backend.Core.subjects.aqa_sql_derivation import derive_sql_statement
+    from Backend.Core.subjects.sql_contracts import render_sql_intent_prompt
+
+    original, label = _contract_and_intent("3")
+    raw = original.model_dump(mode="json")
+    values = raw["intents"][label]["values"]
+    values["memberid"] = values.pop("MemberID")
+    contract = SQLSourceContract.model_validate(raw)
+    assert render_sql_intent_prompt(
+        contract.intents[label]
+    ) == render_sql_intent_prompt(original.intents[label])
+    _, statement, _ = derive_sql_statement(contract, label)
+    assert validate_sql_response(statement, [], contract, label).passed
+
+
+def test_unknown_sql_intent_is_a_contract_error_before_answer_validation():
+    contract, _ = _contract_and_intent("2")
+    with pytest.raises(ValueError, match="unknown SQL intent"):
+        validate_sql_response("not a query", [], contract, "unknown")
+
+
+def test_legacy_workshop_design_uses_its_declared_link_relation():
+    from Backend.Core.subjects.aqa_sql_derivation import (
+        AQA_DATABASE_DESIGN_STEM,
+        solve_workshop_database,
+    )
+
+    item = {
+        "subject": "AQA Computer Science",
+        "kind": "database_extended",
+        "context": AQA_DATABASE_DESIGN_STEM,
+        "prompt": (
+            "Develop a fully normalised relational design by giving the three additional relations "
+            "needed besides WORKSHOP(WorkshopID, Title). List their attributes, identify primary keys, "
+            "and identify foreign keys."
+        ),
+    }
+    solution = solve_workshop_database(item)
+    assert solution is not None
+    points = solution["mark_points"]
+    assert points[2] == "REGISTRATION_LINE(RegistrationID, WorkshopID, Places)."
+    assert "REGISTRATION_LINE" in points[4]
+    assert "REGISTRATION and WORKSHOP" in points[4]

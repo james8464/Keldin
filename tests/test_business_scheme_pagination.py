@@ -34,6 +34,7 @@ from Backend.Core.layout_conformance import (
 )
 from Backend.Core.layout_master import LayoutConformanceError
 from Backend.Core.preview_presentation import preview_presentation
+from tests.support.fixtures import required
 
 SYLLABUS = Path("Resources/business/aqa/generator/data/syllabus.json")
 
@@ -314,8 +315,10 @@ def test_business_retained_marked_cover_date_does_not_follow_later_environment(
     ][BUSINESS_SCHEME_DATE]
     monkeypatch.setenv("KELDIN_GENERATED_ON", "2040-02-03")
     assert recorded != "2040-02-03"
-    assert verify_business_paper_two_scheme(
-        paths["mark_scheme"], paths["assessment_package"], 20
+    assert required(
+        verify_business_paper_two_scheme(
+            paths["mark_scheme"], paths["assessment_package"], 20
+        )
     )["complete_printed_credit"]
 
 
@@ -349,6 +352,7 @@ def test_business_content_policy_also_verifies_bounded_other_seed_cases(tmp_path
     result = verify_business_paper_two_scheme(
         paths["mark_scheme"], paths["assessment_package"], 20
     )
+    assert result is not None
     assert result["complete_printed_credit"]
     assert result["checked_parts"] == 11
 
@@ -528,6 +532,7 @@ def test_business_content_policy_preserves_mode_and_content_driven_size(
     result = verify_business_paper_two_scheme(
         paths["mark_scheme"], paths["assessment_package"], 20
     )
+    assert result is not None
     assert result["complete_printed_credit"]
     if enlarged_table:
         assert result["actual_page_count"] > normal_page_count
@@ -574,8 +579,10 @@ def test_business_policy_authored_credit_cannot_change_source_owned_credit(
             GeneratedPaper.model_validate(package["blueprint"]), paths["mark_scheme"]
         )
     if historical:
-        assert verify_business_paper_two_scheme(
-            paths["mark_scheme"], paths["assessment_package"], 20
+        assert required(
+            verify_business_paper_two_scheme(
+                paths["mark_scheme"], paths["assessment_package"], 20
+            )
         )["complete_printed_credit"]
     else:
         with pytest.raises(

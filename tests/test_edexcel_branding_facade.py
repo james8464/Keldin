@@ -108,6 +108,7 @@ def test_wheel_contains_facade_and_legacy_implementation_without_installing(tmp_
         ],
         cwd=copied,
         capture_output=True,
+        timeout=120,
         text=True,
         check=False,
     )
@@ -141,6 +142,7 @@ def test_wheel_contains_facade_and_legacy_implementation_without_installing(tmp_
         cwd=tmp_path,
         env=environment,
         capture_output=True,
+        timeout=120,
         text=True,
     )
     assert result.returncode == 0, result.stderr
@@ -174,6 +176,7 @@ def test_old_and_new_module_dry_previews_keep_same_paper_contract(tmp_path):
             cwd=ROOT,
             env=environment,
             capture_output=True,
+            timeout=120,
             text=True,
         )
         assert result.returncode == 0, result.stderr

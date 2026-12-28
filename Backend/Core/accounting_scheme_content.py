@@ -7,8 +7,7 @@ import re
 from decimal import Decimal
 from pathlib import Path
 
-import pymupdf
-
+from Backend.Core import pdf as pdf_engine
 from Backend.Core.exam_blueprints import GeneratedPaper, GeneratedQuestion
 from Backend.Core.json_io import read_json
 from Backend.Core.layout_master import LayoutConformanceError
@@ -113,6 +112,10 @@ def _require_printed_table(
         )
     rows = candidates[0][1:]
     if award_columns:
+        if any(len(row) != len(headings) for row in rows):
+            raise LayoutConformanceError(
+                f"Accounting scheme has malformed award columns for {question_number}"
+            )
         rows = [[row[0], row[-1]] for row in rows]
     if [normalise(row) for row in rows] != [normalise(row) for row in expected]:
         raise LayoutConformanceError(
@@ -130,6 +133,174 @@ def _amount(value: object, *, deduction: bool = False) -> str:
     return f"({text})" if deduction else text
 
 
+def _ledger_table(
+    rule: str, data: dict, values: dict
+) -> tuple[list[str], list[list[str]]]:
+    headings = ["Date", "Details", "£", "Date", "Details", "£"]
+    if rule == "accounting_concept":
+        return headings, [
+            [
+                "31 Dec",
+                "Sales returns",
+                _amount(data["sales_returns"]),
+                "31 Dec",
+                "Sales journal",
+                _amount(data["gross_credit_sales"]),
+            ],
+            [
+                "31 Dec",
+                "Income statement",
+                _amount(values["net_sales_transferred_to_income_statement"]),
+                "",
+                "",
+                "",
+            ],
+            [
+                "",
+                "",
+                _amount(data["gross_credit_sales"]),
+                "",
+                "",
+                _amount(data["gross_credit_sales"]),
+            ],
+        ]
+    return headings, [
+        [
+            "1 Jan",
+            "Balance b/d",
+            _amount(data["opening_trade_receivables"]),
+            "31 Dec",
+            "Bank",
+            _amount(data["cash_received_from_credit_customers"]),
+        ],
+        [
+            "31 Dec",
+            "Sales",
+            _amount(data["credit_sales"]),
+            "31 Dec",
+            "Sales returns",
+            _amount(data["sales_returns"]),
+        ],
+        [
+            "",
+            "",
+            "",
+            "31 Dec",
+            "Discount allowed",
+            _amount(data["discount_allowed"]),
+        ],
+        [
+            "",
+            "",
+            "",
+            "31 Dec",
+            "Balance c/d",
+            _amount(values["closing_trade_receivables"]),
+        ],
+        [
+            "",
+            "",
+            _amount(values["account_total"]),
+            "",
+            "",
+            _amount(values["account_total"]),
+        ],
+        [
+            "1 Jan",
+            "Balance b/d",
+            _amount(values["closing_trade_receivables"]),
+            "",
+            "",
+            "",
+        ],
+    ]
+
+
+def _partnership_capital_table(
+    question: GeneratedQuestion, values: dict
+) -> tuple[list[str], list[list[str]]]:
+    from aqaaccountgen.marking_policy import use_retirement_period_table
+
+    data = question.authoring_context["source_data"]
+    try:
+        retirement_period = use_retirement_period_table(question)
+    except ValueError as error:
+        raise LayoutConformanceError(str(error)) from error
+    headings = [
+        "Date",
+        "Details",
+        "Alex £",
+        "Morgan £",
+        "Date",
+        "Details",
+        "Alex £",
+        "Morgan £",
+    ]
+    rows = [
+        [
+            "31 Aug",
+            "Goodwill written off",
+            _amount(values["Alex_goodwill_write_off"]),
+            _amount(values["Morgan_goodwill_write_off"]),
+            "1 Jan",
+            "Balance b/d",
+            _amount(data["opening_capital"]["Alex"]),
+            _amount(data["opening_capital"]["Morgan"]),
+        ],
+        [
+            "31 Aug",
+            "Bank",
+            _amount(values["Alex_cash_withdrawn"]),
+            _amount(values["Morgan_cash_withdrawn"]),
+            "31 Aug",
+            "Goodwill",
+            _amount(values["Alex_goodwill_credit"]),
+            _amount(values["Morgan_goodwill_credit"]),
+        ],
+        [
+            "31 Aug" if retirement_period else "31 Dec",
+            "Balance c/d",
+            _amount(values["Alex_closing_capital"]),
+            _amount(values["Morgan_closing_capital"]),
+            "",
+            "",
+            "",
+            "",
+        ],
+    ]
+    if retirement_period:
+        totals = {
+            partner: Decimal(str(data["opening_capital"][partner]))
+            + Decimal(str(values[f"{partner}_goodwill_credit"]))
+            for partner in ("Alex", "Morgan")
+        }
+        rows.extend(
+            [
+                [
+                    "",
+                    "Total",
+                    _amount(totals["Alex"]),
+                    _amount(totals["Morgan"]),
+                    "",
+                    "Total",
+                    _amount(totals["Alex"]),
+                    _amount(totals["Morgan"]),
+                ],
+                [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "1 Sep",
+                    "Balance b/d",
+                    _amount(values["Alex_closing_capital"]),
+                    _amount(values["Morgan_closing_capital"]),
+                ],
+            ]
+        )
+    return headings, rows
+
+
 def _calculation_table(
     question: GeneratedQuestion, solution: dict
 ) -> tuple[list[str], list[list[str]]]:
@@ -138,10 +309,7 @@ def _calculation_table(
     These finite display contracts contain no renderer case objects or worked
     formulae. The solver supplies results; the question supplies raw postings.
     """
-    from aqaaccountgen.marking_policy import (
-        printed_award_rows,
-        use_retirement_period_table,
-    )
+    from aqaaccountgen.marking_policy import printed_award_rows
 
     values = solution["numeric_results"]
     context = question.authoring_context
@@ -181,85 +349,7 @@ def _calculation_table(
             ],
         )
     if rule in {"ledger_calculation", "accounting_concept"}:
-        data = context["source_data"]
-        headings = ["Date", "Details", "£", "Date", "Details", "£"]
-        if rule == "accounting_concept":
-            return headings, [
-                [
-                    "31 Dec",
-                    "Sales returns",
-                    _amount(data["sales_returns"]),
-                    "31 Dec",
-                    "Sales journal",
-                    _amount(data["gross_credit_sales"]),
-                ],
-                [
-                    "31 Dec",
-                    "Income statement",
-                    _amount(values["net_sales_transferred_to_income_statement"]),
-                    "",
-                    "",
-                    "",
-                ],
-                [
-                    "",
-                    "",
-                    _amount(data["gross_credit_sales"]),
-                    "",
-                    "",
-                    _amount(data["gross_credit_sales"]),
-                ],
-            ]
-        return headings, [
-            [
-                "1 Jan",
-                "Balance b/d",
-                _amount(data["opening_trade_receivables"]),
-                "31 Dec",
-                "Bank",
-                _amount(data["cash_received_from_credit_customers"]),
-            ],
-            [
-                "31 Dec",
-                "Sales",
-                _amount(data["credit_sales"]),
-                "31 Dec",
-                "Sales returns",
-                _amount(data["sales_returns"]),
-            ],
-            [
-                "",
-                "",
-                "",
-                "31 Dec",
-                "Discount allowed",
-                _amount(data["discount_allowed"]),
-            ],
-            [
-                "",
-                "",
-                "",
-                "31 Dec",
-                "Balance c/d",
-                _amount(values["closing_trade_receivables"]),
-            ],
-            [
-                "",
-                "",
-                _amount(values["account_total"]),
-                "",
-                "",
-                _amount(values["account_total"]),
-            ],
-            [
-                "1 Jan",
-                "Balance b/d",
-                _amount(values["closing_trade_receivables"]),
-                "",
-                "",
-                "",
-            ],
-        ]
+        return _ledger_table(rule, context["source_data"], values)
     if rule == "company_statement":
         awards = dict(printed_award_rows(question))
         roles = [
@@ -282,87 +372,10 @@ def _calculation_table(
             rows.append(row)
         return ["", "£", "£", "Marks"], rows
     if rule == "partnership_1":
-        data = context["source_data"]
-        try:
-            retirement_period = use_retirement_period_table(question)
-        except ValueError as error:
-            raise LayoutConformanceError(str(error)) from error
-        headings = [
-            "Date",
-            "Details",
-            "Alex £",
-            "Morgan £",
-            "Date",
-            "Details",
-            "Alex £",
-            "Morgan £",
-        ]
-        rows = [
-            [
-                "31 Aug",
-                "Goodwill written off",
-                _amount(values["Alex_goodwill_write_off"]),
-                _amount(values["Morgan_goodwill_write_off"]),
-                "1 Jan",
-                "Balance b/d",
-                _amount(data["opening_capital"]["Alex"]),
-                _amount(data["opening_capital"]["Morgan"]),
-            ],
-            [
-                "31 Aug",
-                "Bank",
-                _amount(values["Alex_cash_withdrawn"]),
-                _amount(values["Morgan_cash_withdrawn"]),
-                "31 Aug",
-                "Goodwill",
-                _amount(values["Alex_goodwill_credit"]),
-                _amount(values["Morgan_goodwill_credit"]),
-            ],
-            [
-                "31 Aug" if retirement_period else "31 Dec",
-                "Balance c/d",
-                _amount(values["Alex_closing_capital"]),
-                _amount(values["Morgan_closing_capital"]),
-                "",
-                "",
-                "",
-                "",
-            ],
-        ]
-        if retirement_period:
-            totals = {
-                partner: Decimal(str(data["opening_capital"][partner]))
-                + Decimal(str(values[f"{partner}_goodwill_credit"]))
-                for partner in ("Alex", "Morgan")
-            }
-            rows.extend(
-                [
-                    [
-                        "",
-                        "Total",
-                        _amount(totals["Alex"]),
-                        _amount(totals["Morgan"]),
-                        "",
-                        "Total",
-                        _amount(totals["Alex"]),
-                        _amount(totals["Morgan"]),
-                    ],
-                    [
-                        "",
-                        "",
-                        "",
-                        "",
-                        "1 Sep",
-                        "Balance b/d",
-                        _amount(values["Alex_closing_capital"]),
-                        _amount(values["Morgan_closing_capital"]),
-                    ],
-                ]
-            )
-        return headings, rows
+        return _partnership_capital_table(question, values)
     if rule == "partnership_2":
         awards = dict(printed_award_rows(question))
-        roles = [
+        partnership_roles = [
             ("Profit for the period", "profit", False),
             ("Interest on drawings", "drawings_interest", False),
             ("Interest on capital", "capital_interest_total", True),
@@ -372,7 +385,7 @@ def _calculation_table(
             ("Morgan's share", "Morgan_profit_share", False),
         ]
         rows = []
-        for label, role, deduction in roles:
+        for label, role, deduction in partnership_roles:
             cells = []
             for period in ("first_period", "second_period"):
                 if role == "capital_interest_total":
@@ -470,17 +483,12 @@ def verify_accounting_scheme(
             "Accounting scheme has missing or repeated case parts"
         )
     checked_statements = 0
-    quiet_tables = getattr(pymupdf, "no_recommend_layout", None)
-    if not callable(quiet_tables) or not callable(
-        getattr(pymupdf.Page, "find_tables", None)
-    ):
+
+    if not callable(getattr(pdf_engine.Page, "find_tables", None)):
         raise LayoutConformanceError(
-            "Accounting credit-table validation requires the pinned PyMuPDF build (1.28.2)"
+            "Accounting credit-table validation requires table extraction"
         )
-    # Suppress only the optional layout-package advertisement, never diagnostics
-    # or the bridge's JSON event stream.
-    quiet_tables()
-    with pymupdf.open(pdf_path) as document:
+    with pdf_engine.open(pdf_path) as document:
         if len(document) != ACCOUNTING_SCHEME_PAGES:
             raise LayoutConformanceError(
                 f"Accounting compact scheme requires exactly {ACCOUNTING_SCHEME_PAGES} pages"
@@ -652,13 +660,12 @@ def verify_accounting_paper_two_scheme(
             expected.append(
                 ([f"Question {question.number}: levels grid", "Band"], levels)
             )
-    quiet = getattr(pymupdf, "no_recommend_layout", None)
-    if not callable(quiet) or not callable(getattr(pymupdf.Page, "find_tables", None)):
+
+    if not callable(getattr(pdf_engine.Page, "find_tables", None)):
         raise LayoutConformanceError(
-            "Accounting credit-table validation requires the pinned PyMuPDF build (1.28.2)"
+            "Accounting credit-table validation requires table extraction"
         )
-    quiet()
-    with pymupdf.open(pdf_path) as document:
+    with pdf_engine.open(pdf_path) as document:
         if len(document) < 2 or any(
             label not in document[0].get_text()
             for label in ("KELDIN", "ACCOUNTING", "7127/2", "Mark scheme")
@@ -692,6 +699,10 @@ def verify_accounting_paper_two_scheme(
                     "Accounting Paper 2 scheme contains a body-empty page"
                 )
             page_tables = [table.extract() for table in page.find_tables().tables]
+            if any(not table or any(not row for row in table) for table in page_tables):
+                raise LayoutConformanceError(
+                    "Accounting Paper 2 scheme contains an empty credit table or row"
+                )
             if index >= 2 and not page_tables:
                 raise LayoutConformanceError(
                     "Accounting Paper 2 scheme contains an unowned page"

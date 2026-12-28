@@ -159,14 +159,10 @@ $(TARGET_PREFIX)preflight-app-store:
 	@plutil -lint Keldin/Info.plist Keldin/PrivacyInfo.xcprivacy Keldin/Keldin.entitlements Keldin/KeldinBackend.entitlements
 	@$(MAKE) --no-print-directory $(TARGET_PREFIX)build-app-store
 	@codesign --verify --deep --strict --verbose=2 "$(APP_STORE_APP_PATH)"
-	@codesign -d --entitlements :- "$(APP_STORE_APP_PATH)" 2>/dev/null | plutil -extract 'com\.apple\.security\.app-sandbox' raw -o - - | grep -qx true
-	@codesign -d --entitlements :- "$(APP_STORE_HELPER_PATH)" 2>/dev/null | plutil -extract 'com\.apple\.security\.app-sandbox' raw -o - - | grep -qx true
-	@codesign -d --entitlements :- "$(APP_STORE_HELPER_PATH)" 2>/dev/null | plutil -extract 'com\.apple\.security\.inherit' raw -o - - | grep -qx true
 	@codesign -dvvv "$(APP_STORE_HELPER_PATH)" 2>&1 | grep -q 'runtime'
 	@codesign --verify --strict --verbose=2 "$(APP_STORE_APPLE_HELPER_PATH)"
-	@codesign -d --entitlements :- "$(APP_STORE_APPLE_HELPER_PATH)" 2>/dev/null | plutil -extract 'com\.apple\.security\.app-sandbox' raw -o - - | grep -qx true
-	@codesign -d --entitlements :- "$(APP_STORE_APPLE_HELPER_PATH)" 2>/dev/null | plutil -extract 'com\.apple\.security\.inherit' raw -o - - | grep -qx true
 	@codesign -dvvv "$(APP_STORE_APPLE_HELPER_PATH)" 2>&1 | grep -q 'runtime'
+	@../.venv/bin/python ../tools/release_compliance.py .. --bundle "$(APP_STORE_APP_PATH)"
 	@! find "$(APP_STORE_APP_PATH)" -iname '*Reference Corpus*' -print -quit | grep -q .
 
 $(TARGET_PREFIX)backend-env:

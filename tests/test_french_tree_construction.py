@@ -3,6 +3,7 @@
 from copy import deepcopy
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -10,7 +11,7 @@ import pytest
 def test_interval_reference_handles_boundaries_empty_trees_and_pruning():
     from Backend.Core.france.tree_construction_authoring import INTERVAL_CODE
 
-    namespace = {}
+    namespace: dict[str, Any] = {}
     exec(INTERVAL_CODE, namespace)  # Fixed app-owned source, never model output.
     count = namespace["compter_intervalle"]
 
@@ -86,7 +87,7 @@ def test_v29_construction_has_typed_independent_evidence(tmp_path, seed):
             )
             break
         current = child
-    namespace = {}
+    namespace: dict[str, Any] = {}
     exec(INTERVAL_CODE, namespace)
     assert (
         namespace["compter_intervalle"](nodes[tree["root"]], *expected["bounds"])

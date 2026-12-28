@@ -10,6 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from Backend.Core.france.pipeline import digest
+from Backend.Core.france.source_identity import file_sha256
 
 RUBRIC = frozenset(
     {
@@ -25,37 +26,52 @@ RUBRIC = frozenset(
 )
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate field in review data")
+    return result
+
+
 def artifact_identity(manifest: Path) -> dict:
-    document = json.loads(manifest.read_text(encoding="utf-8"))
+    snapshot = manifest.read_bytes()
+    document = json.loads(snapshot.decode("utf-8"), object_pairs_hook=_unique_fields)
+    if not isinstance(document, dict):
+        raise ValueError("Manifest must contain an object")
     artifacts = document.get("artifacts")
     if not isinstance(artifacts, dict) or not artifacts:
         raise ValueError("Manifest has no artifacts")
     for entry in artifacts.values():
-        name = entry["file"]
+        if not isinstance(entry, dict):
+            raise ValueError("Invalid artifact entry")
+        name = entry.get("file")
         if not isinstance(name, str) or Path(name).name != name or name in {".", ".."}:
             raise ValueError("Unsafe artifact path")
         path = manifest.parent / name
         if path.is_symlink() or not path.is_file():
             raise ValueError("Artifact missing or redirected")
-        if sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
+        if file_sha256(path) != entry.get("sha256"):
             raise ValueError("Artifact hash changed")
     return {
-        "manifest_sha256": sha256(manifest.read_bytes()).hexdigest(),
+        "manifest_sha256": sha256(snapshot).hexdigest(),
         "artifacts": artifacts,
     }
 
 
-def record_review(
-    manifest: Path, *, reviewer: str, decision: str, scores: dict, notes: str
-) -> dict:
+def _review_id(reviewer: str, decision: str, scores: dict, notes: str) -> str:
     if (
         not isinstance(reviewer, str)
         or not reviewer.strip()
+        or not isinstance(decision, str)
         or decision not in {"approved", "revise", "rejected"}
     ):
         raise ValueError("Named human reviewer and explicit decision required")
-    if set(scores) != RUBRIC or any(
-        type(value) is not int or not 1 <= value <= 4 for value in scores.values()
+    if (
+        not isinstance(scores, dict)
+        or set(scores) != RUBRIC
+        or any(
+            type(value) is not int or not 1 <= value <= 4 for value in scores.values()
+        )
     ):
         raise ValueError("Complete rubric scores from 1 to 4 required")
     if decision == "approved" and (
@@ -64,62 +80,74 @@ def record_review(
         raise ValueError("Unresolved correctness or marking issues prevent approval")
     if not isinstance(notes, str) or not notes.strip():
         raise ValueError("Human review notes required")
+    return digest([reviewer.strip(), decision, scores, notes])
+
+
+def record_review(
+    manifest: Path, *, reviewer: str, decision: str, scores: dict, notes: str
+) -> dict:
+    record_id = _review_id(reviewer, decision, scores, notes)
     return {
         "schema_version": 1,
         "identity": artifact_identity(manifest),
         "reviewer": reviewer.strip(),
         "credential_status": "self_attested_not_verified",
         "decision": decision,
-        "scores": scores,
+        "scores": dict(scores),
         "notes": notes,
         "created_at": datetime.now(UTC).isoformat(),
-        "record_id": digest([reviewer.strip(), decision, scores, notes]),
+        "record_id": record_id,
     }
 
 
 def review_status(manifest: Path, record: dict) -> str:
     try:
-        if record.get("schema_version") != 1 or record.get(
+        if (
+            not isinstance(record, dict)
+            or type(record.get("schema_version")) is not int
+            or record["schema_version"] != 1
+            or record.get("credential_status") != "self_attested_not_verified"
+        ):
+            return "stale"
+        # Reapply substantive gates before reading potentially large artifacts.
+        expected_id = _review_id(
+            record["reviewer"], record["decision"], record["scores"], record["notes"]
+        )
+        if expected_id != record.get("record_id") or record.get(
             "identity"
         ) != artifact_identity(manifest):
             return "stale"
-        # Reapply the same substantive gates; a JSON edit must not bypass them.
-        checked = record_review(
-            manifest,
-            reviewer=record["reviewer"],
-            decision=record["decision"],
-            scores=record["scores"],
-            notes=record["notes"],
-        )
-        if checked["record_id"] != record.get("record_id"):
-            return "stale"
         return record["decision"]
-    except (ValueError, OSError, KeyError, TypeError):
+    except (ValueError, OSError, KeyError, TypeError, RecursionError):
         return "stale"
+
+
+def _existing_review(destination: Path, record: dict) -> Path:
+    if destination.is_symlink() or not destination.is_file():
+        raise ValueError("Un enregistrement différent utilise déjà cet identifiant")
+    existing = json.loads(
+        destination.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields
+    )
+    if not isinstance(existing, dict) or existing.keys() != record.keys():
+        raise ValueError("Un enregistrement différent utilise déjà cet identifiant")
+    # A retry preserves the first timestamp and every original byte. Compare
+    # JSON, not Python equality: true/1 and 3.0/3 are different records.
+    comparable = [
+        json.dumps(
+            {key: value for key, value in candidate.items() if key != "created_at"},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        for candidate in (existing, record)
+    ]
+    if comparable[0] != comparable[1]:
+        raise ValueError("Un enregistrement différent utilise déjà cet identifiant")
+    return destination
 
 
 def _write_record(manifest: Path, record: dict) -> Path:
     destination = manifest.parent / f"teacher-review-{record['record_id'][:12]}.json"
     rendered = json.dumps(record, ensure_ascii=False, indent=2) + "\n"
-    if destination.exists() or destination.is_symlink():
-        if destination.is_symlink():
-            raise ValueError("Un enregistrement différent utilise déjà cet identifiant")
-        existing = json.loads(destination.read_text(encoding="utf-8"))
-        if not isinstance(existing, dict) or existing.keys() != record.keys():
-            raise ValueError("Un enregistrement différent utilise déjà cet identifiant")
-        # A retry preserves the first timestamp and every original byte. Compare
-        # JSON, not Python equality: true/1 and 3.0/3 are different records.
-        comparable = [
-            json.dumps(
-                {key: value for key, value in candidate.items() if key != "created_at"},
-                ensure_ascii=False,
-                sort_keys=True,
-            )
-            for candidate in (existing, record)
-        ]
-        if comparable[0] != comparable[1]:
-            raise ValueError("Un enregistrement différent utilise déjà cet identifiant")
-        return destination
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=".teacher-review-", suffix=".json", dir=manifest.parent
     )
@@ -129,7 +157,11 @@ def _write_record(manifest: Path, record: dict) -> Path:
             stream.write(rendered)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, destination)
+        # Exclusive publication keeps a concurrent review immutable.
+        try:
+            os.link(temporary, destination)
+        except FileExistsError:
+            return _existing_review(destination, record)
     finally:
         temporary.unlink(missing_ok=True)
     return destination
@@ -139,7 +171,7 @@ def handle_record_review(args) -> int:
     from Backend.Core.events import emit
 
     try:
-        scores = json.loads(args.scores_json)
+        scores = json.loads(args.scores_json, object_pairs_hook=_unique_fields)
         if not isinstance(scores, dict):
             raise ValueError("La grille de relecture doit être un objet JSON")
         record = record_review(

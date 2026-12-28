@@ -94,7 +94,9 @@ targets:
     preBuildScripts:
       - name: Bundle standalone backend
         script: |
+          set -e
           "$SRCROOT/scripts/build_backend.sh"
+          "$SRCROOT/../.venv/bin/python" "$SRCROOT/scripts/backend_notices.py" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Backend Notices.txt"
         inputFiles:
           - "$(SRCROOT)/../bridge.py"
           - "$(SRCROOT)/../Backend/Core/cli.py"
@@ -102,6 +104,7 @@ targets:
           - "$(SRCROOT)/../Backend/Core/providers.py"
           - "$(SRCROOT)/../Backend/Core/model_recommendations.py"
           - "$(SRCROOT)/../Backend/Core/mlx_setup.py"
+          - "$(SRCROOT)/scripts/backend_notices.py"
           - "$(SRCROOT)/scripts/build_apple_intelligence.sh"
           - "$(SRCROOT)/AppleIntelligenceHelper/Package.swift"
           - "$(SRCROOT)/AppleIntelligenceHelper/CapabilityProbe.swift"
@@ -120,6 +123,7 @@ targets:
           - "$(SRCROOT)/../Resources/business/aqa/generator/pyproject.toml"
           - "$(SRCROOT)/../Resources/accounting/aqa/generator/pyproject.toml"
         outputFiles:
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Backend Notices.txt"
           - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/KeldinBackend/.built"
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/KeldinAppleIntelligence"
         basedOnDependencyAnalysis: false

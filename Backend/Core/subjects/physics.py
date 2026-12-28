@@ -5,7 +5,12 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from Backend.Core.subject_contracts import SubjectValidation
+from Backend.Core.subject_contracts import (
+    SubjectValidation,
+    has_answer,
+    has_mark_points,
+    has_text,
+)
 
 
 def compare_physical_answers(
@@ -17,6 +22,15 @@ def compare_physical_answers(
     significant_figures: int | None = None,
     tolerance: Decimal = Decimal("0"),
 ) -> bool:
+    if not all(
+        isinstance(value, str)
+        for value in (candidate, expected, candidate_unit, expected_unit)
+    ):
+        return False
+    if significant_figures is not None and (
+        type(significant_figures) is not int or significant_figures <= 0
+    ):
+        return False
     if _normalise_unit(candidate_unit) != _normalise_unit(expected_unit):
         return False
     try:
@@ -78,22 +92,21 @@ class PhysicsPlugin:
         if not isinstance(item, dict):
             return SubjectValidation(False, ("item must be an object",))
         diagnostics: list[str] = []
-        if not str(item.get("question", "")).strip():
+        if not has_text(item.get("question")):
             diagnostics.append("question text is required")
         marks = item.get("marks")
         if not isinstance(marks, int) or isinstance(marks, bool) or marks <= 0:
             diagnostics.append("marks must be a positive integer")
-        if item.get("answer") in (None, ""):
+        if not has_answer(item.get("answer")):
             diagnostics.append("a canonical physics answer is required")
-        if not str(item.get("unit", "")).strip():
+        if not has_text(item.get("unit")):
             diagnostics.append("a canonical unit is required")
-        if item.get("answer_kind") == "uncertainty" and item.get("uncertainty") in (
-            None,
-            "",
+        if item.get("answer_kind") == "uncertainty" and not has_answer(
+            item.get("uncertainty")
         ):
             diagnostics.append("uncertainty items require a canonical uncertainty")
-        if item.get("item_kind") == "required-practical" and not item.get(
-            "required_practical_id"
+        if item.get("item_kind") == "required-practical" and not has_text(
+            item.get("required_practical_id")
         ):
             diagnostics.append("required-practical items need a practical ID")
         return SubjectValidation(not diagnostics, tuple(diagnostics))
@@ -105,7 +118,7 @@ class PhysicsPlugin:
         return {"value": item["answer"], "unit": item["unit"]}
 
     def render_visual(self, specification: Any) -> Any:
-        if not isinstance(specification, dict) or specification.get("kind") not in {
+        if not isinstance(specification, dict) or specification.get("kind") not in (
             "apparatus",
             "circuit",
             "field",
@@ -113,12 +126,12 @@ class PhysicsPlugin:
             "ray",
             "vector",
             "wave",
-        }:
+        ):
             raise ValueError("unsupported physics visual kind")
         return specification
 
     def validate_scheme(self, item: Any, scheme: Any) -> SubjectValidation:
-        if not isinstance(scheme, dict) or not scheme.get("mark_points"):
+        if not has_mark_points(scheme):
             return SubjectValidation(False, ("mark scheme requires mark points",))
         return SubjectValidation(True)
 

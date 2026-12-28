@@ -232,9 +232,6 @@ private struct AISettingsTab: View {
         .onChange(of: application.anthropicModel) { _, _ in application.saveAISettings(presentation: application.settingsPresentation) }
         .onChange(of: application.deepSeekModel) { _, _ in application.saveAISettings(presentation: application.settingsPresentation) }
         .onChange(of: application.appleModel) { _, _ in application.saveAISettings(presentation: application.settingsPresentation) }
-        .onChange(of: application.openAIAPIKey) { _, _ in application.saveAISettings(presentation: application.settingsPresentation) }
-        .onChange(of: application.anthropicAPIKey) { _, _ in application.saveAISettings(presentation: application.settingsPresentation) }
-        .onChange(of: application.deepSeekAPIKey) { _, _ in application.saveAISettings(presentation: application.settingsPresentation) }
     }
 
     private var guideOption: OllamaModelRecommendation {
@@ -306,12 +303,15 @@ private struct AISettingsTab: View {
                 if checkingLocalGuidance {
                     ProgressView("Checking memory and disk space…")
                 } else if checkedLocalGuidance {
-                    if localGuidance?.fittingModels.contains(guideOption.model) == true {
-                        LabeledContent("Estimated to fit now", value: guideOption.model)
-                        Text("This is a memory and disk estimate, not a paper-quality check.")
-                    } else if let model = localGuidance?.fittingModels.first {
-                        Text("The selected guide model does not fit the current estimate.")
+                    if let localGuidance, let model = OllamaModelGuide.document.fittingModel(
+                        selected: guideOption.model, guidance: localGuidance
+                    ) {
+                        if model != guideOption.model {
+                            Text("The selected guide model does not fit the current estimate.")
+                        }
                         LabeledContent("Estimated to fit now", value: model)
+                        Text("This is a memory and disk estimate, not a paper-quality check.")
+                            .foregroundStyle(.secondary)
                     } else {
                         Text(InterfaceText.localizedResource(
                             localGuidance?.unavailableResource ?? LocalModelGuidance.unverifiedResource,
@@ -319,8 +319,6 @@ private struct AISettingsTab: View {
                         ))
                         .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("We recommend a cloud model for full papers. Check the provider’s usage limits and pricing before generating.")
-                        .foregroundStyle(.secondary)
                 }
                 if OllamaModelGuide.isAvailable {
                     Picker("Model guide option", selection: Binding(
@@ -438,18 +436,14 @@ private struct AISettingsTab: View {
             Section("OpenAI") {
                 TextField("Model", text: $application.openAIModel)
                 HostedModelCandidatesView(provider: .openAI, model: $application.openAIModel)
-                SecureField("API key", text: $application.openAIAPIKey)
-                Text("Your key is stored in Keychain.")
-                    .foregroundStyle(.secondary)
+                ProviderKeyEditor(provider: .openAI)
             }
 
         case .anthropic:
             Section("Anthropic") {
                 TextField("Model", text: $application.anthropicModel)
                 HostedModelCandidatesView(provider: .anthropic, model: $application.anthropicModel)
-                SecureField("API key", text: $application.anthropicAPIKey)
-                Text("Your key is stored in Keychain.")
-                    .foregroundStyle(.secondary)
+                ProviderKeyEditor(provider: .anthropic)
             }
 
         case .deepSeek:
@@ -461,6 +455,11 @@ private struct AISettingsTab: View {
                     TextField("Hugging Face model ID", text: $application.appleModel)
                 } else {
                     TextField("Model ID or path", text: $application.appleModel)
+                }
+                if application.appleModel == AppDefaults.appleModel,
+                   let licence = URL(string: "https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct/blob/main/LICENSE.txt") {
+                    Link("Built with Llama · Llama 3.2", destination: licence)
+                        .foregroundStyle(Color("ForegroundAccent"))
                 }
                 Toggle("Parallel MLX generation", isOn: Binding(
                     get: { application.settingsStore.parallelMLXGeneration },
@@ -502,16 +501,18 @@ private struct AISettingsTab: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Label {
-                    Text(InterfaceText.localizedResource(AppleCloudPlaceholder.title, locale: locale))
-                } icon: {
-                    Image(systemName: "cloud").accessibilityHidden(true)
-                }
-                .foregroundStyle(.secondary)
-                Text(InterfaceText.localizedResource(AppleCloudPlaceholder.detail, locale: locale))
-                    .font(.caption)
+                if application.distributionMode.showsPlannedFeatures {
+                    Label {
+                        Text(InterfaceText.localizedResource(AppleCloudPlaceholder.title, locale: locale))
+                    } icon: {
+                        Image(systemName: "cloud").accessibilityHidden(true)
+                    }
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(InterfaceText.localizedResource(AppleCloudPlaceholder.detail, locale: locale))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .task {
                 if !application.appleIntelligenceAvailability.checked { application.refreshAppleIntelligenceAvailability() }
@@ -622,7 +623,7 @@ private struct PrivacySettingsTab: View {
         AIProvider.allCases.filter { provider in
             provider.sendsPromptsOffDevice && (
                 provider != .deepSeek || application.distributionMode.canGenerateFrenchNSI
-                    || application.hasHostedAIConsent(for: provider)
+                    || application.hasHostedAIConsent(for: provider) || application.canRemoveKey(for: provider)
             )
         }
     }
@@ -653,6 +654,13 @@ private struct PrivacySettingsTab: View {
                     Text(InterfaceText.localizedResource(PrivacySettingsText.accounts, locale: locale))
                 }
                 LabeledContent("API keys", value: "Keychain")
+                ForEach(hostedProviders.filter { application.canRemoveKey(for: $0) }) { provider in
+                    LabeledContent {
+                        RemoveProviderKeyButton(provider: provider)
+                    } label: {
+                        Text(provider.title)
+                    }
+                }
                 Link("Privacy Policy", destination: AppLinks.privacyPolicy)
                     .foregroundStyle(Color("ForegroundAccent"))
                 Text("When online, hosted providers receive prompts only after you grant consent.")

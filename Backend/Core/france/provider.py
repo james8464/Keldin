@@ -1,7 +1,9 @@
 # Explicit French transport policy; UK prompt detection remains unchanged.
 
 import json
+from collections.abc import Callable
 from hashlib import sha256
+from typing import Protocol
 
 from Backend.Core.france.database_audit_contract import DatabaseAuditContract
 from Backend.Core.france.database_audit_prose import database_audit_selection_schema
@@ -54,9 +56,10 @@ from Backend.Core.france.network_reasoning_prose import (
 )
 from Backend.Core.france.nsi import NSIQuestion, authoring_schema
 from Backend.Core.france.pipeline import REVIEW_FLAGS
+from Backend.Core.france.verification import _same_typed_value
 from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.legacy_migration import LEGACY_V32_ORIGIN
-from Backend.Core.providers import HostedLLMClient
+from Backend.Core.providers import HostedLLMClient, _decode_provider_json
 
 
 # Explicit no-transport identity for the verified V32 case authoring path.
@@ -71,12 +74,14 @@ class ApplicationOwnedFrenchClient:
 
 
 class FrenchOllamaClient(HostedLLMClient):
+    model_digest: str
+
     def __init__(self, *, model: str, base_url: str, seed: int):
         super().__init__(provider="ollama", model=model, api_key="", base_url=base_url)
         self.generation_seed = seed
 
     def generate_json(self, prompt: str, retries: int = 2) -> dict:
-        if not 1 <= retries <= 3:
+        if type(retries) is not int or not 1 <= retries <= 3:
             raise ValueError("Une à trois tentatives sont autorisées")
         self.last_transport_attempts: list[dict] = []
         schema, budget = response_policy(prompt)
@@ -92,13 +97,14 @@ class FrenchOllamaClient(HostedLLMClient):
                 % 2_147_483_647
             )
             try:
-                return self._ollama(
+                response = self._ollama(
                     current,
                     schema=schema,
                     output_budget=budget,
                     seed=seed,
                     request_function=ollama_request,
                     respect_model_context=False,
+                    retain_failed_response=True,
                     strict_json=prompt.startswith(
                         (
                             "Sélectionne la partie ",
@@ -108,9 +114,12 @@ class FrenchOllamaClient(HostedLLMClient):
                             "Sélectionne l'exercice 1 v17",
                             "Sélectionne l'exercice 1 v20",
                             "Sélectionne l'exercice 1 v22",
+                            "Sélectionne l'exercice 1 v25",
+                            "Sélectionne la séquence réseau v15",
                         )
                     ),
                 )
+                break
             except ValueError as error:
                 if isinstance(error, GenerationEvidenceError):
                     raw = error.details.get("raw_response", "")
@@ -138,173 +147,163 @@ class FrenchOllamaClient(HostedLLMClient):
                             details={"attempts": self.last_transport_attempts},
                         ) from error
                     raise
-        raise AssertionError("Unreachable retry state")
+        return response
+
+
+class _SelectionContract(Protocol):
+    @property
+    def digest(self) -> str: ...
+
+
+def _selection_payload(prompt: str) -> tuple[dict, dict]:
+    """Check both embedded objects before selecting a response format."""
+    _, header, rest = prompt.partition("schéma :\n")
+    schema_text, separator, request_text = rest.partition("\nDONNÉES_JSON\n")
+    if not header or not separator:
+        raise ValueError("Schéma ou données de sélection absents")
+    schema = _decode_provider_json(schema_text)
+    request = _decode_provider_json(request_text)
+    if not isinstance(schema, dict) or not isinstance(request, dict):
+        raise ValueError("Schéma ou données de sélection invalides")
+    return schema, request
+
+
+def _selection_policy[Contract: _SelectionContract](
+    prompt: str,
+    decode: Callable[[dict], Contract],
+    build_schema: Callable[[Contract], dict],
+    mismatch: str,
+) -> tuple[dict, int]:
+    embedded, request = _selection_payload(prompt)
+    raw = request.get("contract")
+    if not isinstance(raw, dict):
+        raise ValueError(mismatch)
+    contract = decode(raw)
+    schema = build_schema(contract)
+    if (
+        not _same_typed_value(embedded, schema)
+        or request.get("contract_sha256") != contract.digest
+    ):
+        raise ValueError(mismatch)
+    return schema, 2048
 
 
 def response_policy(prompt: str) -> tuple[dict, int]:
     if prompt.startswith("Sélectionne l'exercice 1 v25"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            GraphTwoOutageContract.from_dict,
+            graph_two_outage_selection_schema,
+            "Graph two-outage schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = GraphTwoOutageContract.from_dict(request["contract"])
-        schema = graph_two_outage_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Graph two-outage schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 2 v24"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            DatabaseReconciliationContract.from_dict,
+            database_reconciliation_selection_schema,
+            "Incident-reconciliation schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = DatabaseReconciliationContract.from_dict(request["contract"])
-        schema = database_reconciliation_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Incident-reconciliation schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 3 v23"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            NetworkIncidentContract.from_dict,
+            network_incident_selection_schema,
+            "Network incident schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = NetworkIncidentContract.from_dict(request["contract"])
-        schema = network_incident_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Network incident schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 1 v22"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            GraphRouteTraceContract.from_dict,
+            graph_route_trace_selection_schema,
+            "Graph route-trace schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = GraphRouteTraceContract.from_dict(request["contract"])
-        schema = graph_route_trace_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Graph route-trace schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 2 v21"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            DatabaseAuditContract.from_dict,
+            database_audit_selection_schema,
+            "Incident-audit schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = DatabaseAuditContract.from_dict(request["contract"])
-        schema = database_audit_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Incident-audit schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 1 v20"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            GraphResilienceContract.from_dict,
+            graph_resilience_selection_schema,
+            "Graph resilience selection schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = GraphResilienceContract.from_dict(request["contract"])
-        schema = graph_resilience_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Graph resilience selection schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 2 v19"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            DatabaseDepthContract.from_dict,
+            database_reasoning_selection_schema,
+            "Database reasoning schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = DatabaseDepthContract.from_dict(request["contract"])
-        schema = database_reasoning_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Database reasoning schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 3 v18"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            NetworkReasoningContract.from_dict,
+            network_reasoning_selection_schema,
+            "Network reasoning selection schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = NetworkReasoningContract.from_dict(request["contract"])
-        schema = network_reasoning_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Network reasoning selection schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 1 v17"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            GraphTreeDepthContract.from_dict,
+            graph_tree_depth_selection_schema,
+            "Graph/tree depth selection schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = GraphTreeDepthContract.from_dict(request["contract"])
-        schema = graph_tree_depth_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Graph/tree depth selection schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 2 v16"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            DatabaseDepthContract.from_dict,
+            database_depth_selection_schema,
+            "Database depth selection schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = DatabaseDepthContract.from_dict(request["contract"])
-        schema = database_depth_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Database depth selection schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne la séquence réseau v15"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            NetworkDepthContract.from_dict,
+            network_depth_selection_schema,
+            "Network depth selection schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = NetworkDepthContract.from_dict(request["contract"])
-        schema = network_depth_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Network depth selection schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 3"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            NetworkContract.from_dict,
+            network_selection_schema,
+            "Network selection schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = NetworkContract.from_dict(request["contract"])
-        schema = network_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Network selection schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Sélectionne l'exercice 2"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
+        return _selection_policy(
+            prompt,
+            DatabaseContract.from_dict,
+            database_selection_schema,
+            "Database selection schema or contract mismatch",
         )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        contract = DatabaseContract.from_dict(request["contract"])
-        schema = database_selection_schema(contract)
-        if embedded != schema or request.get("contract_sha256") != contract.digest:
-            raise ValueError("Database selection schema or contract mismatch")
-        return schema, 2048
     if prompt.startswith("Répare une sélection verrouillée"):
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
-        )
-        request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-        schema = question_selection_schema(request["question_id"])
-        if embedded != schema:
+        embedded, request = _selection_payload(prompt)
+        schema = question_selection_schema(request.get("question_id", ""))
+        if not _same_typed_value(embedded, schema):
             raise ValueError("Schéma de réparation de sélection incohérent")
         return schema, 1024
     if prompt.startswith("Sélectionne la partie "):
         part = prompt[len("Sélectionne la partie ") : len("Sélectionne la partie ") + 1]
         schema = part_selection_schema(part)
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
-        )
-        if embedded != schema:
+        embedded, _ = _selection_payload(prompt)
+        if not _same_typed_value(embedded, schema):
             raise ValueError("Schéma de sélection incohérent")
         return schema, 2048
     if prompt.startswith("Répare la question verrouillée"):
         schema = contract_question_schema()
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
-        )
-        if embedded != schema:
+        embedded, _ = _selection_payload(prompt)
+        if not _same_typed_value(embedded, schema):
             raise ValueError("Schéma de réparation incohérent")
         return schema, 3072
     if prompt.startswith("Rédige la partie "):
         part = prompt[len("Rédige la partie ") : len("Rédige la partie ") + 1]
         schema = part_response_schema(part)
-        embedded = json.loads(
-            prompt.split("schéma :\n", 1)[1].split("\nDONNÉES_JSON\n", 1)[0]
-        )
-        if embedded != schema:
+        embedded, _ = _selection_payload(prompt)
+        if not _same_typed_value(embedded, schema):
             raise ValueError("Schéma de partie incohérent")
         return schema, 4096
     if prompt.startswith("Rédige directement en français académique"):
@@ -315,6 +314,10 @@ def response_policy(prompt: str) -> tuple[dict, int]:
         schema = NSIQuestion.model_json_schema()
         schema["required"].extend(["material_ids", "verification"])
         return schema, 3072
+    return _review_policy(prompt)
+
+
+def _review_policy(prompt: str) -> tuple[dict, int]:
     text = {"type": "string", "minLength": 1, "maxLength": 6000}
     issues = {"type": "array", "items": text, "maxItems": 32}
     if prompt.startswith("Résous indépendamment"):

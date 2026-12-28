@@ -309,6 +309,13 @@ def _edexcel_selected_features(rows, path: Path, paper: str):
             )
 
 
+def _ocr_paper_three_scheme(root: Path) -> Path:
+    schemes = list((root.parent / "mark-schemes").glob("726758-*.pdf"))
+    if len(schemes) != 1:
+        raise ValueError("expected one OCR Economics Paper 3 mark scheme for 2024")
+    return schemes[0]
+
+
 def _selected_features(rows, text, *, family, paper, year, root):
     from tools.reference_demand_profiles import _mark_pattern
 
@@ -326,7 +333,7 @@ def _selected_features(rows, text, *, family, paper, year, root):
     )
     tags = []
     if family == "ocr/economics" and year == 2024:
-        scheme = next((root.parent / "mark-schemes").glob("726758-*.pdf"))
+        scheme = _ocr_paper_three_scheme(root)
         with pymupdf.open(scheme) as document:
             tags = re.findall(
                 r"\bAO[1-4]\b", "\n".join(document[n].get_text() for n in range(11, 17))
@@ -428,53 +435,53 @@ def source_forms(family_id: str, paper: str) -> list[dict[str, Any]]:
                 }
             )
             continue
-        text = _source_text(path, family=family_id, paper=paper)
-        if family.board == "pearson-edexcel":
-            # Literal tariff lines from the audited page set; do not count
-            # numeric parentheses in surrounding data as extra items.
-            text = re.sub(r"\((\d{1,2})\)", r"\n(\1)\n", text)
-        rows = extract_reference_items(
-            text,
-            board=family.board,
-            family_id=family_id,
-            paper_id=paper,
-            source_name=path.name,
-        )
-        rows = [
-            {
-                **r,
-                "id": str(i + 1),
-                "objective_basis": "unknown",
-                "assessment_objectives": None,
-                "observed_minutes": None,
-                "reasoning_steps": None,
-                "learner_demand": None,
-            }
-            for i, r in enumerate(rows)
-        ]
-        _selected_features(
-            rows, text, family=family_id, paper=paper, year=year, root=family.root
-        )
-        if family.board == "pearson-edexcel":
-            _edexcel_selected_features(rows, path, paper)
-        if family_id in {
-            "aqa/economics",
-            "ocr/economics",
-            "aqa/business",
-            "pearson-edexcel/economics-a-2015",
-        }:
-            for row in rows:
-                if row["response_mode"] == "selected-response":
-                    continue
-                if row["command_word"] == "explain" and row["marks"] >= 9:
-                    row["cognitive_operation"] = "analyse"
-                    row["operation_basis"] = (
-                        "inferred-developed-explanation-not-published-AO"
-                    )
-                row["response_mode"] = operation_response_mode(
-                    row["cognitive_operation"], row["marks"]
-                )
         try:
+            text = _source_text(path, family=family_id, paper=paper)
+            if family.board == "pearson-edexcel":
+                # Literal tariff lines from the audited page set; do not count
+                # numeric parentheses in surrounding data as extra items.
+                text = re.sub(r"\((\d{1,2})\)", r"\n(\1)\n", text)
+            rows = extract_reference_items(
+                text,
+                board=family.board,
+                family_id=family_id,
+                paper_id=paper,
+                source_name=path.name,
+            )
+            rows = [
+                {
+                    **r,
+                    "id": str(i + 1),
+                    "objective_basis": "unknown",
+                    "assessment_objectives": None,
+                    "observed_minutes": None,
+                    "reasoning_steps": None,
+                    "learner_demand": None,
+                }
+                for i, r in enumerate(rows)
+            ]
+            _selected_features(
+                rows, text, family=family_id, paper=paper, year=year, root=family.root
+            )
+            if family.board == "pearson-edexcel":
+                _edexcel_selected_features(rows, path, paper)
+            if family_id in {
+                "aqa/economics",
+                "ocr/economics",
+                "aqa/business",
+                "pearson-edexcel/economics-a-2015",
+            }:
+                for row in rows:
+                    if row["response_mode"] == "selected-response":
+                        continue
+                    if row["command_word"] == "explain" and row["marks"] >= 9:
+                        row["cognitive_operation"] = "analyse"
+                        row["operation_basis"] = (
+                            "inferred-developed-explanation-not-published-AO"
+                        )
+                    row["response_mode"] = operation_response_mode(
+                        row["cognitive_operation"], row["marks"]
+                    )
             for row in rows:
                 row["historical_engineering_demand_proxy"] = row["demand_band"]
                 row["demand_band"] = "unknown"
@@ -487,7 +494,7 @@ def source_forms(family_id: str, paper: str) -> list[dict[str, Any]]:
                 source_id=path.name,
                 source_sha256=sha,
             )
-        except ValueError as error:
+        except (ValueError, IndexError) as error:
             form = {
                 "id": path.name,
                 "year": year,
@@ -497,10 +504,13 @@ def source_forms(family_id: str, paper: str) -> list[dict[str, Any]]:
                 "reason": str(error),
                 "paths": [],
             }
-        if family_id == "ocr/economics" and paper == "3":
-            form["scheme_sha256"] = (
-                "7aaead3c658ab5d1e71b8cc47f9a9923610ef8b68bc5ee5fb8aa0f758f09c554"
-            )
+        if (
+            family_id == "ocr/economics"
+            and paper == "3"
+            and form["status"] == "eligible"
+        ):
+            scheme = _ocr_paper_three_scheme(family.root)
+            form["scheme_sha256"] = hashlib.sha256(scheme.read_bytes()).hexdigest()
             form["qualitative_examiner_evidence"] = {
                 "source_sha256": "c59b9e54ba24027399ad568c1ed817f373b0ca7f3e8655afd2e0b47c56d85909",
                 "pages": [6, 19, 24],

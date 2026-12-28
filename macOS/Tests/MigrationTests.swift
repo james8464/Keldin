@@ -251,10 +251,15 @@ final class MigrationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: source.appendingPathComponent("nested").path))
     }
 
+    @MainActor
     func testImportPickerExplainsPDFPreservationAndHistoryRetention() {
-        let message: LocalizedStringResource = "Choose the previous app's Application Support folder. Existing PDFs will not be replaced. The history limit still applies."
-        XCTAssertEqual(InterfaceText.resolve(message, language: "en"), "Choose the previous app's Application Support folder. Existing PDFs will not be replaced. The history limit still applies.")
-        XCTAssertEqual(InterfaceText.resolve(message, language: "fr"), "Choisissez le dossier Application Support de l’ancienne application. Les PDF existants ne seront pas remplacés. La limite de l’historique reste applicable.")
+        let defaults = isolatedDefaults()
+        defaults.set(2, forKey: KeldinMigration.completionKey)
+        defaults.set("en", forKey: "interfaceLanguage")
+        let application = isolatedApplication(defaults: defaults, distributionMode: .appStore)
+        XCTAssertEqual(application.importFolderMessage, "Choose the previous app's Application Support folder. Existing PDFs will not be replaced. The history limit still applies.")
+        defaults.set("fr", forKey: "interfaceLanguage")
+        XCTAssertEqual(application.importFolderMessage, "Choisissez le dossier Application Support de l’ancienne application. Les PDF existants ne seront pas remplacés. La limite de l’historique reste applicable.")
     }
 
     @MainActor
@@ -364,8 +369,10 @@ final class MigrationTests: XCTestCase {
         application.startBenchmark()
         XCTAssertFalse(application.benchmarkCoordinator.isRunning)
         XCTAssertTrue(backend.requests.isEmpty)
+        defaults.set("fr", forKey: "interfaceLanguage")
         await gate.release()
         await task.value
+        XCTAssertEqual(application.status, "Les anciennes données ont été importées. Redémarrez Keldin pour charger les réglages importés.")
         XCTAssertFalse(application.isImportingPreviousData)
         XCTAssertTrue(application.canImportPreviousData)
         XCTAssertEqual(accessEvents, ["start", "stop"])

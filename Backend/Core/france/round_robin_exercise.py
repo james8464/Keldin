@@ -43,10 +43,7 @@ def attentes(jobs, fins):
     return resultat
 
 
-def render_case(seed, *, total="6"):
-    if type(total) is not str or total != "6":
-        raise ValueError("This scheduling exercise allocates exactly six points")
-    case = build_case(seed)
+def _scheduling_questions(case, seed):
     baseline, revised = case["baseline"], case["revised"]
     trace = "\n".join(
         f"{name} : [{start}, {end}[ ; file ensuite : {queue}"
@@ -220,6 +217,15 @@ def render_case(seed, *, total="6"):
                 ),
             )
         )
+    return questions
+
+
+def render_case(seed, *, total="6"):
+    if type(total) is not str or total != "6":
+        raise ValueError("This scheduling exercise allocates exactly six points")
+    case = build_case(seed)
+    baseline = case["baseline"]
+    questions = _scheduling_questions(case, seed)
     result = dict(
         id="3",
         title="Partager le processeur sans perdre les nouvelles arrivées",

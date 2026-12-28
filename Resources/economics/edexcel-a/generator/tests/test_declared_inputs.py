@@ -10,6 +10,8 @@ from pastpapergen.paper_configs import load_builtin_paper_config
 from pastpapergen.render_pdf import _specific_answer_points
 from pastpapergen.syllabus import load_syllabus
 
+from tests.generator_fixtures import OfflineClient, json_object
+
 
 @pytest.mark.parametrize("paper,seed", [("paper_1", 26080118), ("paper_2", 26080119)])
 def test_paper_and_marking_use_only_declared_inputs(paper, seed):
@@ -52,13 +54,15 @@ def test_printed_source_work_matches_independent_solution_and_demand(
     item = projection.item
     worked = printed_reasoning(item)
     assert worked is not None
-    changed = dict(item["stimulus"])
+    changed = dict(json_object(item["stimulus"]))
     if paper == "paper_1":
         changed["source_text"] = "Production has no external cost."
     else:
         changed["values"] = list(reversed(changed["values"]))
     assert printed_reasoning({**item, "stimulus": changed}) is None
-    solution = client.IndependentSolver(object()).solve(item, projection.evidence)
+    solution = client.IndependentSolver(OfflineClient()).solve(
+        item, projection.evidence
+    )
     assert solution.steps == worked.steps
     client.require_solution_matches_scheme(
         solution, item, expected_choice=projection.expected_choice

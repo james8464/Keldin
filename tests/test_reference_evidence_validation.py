@@ -13,7 +13,7 @@ from Backend.Core.reference_demand import (
     profile_for_verified_context,
     verified_reference_profile,
 )
-from Backend.Core.reference_evidence import validate_profile_evidence
+from Backend.Core.reference_evidence import TopicRecord, validate_profile_evidence
 from tests.test_reference_demand import profile_payload
 
 
@@ -140,6 +140,7 @@ def test_checked_in_h3_profiles_are_valid():
         "TopicRecord",
         "CandidateTopology",
     } <= schema["$defs"].keys()
+    assert schema["$defs"]["TopicRecord"] == TopicRecord.model_json_schema()
     ReferenceDemandDocument.model_validate_json(
         Path("Resources/reference-demand-profiles.json").read_text()
     )

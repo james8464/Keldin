@@ -3,19 +3,14 @@ import PDFKit
 
 enum PracticeFiles {
     static func read(_ url: URL, maxBytes: Int) throws -> Data {
-        guard url.isFileURL else { throw PracticeIssue.invalid }
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize,
-              (1...maxBytes).contains(size) else { throw PracticeIssue.invalid }
-        let input = try FileHandle(forReadingFrom: url)
-        defer { try? input.close() }
-        guard let data = try input.read(upToCount: maxBytes + 1), data.count == size else { throw PracticeIssue.invalid }
+        guard let data = try? BoundedFileReader.read(url, maxBytes: maxBytes), !data.isEmpty
+        else { throw PracticeIssue.invalid }
         return data
     }
 
     static func readPages(_ url: URL) throws -> [String] {
         guard let data = try? read(url, maxBytes: 20_000_000),
-              let document = PDFDocument(data: data), !document.isLocked,
+              let document = PDFDocument(data: data), !document.isLocked, document.allowsCopying,
               (1...80).contains(document.pageCount) else { throw PracticeIssue.source }
         let pages = (0..<document.pageCount).map { index in
             String((document.page(at: index)?.string ?? "").prefix(12_000))

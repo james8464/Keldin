@@ -35,9 +35,12 @@ def bind_truth_table_dependency(
         or part.get("prompt") != _COMBINATION_TASK
     ):
         return stimulus
+    parts = question.get("parts")
+    if not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts):
+        raise ValueError("the combination task needs the printed question parts")
     linked = [
         candidate["prompt"]
-        for candidate in question["parts"]
+        for candidate in parts
         if re.fullmatch(_OUTPUT_TASK, str(candidate.get("prompt")))
     ]
     if not isinstance(stimulus, dict) or len(linked) != 1:
@@ -61,6 +64,8 @@ def solve_printed_truth_table(item: dict[str, Any]) -> dict[str, Any] | None:
             "verified_scope": AQA_TRUTH_TESTING_SCOPE,
         }
     source = item.get("stimulus") or {}
+    if not isinstance(source, dict):
+        raise ValueError("the printed truth table must be an object")
     completion = re.fullmatch(_OUTPUT_TASK, prompt)
     expression = (
         re.fullmatch(_OUTPUT_TASK, str(source.get("linked_prompt")))

@@ -3,6 +3,11 @@
 import re
 
 OCR_BOUNDARY_PROMPT = (
+    "Explain how a reading equal to the threshold affects total in the supplied code, "
+    "and how replacing the comparison on line 03 with >= changes this."
+)
+# Saved papers use the same printed comparison and credit under the original wording.
+OCR_BOUNDARY_PROMPT_V1 = (
     "Explain why a reading equal to the threshold does not change total in the supplied code, "
     "and how replacing > with >= would change this boundary behaviour."
 )
@@ -81,11 +86,11 @@ def match_summary_solution() -> tuple[str, list[str]]:
         "    return count, last",
         [
             "Accept the array and target.",
-            "Initialise the match count to zero.",
-            "Initialise the last index to -1.",
-            "Visit each valid index.",
-            "Compare the identifier at that index with the target.",
-            "On a match, increment the count and retain that index.",
+            "Initialise the count to zero (1 mark) and independently set the last index to -1 (1 mark).",
+            "Visit every valid index, including those after a match.",
+            "Compare each identifier with the target.",
+            "Increment the count once per match and never for a non-match.",
+            "Retain the most recent matching index, leaving it unchanged on a non-match.",
             "Return the count and last index after completing the search.",
         ],
     )

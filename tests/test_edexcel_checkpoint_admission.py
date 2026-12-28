@@ -21,6 +21,7 @@ from Backend.Core.assessment_checkpoints import (
 )
 from Backend.Core.events import GenerationUpdate
 from Backend.Core.whole_paper_review import PaperFinding
+from tests.support.fixtures import required
 
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = "Evaluate solutions to economic problems with reference to Extract C."
@@ -57,8 +58,8 @@ class Client:
 
     def generate_request(self, request):
         if request.operation == "edexcel":
-            number = re.search(
-                r"^Question number: (.+)$", request.prompt, re.MULTILINE
+            number = required(
+                re.search(r"^Question number: (.+)$", request.prompt, re.MULTILINE)
             ).group(1)
         else:
             assert request.operation == "review"
@@ -131,10 +132,23 @@ def test_whole_paper_repair_keeps_edexcel_extract_and_credit(monkeypatch):
             reason="The command wording is ambiguous.",
         ),
     )
-    client = Client("serial", prompts={original.number: ALTERNATIVE})
+    expected_extract = " ".join(q.source_text for q in subset.questions)
 
-    def difficulty(_client, selected, _syllabus, _progress):
+    class RepairClient(Client):
+        def generate_request(self, request):
+            if request.operation == "review":
+                payload = json.loads(request.prompt.rsplit("\n", 1)[1])
+                sources = payload["specification"]["printed_sources"]
+                assert sources["Extract C"] == expected_extract
+                assert payload["candidate"]["prompt"] == ALTERNATIVE
+            return super().generate_request(request)
+
+    client = RepairClient("serial", prompts={original.number: ALTERNATIVE})
+
+    def difficulty(_client, selected, _syllabus, _progress, *, source_blueprint):
+        assert source_blueprint is full
         assert [question.number for question in selected.questions] == [original.number]
+        assert selected.questions[0].prompt == ALTERNATIVE
         return selected
 
     monkeypatch.setattr(ollama_client, "review_blueprint_difficulty", difficulty)

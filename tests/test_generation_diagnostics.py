@@ -18,6 +18,7 @@ from Backend.Core.independent_solver import (
     CanonicalSolution,
     require_solution_matches_scheme,
 )
+from tests.support.fixtures import OfflineAssessmentClient
 
 RESTRICTED_APPLE_PAPERS = (
     ("accounting_aqa", "1"),
@@ -249,7 +250,9 @@ def rejected_solution():
         response_slots=["route-in-order"],
         answer_slots={"route-in-order": "A-B-F"},
     )
-    with pytest.raises(ValueError) as raised:
+    from Backend.Core.generation_diagnostics import GenerationEvidenceError
+
+    with pytest.raises(GenerationEvidenceError) as raised:
         require_solution_matches_scheme(
             solution, {"closed_answers": {"route-in-order": ["A-C-F"]}}
         )
@@ -319,7 +322,9 @@ def test_reconciliation_evidence_does_not_retain_open_text():
         steps=["private source text"],
         mark_points=["private source text"],
     )
-    with pytest.raises(ValueError) as raised:
+    from Backend.Core.generation_diagnostics import GenerationEvidenceError
+
+    with pytest.raises(GenerationEvidenceError) as raised:
         require_solution_matches_scheme(solution, {})
     details = raised.value.details
     assert "private source text" not in json.dumps(details)
@@ -356,7 +361,7 @@ def test_exhausted_item_retries_preserve_original_evidence(monkeypatch):
         "incomplete output", details={"kind": "provider_structure"}
     )
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         provider = "ollama"
 
         def generate_json(self, prompt):
@@ -366,12 +371,18 @@ def test_exhausted_item_retries_preserve_original_evidence(monkeypatch):
         "Backend.Core.ai_assessment._generation_prompt",
         lambda *args, **kwargs: "prompt",
     )
+    from Backend.Core.assessment_prompts import AssessmentPromptTask
+    from tests.test_assessment_checkpoints import paper_fixture
+
+    paper, _, topics = paper_fixture()
+    option = paper.sections[0].options[0]
+    question = option.questions[0].model_copy(
+        update={"number": "7", "kind": "explain", "authoring_context": {}}
+    )
+    task = AssessmentPromptTask((1, 1, 1), question, option, topics[0])
     with pytest.raises(RuntimeError) as raised:
         _generate_item_transaction(
-            Namespace(
-                id="1/1/1",
-                question=Namespace(number="7", kind="explain", authoring_context={}),
-            ),
+            task,
             client=Client(),
             subject="Economics",
             seed=7,

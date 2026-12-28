@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -156,6 +158,23 @@ def _identifier_part(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", plain.casefold()).strip("-")
 
 
+def _document_ids(documents: object, *, unique: bool = True) -> set[str]:
+    """Each ID owns one cache file, index key and holdout decision."""
+    if not isinstance(documents, list):
+        raise ValueError("Expected a list of source documents")
+    seen = set()
+    for document in documents:
+        identifier = document.get("id") if isinstance(document, dict) else None
+        if not isinstance(identifier, str) or not re.fullmatch(
+            r"[a-z0-9-]+", identifier
+        ):
+            raise ValueError("Unsafe document identifier")
+        if unique and identifier in seen:
+            raise ValueError(f"Duplicate document identifier: {identifier}")
+        seen.add(identifier)
+    return seen
+
+
 # Turn a captured official archive index into a frozen acquisition register.
 #
 # The split is assigned from metadata before any new paper content is read. Only
@@ -240,14 +259,16 @@ def reconcile_archive_discovery(
                 }
             )
 
+    foundational = [dict(document) for document in foundational_documents]
+    if any(document.get("category") == "official_paper" for document in foundational):
+        raise ValueError("Foundational documents must not duplicate archive papers")
+    documents = foundational + papers
+    _document_ids(documents)
     splits = assign_splits(papers)
     for paper in papers:
         paper["split"] = splits[paper["id"]]
         paper["retrieval_eligible"] = paper["split"] == "reference"
 
-    foundational = [dict(document) for document in foundational_documents]
-    if any(document.get("category") == "official_paper" for document in foundational):
-        raise ValueError("Foundational documents must not duplicate archive papers")
     return {
         "schema_version": 1,
         "status": "archive-index-reconciled-content-acquisition-pending",
@@ -267,7 +288,7 @@ def reconcile_archive_discovery(
             "total_links": len(urls),
             "holdout_papers": sum(paper["split"] == "holdout" for paper in papers),
         },
-        "documents": foundational + papers,
+        "documents": documents,
         "archive_variants": variants,
     }
 
@@ -276,10 +297,10 @@ def reconcile_archive_discovery(
 def pin_reconciled_hashes(register: dict, manifest: dict) -> dict:
     if manifest.get("failures") or not manifest.get("complete_archive"):
         raise ValueError("Cannot pin an incomplete French archive acquisition")
-    by_id = {
-        document["id"]: document["sha256"] for document in manifest.get("documents", [])
-    }
-    expected = {document["id"] for document in register.get("documents", [])}
+    acquired = manifest.get("documents", [])
+    _document_ids(acquired)
+    by_id = {document["id"]: document["sha256"] for document in acquired}
+    expected = _document_ids(register.get("documents"))
     missing = sorted(expected - by_id.keys())
     if missing:
         raise ValueError(f"Archive manifest is missing documents: {', '.join(missing)}")
@@ -351,14 +372,18 @@ def prune_unregistered_sources(
 
 def ingest(register: Path, output: Path) -> dict:
     payload = json.loads(register.read_text(encoding="utf-8"))
-    if payload.get("schema_version") != 1:
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise ValueError("Unsupported French source register")
+    _document_ids(payload.get("documents"), unique=False)
+    seen_ids: set[str] = set()
     output.mkdir(parents=True, exist_ok=True)
+    documents: list[dict] = []
+    failures: list[dict[str, str]] = []
     report = {
         "schema_version": 1,
         "complete_archive": False,
-        "documents": [],
-        "failures": [],
+        "documents": documents,
+        "failures": failures,
         "duplicates": [],
     }
     opener = build_opener(OfficialRedirects())
@@ -384,13 +409,18 @@ def ingest(register: Path, output: Path) -> dict:
                     holdout_hashes.update(valid_hashes)
                     if valid_hashes:
                         identified_holdouts.add(entry["id"])
+                # Preserve the first acquisition in the report, but quarantine
+                # the entire ID if any subsequent record competes for its key.
+                if entry["id"] in seen_ids:
+                    raise ValueError("Duplicate document identifier")
+                seen_ids.add(entry["id"])
                 check_url(entry["url"])
-                if not re.fullmatch(r"[a-z0-9-]+", entry["id"]):
-                    raise ValueError("Unsafe document identifier")
                 destination = output / f"{entry['id']}.pdf"
-                if destination.exists():
-                    content = destination.read_bytes()
-                else:
+                try:
+                    descriptor = os.open(
+                        destination, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+                    )
+                except FileNotFoundError:
                     try:
                         with opener.open(
                             Request(
@@ -405,6 +435,12 @@ def ingest(register: Path, output: Path) -> dict:
                         if sys.platform != "darwin":
                             raise
                         content = download_with_system_trust(entry["url"])
+                else:
+                    with os.fdopen(descriptor, "rb") as cached:
+                        info = os.fstat(cached.fileno())
+                        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+                            raise ValueError("Invalid cached reference PDF")
+                        content = cached.read(MAX_BYTES + 1)
                 check_download(entry["url"], content)
                 digest = sha256(content).hexdigest()
                 if entry.get("split") == "holdout":
@@ -449,24 +485,24 @@ def ingest(register: Path, output: Path) -> dict:
                 )
                 index.add(source, content, pages)
                 if not destination.exists():
-                    destination.write_bytes(content)
-                report["documents"].append({**asdict(source), "page_metrics": metrics})
+                    with destination.open("xb") as cache:
+                        cache.write(content)
+                documents.append({**asdict(source), "page_metrics": metrics})
             except Exception as error:
-                report["failures"].append({"id": entry["id"], "error": str(error)})
+                failures.append({"id": entry["id"], "error": str(error)})
     expected_archive = payload.get("archive_reconciliation", {}).get("standard_papers")
     acquired_archive = sum(
-        document["category"] == "official_paper" for document in report["documents"]
+        document["category"] == "official_paper" for document in documents
     )
     report["complete_archive"] = bool(
         expected_archive is not None
         and acquired_archive == expected_archive
-        and not report["failures"]
+        and not failures
     )
-    report["duplicates"] = duplicate_index_policy(report["documents"])
+    duplicates = duplicate_index_policy(documents)
+    report["duplicates"] = duplicates
     excluded = {
-        identifier
-        for group in report["duplicates"]
-        for identifier in group["excluded_ids"]
+        identifier for group in duplicates for identifier in group["excluded_ids"]
     }
     unresolved_holdouts = {
         entry["id"] for entry in payload["documents"] if entry.get("split") == "holdout"
@@ -475,16 +511,16 @@ def ingest(register: Path, output: Path) -> dict:
     # Unknown holdout bytes cannot be distinguished from an admitted reference.
     quarantined = {
         document["id"]
-        for document in report["documents"]
+        for document in documents
         if document["split"] == "reference"
         and (unresolved_holdouts or document["sha256"] in holdout_hashes)
     }
     excluded.update(quarantined)
     report["holdout_quarantined_reference_ids"] = sorted(quarantined)
     admitted_ids = (
-        {document["id"] for document in report["documents"]}
+        {document["id"] for document in documents}
         - excluded
-        - {failure["id"] for failure in report["failures"]}
+        - {failure["id"] for failure in failures}
     )
     with ReferenceIndex(output / "references.sqlite") as index:
         if excluded:
@@ -500,7 +536,7 @@ def ingest(register: Path, output: Path) -> dict:
         report["stale_index_sources_removed"] = prune_unregistered_sources(
             index, admitted_ids
         )
-    for document in report["documents"]:
+    for document in documents:
         document["indexed"] = document["id"] in admitted_ids
     (output / "manifest.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -516,18 +552,20 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     report = ingest(args.register, args.output)
+    documents = report["documents"]
+    failures = report["failures"]
     print(
         json.dumps(
             {
-                "downloaded": len(report["documents"]),
-                "failures": report["failures"],
+                "downloaded": len(documents),
+                "failures": failures,
                 "complete_archive": report["complete_archive"],
                 "duplicates": len(report["duplicates"]),
             },
             ensure_ascii=False,
         )
     )
-    return bool(report["failures"])
+    return bool(failures)
 
 
 if __name__ == "__main__":

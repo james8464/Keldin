@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from Backend.Core.events import GenerationUpdate, progress_emitter
+from tests.support.fixtures import RequestOnlyClient
 
 
 @pytest.mark.parametrize(
@@ -66,7 +67,7 @@ def test_family_emits_real_whole_paper_counts_without_claiming_publication(
     class StopAfterOne(RuntimeError):
         pass
 
-    class Reviewer:
+    class Reviewer(RequestOnlyClient):
         model = "test"
         provider = "test"
         calls = 0

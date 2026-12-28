@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, DecimalException, InvalidOperation
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,7 +21,7 @@ from Backend.Core.subjects.ocr_economics_choices import (
     ocr_calculation_case,
 )
 
-SELECTED_RESPONSE_VERSION = "selected-response-v1"
+SELECTED_RESPONSE_VERSION: Literal["selected-response-v1"] = "selected-response-v1"
 AQA_ECONOMIC_SHIFT_SCOPE = "aqa-economics-figure-shift-v1"
 AQA_ECONOMICS_STEM_TRANSFORM_SCOPE = "aqa-economics-choice-transform-v1"
 AQA_ECONOMICS_STEM_ANALYSE_SCOPE = "aqa-economics-choice-analyse-v1"
@@ -81,7 +81,7 @@ SelectedUnit = Literal[
     "index", "percent", "effect", "GBPm", "quantity", "classification"
 ]
 
-_OPERATION_FORMAT_POLICY: dict[str, tuple[str, int]] = {
+_OPERATION_FORMAT_POLICY: dict[str, tuple[SelectedUnit, int]] = {
     **{
         operation: ("quantity", places)
         for operation, places in CALCULATION_PLACES.items()
@@ -123,7 +123,7 @@ class SelectedResponseContract(BaseModel):
     inputs: dict[str, Decimal | str] = Field(default_factory=dict)
     rows: list[SelectedResponseRow] = Field(default_factory=list)
     unit: SelectedUnit
-    decimal_places: int = Field(ge=0, le=4)
+    decimal_places: int = Field(ge=0, le=4, strict=True)
 
 
 def business_selected_response_printed_table(
@@ -218,7 +218,11 @@ def choice_identity(choice: str) -> tuple[str, ...]:
 
 
 def solve_business_concept_choice(item: dict[str, Any]) -> dict[str, Any] | None:
-    if item.get("kind") != "multiple_choice" or item.get("marks") != 1:
+    if (
+        item.get("kind") != "multiple_choice"
+        or type(item.get("marks")) is not int
+        or item.get("marks") != 1
+    ):
         return None
     premise = re.fullmatch(
         r"Which Ansoff option combines (new|existing) products with (new|existing) markets\?",
@@ -227,12 +231,11 @@ def solve_business_concept_choice(item: dict[str, Any]) -> dict[str, Any] | None
     if premise is None:
         return None
     products, markets = premise.groups()
-    expected = {
-        ("existing", "existing"): "Market penetration",
-        ("existing", "new"): "Market development",
-        ("new", "existing"): "Product development",
-        ("new", "new"): "Diversification",
-    }[(products, markets)]
+    strategies = {
+        "existing": {"existing": "Market penetration", "new": "Market development"},
+        "new": {"existing": "Product development", "new": "Diversification"},
+    }[products]
+    expected = strategies[markets]
     options = [
         choice for choice in item["choices"] if choice.casefold() == expected.casefold()
     ]
@@ -243,8 +246,10 @@ def solve_business_concept_choice(item: dict[str, Any]) -> dict[str, Any] | None
     return {
         "answer": options[0],
         "steps": [
-            f"Identify the product and market as {products} and {markets}, respectively.",
-            "Match the pair to its quadrant in the Ansoff matrix.",
+            f"For {products} products, the Ansoff matrix gives "
+            f"{strategies['existing']} in existing markets and "
+            f"{strategies['new']} in new markets.",
+            f"The question specifies {markets} markets, so the strategy is {expected}.",
         ],
         "mark_points": options,
         "evidence_ids": [],
@@ -263,7 +268,7 @@ def selected_response_contract(
     return SelectedResponseContract(
         operation=operation,
         inputs=inputs or {},
-        rows=rows or [],
+        rows=[SelectedResponseRow.model_validate(row) for row in rows or []],
         unit=unit,
         decimal_places=decimal_places,
     ).model_dump(mode="json")
@@ -289,7 +294,11 @@ def solve_selected_response(item: dict[str, Any]) -> dict[str, Any] | None:
         and raw_contract.get("version") == ACCOUNTING_SELECTED_RESPONSE_VERSION
     ):
         return solve_accounting_selected_response(item)
-    if item.get("kind") != "multiple_choice" or item.get("marks") != 1:
+    if (
+        item.get("kind") != "multiple_choice"
+        or type(item.get("marks")) is not int
+        or item.get("marks") != 1
+    ):
         raise ValueError("selected-response contract requires a one-mark choice item")
     contract = SelectedResponseContract.model_validate(raw_contract)
     if (contract.unit, contract.decimal_places) != _OPERATION_FORMAT_POLICY[
@@ -319,7 +328,12 @@ def solve_selected_response(item: dict[str, Any]) -> dict[str, Any] | None:
         handler = _OPERATION_HANDLERS[contract.operation]
     except KeyError as error:
         raise ValueError("unsupported selected-response operation") from error
-    result = handler(item, contract, choices)
+    try:
+        result = handler(item, contract, choices)
+    except DecimalException as error:
+        raise ValueError(
+            "selected response arithmetic exceeds supported precision"
+        ) from error
 
     matches = [
         index
@@ -754,11 +768,11 @@ def _solve_income_distribution_change(
         },
     )
     values = {key: _decimal(value) for key, value in contract.inputs.items()}
-    if any(value < 0 or value > 100 for value in values.values()) or (
-        values["poorest_share_before"] > values["richest_share_before"]
-        or values["poorest_share_after"] > values["richest_share_after"]
-    ):
-        raise ValueError("income-distribution source has invalid public shares")
+    for period in ("before", "after"):
+        poorest = values[f"poorest_share_{period}"]
+        richest = values[f"richest_share_{period}"]
+        if not 0 <= poorest <= richest <= 100 or poorest > 100 - richest:
+            raise ValueError("income-distribution source has invalid public shares")
     before = values["richest_share_before"] - values["poorest_share_before"]
     after = values["richest_share_after"] - values["poorest_share_after"]
     expected_text = (
@@ -879,7 +893,10 @@ def _solve_highest_productivity(
         for row in contract.rows
     ):
         raise ValueError("productivity selected response has invalid public rows")
-    ratios = {row.label: row.output / row.employees for row in contract.rows}
+    ratios = {}
+    for row in contract.rows:
+        assert row.output is not None and row.employees is not None
+        ratios[row.label] = _decimal(row.output) / _decimal(row.employees)
     highest = max(ratios.values())
     winners = [label for label, value in ratios.items() if value == highest]
     if len(winners) != 1:
@@ -920,6 +937,8 @@ def _solve_performance_statements(
         raise ValueError(
             "performance selected response is missing required rows"
         ) from error
+    if turnover.better_when != "lower" or capacity.better_when != "higher":
+        raise ValueError("performance selected response reverses a printed comparison")
     first = _worse_than_target(turnover)
     second = _better_than_target(capacity)
     expected_text = {
@@ -1143,6 +1162,10 @@ def _decimal(value: Decimal | str) -> Decimal:
         raise ValueError("selected response has an invalid numeric input") from error
     if not result.is_finite():
         raise ValueError("selected response has a non-finite numeric input")
+    # Published calculations use a 28-digit decimal context and export floats.
+    # Bound both fractional scale and magnitude before multiplying or dividing.
+    if abs(result.adjusted()) > 28 or len(result.as_tuple().digits) > 28:
+        raise ValueError("selected response numeric input exceeds supported precision")
     return result
 
 

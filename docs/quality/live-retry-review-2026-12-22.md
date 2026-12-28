@@ -1,0 +1,124 @@
+# Live generation follow-up, 22 December 2026
+
+Review scope covers the changes below and their regression checks. A synthetic test or a partially accepted paper cannot establish live qualification.
+
+- `Backend/Core/ai_assessment.py` — Discard stage responses following a rejected item review. Preserve approved items and attach declared permissions before validation. Label assessment objective allocations as level budgets so they cannot be mistaken for additive points.
+- `Backend/Core/assessment_prompts.py` — Exclude an unrelated business title from two standalone tasks. Check the reconstructed OCR trade and council scenarios against its printed choices. Keep illustrative examples optional in standalone analysis. Verify the printed trace code and indexed values against the typed contract.
+- `Backend/Core/credit_policy.py` — Validate host permission IDs, text and version before using them as marker guidance.
+- `Backend/Core/subjects/accounting.py` — Match the independent checker to the special-order capacity assumptions.
+- `Backend/Core/subjects/aqa_functional_bank.py` — Require application to the supplied list and check the inverse reasoning demanded by the fold task. Check the distinct return trace and applied purpose.
+- `Backend/Core/subjects/aqa_sql_derivation.py` — Check SQL qualification and acceptable output column arrangements. Check workshop context and review insertion, deletion and redundancy as separate normalisation problems.
+- `Backend/Core/subjects/computer_science_contracts.py` — Align technical credit to trial limitations and applied network comparisons. Distinguish a worst-case tree from the displayed tree and check category validation through controlled access. Accept valid reasons for using a state machine.
+- `Backend/Core/subjects/ocr_analysis_tasks.py` — Check concrete address and data values in the bus task, with separate credit for direction and write action.
+- `Backend/Core/whole_paper_review.py` — Supply the source stem and all alternatives when verifying a possible leak from an unmarked choice. Retain confirmed clues.
+- `Resources/accounting/aqa/generator/aqaaccountgen/generator.py` — Clarify contribution and competing regular machine use in the special-order decision.
+- `Resources/business/aqa/generator/aqabizgen/generator.py` — Assign standalone analysis criteria to questions 19 and 20. Preserve case criteria for question 18 and earlier Paper 2 revisions.
+- `Resources/business/aqa/generator/aqabizgen/paper_three_cases.py` — Make a justified conditional decision creditable in the partnership case.
+- `Resources/business/aqa/generator/tests/test_aqa_business.py` — Check standalone task context and the distinction between printed 9-mark policies.
+- `Resources/computer-science/aqa/generator/cspapergen/generator.py` — Clarify trial limitations and network comparison credit. Identify the two shared program tasks by question number. Clarify method marks for combined bitmap expressions. Separate SQL grouping, joining, filtering and sorting marks and retain insertion alternatives.
+- `Resources/computer-science/aqa/generator/cspapergen/question_bank.py` — Check tree task scope against the available marks.
+- `Resources/computer-science/aqa/generator/cspapergen/topic_bank.py` — Allocate a separate judgement mark for queue storage. Keep SQL alternatives and fold reasoning aligned with the printed bank tasks.
+- `Resources/computer-science/aqa/generator/tests/test_blueprint.py` — Exercise revised Computer Science prompts, their credit and shared skeleton labels.
+- `Resources/computer-science/ocr/generator/ocrcsgen/task_calibration.py` — Anchor the bus task in an actual address and data transfer.
+- `Resources/computer-science/ocr/generator/tests/test_ocr_computer_science.py` — Verify both printed trace arrays and reject drift. Verify the applied transfer and topic coverage.
+- `Resources/economics/aqa/generator/aqaecongen/generator.py` — Replace extract text that supplied essay conclusions with survey design facts. Retain the printed causation caveat and the index evidence needed by the independent solver. Remove explicit instructions to compare the indicators in Extract B.
+- `Resources/economics/edexcel-a/generator/pastpapergen/generator.py` — Anchor income elasticity in displayed figures and accept alternative supported explanations of a deficit.
+- `Resources/economics/edexcel-a/generator/pastpapergen/ollama_client.py` — Direct the writer to restructure effects while keeping the causal relationship intact.
+- `Resources/economics/edexcel-a/generator/tests/test_assessment_contracts.py` — Check elasticity data and alternative economic explanations.
+- `Resources/economics/ocr/generator/ocregen/cli.py` — Enable numbered citations for OCR Economics Papers 1 and 2. Keep both evidence verification steps and the bounded correction for ownership errors.
+- `Resources/economics/ocr/generator/ocregen/generator.py` — Specify both comparison years and a signed percentage. Clarify the required definition in the OCR paper.
+- `Resources/economics/ocr/generator/tests/test_ocr_economics.py` — Validate definition scope and the reconstructed council scenario. Verify both trade responses and reject missing choices. Verify explicit years and signed percentage. Require causal reasoning and reject substituted distractors in the pollution task.
+- `Resources/level-of-response-policies.json` — Separate standalone application from case-based marking without changing level thresholds.
+- `tests/test_accounting_paper_two_source_choices.py` — Verify additional capacity evidence and replay the earlier accounting digest.
+- `tests/test_assessment_checkpoint_admission.py` — Reject stale solver and authoring responses after review refusal.
+- `tests/test_assessment_prompt_characterisation.py` — Check zero-mark permissions are idempotent and reject changed host wording.
+- `tests/test_whole_paper_review.py` — Verify unmarked alternatives in context, retain real clues and assert OCR citation controls.
+- `Backend/Core/subjects/economics_contracts.py` — Require reasoning about external costs and overproduction in the pollution choice, including a matching independent derivation.
+- `Backend/Core/subjects/edexcel_source_reasoning.py` — Bind shutdown reasoning to the given output and operating contribution. Tie investment spending to the unchanged GDP assumption.
+- `Resources/economics/edexcel-a/generator/pastpapergen/credit_contracts.py` — Separate the knowledge marks and require evidence of both quarters or the change in investment.
+- `Resources/economics/edexcel-a/generator/tests/test_question_styles.py` — Require an explanation of the shutdown mechanism and preserve the board-specific multiple choice command.
+- `Resources/economics/edexcel-a/generator/tests/test_solver_source_adapter.py` — Check the independent answer against the printed production data and the GDP assumption for the investment share.
+- `tests/test_level_of_response.py` — Compare standalone and case policies with identical bands and distinct descriptors. Exercise all 18 policies.
+- `tests/test_ocr_preview_uniqueness.py` — Compare the original complete blueprint digest after reconstructing the earlier trace allocation and bus task and check the new task independently.
+- `Backend/Core/solver_prompts.py` — Keep explanation and judgement separate in the blind 15-mark essay response.
+- `Resources/economics/aqa/generator/tests/test_source_authority.py` — Contrast the authoring and solver instructions for 15-mark and 25-mark tasks.
+- `Resources/computer-science/ocr/generator/ocrcsgen/generator.py` — Award each trace iteration group and final output separately. Bind the live processor-section array to the data structure syllabus.
+- `Resources/economics/edexcel-a/generator/pastpapergen/assessment_contracts.py` — Explicitly hold GDP and the other components constant for the investment transmission task.
+- `Resources/economics/edexcel-a/generator/pastpapergen/selection_contracts.py` — Bind the bakery wage comparison to the printed context.
+- `Resources/economics/ocr/generator/tests/test_source_authority.py` — Assert the exact interval, sign instruction and word budget before comparing all other fields with the original Paper 3 digest.
+- `tests/test_ai_assessment.py` — Require the shared budget recogniser to accept every awarded row after levels normalisation, preserving objective totals and descriptors.
+- `Resources/business/aqa/generator/tests/test_paper_two_case_analysis.py` — Compare every level allocation to the exact objective budget and every zero-mark descriptor to the registered bands. Keep rendered content and tamper checks.
+
+## Interactive checks and generation corrections
+
+- `Backend/Core/ai_assessment.py` — Require a model-selected pair of control-flow features with independently derived credit for OCR. Keep discussion authoring aligned with the topic-specific rubric on every provider.
+- `Backend/Core/business_scheme_content.py` — Check the updated Business cases and retain historical revisions.
+- `Backend/Core/model_review.py` — Separate the nine workload criteria and assess the new discount and high-low tasks.
+- `Backend/Core/subjects/accounting.py` — Check accounting entries, commission and cost calculations against the question. Derive target balances under the printed retention and rounding rule. Verify that the signed labour variances reconcile to the difference in costs.
+- `Backend/Core/subjects/aqa_functional_bank.py` — Test recursion through an actual program change and its termination. Check parallel application and one output per input.
+- `Backend/Core/subjects/aqa_sql_derivation.py` — Infer minimum and maximum participation from the printed activity. Provide booking pairs and required fields from which students infer both ends of each relationship.
+- `Backend/Core/subjects/business_analysis.py` — Bind the HR analysis to the assembly context.
+- `Backend/Core/subjects/business_case_explanations.py` — Distinguish regional access from digital order throughput.
+- `Backend/Core/subjects/computer_science_contracts.py` — Check unused identifier validation, partial credit and tree-specific stack demand. Name linear probing accurately. Use import position and rank to derive the passes, avoiding a generic worst-case calculation.
+- `Backend/Core/subjects/economics_contracts.py` — Bind calculations and investigation to neutral source evidence.
+- `Backend/Core/subjects/ocr_analysis_tasks.py` — Require the stated bus directions and values. Require memory-mapped input, store and output cycles with all register values and bus directions. Verify the processor scheduling transformation, including serial time after the parallel batches.
+- `Backend/Core/whole_paper_review.py` — Supply the surrounding extract and unmarked alternatives while keeping the key hidden and verifying exact quotations. Allow one correction for an isolated question-owner mismatch in a fresh checkpointed packet. Retain evidence checks and fail on a second mismatch.
+- `Resources/accounting/aqa/generator/aqaaccountgen/generator.py` — Replace the discount and cost questions with explicit accounting tasks.
+- `Resources/business/aqa/generator/aqabizgen/generator.py` — Anchor the HR task in robotic assembly.
+- `Resources/business/aqa/generator/aqabizgen/paper_three_cases.py` — Credit supported conclusions for and against the proposition.
+- `Resources/business/aqa/generator/aqabizgen/paper_two_cases.py` — Tie both applied explanation variants to the suppliers or staff in Extract 2.
+- `Resources/business/aqa/generator/tests/test_aqa_business.py` — Exercise the revised analysis criteria and case variants.
+- `Resources/business/aqa/generator/tests/test_paper_two_case_analysis.py` — Check the distinct source versions and keep historical case validation. Run the release mark-scheme check on applied explanations and require the printed extract reference.
+- `Resources/computer-science/aqa/generator/cspapergen/generator.py` — Address identifier validation and explicit partial credit.
+- `Resources/computer-science/aqa/generator/cspapergen/topic_bank.py` — Connect stack depth, recursion and relational reasoning to supplied artefacts. Credit independent mapping and one result per input.
+- `Resources/computer-science/aqa/generator/tests/test_blueprint.py` — Check the revised Computer Science task evidence.
+- `Resources/computer-science/ocr/generator/ocrcsgen/generator.py` — Bind credit to the selected control-flow features and transfer directions.
+- `Resources/computer-science/ocr/generator/tests/test_ocr_computer_science.py` — Test directional credit and construct alternatives. Verify all five labelled processor task rows remain on page ten.
+- `Resources/economics/aqa/generator/aqaecongen/generator.py` — Replace embedded explanations with economic observations.
+- `Resources/economics/aqa/generator/aqaecongen/investigation.py` — Use data for independent inference in the investigation.
+- `Resources/economics/aqa/generator/aqaecongen/written_tasks.py` — Keep the original question scope with independent economic reasoning.
+- `Resources/economics/aqa/generator/tests/test_source_authority.py` — Freeze original source expectations and verify revised evidence separately.
+- `Resources/economics/edexcel-a/generator/pastpapergen/credit_contracts.py` — Require applied evidence and distinguish proportions from absolute counts.
+- `Resources/economics/edexcel-a/generator/pastpapergen/ollama_client.py` — Keep intervention scope intact during authoring.
+- `Resources/economics/edexcel-a/generator/tests/test_assessment_contracts.py` — Test the credit rules and economic interpretation.
+- `Resources/economics/edexcel-a/generator/tests/test_ollama_generation.py` — Verify intervention scope through generation.
+- `Resources/economics/ocr/generator/ocregen/generator.py` — Separate the inverse relationship definition from printed evidence. Use the actual plotted series label and both endpoint years.
+- `Resources/economics/ocr/generator/tests/test_source_authority.py` — Check the revised Paper 3 task alongside the preserved baseline.
+- `tests/test_accounting_selected_response.py` — Verify the live Accounting cases against the printed data, with historical expectations retained for unchanged questions.
+- `tests/test_whole_paper_review.py` — Test shared data, context restoration, key isolation and genuine answer disclosure. Test wrong roles, missing identifiers and owner mismatches for both string and integer references.
+- `tests/test_model_review.py` — Check that all nine model criteria have explicit meanings, with rejection on uncertainty.
+- `Backend/Core/assessment_prompts.py` — Derive review terms only from exact OCR recall templates with the required number of distinct, syllabus-bound terms. Reconstruct the public accounting tables and verify solver inputs before editorial review.
+- `Resources/computer-science/aqa/generator/tests/test_render_content.py` — Verify the rendered linear probing rule and full-table marking points. Verify all sixteen SQL rules, source rows before the update and each short prompt with seven answer lines.
+- `Resources/accounting/aqa/generator/tests/test_aqa_accounting.py` — Check all four printed case projections and reject drift in the sales journal.
+- `Backend/Core/subjects/ocr_algorithm_tasks.py` — Credit both initialisations separately and distinguish the count from the final index update.
+- `Resources/computer-science/ocr/generator/ocrcsgen/task_calibration.py` — Align the search task marking allocations with seven independently checked operations.
+- `Resources/computer-science/aqa/generator/tests/test_finite_response_slots.py` — Exercise revised graph inference and finite response slots. The imported key moves left past ten larger records out of 55 existing records.
+- `tests/test_ocr_preview_uniqueness.py` — Verify all new rubric elements explicitly before comparing historical checksums.
+- `Backend/Core/subjects/aqa_paper_one_skeleton.py` — Expose the eight supplied records and require a deterministic tie policy in the report.
+- `Resources/computer-science/aqa/generator/cspapergen/paper1_assets.py` — Bind candidate-visible CSV records to their exported data file.
+- `Resources/economics/edexcel-a/generator/pastpapergen/assessment_contracts.py` — Require the transport choice to resolve the stated physical distribution constraint.
+- `Backend/Core/subjects/aqa_media_contracts.py` — Reconcile sampling frequency, data size units, rounding and calculation credit.
+- `Resources/computer-science/aqa/generator/cspapergen/question_bank.py` — Specify the minimum sample rate and tie fidelity and storage changes to their cause.
+- `Resources/computer-science/aqa/generator/tests/test_closed_response_integrity.py` — Exercise the required frequency, data size and partial-credit constraints.
+- `Resources/accounting/aqa/generator/aqaaccountgen/case_data.py` — Apply the accountant fee to all three alternatives and leave future profit recovery uncertain.
+- `Resources/accounting/aqa/generator/aqaaccountgen/render_pdf.py` — Match the printed fee basis and recovery assumptions to the cost comparison.
+- `tests/test_accounting_budget_assumptions.py` — Verify the live Accounting cases against the printed data, with historical expectations retained for unchanged questions.
+- `tests/test_accounting_paper_two_source_choices.py` — Verify the live Accounting cases against the printed data, with historical expectations retained for unchanged questions.
+- `tests/test_accounting_private_credit.py` — Verify the live Accounting cases against the printed data, with historical expectations retained for unchanged questions.
+- `Resources/computer-science/aqa/generator/cspapergen/cli.py` — Independently verify cross-item concerns in each topic bank, including shared scenario text, under the original payload budget.
+- `Resources/computer-science/ocr/generator/ocrcsgen/render_pdf.py` — Render five labelled blank table rows aligned with the marking scheme and worked examples.
+- `Resources/computer-science/ocr/generator/ocrcsgen/discussion_marking.py` — Check topic-specific indicative credit, alternative methods, evidence collection and contiguous best-fit bands.
+- `Backend/Core/subjects/ocr_structure_recall.py` — Handle the preview technical limitation question and retain the existing recall contracts.
+- `Resources/economics/edexcel-a/generator/pastpapergen/generator.py` — Keep the two hospitality employment factors distinct in the printed task and source.
+- `Backend/Core/topic_reference_evidence.py` — Recognise the full worked booking scenario alongside the historical explicit relationship statements.
+- `tests/test_topic_reference_evidence.py` — Reject a missing example pair, minimum-cardinality premise or field constraint.
+- `Resources/economics/ocr/generator/ocregen/themes_cases.py` — Bind the indexed transport direction to a supported economic mechanism, including flat readings.
+- `Resources/economics/edexcel-a/generator/pastpapergen/extended_scenarios.py` — Separate protected farms’ heating costs from exposed farms’ harvest losses across the linked analysis.
+- `tests/test_accounting_whole_paper_source.py` — Check that transaction descriptions and the retention rule support calculation without revealing answers.
+- `Backend/Core/subjects/sql_contracts.py` — Require distinct schema-based reasoning for the SELECT task and isolate implementation marks.
+- `Resources/computer-science/aqa/generator/cspapergen/ollama_client.py` — Use the printed SQL task and justifications in the independent review.
+- `Resources/computer-science/aqa/generator/tests/test_sql_answer_verification.py` — Test SQL correctness independently from the required justification for each clause.
+- `Backend/Core/computer_science_authoring.py` — Separate SQL statements from the four explanatory steps for strict parsing.
+- `Resources/economics/edexcel-a/generator/pastpapergen/source_credit.py` — Require percentage-point units when requested and preserve the distinction between method and final answer.
+- `Resources/economics/edexcel-a/generator/tests/test_render_pdf.py` — Check that the full source and all four options remain on page seven and the next context starts on page eight.
+- `Resources/computer-science/aqa/generator/cspapergen/render_pdf.py` — Count the first answer line at the current position. Fit all 16 SELECT lines before the footer and repeat the BOOKING data before the UPDATE task.

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 import pymupdf as fitz
 import pytest
@@ -18,12 +19,11 @@ from Backend.Core.render_transaction import (
 
 
 def _write_pdf(path: Path, text: str) -> None:
-    document = fitz.open()
-    page = document.new_page()
-    page.insert_text((72, 72), text)
-    document.set_metadata({"title": text})
-    document.save(path)
-    document.close()
+    with fitz.open() as document:
+        page = document.new_page()
+        page.insert_text((72, 72), text)
+        document.set_metadata({"title": text})
+        document.save(path)
 
 
 def _text(path: Path) -> str:
@@ -153,7 +153,7 @@ def test_render_rejects_nonfinite_deadlines_before_files_or_signals(
 
 def test_deadline_setup_failure_restores_previous_handler_and_timer(monkeypatch):
     previous_handler = object()
-    state = {"handler": previous_handler, "timer": (12.0, 0.0)}
+    state: dict[str, Any] = {"handler": previous_handler, "timer": (12.0, 0.0)}
     calls = []
 
     def install_handler(_signal, handler):
@@ -245,7 +245,7 @@ def test_pdf_cleanup_failure_preserves_original_exception(
         if operation == "render":
             render_pdf_atomically(output, fail, role="paper")
         else:
-            monkeypatch.setattr(fitz.Document, "save", fail)
+            monkeypatch.setattr("pypdf.PdfWriter.write", fail)
             add_page_structure_tree(output)
     assert caught.value is primary
     assert "cleanup denied" in " ".join(caught.value.__notes__)

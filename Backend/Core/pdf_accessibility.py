@@ -6,8 +6,7 @@ import os
 import tempfile
 from pathlib import Path
 
-import pymupdf as fitz
-
+from Backend.Core import pdf as pdf_engine
 from Backend.Core.temporary_cleanup import remove_failed_temporary
 
 
@@ -27,53 +26,65 @@ def add_page_structure_tree(path: Path, *, language: str = "en-GB") -> None:
     os.close(descriptor)
     staged = Path(staged_name)
     try:
-        staged.unlink()
-        with fitz.open(path) as document:
-            catalog = document.pdf_catalog()
-            if _has_structure_tree(document, catalog):
+        from pypdf import PdfWriter
+        from pypdf.generic import (
+            ArrayObject,
+            BooleanObject,
+            DecodedStreamObject,
+            DictionaryObject,
+            NameObject,
+            NumberObject,
+            TextStringObject,
+        )
+
+        def dictionary(**values):
+            return DictionaryObject({NameObject("/" + k): v for k, v in values.items()})
+
+        writer = PdfWriter(clone_from=path)
+        try:
+            catalog = writer.root_object
+            if "/StructTreeRoot" in catalog:
+                staged.unlink()
                 return
-
-            root_xref = _new_object(document)
-            parent_tree_xref = _new_object(document)
-            elements: list[int] = []
-            for index, page in enumerate(document):
-                content_xref = _new_object(document)
-                content = page.read_contents()
-                document.update_stream(
-                    content_xref,
-                    b"/P <</MCID 0>> BDC\n" + content + b"\nEMC\n",
-                    compress=True,
+            elements = ArrayObject()
+            parents = ArrayObject()
+            tree = dictionary(
+                Type=NameObject("/StructTreeRoot"),
+                K=elements,
+                ParentTree=writer._add_object(dictionary(Nums=parents)),
+                ParentTreeNextKey=NumberObject(len(writer.pages)),
+            )
+            root = writer._add_object(tree)
+            for index, page in enumerate(writer.pages):
+                stream = DecodedStreamObject()
+                content = page.get_contents()
+                stream.set_data(
+                    b"/P <</MCID 0>> BDC\n"
+                    + (content.get_data() if content is not None else b"")
+                    + b"\nEMC\n"
                 )
-                document.xref_set_key(page.xref, "Contents", f"{content_xref} 0 R")
-                document.xref_set_key(page.xref, "StructParents", str(index))
-                document.xref_set_key(page.xref, "Tabs", "/S")
-
-                element_xref = _new_object(document)
-                document.update_object(
-                    element_xref,
-                    "<< /Type /StructElem /S /Sect "
-                    f"/P {root_xref} 0 R /Pg {page.xref} 0 R /K 0 >>",
+                page[NameObject("/Contents")] = writer._add_object(
+                    stream.flate_encode()
                 )
-                elements.append(element_xref)
-
-            element_refs = " ".join(f"{xref} 0 R" for xref in elements)
-            parent_entries = " ".join(
-                f"{index} [ {xref} 0 R ]" for index, xref in enumerate(elements)
-            )
-            document.update_object(
-                parent_tree_xref,
-                f"<< /Nums [ {parent_entries} ] >>",
-            )
-            document.update_object(
-                root_xref,
-                "<< /Type /StructTreeRoot "
-                f"/K [ {element_refs} ] /ParentTree {parent_tree_xref} 0 R "
-                f"/ParentTreeNextKey {len(elements)} >>",
-            )
-            document.xref_set_key(catalog, "StructTreeRoot", f"{root_xref} 0 R")
-            document.xref_set_key(catalog, "MarkInfo", "<< /Marked true >>")
-            document.xref_set_key(catalog, "Lang", f"({language})")
-            document.save(staged, garbage=4, deflate=True)
+                page[NameObject("/StructParents")] = NumberObject(index)
+                page[NameObject("/Tabs")] = NameObject("/S")
+                element = writer._add_object(
+                    dictionary(
+                        Type=NameObject("/StructElem"),
+                        S=NameObject("/Sect"),
+                        P=root,
+                        Pg=page.indirect_reference,
+                        K=NumberObject(0),
+                    )
+                )
+                elements.append(element)
+                parents.extend([NumberObject(index), ArrayObject([element])])
+            catalog[NameObject("/StructTreeRoot")] = root
+            catalog[NameObject("/MarkInfo")] = dictionary(Marked=BooleanObject(True))
+            catalog[NameObject("/Lang")] = TextStringObject(language)
+            writer.write(staged)
+        finally:
+            writer.close()
         os.replace(staged, path)
     except BaseException as error:
         remove_failed_temporary(staged, error)
@@ -81,7 +92,9 @@ def add_page_structure_tree(path: Path, *, language: str = "en-GB") -> None:
 
 
 # Return whether a page is linked to marked content in a structure tree.
-def has_logical_page_order(document: fitz.Document, page: fitz.Page) -> bool:
+def has_logical_page_order(
+    document: pdf_engine.Document, page: pdf_engine.Page
+) -> bool:
 
     if not _has_structure_tree(document, document.pdf_catalog()):
         return False
@@ -89,11 +102,5 @@ def has_logical_page_order(document: fitz.Document, page: fitz.Page) -> bool:
     return parent_kind == "int" and b"/MCID" in page.read_contents()
 
 
-def _has_structure_tree(document: fitz.Document, catalog: int) -> bool:
+def _has_structure_tree(document: pdf_engine.Document, catalog: int) -> bool:
     return catalog > 0 and document.xref_get_key(catalog, "StructTreeRoot")[0] == "xref"
-
-
-def _new_object(document: fitz.Document) -> int:
-    xref = document.get_new_xref()
-    document.update_object(xref, "<<>>")
-    return xref

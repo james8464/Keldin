@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from Backend.Core.subjects import computer_science_contracts as subject
+from tests.support.fixtures import required
 
 ROOT = Path(__file__).resolve().parents[1]
 assert Path(subject.__file__).resolve() == (
@@ -14,17 +15,19 @@ assert Path(subject.__file__).resolve() == (
 
 
 def encode(value, mantissa=8, exponent=4):
-    return subject.solve_computer_science_contract(
-        {
-            "authoring_context": {
-                "cs_input_contract": {
-                    "kind": "floating-encode",
-                    "value": value,
-                    "mantissa_bits": mantissa,
-                    "exponent_bits": exponent,
+    return required(
+        subject.solve_computer_science_contract(
+            {
+                "authoring_context": {
+                    "cs_input_contract": {
+                        "kind": "floating-encode",
+                        "value": value,
+                        "mantissa_bits": mantissa,
+                        "exponent_bits": exponent,
+                    }
                 }
             }
-        }
+        )
     )["answer"]["representation"]
 
 

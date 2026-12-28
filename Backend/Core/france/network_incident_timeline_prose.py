@@ -270,7 +270,7 @@ def validate_network_incident_timeline_exercise(
             if revision == 2 and task_id == "3l"
             else _TIMED_QUESTIONS.get(task_id, _QUESTIONS.get(task_id))
         )
-        if question.get("prompt") not in prompts:
+        if prompts is None or question.get("prompt") not in prompts:
             raise ValueError("Network incident timeline wording differs")
         forms[task_id] = f"{task_id}-q{prompts.index(question['prompt']) + 1}"
         marking = question.get("marking")

@@ -25,6 +25,7 @@ from Backend.Core.exam_blueprints import app_owns_choice_credit
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.subjects.accounting_selected_response import derive_accounting_choice
+from tests.support.fixtures import OfflineAssessmentClient
 from tests.support.solver_responses import complete_solver_response
 
 
@@ -43,6 +44,7 @@ def test_live_paper_two_owns_balanced_answer_positions_and_verifiable_keys(seed)
     for task in choices:
         question = task.question
         key = question.correct_choice
+        assert key is not None
         answer = question.choices[key]
         public = question.model_dump(
             exclude={"mark_scheme", "structured_mark_scheme", "correct_choice"}
@@ -119,7 +121,27 @@ def test_live_paper_two_q06_checks_standard_costs_without_cueing_later_variances
     for section in preview.sections:
         for question in section.options[0].questions:
             if question.rule_id == "variance_2":
-                assert questions[question.rule_id] == question
+                current = questions[question.rule_id]
+                assert current.number == question.number == "14.2"
+                assert current.marks == question.marks == 8
+                assert current.assessment_objectives == question.assessment_objectives
+                old = question.authoring_context["source_data"]
+                new = current.authoring_context["source_data"]
+                for key in (
+                    "standard_hourly_rate",
+                    "actual_hours",
+                    "budgeted_fixed_overhead",
+                ):
+                    assert new[key] == old[key]
+                assert (
+                    new["actual_wages"]
+                    == old["actual_hours"] * old["actual_hourly_rate"]
+                )
+                assert (
+                    new["standard_minutes_per_unit"] * new["output_units"]
+                    == old["standard_hours"] * 60
+                )
+                assert new["actual_fixed_overhead"] < new["budgeted_fixed_overhead"]
 
 
 @pytest.mark.parametrize(
@@ -158,6 +180,7 @@ def test_paper_two_checks_fixed_items_before_model_authoring(tmp_path, fault, pa
                 question.structured_mark_scheme = []
                 question.mark_scheme = []
             elif fault == "key":
+                assert question.correct_choice is not None
                 question.correct_choice = (question.correct_choice + 1) % 4
             elif fault == "invoice":
                 question.prompt = question.prompt.replace("Invoice B:", "Invoice C:")
@@ -187,10 +210,11 @@ def test_paper_two_checks_fixed_items_before_model_authoring(tmp_path, fault, pa
             "quantity": "total_quantity_purchased",
             "quantity_unit": "total_quantity_purchased",
         }[fault]
-        error = pytest.raises(ValueError, match=diagnostic)
+        expected_error: type[Exception] = ValueError
     else:
-        error = pytest.raises(FirstRequest, match="batch_review")
-    with error:
+        expected_error = FirstRequest
+        diagnostic = "batch_review"
+    with pytest.raises(expected_error, match=diagnostic):
         cli.run_family_adapter(
             adapter,
             paper="2",
@@ -435,7 +459,7 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
         )
         assert (
             live_ethics["authoring_context"]["selected_response_contract"]["operation"]
-            == "professional_integrity"
+            == "paper_two_recall"
         )
         live_questions[9] = preview_ethics
         for index, (current, baseline) in enumerate(
@@ -451,9 +475,12 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
                     current["assessment_objectives"]
                     == baseline["assessment_objectives"]
                 )
-                assert current["authoring_context"]["selected_response_contract"][
-                    "operation"
-                ] in {"paper_two_recall", "gross_profit_margin_formula"}
+                assert (
+                    current["authoring_context"]["selected_response_contract"][
+                        "operation"
+                    ]
+                    == "paper_two_recall"
+                )
                 live_questions[index] = baseline
                 continue
             if index == 5:
@@ -491,6 +518,7 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
         for index, question in enumerate(live_written):
             if question["rule_id"] in {
                 "variance_1",
+                "variance_2",
                 "variance_3",
                 "variance_4",
                 "costing_2",
@@ -528,6 +556,41 @@ def test_only_unlocked_accounting_choices_use_app_owned_credit(paper_id, model_w
                 context[field] = baseline[field]
         assert context["max_prompt_words"] == baseline["max_prompt_words"] + 1
         context["max_prompt_words"] = baseline["max_prompt_words"]
+    # The two live Section A tasks have independently tested wording, working
+    # and credit. Everything outside their specific content must still match.
+    rule = "explain_trade" if paper_id == "paper_1" else "contribution"
+    current, baseline = [
+        next(
+            q
+            for q in raw["sections"][0]["options"][0]["questions"]
+            if q["rule_id"] == rule
+        )
+        for raw in (live_raw, preview_raw)
+    ]
+    if rule == "explain_trade":
+        assert "double entry" in current["prompt"] and "100 cases" in baseline["prompt"]
+        assert current["assessment_objectives"] == {"AO1": 6}
+        specific = {"grouped_level_policy"}
+    else:
+        assert "split of production costs" in current["prompt"]
+        assert "Variable cost is" in baseline["prompt"]
+        assert (
+            current["authoring_context"]["verified_answers"]
+            == baseline["authoring_context"]["verified_answers"]
+        )
+        specific = {"source_data", "numeric_input_contract"}
+    for field in ("prompt", "mark_scheme", "structured_mark_scheme"):
+        assert current[field] != baseline[field]
+        current[field] = baseline[field]
+    for field in specific | {
+        "observable_mark_points",
+        "accounting_source_content",
+        "max_prompt_words",
+    }:
+        assert (
+            current["authoring_context"][field] != baseline["authoring_context"][field]
+        )
+        current["authoring_context"][field] = baseline["authoring_context"][field]
     live_investment = live_raw["sections"][2]["options"][0]["questions"][1]
     assert live_investment["rule_id"] == "decision_2"
     assert live_investment["authoring_context"].pop("preserve_prompt") is True
@@ -608,6 +671,7 @@ def test_live_q04_derives_both_liquidity_definitions_without_a_draft_key():
             exclude={"correct_choice", "mark_scheme", "structured_mark_scheme"}
         )
         answer = IndependentSolver().solve(public, []).answer
+        assert q.correct_choice is not None
         assert answer == q.choices[q.correct_choice]
         selected.add(answer)
     assert selected == {"Current ratio", "Liquid capital ratio (acid test ratio)"}
@@ -672,9 +736,70 @@ def test_changed_private_credit_policy_is_rejected_before_model_use(key):
     candidate = task.question.model_copy(deep=True)
     candidate.authoring_context[key] = "PRIVATE_REPLACEMENT"
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         def generate_json(self, _prompt):
             raise AssertionError("changed private marking contract reached the model")
 
     with pytest.raises(ValueError, match="immutable numeric source contract"):
         _independently_validate_candidate(task, candidate, client=Client())
+
+
+@pytest.mark.parametrize("adapter", [ADAPTER, _LIVE_ADAPTER], ids=["preview", "live"])
+@pytest.mark.parametrize("seed", [123, 26080100])
+def test_accounting_series_uses_distinct_choice_questions(adapter, seed):
+    syllabus = load_syllabus(
+        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+    )
+    topics = {topic.id: topic for topic in syllabus.topics}
+    prompts = set()
+    for paper in (1, 2):
+        form = adapter.build(RULES[f"paper_{paper}"], syllabus, seed + paper - 1)
+        choices = [
+            task.question
+            for task in _tasks(form, topics)
+            if task.question.kind == "multiple_choice"
+        ]
+        assert len(choices) == 10
+        for question in choices:
+            prompt = " ".join(question.prompt.casefold().split())
+            assert prompt not in prompts
+            prompts.add(prompt)
+    for index, topic, answer in [
+        (1, "accounting-8", "Profit from operations"),
+        (2, "accounting-8", "Rate of inventory turnover"),
+        (9, "accounting-18", "Objectivity"),
+    ]:
+        item = choices[index]
+        assert item.topic_id == topic
+        assert item.marks == 1
+        assert item.choices[item.correct_choice] == answer
+        assert len(item.choices) == len(set(item.choices)) == 4
+        assert (
+            printed_mcq_rows([item])[0][1]
+            == f"Option {'ABCD'[item.correct_choice]}: {answer}"
+        )
+
+
+def test_original_liquidity_contract_remains_replayable():
+    from aqaaccountgen import generator
+
+    contract = generator.accounting_selected_response_contract(
+        "paper_two_recall", {"fact": "short_term_liquidity"}
+    )
+    item = derive_accounting_choice(contract)
+    assert item.answer == "Current ratio"
+    assert item.paper_one_prompt == "Which ratio measures short-term liquidity?"
+
+
+def test_missing_recall_prompt_stops_paper_construction(monkeypatch):
+    from types import SimpleNamespace
+
+    from aqaaccountgen import generator
+
+    monkeypatch.setattr(
+        generator,
+        "derive_accounting_choice",
+        lambda _: SimpleNamespace(paper_one_prompt=None),
+    )
+    with pytest.raises(ValueError, match="Missing Accounting recall prompt"):
+        generator._paper_two_recall_task("ratios", 1)

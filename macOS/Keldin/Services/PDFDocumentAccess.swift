@@ -103,6 +103,8 @@ private actor PDFByteReader {
 @MainActor
 final class PDFDocumentAccess {
     static let bookmarkKey = "documentPDFBookmarks.v1"
+    // Match the generator's PDF checks even if a file changes after publication.
+    nonisolated static let maximumPDFBytes = 32 * 1024 * 1024
     private let defaults: UserDefaults
     private let readData: @Sendable (URL) throws -> Data
     private let byteReader: PDFByteReader
@@ -114,7 +116,9 @@ final class PDFDocumentAccess {
 
     init(
         defaults: UserDefaults = .standard,
-        readData: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) },
+        readData: @escaping @Sendable (URL) throws -> Data = {
+            try BoundedFileReader.read($0, maxBytes: PDFDocumentAccess.maximumPDFBytes)
+        },
         startAccess: @escaping (URL) -> Bool = { $0.startAccessingSecurityScopedResource() },
         stopAccess: @escaping (URL) -> Void = { $0.stopAccessingSecurityScopedResource() },
         makeBookmark: @escaping (URL) throws -> Data = {
@@ -266,6 +270,13 @@ final class PDFDocumentAccess {
     }
 
     private func failure(for error: Error) -> PDFLoadFailure {
+        if let error = error as? POSIXError {
+            switch error.code {
+            case .ENOENT, .ENOTDIR: return .missing
+            case .EACCES, .EPERM: return .permissionDenied
+            default: return .unreadable
+            }
+        }
         if let error = error as? CocoaError {
             switch error.code {
             case .fileNoSuchFile, .fileReadNoSuchFile: return .missing

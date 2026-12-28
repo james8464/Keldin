@@ -1,11 +1,12 @@
 """Characterise public selected-response behavior before a dispatch-only refactor."""
 
 from copy import deepcopy
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 
 from Backend.Core.subjects import selected_response as solver
+from tests.support.fixtures import required
 
 
 @pytest.mark.parametrize(
@@ -20,7 +21,7 @@ from Backend.Core.subjects import selected_response as solver
 def test_ansoff_choice_is_derived_from_the_printed_product_and_market(
     products, markets, answer
 ):
-    item = {
+    item: dict[str, Any] = {
         "kind": "multiple_choice",
         "marks": 1,
         "prompt": f"Which Ansoff option combines {products} products with {markets} markets?",
@@ -32,8 +33,22 @@ def test_ansoff_choice_is_derived_from_the_printed_product_and_market(
         ],
     }
     solution = solver.solve_business_concept_choice(item)
+    assert solution is not None
     assert solution["answer"] == answer
-    assert len(solution["steps"]) == 2
+    row, conclusion = solution["steps"]
+    assert f"{products} products" in row
+    alternatives = (
+        ("Market penetration", "Market development")
+        if products == "existing"
+        else ("Product development", "Diversification")
+    )
+    for strategy, market in zip(alternatives, ("existing", "new"), strict=True):
+        assert f"{strategy} in {market} markets" in row
+    assert f"{markets} markets" in conclusion and answer in conclusion
+    duplicate = item["choices"].copy()
+    duplicate[(duplicate.index(answer) + 1) % 4] = answer.upper()
+    with pytest.raises(ValueError, match="one correct strategy"):
+        solver.solve_business_concept_choice({**item, "choices": duplicate})
     item["choices"].remove(answer)
     with pytest.raises(ValueError, match="one correct strategy"):
         solver.solve_business_concept_choice(item)
@@ -422,6 +437,8 @@ def test_every_operation_requires_one_correct_distinct_option(case):
         (4, {"primary_after": "0"}, "invalid public values"),
         (5, {"quantity_before": "0"}, "invalid public values"),
         (6, {"poorest_share_after": "101"}, "invalid public shares"),
+        (6, {"richest_share_before": "91"}, "invalid public shares"),
+        (6, {"richest_share_after": "80.01"}, "invalid public shares"),
         (7, {"credit_share_percent": "0"}, "invalid public credit share"),
         (8, {"exchange_rate_direction": "appreciation"}, "requires a depreciation"),
         (8, {"export_elasticity": "-1"}, "invalid public elasticities"),
@@ -448,6 +465,15 @@ def test_numeric_choice_units_and_precision_are_not_relaxed(index):
     item = task(CASES[index])
     item["choices"][0] = "100.00"
     with pytest.raises(ValueError):
+        solver.solve_selected_response(item)
+
+
+@pytest.mark.parametrize("row,direction", [(0, "higher"), (1, "lower")])
+def test_performance_rows_cannot_reverse_the_printed_comparison(row, direction):
+    item = task(CASES[12])
+    rows = item["authoring_context"]["selected_response_contract"]["rows"]
+    rows[row]["better_when"] = direction
+    with pytest.raises(ValueError, match="performance selected response"):
         solver.solve_selected_response(item)
 
 
@@ -478,12 +504,17 @@ def test_unmarked_tasks_and_accounting_version_keep_the_narrow_boundary(monkeypa
     assert solver.solve_selected_response({"kind": "essay", "marks": 25}) is None
     result = {"accounting": "owned result"}
     calls = []
+
+    def record_calls(item):
+        calls.append(item)
+        return result
+
     monkeypatch.setattr(
         solver,
         "solve_accounting_selected_response",
-        lambda item: calls.append(item) or result,
+        record_calls,
     )
-    item = {
+    item: dict[str, Any] = {
         "authoring_context": {
             "selected_response_contract": {
                 "version": solver.ACCOUNTING_SELECTED_RESPONSE_VERSION
@@ -589,6 +620,7 @@ def test_remaining_categorical_outcomes(index, updates, answer):
     item = task(CASES[index])
     item["authoring_context"]["selected_response_contract"]["inputs"].update(updates)
     result = solver.solve_selected_response(item)
+    assert result is not None
     assert result["answer"] == answer
     assert result["mark_points"] == [answer]
     assert result["steps"] == STEPS[CASES[index][0]]
@@ -635,7 +667,7 @@ def test_negative_half_up_percentage_change_and_numeric_ambiguity():
     item = task(CASES[2])
     item["authoring_context"]["selected_response_contract"]["inputs"]["final"] = "79"
     item["choices"] = ["-1.2%", "-1.3%", "-1.4%", "-1.5%"]
-    assert solver.solve_selected_response(item)["numeric_results"] == {
+    assert required(solver.solve_selected_response(item))["numeric_results"] == {
         "selected_value": -1.3
     }
     item = task(CASES[0])

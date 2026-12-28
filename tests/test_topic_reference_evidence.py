@@ -407,3 +407,20 @@ def test_topic_contract_rejects_unknown_serialised_fields():
     }
 
     assert module().task_features(item)["topic_id"] is None
+
+
+def test_booking_context_requires_evidence_for_both_multiplicities():
+    from Backend.Core.subjects.aqa_sql_derivation import AQA_BOOKING_STEM
+    from Backend.Core.topic_reference_evidence import task_context_complete
+
+    def complete(stem):
+        return task_context_complete({"context": [stem]}, "database-relationships")
+
+    assert complete(AQA_BOOKING_STEM)
+    for required in (
+        "(1001, 17)",
+        "(1002, 12)",
+        "before anyone books",
+        "single-value fields",
+    ):
+        assert not complete(AQA_BOOKING_STEM.replace(required, ""))

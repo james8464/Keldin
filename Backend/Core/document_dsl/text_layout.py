@@ -21,20 +21,35 @@ def wrap_text(text: str, *, font: str, size: float, width: float) -> tuple[str, 
                 continue
             if current:
                 lines.append(current)
-                current = ""
-            while pdfmetrics.stringWidth(word, font, size) > width:
-                # Find the longest fitting prefix without discarding any token text.
-                lower, upper = 0, len(word)
-                while lower < upper:
-                    midpoint = (lower + upper + 1) // 2
-                    if pdfmetrics.stringWidth(word[:midpoint], font, size) <= width:
-                        lower = midpoint
-                    else:
-                        upper = midpoint - 1
-                if lower == 0:
-                    raise ValueError("a text glyph cannot fit the available width")
-                lines.append(word[:lower])
-                word = word[lower:]
-            current = word
+                if pdfmetrics.stringWidth(word, font, size) <= width:
+                    current = word
+                    continue
+            start = 0
+            while True:
+                end = _line_end(word, start, font, size, width)
+                if end == len(word):
+                    current = word[start:]
+                    break
+                lines.append(word[start:end])
+                start = end
         lines.append(current)
     return tuple(lines)
+
+
+def _line_end(word: str, start: int, font: str, size: float, width: float) -> int:
+    """Bracket the next break locally so narrow lines never rescan the whole tail."""
+    lower, upper = start, start + 1
+    while pdfmetrics.stringWidth(word[start:upper], font, size) <= width:
+        if upper == len(word):
+            return upper
+        lower = upper
+        upper = min(len(word), start + 2 * (upper - start))
+    if lower == start:
+        raise ValueError("a text glyph cannot fit the available width")
+    while upper - lower > 1:
+        midpoint = (lower + upper) // 2
+        if pdfmetrics.stringWidth(word[start:midpoint], font, size) <= width:
+            lower = midpoint
+        else:
+            upper = midpoint
+    return lower

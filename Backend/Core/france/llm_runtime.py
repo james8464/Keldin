@@ -6,6 +6,7 @@ import fnmatch
 import os
 import signal
 import tempfile
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from Backend.Core.france.llm_pdf import validate_llm_pdf
 from Backend.Core.france.pipeline import atomic_json, digest
 from Backend.Core.france.recovery_evidence import RecoveryEvidenceRecorder
 from Backend.Core.france.rendering import render_assessment
+from Backend.Core.france.source_identity import file_sha256 as _file_hash
 from Backend.Core.france.source_identity import implementation_identity
 from Backend.Core.france.sql_sources import SQL_SOURCE_POLICY
 from Backend.Core.generation_diagnostics import (
@@ -37,14 +39,6 @@ from Backend.Core.whole_paper_review import (
     ReviewItem,
     review_and_repair_paper,
 )
-
-
-def _file_hash(path: Path) -> str:
-    result = sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            result.update(block)
-    return result.hexdigest()
 
 
 def _model_snapshot(args) -> str | None:
@@ -80,6 +74,134 @@ def _model_snapshot(args) -> str | None:
             result.update(_file_hash(path).encode())
         return result.hexdigest()
     return None
+
+
+def _generate_reviewed_draft(args, client, output, api_key, source_hash):
+    if args.provider in {"openai", "anthropic", "deepseek"}:
+        emit_progress(
+            "Ce sujet peut nécessiter jusqu'à 24 requêtes de génération, y compris les reprises. Des frais du fournisseur peuvent s'appliquer; annuler ne garantit pas l'arrêt de sa facturation.",
+            stage="french_generation",
+        )
+    steps = 0
+
+    def progress(message):
+        nonlocal steps
+        steps += 1
+        emit_progress(
+            message,
+            stage="french_generation",
+            progress=min(0.8, 0.04 + steps * 0.08),
+        )
+
+    recorder = RecoveryEvidenceRecorder(output, secrets=(api_key,))
+    package = llm_pipeline.generate(
+        index_path=args.reference_index,
+        client=client,
+        seed=args.seed,
+        progress=progress,
+        large_print=args.large_print,
+        record_round=recorder,
+        authoring_schema_policy=llm_pipeline.PRINTED_SQL_KEYS_AUTHORING_POLICY,
+    )
+    operational_warnings = []
+    if recorder.retention_warning:
+        notice = "L'historique du contrôle est enregistré, mais certains anciens relevés privés n'ont pas pu être supprimés."
+        operational_warnings.append(notice)
+        emit_progress(notice, stage="french_generation")
+    client.check()
+    exercises = llm_pipeline.validate_package(package)
+    identity = package["identity"]
+    if (
+        identity["provider"] != args.provider
+        or identity["model"] != args.model
+        or identity["seed"] != args.seed
+        or identity["implementation_sha256"] != source_hash
+        or identity.get("layout_policy") != CODE_LAYOUT_POLICY
+        or identity.get("sql_source_policy") != SQL_SOURCE_POLICY
+        or identity.get("review_recovery_policy") != llm_pipeline.REVIEW_RECOVERY_POLICY
+        or type(identity.get("large_print")) is not bool
+        or identity["large_print"] is not args.large_print
+    ):
+        raise ValueError("Le brouillon ne correspond pas au modèle et à la demande.")
+    emit_progress(
+        "Contrôle du sujet complet et de son corrigé",
+        stage="french_generation",
+        progress=0.82,
+    )
+
+    def owner(item_id: str) -> str:
+        return item_id.partition("/")[0]
+
+    def repair(
+        item: ReviewItem, findings: tuple[PaperFinding, ...]
+    ) -> tuple[ReviewItem, ...]:
+        nonlocal package, exercises
+        package = llm_pipeline.generate(
+            index_path=args.reference_index,
+            client=client,
+            seed=args.seed,
+            large_print=args.large_print,
+            authoring_schema_policy=llm_pipeline.PRINTED_SQL_KEYS_AUTHORING_POLICY,
+            repair_package=package,
+            repair_findings=findings,
+        )
+        exercises = llm_pipeline.validate_package(package)
+        return tuple(
+            view
+            for view in llm_pipeline.whole_paper_items(exercises)
+            if owner(view.id) == owner(item.id)
+        )
+
+    reviewed = review_and_repair_paper(
+        llm_pipeline.whole_paper_items(exercises),
+        client,
+        repair=repair,
+        owner=owner,
+        french_transport=True,
+    )
+    if reviewed.items != llm_pipeline.whole_paper_items(exercises):
+        raise ValueError("Le contrôle du sujet ne correspond pas au document révisé.")
+    return package, exercises, operational_warnings
+
+
+def _stage_documents(args, staging, package, exercises):
+    identity = package["identity"]
+    paths = {}
+    for role, correction, filename in (
+        ("question_paper", False, "sujet.pdf"),
+        ("mark_scheme", True, "corrige.pdf"),
+    ):
+        emit_progress(
+            "Mise en page et vérification du document",
+            stage="french_render",
+            progress=0.86 if not correction else 0.92,
+        )
+        path = staging / filename
+        render_pdf_atomically(
+            path,
+            partial(
+                render_assessment,
+                exercises=exercises,
+                correction=correction,
+                large_print=args.large_print,
+                human_readable_graph_titles=True,
+                coherent_material_flow=True,
+                print_policy=identity["print_policy"],
+            ),
+            role=role,
+            language="fr-FR",
+        )
+        validate_llm_pdf(
+            path,
+            exercises,
+            correction=correction,
+            large_print=args.large_print,
+            print_policy=identity["print_policy"],
+        )
+        paths[role] = path
+    atomic_json(staging / "assessment.json", package)
+    paths["assessment_package"] = staging / "assessment.json"
+    return paths
 
 
 def handle_generate_llm_assessment(args) -> int:
@@ -151,133 +273,13 @@ def handle_generate_llm_assessment(args) -> int:
             require_local_ollama_capacity(args.ollama_url, args.model)
         output.mkdir(parents=True, exist_ok=True)
         client = FrenchGenerationBudget(provider_client)
-        if args.provider in {"openai", "anthropic", "deepseek"}:
-            emit_progress(
-                "Ce sujet peut nécessiter jusqu'à 24 requêtes de génération, y compris les reprises. Des frais du fournisseur peuvent s'appliquer; annuler ne garantit pas l'arrêt de sa facturation.",
-                stage="french_generation",
-            )
-        steps = 0
-
-        def progress(message):
-            nonlocal steps
-            steps += 1
-            emit_progress(
-                message,
-                stage="french_generation",
-                progress=min(0.8, 0.04 + steps * 0.08),
-            )
-
-        recorder = RecoveryEvidenceRecorder(output, secrets=(api_key,))
-        package = llm_pipeline.generate(
-            index_path=args.reference_index,
-            client=client,
-            seed=args.seed,
-            progress=progress,
-            large_print=args.large_print,
-            record_round=recorder,
-            authoring_schema_policy=llm_pipeline.PRINTED_SQL_KEYS_AUTHORING_POLICY,
+        package, exercises, operational_warnings = _generate_reviewed_draft(
+            args, client, output, api_key, source_hash
         )
-        operational_warnings = []
-        if recorder.retention_warning:
-            notice = "L'historique du contrôle est enregistré, mais certains anciens relevés privés n'ont pas pu être supprimés."
-            operational_warnings.append(notice)
-            emit_progress(notice, stage="french_generation")
-        client.check()
-        exercises = llm_pipeline.validate_package(package)
-        identity = package["identity"]
-        if (
-            identity["provider"] != args.provider
-            or identity["model"] != args.model
-            or identity["seed"] != args.seed
-            or identity["implementation_sha256"] != source_hash
-            or identity.get("layout_policy") != CODE_LAYOUT_POLICY
-            or identity.get("sql_source_policy") != SQL_SOURCE_POLICY
-            or identity.get("review_recovery_policy")
-            != llm_pipeline.REVIEW_RECOVERY_POLICY
-            or type(identity.get("large_print")) is not bool
-            or identity["large_print"] is not args.large_print
-        ):
-            raise ValueError(
-                "Le brouillon ne correspond pas au modèle et à la demande."
-            )
-        emit_progress(
-            "Contrôle du sujet complet et de son corrigé",
-            stage="french_generation",
-            progress=0.82,
-        )
-
-        def owner(item_id: str) -> str:
-            return item_id.partition("/")[0]
-
-        def repair(
-            item: ReviewItem, findings: tuple[PaperFinding, ...]
-        ) -> tuple[ReviewItem, ...]:
-            nonlocal package, exercises
-            package = llm_pipeline.generate(
-                index_path=args.reference_index,
-                client=client,
-                seed=args.seed,
-                large_print=args.large_print,
-                authoring_schema_policy=llm_pipeline.PRINTED_SQL_KEYS_AUTHORING_POLICY,
-                repair_package=package,
-                repair_findings=findings,
-            )
-            exercises = llm_pipeline.validate_package(package)
-            return tuple(
-                view
-                for view in llm_pipeline.whole_paper_items(exercises)
-                if owner(view.id) == owner(item.id)
-            )
-
-        reviewed = review_and_repair_paper(
-            llm_pipeline.whole_paper_items(exercises),
-            client,
-            repair=repair,
-            owner=owner,
-            french_transport=True,
-        )
-        if reviewed.items != llm_pipeline.whole_paper_items(exercises):
-            raise ValueError(
-                "Le contrôle du sujet ne correspond pas au document révisé."
-            )
         identity = package["identity"]
         client.check()
         staging = Path(tempfile.mkdtemp(prefix=".nsi-llm-", dir=output))
-        paths = {}
-        for role, correction, filename in (
-            ("question_paper", False, "sujet.pdf"),
-            ("mark_scheme", True, "corrige.pdf"),
-        ):
-            emit_progress(
-                "Mise en page et vérification du document",
-                stage="french_render",
-                progress=0.86 if not correction else 0.92,
-            )
-            path = staging / filename
-            render_pdf_atomically(
-                path,
-                lambda destination, correction=correction: render_assessment(
-                    destination,
-                    exercises,
-                    correction=correction,
-                    large_print=args.large_print,
-                    human_readable_graph_titles=True,
-                    coherent_material_flow=True,
-                    print_policy=identity["print_policy"],
-                ),
-                role=role,
-                language="fr-FR",
-            )
-            validate_llm_pdf(
-                path,
-                exercises,
-                correction=correction,
-                large_print=args.large_print,
-                print_policy=identity["print_policy"],
-            )
-            paths[role] = path
-        atomic_json(staging / "assessment.json", package)
-        paths["assessment_package"] = staging / "assessment.json"
+        paths = _stage_documents(args, staging, package, exercises)
         artifacts = {
             role: {"file": path.name, "sha256": _file_hash(path)}
             for role, path in paths.items()

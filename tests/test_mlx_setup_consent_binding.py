@@ -22,7 +22,7 @@ pytestmark = pytest.mark.usefixtures("mlx_snapshot")
 def fake_runtime(monkeypatch):
     loads = []
     module = ModuleType("mlx_lm")
-    module.load = lambda path, **kwargs: loads.append((path, kwargs))
+    module.__dict__["load"] = lambda path, **kwargs: loads.append((path, kwargs))
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
     return loads
 
@@ -61,11 +61,16 @@ def test_cached_consent_never_enables_network_or_resolves_main_after_load(
     monkeypatch.setenv("HF_HOME", str(tmp_path / "hub"))
     fake_runtime(monkeypatch)
     calls = []
+
+    def record_calls(**kwargs):
+        calls.append(kwargs)
+        return str(tmp_path)
+
     load_mlx_model(
         "owner/model",
         revision=SHA,
         local_only=True,
-        snapshot_resolver=lambda **kwargs: calls.append(kwargs) or str(tmp_path),
+        snapshot_resolver=record_calls,
     )
     assert len(calls) == 1 and calls[0]["local_files_only"] is True
     assert calls[0]["revision"] == SHA
@@ -113,7 +118,7 @@ def test_failed_model_load_never_records_approval(monkeypatch, tmp_path):
     def fail(*_args, **_kwargs):
         raise ValueError("cannot load")
 
-    module.load = fail
+    module.__dict__["load"] = fail
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
     with pytest.raises(MLXSetupError):
         load_mlx_model(

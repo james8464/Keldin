@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -335,12 +336,17 @@ def test_subject_dispatch_does_not_swallow_validation_errors(
 
 def test_explicit_numeric_expression_keeps_precedence_over_subject_result(monkeypatch):
     calls = []
+
+    def record_calls(_):
+        calls.append("accounting")
+        return {"answer": "Earlier subject result."}
+
     monkeypatch.setattr(
         independent_solver,
         SUBJECT_HANDLERS[0],
-        lambda _: calls.append("accounting") or {"answer": "Earlier subject result."},
+        record_calls,
     )
-    item = {
+    item: dict[str, Any] = {
         "id": "numeric",
         "marks": 1,
         "prompt": "Calculate the result.",
@@ -423,3 +429,22 @@ def test_sql_findings_still_require_a_declared_public_sql_contract():
             correction_findings=[{"kind": "syntax"}],
         )
     assert client.requests == []
+
+
+def test_declared_permission_is_attached_once_and_cannot_award_credit():
+    from Backend.Core.credit_policy import alternative_permission
+
+    paper, _, _ = paper_fixture()
+    question = paper.sections[0].options[0].questions[0]
+    context = alternative_permission("equivalent-assessed-route")
+    original = question.model_copy(update={"authoring_context": context})
+    attach = ai_assessment._attach_declared_permissions
+    points = attach(original, [])
+    assert [(p.text, p.marks, p.credit_type) for p in points] == [
+        (context["valid_alternatives"][0], 0, "guidance")
+    ]
+    assert attach(original, points) == points
+    assert attach(question, []) == []
+    context["valid_alternatives"] = ["Always accept 123."]
+    with pytest.raises(ValueError, match="host declaration"):
+        attach(original, [])

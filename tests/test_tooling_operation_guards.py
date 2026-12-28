@@ -122,7 +122,7 @@ def test_invalid_calibration_actions_refuse_before_keys_stores_or_data(
 def test_valid_secure_actions_call_only_requested_fake_store_operation(
     action, monkeypatch
 ):
-    calls = []
+    calls: list[tuple] = []
 
     class Store:
         def __init__(self, path, *, key):
@@ -150,7 +150,7 @@ def test_valid_secure_actions_call_only_requested_fake_store_operation(
 def test_valid_secure_import_and_existing_aggregation_remain_available(
     import_new, monkeypatch
 ):
-    calls = []
+    calls: list[tuple] = []
 
     class Store:
         def __init__(self, *_args, **_kwargs):
@@ -190,3 +190,55 @@ def test_valid_secure_import_and_existing_aggregation_remain_available(
         else [("aggregate", "existing")]
     )
     assert calls == expected
+
+
+@pytest.mark.parametrize("data", [b" ", b"x" * 1025, b"\xff"])
+def test_invalid_key_file_rejected_without_printing_data(tmp_path, capsys, data):
+    from argparse import ArgumentParser
+
+    path = tmp_path / "key"
+    path.write_bytes(data)
+    with pytest.raises(SystemExit):
+        calibration._load_key(path, parser=ArgumentParser())
+    message = capsys.readouterr().err
+    assert "invalid calibration key file" in message
+    assert "xxx" not in message
+
+
+@pytest.mark.parametrize(
+    "case", ["csv", "key", "export", "symlink", "hardlink", "dataset"]
+)
+def test_calibration_refuses_to_overwrite_inputs_before_opening_them(
+    tmp_path, monkeypatch, capsys, case
+):
+    source = tmp_path / "responses.csv"
+    source.write_bytes(b"original data")
+    args = [str(source), "--family", "f", "--paper", "1", "--form-id", "id"]
+    destination = source
+    if case in {"key", "export", "dataset"}:
+        args = [
+            "--secure-store",
+            str(tmp_path),
+            "--dataset-id",
+            "existing",
+            "--key-file",
+            str(source),
+        ]
+    if case == "dataset":
+        destination = tmp_path / "existing.pcal"
+        destination.write_bytes(b"original data")
+    if case in {"symlink", "hardlink"}:
+        destination = tmp_path / "report.json"
+        if case == "symlink":
+            destination.symlink_to(source)
+        else:
+            destination.hardlink_to(source)
+    option = "--export-encrypted" if case == "export" else "--output"
+    monkeypatch.setattr(sys, "argv", ["calibration", *args, option, str(destination)])
+    with pytest.raises(SystemExit) as error:
+        calibration.main()
+    assert error.value.code == 2
+    assert (
+        "stored dataset" if case == "dataset" else "separate from"
+    ) in capsys.readouterr().err
+    assert destination.read_bytes() == source.read_bytes() == b"original data"

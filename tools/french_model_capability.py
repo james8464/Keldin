@@ -10,13 +10,16 @@ import re
 import sqlite3
 import sys
 import time
+from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from Backend.Core.france.network import validate_endpoint  # noqa: E402
 from Backend.Core.france.source_identity import implementation_identity  # noqa: E402
 from Backend.Core.france.verification import verify_contract  # noqa: E402
 from Backend.Core.generation_requests import GenerationRequest  # noqa: E402
@@ -70,7 +73,7 @@ def logic_request(seed: int) -> tuple[GenerationRequest, dict]:
     trace = f"valeurs = [2, 5, 1, {4 + offset}]\nr = 0\nfor x in valeurs:\n    if x > 2:\n        r = r + x * 2"
     # Independently compute the expected rows from fixed input, never from a
     # candidate's answer or model-supplied executable code.
-    with sqlite3.connect(":memory:") as database:
+    with closing(sqlite3.connect(":memory:")) as database:
         database.execute("CREATE TABLE Commande(id INTEGER, nom TEXT, total INTEGER)")
         database.executemany("INSERT INTO Commande VALUES (?, ?, ?)", rows)
         sql_names = [row[0] for row in database.execute(query)]
@@ -198,7 +201,10 @@ class ProbeClient(HostedLLMClient):
             self.calls.append(record)
             started = time.monotonic()
             try:
-                transport_options = {"attempts": 1}
+                transport_options: dict[str, Any] = {
+                    "attempts": 1,
+                    "direct_ollama": True,
+                }
                 if "timeout_seconds" in _kwargs:
                     transport_options["timeout_seconds"] = _kwargs["timeout_seconds"]
                 with urllib_request(
@@ -209,8 +215,8 @@ class ProbeClient(HostedLLMClient):
                 if len(raw) > 2_097_152:
                     raise ValueError("Probe response exceeds 2 MiB.")
                 decoded = json.loads(raw)
-                record["response"] = decoded
                 message = decoded.get("message", {})
+                record["response"] = {"message": {"content": message.get("content")}}
                 record["thinking_characters"] = len(message.get("thinking", ""))
                 record["content_characters"] = len(message.get("content", ""))
                 record["total_generated_tokens"] = decoded.get("eval_count")
@@ -313,12 +319,14 @@ def run_plan(
         raise ValueError(
             "Each capability call needs a timeout from 10 to 1200 seconds."
         )
+    jobs = plan(seeds, provider=provider)
+    if provider == "ollama":
+        validate_endpoint(ollama_url, allow_remote=False)
     if _model_digest(provider, model, ollama_url) != expected_digest:
         raise ValueError("Installed model digest does not match the requested model.")
-    jobs = plan(seeds, provider=provider)
     identity = implementation_identity()
     output.mkdir(parents=True, mode=0o700)
-    report = {
+    report: dict[str, Any] = {
         "capability_only": True,
         "model": model,
         "model_digest": expected_digest,
@@ -396,6 +404,24 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.worker:
         job = json.loads(args.worker.read_text())
+        options = plan([job["seed"]], provider=job["provider"])
+        if not any(
+            all(
+                type(job.get(key)) is type(value) and job[key] == value
+                for key, value in option.items()
+            )
+            for option in options
+        ):
+            parser.error("invalid capability job")
+        if job["provider"] == "ollama":
+            validate_endpoint(job["ollama_url"], allow_remote=False)
+        if (
+            job["implementation_sha256"] != implementation_identity()
+            or not re.fullmatch(r"[a-f0-9]{64}", job["model_digest"])
+            or job["model_digest"]
+            != _model_digest(job["provider"], job["model"], job["ollama_url"])
+        ):
+            parser.error("capability job no longer matches the implementation or model")
         return 0 if execute_one(job, args.worker.parent)["passed"] else 1
     if not args.model:
         parser.error("--model is required")

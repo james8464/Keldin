@@ -31,9 +31,6 @@ def enrich_paper(
 ) -> GeneratedPaper:
     topic_by_id = {topic.id: topic for topic in topics}
     printed_level_policies = printed_level_policies or {}
-    compact_ocr_programming = (
-        subject == "computer science" and paper.paper_code == "H446/02"
-    )
     policy_id = (
         "ocr-computer-science-3-band"
         if subject == "computer science" and paper.paper_code.startswith("H446")
@@ -50,7 +47,6 @@ def enrich_paper(
                     question,
                     topic_by_id[question.topic_id],
                     subject,
-                    compact=compact_ocr_programming,
                     level_policy_id=policy_id,
                     printed_level_policy=printed_level_policies.get(question.rule_id),
                 )
@@ -75,12 +71,34 @@ def enrich_paper(
     return paper.model_copy(update={"sections": sections})
 
 
+def marking_boundaries(
+    question: GeneratedQuestion, *, written_business: bool
+) -> tuple[dict[str, list[str]], list[str]]:
+    """Keep printed marking instructions and structured credit rules in sync."""
+    if question.marks < 4:
+        return {}, []
+    partial = ["Do not award the same developed point twice."]
+    follow_through = (
+        []
+        if written_business
+        else [
+            "Where an early numerical error is carried through consistently, award the later method marks."
+        ]
+    )
+    guidance = partial + follow_through
+    if written_business and question.assessment_objectives:
+        guidance.insert(0, business_ao_summary(question) + ".")
+    return {
+        "partial_credit_boundaries": partial,
+        "follow_through_rules": follow_through,
+    }, [" ".join(guidance)]
+
+
 def _enrich_question(
     question: GeneratedQuestion,
     topic: Any,
     subject: str,
     *,
-    compact: bool = False,
     level_policy_id: str = "aqa-standard-4-level",
     printed_level_policy: str | None = None,
 ) -> GeneratedQuestion:
@@ -128,32 +146,13 @@ def _enrich_question(
         ),
     }
     written_business = subject == "business" and uses_written_business_credit(question)
-    if question.marks >= 4:
-        authoring_context["partial_credit_boundaries"] = [
-            "Do not award the same developed point twice."
-        ]
-        authoring_context["follow_through_rules"] = (
-            []
-            if written_business
-            else [
-                "Where an early numerical error is carried through consistently, award the later method marks."
-            ]
-        )
+    boundaries, guidance = marking_boundaries(
+        question, written_business=written_business
+    )
+    authoring_context.update(boundaries)
     points = [str(point).strip() for point in topic.points if str(point).strip()]
-    selected = (points * 3)[:6]
+    selected = list(dict.fromkeys(points))[:6]
     scheme = list(question.mark_scheme)
-    if compact and subject != "computer science":
-        scheme.extend(_compact_technical_guidance(question, topic.title, selected))
-        authoring_context.update(alternative_permission("equivalent-technical-method"))
-        authoring_context.pop("partial_credit_boundaries", None)
-        authoring_context.pop("follow_through_rules", None)
-        return question.model_copy(
-            update={
-                "prompt": prompt,
-                "mark_scheme": _deduplicate(scheme),
-                "authoring_context": authoring_context,
-            }
-        )
     if question.authoring_context.get("item_specific_mark_scheme") is not True:
         if "bound_concepts" in question.authoring_context:
             bound = question.authoring_context["bound_concepts"]
@@ -179,14 +178,7 @@ def _enrich_question(
     ):
         scheme.extend(_level_guidance(question.marks, subject))
     scheme.extend(authoring_context["valid_alternatives"])
-    if question.marks >= 4:
-        guidance = (
-            authoring_context["partial_credit_boundaries"]
-            + authoring_context["follow_through_rules"]
-        )
-        if written_business and question.assessment_objectives:
-            guidance.insert(0, business_ao_summary(question) + ".")
-        scheme.append(" ".join(guidance))
+    scheme.extend(guidance)
     scheme = _deduplicate(scheme)
     return question.model_copy(
         update={
@@ -195,29 +187,6 @@ def _enrich_question(
             "authoring_context": authoring_context,
         }
     )
-
-
-def _compact_technical_guidance(
-    question: GeneratedQuestion,
-    topic_title: str,
-    points: list[str],
-) -> list[str]:
-    guidance = [
-        "Indicative content",
-        f"AO1: credit accurate technical knowledge of {topic_title}.",
-        f"AO2: apply {points[0]} to the stated data, algorithm or system.",
-        "Accept equivalent pseudocode, terminology or a technically valid alternative method.",
-    ]
-    if question.marks >= 5:
-        guidance.extend(
-            [
-                f"AO3: develop the consequences of {points[1]} rather than merely naming it.",
-                "Award only distinct points; do not credit the same explanation twice.",
-            ]
-        )
-    if _uses_levels(question):
-        guidance.extend(_level_guidance(question.marks, "computer science"))
-    return guidance
 
 
 def _uses_levels(question: GeneratedQuestion) -> bool:
@@ -251,8 +220,11 @@ def _objective_guidance(
             f"{ao}: {policy.meanings[ao]}. Apply only to the work required by this item."
             for ao in question.assessment_objectives
         ]
-    application = _application_label(subject)
     objectives = set(question.assessment_objectives) or {"AO1", "AO2", "AO3", "AO4"}
+    if "AO3" in objectives and not points:
+        raise ValueError(
+            f"{question.number}: analysis guidance requires a syllabus point"
+        )
     if question.marks <= 4:
         concise = ["Indicative content"]
         if "AO1" in objectives:
@@ -272,7 +244,7 @@ def _objective_guidance(
                 )
         if "AO2" in objectives:
             concise.append(
-                f"{application}: apply the answer to the figures, constraints or evidence supplied in the question."
+                "AO2: apply the answer to the figures, constraints or evidence supplied in the question."
             )
         if "AO3" in objectives:
             concise.append(
@@ -281,10 +253,6 @@ def _objective_guidance(
         if "AO4" in objectives:
             concise.append(
                 "AO4: support a judgement using the evidence and relevant limitations."
-            )
-        if subject == "computer science":
-            concise.append(
-                "Accept equivalent pseudocode or technical terminology only where its meaning and result are unambiguous."
             )
         return concise
     guidance = ["Indicative content"]
@@ -301,8 +269,8 @@ def _objective_guidance(
     if "AO2" in objectives:
         guidance.extend(
             [
-                f"{application}: select and use the figures, constraints or evidence supplied in the question; unsupported generic statements do not demonstrate application.",
-                f"{application}: link each applied point directly to the named organisation, market, system or decision and the precise proposition in the final question.",
+                "AO2: select and use the figures, constraints or evidence supplied in the question; unsupported generic statements do not demonstrate application.",
+                "AO2: link each applied point directly to the named organisation, market, system or decision and the precise proposition in the final question.",
             ]
         )
     if "AO3" in objectives:
@@ -313,23 +281,7 @@ def _objective_guidance(
             guidance.append(
                 f"AO3: a second valid route may use {alternatives}; reward the reasoning rather than the wording of this guidance."
             )
-    if subject == "computer science":
-        guidance.extend(
-            [
-                "AO2: where pseudocode, a trace, table or diagram is required, award only internally consistent steps and labels that answer the stated task.",
-                "AO3: credit testing of normal, boundary and erroneous data, plus a justified explanation of the observed result.",
-                "Accept equivalent technical syntax where its meaning is unambiguous; do not credit prose that merely repeats the question.",
-            ]
-        )
-    elif subject == "accounting":
-        guidance.extend(
-            [
-                "AO2: figures must be labelled, use the correct accounting convention and show enough working to identify the method used.",
-                "AO3: reward analysis of the effect on profit, financial position, cash flow and stakeholder decisions where each link is relevant.",
-                "Accept an alternative accounting treatment only when it is consistent throughout and supported by the applicable principle.",
-            ]
-        )
-    elif subject == "business":
+    if subject == "business":
         if "AO2" in objectives:
             guidance.append(
                 "AO2: reward selective use of the quantitative and qualitative case evidence, including correctly interpreted units and trends."
@@ -473,10 +425,6 @@ def _registered_level_guidance(
         )
         guidance.append(f"Level {band.level} ({mark_range}): {band.descriptor}")
     return guidance
-
-
-def _application_label(subject: str) -> str:
-    return "AO2"
 
 
 def _answer_form(question: GeneratedQuestion) -> str:

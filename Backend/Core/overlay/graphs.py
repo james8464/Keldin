@@ -4,7 +4,7 @@ import math
 import os
 import tempfile
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, SupportsFloat
 
 import numpy as np
 
@@ -90,7 +90,7 @@ def _label(
     text: str,
     x: float,
     y: float,
-    fontsize: int = 9,
+    fontsize: float = 9,
     ha: str = "center",
     va: str = "center",
 ) -> None:
@@ -119,16 +119,18 @@ def _eq_point(ax: plt.Axes, x: float, y: float, x_max: float, y_max: float) -> N
     )
 
 
-def _gp(params: dict[str, object] | None, key: str, default: float) -> float:
-    if params is None:
-        return default
-    value = params.get(key)
-    if value is None:
-        return default
+def _finite_number(value: object, key: str) -> float:
+    if isinstance(value, bool) or not isinstance(
+        value, (str, bytes, int, float, SupportsFloat)
+    ):
+        raise ValueError(f"{key} must be finite")
     try:
-        return float(value)
-    except (ValueError, TypeError):
-        return default
+        number = float(value)
+    except (ValueError, TypeError, OverflowError) as error:
+        raise ValueError(f"{key} must be finite") from error
+    if not math.isfinite(number):
+        raise ValueError(f"{key} must be finite")
+    return number
 
 
 def _gp_str(params: dict[str, object] | None, key: str, default: str) -> str:
@@ -141,13 +143,8 @@ def _gp_str(params: dict[str, object] | None, key: str, default: str) -> str:
 
 
 def _positive_scale(value: object, name: str) -> float:
-    if isinstance(value, bool):
-        raise ValueError(f"{name} must be finite and positive")
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError) as error:
-        raise ValueError(f"{name} must be finite and positive") from error
-    if not math.isfinite(number) or number <= 0:
+    number = _finite_number(value, name)
+    if number <= 0:
         raise ValueError(f"{name} must be finite and positive")
     return number
 
@@ -195,92 +192,81 @@ def _macro_curves(price, output, *, keynesian, separate_keynesian=False):
     return relative * output, ad, as_y
 
 
+def _firm_curves(
+    *,
+    price: float,
+    quantity: float,
+    intercept: float,
+    average_cost: float,
+    show_average_cost: bool,
+) -> str:
+    """Linear demand and increasing marginal cost, calibrated at MR = MC."""
+    price, quantity = _market_scales(None, price, quantity)
+    if not price < intercept < 2 * price:
+        raise ValueError(
+            "Demand must slope down with positive marginal revenue at the marked output"
+        )
+    marginal_cost = 2 * price - intercept
+    # MC(q) = m * q / Q. Integrating gives variable cost m * q² / (2Q).
+    fixed_per_unit = average_cost - marginal_cost / 2
+    if not (fixed_per_unit > 0 and average_cost < price):
+        raise ValueError("Expected positive fixed costs and supernormal profit")
+    revenue_maximum = intercept / (2 * (intercept - price))
+    end = max(1.8, revenue_maximum * 1.1)
+    if end > 10 or not math.isfinite(quantity * end * 1.1):
+        raise ValueError("Demand is too flat to show both outputs")
+    relative = np.unique(np.append(np.linspace(0.01, end, 300), [1.0, revenue_maximum]))
+    xs = quantity * relative
+    ar = intercept - (intercept - price) * relative
+    mr = intercept - 2 * (intercept - price) * relative
+    mc = marginal_cost * relative
+    x_max, y_max = quantity * end, intercept * 1.12
+    ax = _ax()
+    ax.plot(xs, ar, "k-", label="AR" if show_average_cost else "AR (Demand)")
+    ax.plot(xs, mr, "k--", label="MR", linewidth=1.3)
+    ax.plot(xs, mc, "k-", label="MC")
+    if show_average_cost:
+        ac = fixed_per_unit / relative + mc / 2
+        ax.plot(xs, ac, "k-.", label="AC")
+    ax.fill(
+        [0, quantity, quantity, 0],
+        [average_cost, average_cost, price, price],
+        alpha=0.08,
+        color="gray",
+        label="Profit",
+    )
+    _eq_point(ax, quantity, price, x_max, y_max)
+    ax.axhline(
+        average_cost, xmax=quantity / x_max, linestyle=":", color="gray", linewidth=0.8
+    )
+    ax.set_xlim(0, x_max)
+    ax.set_ylim(0, y_max)
+    ax.set_xlabel("Quantity")
+    ax.set_ylabel("Cost / Revenue")
+    _arrow_axes(ax, x_max, y_max)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.08), ncol=5)
+    q_label = f"Q{quantity:g}" if show_average_cost else "Qm"
+    p_label = f"P{price:g}" if show_average_cost else "Pm"
+    ax.annotate(q_label, (quantity, 0), (6, 8), textcoords="offset points", fontsize=8)
+    ax.annotate(p_label, (0, price), (6, 4), textcoords="offset points", fontsize=8)
+    return _save()
+
+
 def mr_mc_ac_diagram(
     title: str = "Cost and revenue curves",
-    mc_peak: float = 150,
-    ac_min: float = 100,
     ar_intercept: float = 160,
-    mr_intercept: float = 120,
     q_profit_max: float = 88,
     p_profit_max: float = 128,
     ac_at_q: float = 82,
     params: dict[str, object] | None = None,
 ) -> str:
-    ax = _ax()
-    q_max = 150
-    y_max = 185
-    xs = np.linspace(0, q_max, 300)
-    mc = 30 + (xs - 40) ** 2 / 85
-    mc = np.clip(mc, 20, mc_peak)
-    ac = 110 + (xs - 55) ** 2 / 70 - xs * 0.4
-    ac = np.clip(ac, ac_min, 160)
-    ar = ar_intercept - xs * 0.35
-    mr = np.clip(mr_intercept - xs * 0.7, 0, mr_intercept)
-
-    profit_max_idx = np.argmin(np.abs(mc - mr))
-    actual_q = xs[profit_max_idx]
-    actual_p = ar[profit_max_idx]
-    actual_ac = ac[profit_max_idx]
-
-    ax.plot(xs, mc, "k-", label="MC")
-    ax.plot(xs, ac, "k--", label="AC")
-    ax.plot(xs, ar, "k-", label="AR")
-    ax.plot(xs[: profit_max_idx + 1], mr[: profit_max_idx + 1], "k-", label="MR")
-
-    ax.plot(actual_q, actual_p, "ko", markersize=3.5, zorder=5)
-    ax.axvline(
-        x=actual_q,
-        ymin=0,
-        ymax=actual_p / y_max,
-        linestyle=":",
-        color="gray",
-        linewidth=0.8,
-        zorder=1,
+    return _firm_curves(
+        price=p_profit_max,
+        quantity=q_profit_max,
+        intercept=ar_intercept,
+        average_cost=ac_at_q,
+        show_average_cost=True,
     )
-    ax.axhline(
-        y=actual_p,
-        xmin=0,
-        xmax=actual_q / q_max,
-        linestyle=":",
-        color="gray",
-        linewidth=0.8,
-        zorder=1,
-    )
-    ax.axhline(
-        y=actual_ac,
-        xmin=0,
-        xmax=actual_q / q_max,
-        linestyle=":",
-        color="gray",
-        linewidth=0.8,
-        zorder=1,
-    )
-
-    supernormal_profit = actual_p - actual_ac
-    if supernormal_profit > 0 and actual_q > 0:
-        ax.fill(
-            [0, actual_q, actual_q, 0],
-            [actual_ac, actual_ac, actual_p, actual_p],
-            alpha=0.08,
-            color="gray",
-            label="Profit",
-        )
-
-    ax.set_xlim(0, q_max)
-    ax.set_ylim(0, y_max)
-    ax.set_xlabel("Quantity")
-    ax.set_ylabel("Cost / Revenue")
-    _arrow_axes(ax, q_max, y_max)
-    ax.legend(loc="upper right")
-    _label(ax, "MC", q_max * 0.82, mc[int(q_max * 0.82)], fontsize=8)
-    _label(ax, "AC", q_max * 0.72, ac[int(q_max * 0.72)], fontsize=8)
-    _label(ax, "AR", q_max * 0.78, ar[int(q_max * 0.78)], fontsize=8)
-    _label(ax, "MR", q_max * 0.52, mr[int(q_max * 0.52)], fontsize=8)
-    _label(ax, f"Q{int(actual_q)}", actual_q, -6, fontsize=7.5)
-    _label(
-        ax, f"P{int(actual_p)}", -7, actual_p, fontsize=7.5, ha="center", va="center"
-    )
-    return _save()
 
 
 def demand_supply_diagram(
@@ -291,20 +277,23 @@ def demand_supply_diagram(
     supply_slope: float = 0.6,
     params: dict[str, object] | None = None,
 ) -> str:
-    eq_price = _gp(params, "eq_price", eq_price)
-    eq_quantity = _gp(params, "eq_quantity", eq_quantity)
-    ax = _ax()
-    q_max = 180
-    y_max = eq_price + 45
-    xs = np.linspace(0, q_max, 200)
+    eq_price, eq_quantity = _market_scales(params, eq_price, eq_quantity)
+    demand_slope = _positive_scale(demand_slope, "demand_slope")
+    supply_slope = _positive_scale(supply_slope, "supply_slope")
+    q_max = 1.8 * eq_quantity
+    y_max = eq_price + max(demand_slope, supply_slope) * eq_quantity
+    if not math.isfinite(y_max * 1.1):
+        raise ValueError("Market slopes exceed representable geometry")
+    xs = np.unique(np.append(np.linspace(0, q_max, 200), eq_quantity))
     demand = eq_price + demand_slope * (eq_quantity - xs)
-    supply = xs * (eq_price / eq_quantity)
+    supply = eq_price + supply_slope * (xs - eq_quantity)
 
+    ax = _ax()
     ax.plot(xs, demand, "k-", label="D")
     ax.plot(xs, supply, "k-", label="S")
     _eq_point(ax, eq_quantity, eq_price, q_max, y_max)
-    _label(ax, "Pe", eq_quantity + 7, eq_price - 3, fontsize=8)
-    _label(ax, "Qe", eq_quantity, -6, fontsize=8)
+    ax.annotate("Pe", (0, eq_price), (8, 8), textcoords="offset points", fontsize=8)
+    ax.annotate("Qe", (eq_quantity, 0), (8, 8), textcoords="offset points", fontsize=8)
     ax.set_xlim(0, q_max)
     ax.set_ylim(0, y_max)
     ax.set_xlabel("Quantity")
@@ -347,7 +336,9 @@ def phillips_curve(
     lrpc_rate: float = 5.0,
     params: dict[str, object] | None = None,
 ) -> str:
-    lrpc_rate = _gp(params, "lrpc_rate", lrpc_rate)
+    lrpc_rate = _finite_number((params or {}).get("lrpc_rate", lrpc_rate), "lrpc_rate")
+    if not 0 <= lrpc_rate <= 10:
+        raise ValueError("lrpc_rate must fall within the displayed 0–10% range")
     ax = _ax()
     xs = np.linspace(1, 10, 200)
     srpc = 8.5 - 2.2 * np.sqrt(xs - 0.5)
@@ -377,11 +368,14 @@ def lorenz_curve(
     gini: float = 0.32,
     params: dict[str, object] | None = None,
 ) -> str:
-    gini = _gp(params, "gini", gini)
+    gini = _finite_number((params or {}).get("gini", gini), "gini")
+    if not 0 <= gini < 1:
+        raise ValueError("A continuous Lorenz curve requires 0 <= gini < 1")
     ax = _ax()
     xs = np.linspace(0, 100, 200)
     line_of_equality = xs
-    exponent = 1 + 2.0 * gini
+    # For L(x) = x**a, Gini = 1 - 2 * integral(L) = (a - 1) / (a + 1).
+    exponent = (1 + gini) / (1 - gini)
     lorenz = (xs / 100) ** exponent * 100
     lorenz = np.minimum(lorenz, xs)
     ax.plot(xs, line_of_equality, "k--", label="Line of equality", linewidth=1.0)
@@ -399,17 +393,20 @@ def lorenz_curve(
 
 def laffer_curve(
     title: str = "Laffer Curve",
-    revenue_peak_rate: float = 60,
+    revenue_peak_rate: float = 50,
     params: dict[str, object] | None = None,
 ) -> str:
-    revenue_peak_rate = _gp(params, "revenue_peak_rate", revenue_peak_rate)
+    peak_x = _finite_number(
+        (params or {}).get("revenue_peak_rate", revenue_peak_rate), "revenue_peak_rate"
+    )
+    if not 0 < peak_x < 100:
+        raise ValueError("Revenue must peak strictly between 0 and 100 percent")
+    # Two parabolic arcs meet with a horizontal tangent at the stated peak.
+    xs = np.unique(np.append(np.linspace(0, 100, 300), peak_x))
+    span = np.where(xs <= peak_x, peak_x, 100 - peak_x)
+    peak_y = 40.0
+    revenue = peak_y * (1 - ((xs - peak_x) / span) ** 2)
     ax = _ax()
-    xs = np.linspace(0, 100, 300)
-    revenue = xs * (1 - xs / 100) * 1.6
-    revenue = np.maximum(revenue, 0)
-    peak_idx = np.argmax(revenue)
-    peak_x = xs[peak_idx]
-    peak_y = revenue[peak_idx]
     ax.plot(xs, revenue, "k-")
     ax.plot(peak_x, peak_y, "ko", markersize=3, zorder=5)
     ax.axvline(
@@ -426,7 +423,7 @@ def laffer_curve(
     ax.set_xlabel("Tax rate (%)")
     ax.set_ylabel("Tax revenue")
     _arrow_axes(ax, 100, 100)
-    _label(ax, f"T*={peak_x:.0f}%", peak_x, -5, fontsize=8)
+    _label(ax, f"T*={peak_x:g}%", peak_x, -5, fontsize=8)
     return _save()
 
 
@@ -438,13 +435,11 @@ def labour_market_diagram(
 ) -> str:
     def positive_parameter(name, default):
         value = params.get(name, default) if params is not None else default
-        if isinstance(value, bool):
-            raise ValueError(f"{name} must be finite and positive")
         try:
-            number = float(value)
-        except (TypeError, ValueError) as error:
+            number = _positive_scale(value, name)
+        except ValueError as error:
             raise ValueError(f"{name} must be finite and positive") from error
-        if not np.isfinite(number) or number <= 0 or not np.isfinite(number * 2.1):
+        if not math.isfinite(number * 2.1):
             raise ValueError(f"{name} must be finite and positive")
         return number
 
@@ -571,22 +566,16 @@ def perfect_competition_diagram(
     q_firm: float = 60,
     params: dict[str, object] | None = None,
 ) -> str:
-    price = _gp(params, "price", price)
-    q_firm = _gp(params, "q_firm", q_firm)
+    price, q_firm = _market_scales(
+        params, (params or {}).get("price", price), (params or {}).get("q_firm", q_firm)
+    )
+    x_max, y_max = q_firm * 1.8, price * 2.1
+    relative = np.unique(np.append(np.linspace(0.01, 1.8, 300), 1.0))
+    xs = relative * q_firm
+    # Long-run normal profit: MC = d(Q * AC)/dQ cuts AC at its minimum.
+    ac = price * (1 + 0.3 * (relative - 1) ** 2)
+    mc = price * (1 + 0.3 * (relative - 1) * (3 * relative - 1))
     ax = _ax()
-    x_max = 100
-    y_max = 180
-    xs = np.linspace(0.1, x_max, 300)
-    mc = 25 + (xs - 35) ** 2 / 18
-    mc = np.clip(mc, 10, y_max)
-
-    mc_idx = np.argmin(np.abs(mc - price))
-    actual_q = xs[mc_idx]
-
-    ac = 120 - (xs - 40) ** 2 / 20 + xs * 0.05
-    ac = np.clip(ac, 40, y_max)
-    actual_ac = ac[mc_idx]
-
     ax.plot(xs, mc, "k-", label="MC")
     ax.plot(xs, ac, "k--", label="AC")
     ax.axhline(
@@ -598,26 +587,7 @@ def perfect_competition_diagram(
         linewidth=1.2,
         label="D = AR = MR",
     )
-    ax.plot(actual_q, price, "ko", markersize=3.5, zorder=5)
-    ax.axvline(
-        x=actual_q,
-        ymin=0,
-        ymax=price / y_max,
-        linestyle=":",
-        color="gray",
-        linewidth=0.8,
-        zorder=1,
-    )
-
-    if actual_ac < price:
-        ax.fill(
-            [0, actual_q, actual_q, 0],
-            [actual_ac, actual_ac, price, price],
-            alpha=0.08,
-            color="gray",
-            label="Profit",
-        )
-
+    _eq_point(ax, q_firm, price, x_max, y_max)
     ax.set_xlim(0, x_max)
     ax.set_ylim(0, y_max)
     ax.set_xlabel("Output")
@@ -634,73 +604,18 @@ def monopoly_diagram(
     ar_intercept: float = 140,
     params: dict[str, object] | None = None,
 ) -> str:
-    price = _gp(params, "price", price)
-    quantity = _gp(params, "quantity", quantity)
-    ax = _ax()
-    q_max = 120
-    y_max = ar_intercept + 15
-    xs = np.linspace(0, q_max, 200)
-
-    ar = ar_intercept - xs
-    mr = np.clip(ar_intercept - 2 * xs, 0, ar_intercept)
-    mc = 30 + (xs - quantity) ** 2 / 50
-    mc = np.clip(mc, 25, 110)
-
-    mr_idx = np.argmin(np.abs(mr - mc))
-    actual_q = xs[mr_idx]
-    actual_p = ar[mr_idx]
-
-    try:
-        ac_idx = np.argmin(np.abs(xs - actual_q))
-        ac_raw = 55 + (xs - 40) ** 2 / 30 + xs * 0.15
-        ac_raw = np.clip(ac_raw, 40, 120)
-        actual_ac = ac_raw[ac_idx]
-    except Exception:
-        actual_ac = 50
-
-    ax.plot(xs, ar, "k-", label="AR (Demand)")
-    ax.plot(xs[mr_idx + 1 :], mr[mr_idx + 1 :], "k--", alpha=0.3, linewidth=1.0)
-    ax.plot(xs[: mr_idx + 1], mr[: mr_idx + 1], "k--", label="MR", linewidth=1.3)
-    ax.plot(xs, mc, "k-", label="MC")
-
-    if actual_ac < actual_p:
-        ax.fill(
-            [0, actual_q, actual_q, 0],
-            [actual_ac, actual_ac, actual_p, actual_p],
-            alpha=0.08,
-            color="gray",
-            label="Profit",
-        )
-
-    ax.plot(actual_q, actual_p, "ko", markersize=3.5, zorder=5)
-    ax.axvline(
-        x=actual_q,
-        ymin=0,
-        ymax=actual_p / y_max,
-        linestyle=":",
-        color="gray",
-        linewidth=0.8,
-        zorder=1,
+    price, quantity = _market_scales(
+        None,
+        (params or {}).get("price", price),
+        (params or {}).get("quantity", quantity),
     )
-    ax.axhline(
-        y=actual_p,
-        xmin=0,
-        xmax=actual_q / q_max,
-        linestyle=":",
-        color="gray",
-        linewidth=0.8,
-        zorder=1,
+    return _firm_curves(
+        price=price,
+        quantity=quantity,
+        intercept=ar_intercept,
+        average_cost=(2 * price - ar_intercept) / 2 + price / 4,
+        show_average_cost=False,
     )
-
-    ax.set_xlim(0, q_max)
-    ax.set_ylim(0, y_max)
-    ax.set_xlabel("Quantity")
-    ax.set_ylabel("Cost / Revenue")
-    _arrow_axes(ax, q_max, y_max)
-    ax.legend(loc="upper right")
-    _label(ax, "Qm", actual_q, -3, fontsize=7.5)
-    _label(ax, "Pm", -4, actual_p + 2, fontsize=7.5, ha="center", va="center")
-    return _save()
 
 
 def trade_cycle_diagram(

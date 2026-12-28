@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import secrets
-from collections.abc import Callable
 from pathlib import Path
 
 from pastpapergen import _cli_runtime as _cli_runtime
@@ -17,6 +16,7 @@ from Backend.Core.family_adapter import (
     FamilyAdapter,
     run_family_adapter,
 )
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.generator_registry import generator_capability
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
@@ -88,7 +88,7 @@ ADAPTER = FamilyAdapter(
     backend_subject="economics",
     load_message="Loading syllabus",
     build_message="Building paper blueprint",
-    prompt_version="edexcel-economics-v14-declared-inputs",
+    prompt_version="edexcel-economics-v17-source-retries",
     load_syllabus=load_syllabus,
     load_rule=_load_rule,
     build=_build,
@@ -124,7 +124,7 @@ def generate_package(
     model: str,
     ollama_url: str,
     dry_run: bool,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     client: JSONGenerationClient | None = None,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:

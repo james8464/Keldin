@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
 from pathlib import Path
 
 from aqaecongen.configs import load_rule
@@ -15,6 +14,7 @@ from aqaecongen.render_pdf import (
 )
 from aqaecongen.syllabus import load_syllabus
 from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_adapter
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.paper_review_contract import BoundedStagedReview
@@ -80,7 +80,7 @@ def generate_package(
     model: str = default_ollama_model(),
     ollama_url: str = "http://localhost:11434",
     dry_run: bool = True,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     client: JSONGenerationClient | None = None,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:

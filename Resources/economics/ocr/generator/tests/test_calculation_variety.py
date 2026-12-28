@@ -19,6 +19,7 @@ from Backend.Core.subjects.selected_response import (
     selected_response_contract,
     solve_selected_response,
 )
+from tests.generator_fixtures import json_array
 
 SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
 SLOTS = {
@@ -118,7 +119,7 @@ def test_calculation_credit_follows_public_operands(
         "choices": list(reversed(case.choices)),
         "authoring_context": {
             "selected_response_contract": selected_response_contract(
-                operation, inputs=inputs
+                operation, inputs=dict(inputs)
             )
         },
     }
@@ -129,7 +130,7 @@ def test_calculation_credit_follows_public_operands(
     assert len(solution["steps"]) == 2
 
     # A missing answer cannot be replaced by the suggested option position.
-    item["choices"][-1] = "99999." + "0" * CALCULATION_PLACES[operation]
+    json_array(item["choices"])[-1] = "99999." + "0" * CALCULATION_PLACES[operation]
     with pytest.raises(ValueError, match="exactly one semantic option"):
         solve_selected_response(item)
 

@@ -7,7 +7,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 CREDIT_POLICY_VERSION = "declared-open-credit-v1"
-RULE_FIELDS = ("alternatives", "partial_credit_boundaries", "follow_through_rules")
+RuleKind = Literal["alternatives", "partial_credit_boundaries", "follow_through_rules"]
+RuleOrigin = Literal["source-declared", "model-advisory", "closed-answer-validation"]
+RULE_FIELDS: tuple[RuleKind, ...] = (
+    "alternatives",
+    "partial_credit_boundaries",
+    "follow_through_rules",
+)
 PERMISSIONS = {
     "equivalent-assessed-route": "Marker check: reward a valid alternative route where it demonstrates the same assessed knowledge or skill.",
     "equivalent-technical-method": "Accept equivalent pseudocode, terminology or a technically valid alternative method.",
@@ -27,8 +33,8 @@ def alternative_permission(permission_id: str) -> dict[str, Any]:
 class CreditRule(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    kind: Literal["alternatives", "partial_credit_boundaries", "follow_through_rules"]
-    origin: Literal["source-declared", "model-advisory", "closed-answer-validation"]
+    kind: RuleKind
+    origin: RuleOrigin
     content_kind: Literal["permission", "answer", "guidance"]
     text: str
     score: int | None = Field(default=None, ge=0, strict=True)
@@ -38,7 +44,7 @@ class CreditRule(BaseModel):
 
 
 def credit_rule(
-    kind: str, origin: str, raw: Any, *, permission: bool = False
+    kind: RuleKind, origin: RuleOrigin, raw: Any, *, permission: bool = False
 ) -> CreditRule:
     payload = raw if isinstance(raw, dict) else {}
     text = (
@@ -71,10 +77,8 @@ def credit_rule(
     )
 
 
-def collect_credit_rules(
-    context: dict, result: dict, *, closed: bool, marks: int
-) -> tuple[list[CreditRule], list[str]]:
-    rules, warnings = [], []
+def declared_permissions(context: dict) -> tuple[str, ...]:
+    """Return only versioned marker permissions supplied by the application."""
     permissions = context.get("alternative_permission_ids", [])
     if not isinstance(permissions, list) or any(
         not isinstance(key, str) or key not in PERMISSIONS for key in permissions
@@ -88,11 +92,19 @@ def collect_credit_rules(
         raise ValueError(
             "alternative permission text or version differs from the host declaration"
         )
+    return tuple(PERMISSIONS[key] for key in permissions)
+
+
+def collect_credit_rules(
+    context: dict, result: dict, *, closed: bool, marks: int
+) -> tuple[list[CreditRule], list[str]]:
+    rules, warnings = [], []
+    permissions = declared_permissions(context)
     for field in RULE_FIELDS:
         declared = context.get(
             "valid_alternatives" if field == "alternatives" else field, []
         )
-        for origin, values in (
+        sources: tuple[tuple[RuleOrigin, Any], ...] = (
             ("source-declared", declared),
             (
                 "closed-answer-validation"
@@ -100,7 +112,8 @@ def collect_credit_rules(
                 else "model-advisory",
                 result.get(field, []),
             ),
-        ):
+        )
+        for origin, values in sources:
             if values is None:
                 continue
             if not isinstance(values, list):
@@ -156,10 +169,12 @@ def declared_rule_metadata_present(rule: CreditRule, raw: dict, points: list) ->
                 )
     if matches:
         return all(matches)
-    if rule.cap is None and not rule.dependencies:
+    if rule.cap is None and not rule.dependencies and rule.text.strip():
         return any(
             isinstance(point, dict)
-            and rule.text.casefold() in str(point.get("text", "")).casefold()
+            and isinstance(point.get("text"), str)
+            and rule.text.casefold() in point["text"].casefold()
+            and type(point.get("marks")) is int
             and point.get("marks") == rule.score
             for point in points
         )

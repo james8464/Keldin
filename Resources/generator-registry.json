@@ -20,7 +20,7 @@
       "id": "aqa/accounting",
       "checkpoint_namespace": {
         "identity_key": "aqa_accounting_source_binding_version",
-        "version": "aqa-accounting-verified-choice-v1"
+        "version": "aqa-accounting-client-decisions-v3"
       },
       "board": "aqa",
       "subject": "accounting",
@@ -314,7 +314,7 @@
       "id": "aqa/business",
       "checkpoint_namespace": {
         "identity_key": "aqa_business_source_binding_version",
-        "version": "aqa-business-fiscal-review-v3"
+        "version": "aqa-business-market-series-v5"
       },
       "board": "aqa",
       "subject": "business",
@@ -830,7 +830,7 @@
       "id": "ocr/economics",
       "checkpoint_namespace": {
         "identity_key": "ocr_economics_extract_source_binding_version",
-        "version": "ocr-economics-extract-review-v5"
+        "version": "ocr-economics-percentage-review-v6"
       },
       "board": "ocr",
       "subject": "economics",
@@ -1003,7 +1003,7 @@
       "backend_subject": "economics",
       "checkpoint_namespace": {
         "identity_key": "economics_source_binding_version",
-        "version": "edexcel-declared-inputs-v1"
+        "version": "edexcel-source-retries-v4"
       },
       "resource_path": "economics/edexcel-a",
       "python_path": "economics/edexcel-a/generator",

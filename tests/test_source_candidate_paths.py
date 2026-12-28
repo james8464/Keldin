@@ -276,6 +276,7 @@ def test_edexcel_2024_selected_subparts_use_actual_operations_without_command_le
         "4": ("2(b)", 5, "transform"),
         "6": ("3(b)", 6, "analyse"),
     }
+    assert expected.keys() <= {row["id"] for row in form["items"]}
     for row in form["items"]:
         if row["id"] in expected:
             subpart, page, operation = expected[row["id"]]
@@ -290,3 +291,21 @@ def test_edexcel_2024_selected_subparts_use_actual_operations_without_command_le
                 is row["reasoning_steps"]
                 is None
             )
+
+
+def test_ocr_scheme_identity_tracks_actual_evidence_and_refuses_ambiguity(
+    source_corpus,
+):
+    folder = source_corpus["ocr/economics"].parent / "mark-schemes"
+    scheme = folder / "726758-synthetic.pdf"
+
+    def current():
+        return next(
+            form
+            for form in module().source_forms("ocr/economics", "3")
+            if form["year"] == 2024
+        )
+
+    assert current()["scheme_sha256"] == hashlib.sha256(scheme.read_bytes()).hexdigest()
+    (folder / "726758-extra.pdf").write_bytes(scheme.read_bytes())
+    assert current()["status"] == "quarantined"

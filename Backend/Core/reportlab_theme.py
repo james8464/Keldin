@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from reportlab.lib import colors
@@ -38,9 +39,12 @@ class AnswerLineFlowable(Flowable):
         line_width: float = 0.5,
         dashed: bool = True,
     ) -> None:
-        if count < 1:
+        if type(count) is not int or count < 1:
             raise ValueError("answer lines require a positive count")
-        if spacing_mm <= 0 or width_mm <= 0:
+        if not all(
+            math.isfinite(value) and value > 0
+            for value in (spacing_mm, width_mm, line_width)
+        ):
             raise ValueError("answer-line geometry must be positive")
         super().__init__()
         self.count = count
@@ -75,6 +79,12 @@ class AQAAnswerLines(AnswerLineFlowable):
         pitch: float = 25.75,
         gutter: float = 46.9,
     ) -> None:
+        if not math.isfinite(pitch) or pitch <= 0:
+            raise ValueError("answer-line pitch must be finite and positive")
+        if not all(math.isfinite(value) and value >= 0 for value in (reserve, gutter)):
+            raise ValueError(
+                "answer-line reserve and gutter must be finite and non-negative"
+            )
         self.pitch = pitch
         self.gutter = gutter
         self.fill_remaining = count is None

@@ -25,6 +25,39 @@ final class ModelQualityGuidanceTests: XCTestCase {
         XCTAssertEqual(guidance.fittingModels, ["small:model"])
     }
 
+    func testMissingGuideDefaultsToTheCompactOptionWithoutClaimingQuality() throws {
+        let guide = try OllamaModelGuide.load(bundle: .main)
+        let compact = guide.recommendation(physicalMemoryBytes: 8 * 1_073_741_824)
+        let fallback = OllamaModelGuideDocument.fallback
+        XCTAssertEqual(fallback.defaultModel, compact.model)
+        for gigabytes: UInt64 in [8, 16, 32] {
+            let option = fallback.recommendation(physicalMemoryBytes: gigabytes * 1_073_741_824)
+            XCTAssertEqual(option.model, compact.model)
+            XCTAssertEqual(option.downloadSizeGB, compact.downloadSizeGB)
+            XCTAssertEqual(option.appContextWindow, compact.appContextWindow)
+            XCTAssertFalse(option.validatedForFullMatrix)
+        }
+    }
+
+    func testGuideKeepsAFittingChoiceOrSuggestsTheSmallestVerifiedAlternative() throws {
+        let guide = try OllamaModelGuide.load(bundle: .main)
+        let compact = "qwen3.5:2b-q4_K_M"
+        let small = "qwen3.5:4b-q4_K_M"
+        let estimates: [LocalModelGuidance.Recommendation] = [
+            .init(model: "unknown", estimatedFitNow: true),
+            .init(model: small, estimatedFitNow: true),
+            .init(model: compact, estimatedFitNow: true),
+            .init(model: "gemma4:12b", estimatedFitNow: false)
+        ]
+        let checked = LocalModelGuidance(conditionsVerified: true, recommendations: estimates)
+        XCTAssertEqual(guide.fittingModel(selected: small, guidance: checked), small)
+        XCTAssertEqual(guide.fittingModel(selected: "gemma4:12b", guidance: checked), compact)
+        let refused = LocalModelGuidance(conditionsVerified: true, recommendations: estimates, reasonCode: .memoryPressureHigh)
+        XCTAssertNil(guide.fittingModel(selected: small, guidance: refused))
+        let unchecked = LocalModelGuidance(conditionsVerified: false, recommendations: estimates)
+        XCTAssertNil(guide.fittingModel(selected: compact, guidance: unchecked))
+    }
+
     func testAppleSystemPaperEvidenceDoesNotApplyToOtherModelsOrMLX() {
         let advice = ModelQualityAdvice.forModel(provider: .appleIntelligence, model: "apple-system-on-device")
         XCTAssertEqual(InterfaceText.resolve(advice.title, language: "en"), "Full-paper checks did not pass")

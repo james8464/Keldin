@@ -80,7 +80,10 @@ def test_standalone_credit_sale_and_share_issue_cannot_contradict(paper):
     questions[8]["prompt"] += (
         " These are also the issue costs of the preceding transaction."
     )
-    assert _verify_cross_item_finding(finding, *claims(), reviewer, None)
+    updated_sale, updated_issue = claims()
+    assert _verify_cross_item_finding(
+        finding, updated_sale, updated_issue, reviewer, None
+    )
 
 
 def test_accounting_cover_reads_candidate_details_before_footer(paper, tmp_path):
@@ -119,7 +122,8 @@ def test_sales_journal_is_visible_only_to_its_owned_review_items(paper):
     assert not ({"01", "11"} & set(changed))
     for item in (changed["13.1"], changed["13.2"]):
         visible = "\n".join(item.context)
-        assert "Sales journal" in visible
+        assert "Credit sales" in visible and "Returns by credit customers" in visible
+        assert "Sales journal" not in visible and "Sales returns journal" not in visible
         assert f"£{sales.credit_sales:,}" in visible
         assert f"£{sales.sales_returns:,}" in visible
         assert f"£{sales.net_sales:,}" not in visible
@@ -137,8 +141,8 @@ def test_staged_review_can_cover_every_pair_with_printed_sources(paper):
     assert {
         source.item_id for window in within for source in window.references.values()
     } == by_id
-    prompt_pairs = set()
-    exposure_pairs = set()
+    prompt_pairs: set[frozenset[str]] = set()
+    exposure_pairs: set[tuple[str, str]] = set()
     for window in cross:
         if "answer_leakage" in window.kinds:
             exposure_pairs.update(
@@ -206,7 +210,9 @@ def test_partnership_context_follows_the_printed_question_dependencies(paper):
     }
     for key in ("15.1", "15.2", "15.3"):
         assert f"£{case.goodwill:,}" in items[key]
-        assert f"£{case.cash_withdrawn['Alex']:,}" not in items[key]
+        assert "80%" in items[key] and "nearest £100" in items[key]
+        for amount in (*case.cash_withdrawn.values(), *case.target_capital.values()):
+            assert f"£{amount:,}" not in items[key]
     assert f"£{case.profit_for_year:,}" not in items["15.1"]
     for key in ("15.2", "15.3"):
         assert f"£{case.profit_for_year:,}" in items[key]
@@ -466,3 +472,45 @@ def test_package_receipt_requires_current_source_for_current_publication(
         write_receipt(altered)
         with pytest.raises(ValueError, match="review evidence"):
             packages.validate_assessment_package(path, **identity)
+
+
+@pytest.mark.parametrize("seed", [123, 26080100, 270100])
+def test_retirement_then_appropriation_use_only_published_figures(seed):
+    from Backend.Core.subjects.accounting import solve_accounting_calculation
+    from tests.test_shared_numeric_integrity import accounting_tasks
+
+    tasks = {
+        task.question.number: task.question.model_dump(mode="json")
+        for task in accounting_tasks("paper_1", seed, live_choice_credit=True)
+    }
+    retirement = tasks["15.1"]
+    appropriation = tasks["15.2"]
+    source = retirement["authoring_context"]["source_data"]
+    interest = appropriation["authoring_context"]["source_data"]
+    assert "target_capital" not in source and "capital_balances" not in interest
+    assert interest["retirement"] == source
+    solved = solve_accounting_calculation(retirement)
+    allocated = solve_accounting_calculation(appropriation)
+    assert solved and allocated
+    for name, share in source["new_profit_sharing_ratio"].items():
+        goodwill = source["goodwill"]
+        adjusted = (
+            source["opening_capital"][name]
+            + goodwill * share // 6
+            - goodwill * share // 5
+        )
+        retained = ((adjusted * 80 + 5000) // 10000) * 100
+        assert solved["numeric_results"][f"{name}_closing_capital"] == retained
+        assert (
+            solved["numeric_results"][f"{name}_cash_withdrawn"] == adjusted - retained
+        )
+        assert (
+            allocated["numeric_results"][f"second_period_{name}_capital_interest"]
+            == retained * interest["capital_interest_rate_percent"] * 4 // 1200
+        )
+    source["target_capital"] = {"Alex": 100, "Morgan": 200}
+    with pytest.raises(ValueError, match="retention terms"):
+        solve_accounting_calculation(retirement)
+    interest["retirement"]["retained_percent"] = 90
+    with pytest.raises(ValueError, match="retention terms"):
+        solve_accounting_calculation(appropriation)

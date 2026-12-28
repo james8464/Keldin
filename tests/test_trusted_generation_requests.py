@@ -5,11 +5,13 @@ import json
 import math
 from dataclasses import FrozenInstanceError
 from types import ModuleType
-from unittest.mock import Mock
+from typing import Any
+from unittest.mock import Mock, patch
 
 import pytest
 
 from Backend.Core.providers import HostedLLMClient, _ollama_json_schema
+from tests.support.fixtures import OfflineAssessmentClient
 
 
 def api():
@@ -143,7 +145,7 @@ def test_typed_transport_never_calls_legacy_prompt_parsers(monkeypatch):
 
 def test_schema_snapshots_are_immutable_and_copied_for_each_handoff(monkeypatch):
     Request, _, _, _ = api()
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "properties": {"answer": {"type": "string"}},
         "required": ["answer"],
@@ -217,9 +219,11 @@ def test_minimal_fake_mock_and_legacy_subclass_overrides_keep_exact_calls():
         "override": True
     }
     instance = HostedLLMClient(provider="ollama", model="fixture", api_key="")
-    instance.generate_json = Mock(return_value={"mocked": True})
-    assert call(instance, request) == {"mocked": True}
-    instance.generate_json.assert_called_once_with(request.prompt)
+    with patch.object(
+        instance, "generate_json", return_value={"mocked": True}
+    ) as generate:
+        assert call(instance, request) == {"mocked": True}
+        generate.assert_called_once_with(request.prompt)
 
 
 def test_client_internal_type_error_is_not_retried_as_another_signature():
@@ -337,7 +341,8 @@ def mlx_client(monkeypatch, mlx_snapshot, structured):
     def forbidden(*_args, **_kwargs):
         pytest.fail("typed MLX request used unconstrained generation")
 
-    module.load, module.generate = load, forbidden
+    module.__dict__["load"] = load
+    module.__dict__["generate"] = forbidden
     monkeypatch.setitem(__import__("sys").modules, "mlx_lm", module)
     monkeypatch.setattr(
         "Backend.Core.providers.resolve_local_mlx_model",
@@ -633,7 +638,7 @@ def test_current_authoring_and_batch_review_keep_metadata_out_of_checkpoint(tmp_
     assert item["choices"]["maxItems"] == 0
     assert item["correct_choice"] == {"type": "null"}
 
-    class NoCalls:
+    class NoCalls(OfflineAssessmentClient):
         def generate_json(self, _prompt):
             pytest.fail("accepted checkpoint was not reused")
 
@@ -732,7 +737,7 @@ def test_structured_client_internal_type_error_is_never_legacy_fallback():
 @pytest.mark.parametrize("operation", ["solver", "review", "difficulty"])
 def test_mutable_credit_container_cannot_enter_any_contract(operation):
     _, Contract, _, _ = api()
-    caller_rows = []
+    caller_rows: list[tuple[str, int, int]] = []
     with pytest.raises(ValueError, match="credit allocations"):
         Contract(operation, credit_allocations=caller_rows)
     caller_rows.append(("PRIVATE_SENTINEL", 0, 1))

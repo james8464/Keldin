@@ -4,6 +4,7 @@ import importlib
 import json
 import sys
 from dataclasses import FrozenInstanceError
+from typing import Any
 
 import pytest
 
@@ -179,21 +180,25 @@ def test_every_paper_declares_complete_output_roles() -> None:
 
 
 def test_cached_paper_contract_cannot_be_changed_between_jobs() -> None:
+    def setitem(mapping: Any, key: str, value: object) -> None:
+        mapping[key] = value
+
     families = generator_capabilities()
     capability = next(iter(families.values()))
     paper_id = capability.papers[0]
     paper = capability.paper_for(paper_id)
 
     with pytest.raises(TypeError):
-        families[capability.backend_subject] = None
+        setitem(families, capability.backend_subject, None)
     with pytest.raises(TypeError):
-        capability.paper_contracts[paper_id] = None
+        setitem(capability.paper_contracts, paper_id, None)
+    attribute = "output_roles"
     with pytest.raises(FrozenInstanceError):
-        paper.output_roles = ()
+        setattr(paper, attribute, ())
     with pytest.raises(TypeError):
-        paper.gates["release"] = False
+        setitem(paper.gates, "release", False)
     with pytest.raises(TypeError):
-        paper.qualification.evidence_by_level["engineering"] = ()
+        setitem(paper.qualification.evidence_by_level, "engineering", ())
 
     assert generator_capability(capability.backend_subject).paper_for(paper_id) is paper
 
@@ -245,19 +250,19 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
     }
     accounting = policies["accounting_aqa"]
     assert accounting.identity_key == "aqa_accounting_source_binding_version"
-    assert accounting.version == "aqa-accounting-verified-choice-v1"
+    assert accounting.version == "aqa-accounting-client-decisions-v3"
     business = policies["business_aqa"]
     assert business.identity_key == "aqa_business_source_binding_version"
-    assert business.version == "aqa-business-fiscal-review-v3"
+    assert business.version == "aqa-business-market-series-v5"
     policy = policies["economics"]
     assert policy.identity_key == "economics_source_binding_version"
-    assert policy.version == "edexcel-declared-inputs-v1"
+    assert policy.version == "edexcel-source-retries-v4"
     aqa_economics = policies["economics_aqa"]
     assert aqa_economics.identity_key == "aqa_economics_source_binding_version"
     assert aqa_economics.version == "aqa-economics-verified-workload-v3"
     ocr_economics = policies["economics_ocr"]
     assert ocr_economics.identity_key == "ocr_economics_extract_source_binding_version"
-    assert ocr_economics.version == "ocr-economics-extract-review-v5"
+    assert ocr_economics.version == "ocr-economics-percentage-review-v6"
     science = policies["computer_science"]
     assert science.identity_key == "aqa_cs_source_binding_version"
     assert science.version == "aqa-cs-printed-source-v2"
@@ -316,10 +321,11 @@ def test_backend_bundle_includes_declarative_profile_resources() -> None:
     assert "Resources/board-profiles:Resources/board-profiles" in script
 
 
-def test_backend_bundle_collects_pymupdf_libraries_without_development_files() -> None:
+def test_backend_collects_pdfium_without_the_test_reader() -> None:
     script = (REPO_ROOT / "macOS" / "scripts" / "build_backend.sh").read_text()
-    assert "--collect-binaries pymupdf" in script
-    assert "--collect-data pymupdf" not in script
+    assert "--collect-all pypdfium2_raw" in script
+    assert "--exclude-module pymupdf" in script
+    assert "--exclude-module fitz" in script
 
 
 def test_backend_bundle_does_not_ship_archived_french_correction_source() -> None:
@@ -330,7 +336,17 @@ def test_backend_bundle_does_not_ship_archived_french_correction_source() -> Non
 
 def test_build_and_test_use_the_same_qualified_pdf_engine() -> None:
     for filename in ("requirements-build.txt", "requirements-test.txt"):
-        assert "pymupdf==1.28.2" in (REPO_ROOT / filename).read_text().splitlines()
+        packages = (REPO_ROOT / filename).read_text().splitlines()
+        assert {
+            "pypdf==7.4.2",
+            "pypdfium2==5.15.2",
+            "pdfplumber==0.11.11",
+            "pdfminer.six==20260107",
+        } <= set(packages)
+        if filename == "requirements-build.txt":
+            assert not any(
+                package.lower().startswith("pymupdf") for package in packages
+            )
 
 
 def test_build_and_test_declare_the_material_serialization_dependency_floor() -> None:

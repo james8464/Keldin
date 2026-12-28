@@ -145,42 +145,36 @@ struct OllamaModelGuideDocument: Decodable {
     func recommendation(physicalMemoryBytes: UInt64) -> OllamaModelRecommendation {
         let memoryGB = Double(physicalMemoryBytes) / 1_073_741_824
         return tiers.first { $0.supports(memoryGB: memoryGB) }
-            ?? tiers.last
             ?? Self.fallback.tiers[0]
     }
 
+    func fittingModel(selected: String, guidance: LocalModelGuidance) -> String? {
+        let fits = guidance.fittingModels
+        let options = tiers.filter { fits.contains($0.model) }
+        if options.contains(where: { $0.model == selected }) { return selected }
+        return options.min { $0.downloadSizeGB < $1.downloadSizeGB }?.model
+    }
+
+    // Without the guide, default to the smallest option. Downloads still require a live check.
     static let fallback = OllamaModelGuideDocument(
         schemaVersion: 1,
-        researchedAt: "2026-10-28",
-        defaultModel: "gemma4:12b",
+        researchedAt: "2026-11-15",
+        defaultModel: "qwen3.5:2b-q4_K_M",
         otherModelWarning: "These suggestions concern available memory. The models have not passed a complete paper-quality review. Results may vary with another model or quantisation.",
         tiers: [
             OllamaModelRecommendation(
-                id: "memory-compatible",
+                id: "compact",
                 minimumMemoryGB: 0,
-                maximumMemoryGB: 16,
-                model: "qwen2.5:7b",
-                title: "Smaller local option",
-                downloadSizeGB: 4.7,
-                contextWindow: "32K",
-                appContextWindow: "16K",
-                validatedForFullMatrix: false,
-                detail: "A smaller download for Macs with less than 16 GB of unified memory. Memory use also depends on the context and other running apps.",
-                qualityNote: "Review the questions and marking guidance before use. Fitting in memory does not establish accuracy."
-            ),
-            OllamaModelRecommendation(
-                id: "quality",
-                minimumMemoryGB: 16,
                 maximumMemoryGB: nil,
-                model: "gemma4:12b",
-                title: "Local option for 16 GB or more",
-                downloadSizeGB: 8.0,
+                model: "qwen3.5:2b-q4_K_M",
+                title: "Compact local option",
+                downloadSizeGB: 2.0,
                 contextWindow: "256K",
-                appContextWindow: "16K",
+                appContextWindow: "8K",
                 validatedForFullMatrix: false,
-                detail: "For Macs with at least 16 GB of unified memory. Close other memory-heavy apps before generating. Paper quality is still under review.",
-                qualityNote: "Download size does not include all memory needed during generation."
-            ),
+                detail: "The smallest download in the guide. Check current fit before downloading.",
+                qualityNote: "Review the questions and marking guidance before use. Fitting in memory does not establish accuracy."
+            )
         ],
         sources: []
     )

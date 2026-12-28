@@ -1,4 +1,5 @@
 from dataclasses import make_dataclass
+from typing import Any
 
 import pytest
 
@@ -13,7 +14,7 @@ def test_timing_example_uses_supplied_functions_and_fresh_equal_trials(capsys):
         data.clear()
 
     ticks = iter(range(20))
-    namespace = {
+    namespace: dict[str, Any] = {
         "run_X": run,
         "run_Y": run,
         "make_data": lambda n: list(range(n)),
@@ -26,7 +27,7 @@ def test_timing_example_uses_supplied_functions_and_fresh_equal_trials(capsys):
 
 
 def test_validation_example_uses_supplied_categories():
-    namespace = {"CATEGORIES": ["SOLAR", "WIND", "HYDRO"]}
+    namespace: dict[str, Any] = {"CATEGORIES": ["SOLAR", "WIND", "HYDRO"]}
     exec(paper1_reference_code(9), namespace)
     validate = namespace["valid_entry"]
     assert validate(" solar ", "0")
@@ -37,7 +38,7 @@ def test_validation_example_uses_supplied_categories():
 
 
 def test_adjustment_example_implements_the_actual_function_contract():
-    namespace = {"THRESHOLD": 40, "MULTIPLIER": 3}
+    namespace: dict[str, Any] = {"THRESHOLD": 40, "MULTIPLIER": 3}
     exec(paper1_reference_code(10), namespace)
     adjust = namespace["parse_adjusted_value"]
     assert [adjust(value) for value in ("39", "40", "41", "bad", None)] == [
@@ -57,13 +58,13 @@ def test_add_example_constructs_the_scenario_record_type(record_name):
         record_name, [("identifier", int), ("category", str), ("value", int)]
     )
     entries = iter(["1", "solar", "50"])
-    namespace = {
+    namespace: dict[str, Any] = {
         record_name: record_type,
         "CATEGORIES": ["SOLAR"],
         "input": lambda _: next(entries),
     }
     exec(paper1_reference_code(11, record_name=record_name), namespace)
-    records = []
+    records: list[object] = []
     namespace["add_record"](records)
     assert records == [record_type(1, "SOLAR", 50)]
 
@@ -83,7 +84,7 @@ def test_report_example_is_one_pass_and_preserves_empty_categories_and_ties(caps
     records = Records(
         [record_type(1, "B", 10), record_type(2, "A", 5), record_type(3, "A", 5)]
     )
-    namespace = {
+    namespace: dict[str, Any] = {
         "CATEGORIES": ["B", "EMPTY", "A"],
         "adjusted_value": lambda record: record.value * 2,
     }
@@ -119,7 +120,7 @@ def test_timing_task_works_with_supplied_skeleton_and_unrelated_working_director
         timeout=15,
     )
     assert context.record_name in result.stdout
-    ns = {"__name__": __name__, "input": lambda _: "25"}
+    ns: dict[str, Any] = {"__name__": __name__, "input": lambda _: "25"}
     exec(context.skeleton_program, ns)
     data = ns["make_data"](25)
     assert len(data) == 25 and data != sorted(data)
@@ -147,7 +148,7 @@ def test_reference_functions_integrate_with_the_generated_skeleton(seed, capsys)
         Path("Resources/computer-science/aqa/generator/data/syllabus_seed.json")
     )
     blueprint, context = build_paper1_blueprint(syllabus, seed=seed)
-    namespace = {"__name__": __name__}
+    namespace: dict[str, Any] = {"__name__": __name__}
     exec(context.skeleton_program, namespace)
     assert blueprint.program_record_name == context.record_name
     for number in (9, 10, 11, 12):

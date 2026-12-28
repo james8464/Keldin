@@ -20,11 +20,11 @@ def _canonical(value):
 
 
 def _tree(random, leaves):
-    rows = []
+    rows: list[list[str | int | None]] = []
 
     def branch(count):
         identifier = f"n{len(rows)}"
-        row = [identifier, None, None, None]
+        row: list[str | int | None] = [identifier, None, None, None]
         rows.append(row)
         if count == 1:
             row[1] = random.choice([-5, -3, -2, 1, 2, 3, 4, 5, 7, 9])

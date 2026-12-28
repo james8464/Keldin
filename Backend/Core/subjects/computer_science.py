@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import itertools
 import re
-from typing import Any
+from typing import Any, Literal
 
-from Backend.Core.subject_contracts import SubjectValidation
+from Backend.Core.subject_contracts import (
+    SubjectValidation,
+    has_answer,
+    has_mark_points,
+    has_text,
+)
 
 _PSEUDOCODE_TOKEN = re.compile(
     r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|<=|>=|<>|!=|==|←|[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?|\S"
 )
 _PRACTICAL_LANGUAGES = {"java", "python", "visual basic"}
+# The solver materialises every row, so limit the table to 4,096 rows.
+_MAX_TRUTH_TABLE_VARIABLES = 12
 
 
 def normalise_pseudocode(value: str) -> tuple[str, ...]:
@@ -35,6 +42,14 @@ def truth_table(
     *,
     variables: tuple[str, ...],
 ) -> tuple[dict[str, bool], ...]:
+    if not isinstance(expression, str) or len(expression) > 2048:
+        raise ValueError("logic expression must be text within the length limit")
+    if len(variables) > _MAX_TRUTH_TABLE_VARIABLES:
+        raise ValueError(
+            f"truth table supports at most {_MAX_TRUTH_TABLE_VARIABLES} variables"
+        )
+    if "result" in variables:
+        raise ValueError("result is reserved for the truth table output")
     if not variables or len(set(variables)) != len(variables):
         raise ValueError("truth table variables must be unique and non-empty")
     if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", value) for value in variables):
@@ -59,12 +74,12 @@ class ComputerSciencePlugin:
         if not isinstance(item, dict):
             return SubjectValidation(False, ("item must be an object",))
         diagnostics: list[str] = []
-        if not str(item.get("question", "")).strip():
+        if not has_text(item.get("question")):
             diagnostics.append("question text is required")
         marks = item.get("marks")
         if not isinstance(marks, int) or isinstance(marks, bool) or marks <= 0:
             diagnostics.append("marks must be a positive integer")
-        if not str(item.get("answer", "")).strip():
+        if not has_answer(item.get("answer")):
             diagnostics.append("a canonical answer is required")
         if item.get("item_kind") == "practical-programming":
             language = str(item.get("language", "")).strip().casefold()
@@ -73,7 +88,13 @@ class ComputerSciencePlugin:
                     "practical language must be Java, Python, or Visual Basic"
                 )
             evidence = item.get("test_evidence")
-            if not isinstance(evidence, list) or len(evidence) < 3:
+            if (
+                not isinstance(evidence, list)
+                or not all(has_text(entry) for entry in evidence)
+                or not {"normal", "boundary", "invalid"}.issubset(
+                    entry.partition(":")[0].strip().casefold() for entry in evidence
+                )
+            ):
                 diagnostics.append(
                     "practical items require normal, boundary, and invalid test evidence"
                 )
@@ -108,7 +129,7 @@ class ComputerSciencePlugin:
         return specification
 
     def validate_scheme(self, item: Any, scheme: Any) -> SubjectValidation:
-        if not isinstance(scheme, dict) or not scheme.get("mark_points"):
+        if not has_mark_points(scheme):
             return SubjectValidation(False, ("mark scheme requires mark points",))
         alternatives = scheme.get("accepted_alternatives", [])
         if item.get("answer_kind") == "pseudocode" and not isinstance(
@@ -131,7 +152,11 @@ _BOOLEAN_TOKEN = re.compile(
     r"\s*(?:(AND|OR|NOT|XOR|NAND|NOR)\b|([A-Za-z][A-Za-z0-9_]*)|([()+·.¬⊕⊼⊽]))",
     re.IGNORECASE,
 )
-BooleanNode = tuple[str, object] | tuple[str, object, object]
+type BooleanNode = (
+    tuple[Literal["VARIABLE"], str]
+    | tuple[Literal["NOT"], BooleanNode]
+    | tuple[str, BooleanNode, BooleanNode]
+)
 
 
 class _BooleanParser:
@@ -145,6 +170,9 @@ class _BooleanParser:
         tokens: list[str] = []
         cursor = 0
         while cursor < len(expression):
+            # Each parenthesis descends through all precedence levels.
+            if len(tokens) >= 192:
+                raise ValueError("logic expression exceeds the token limit")
             if not expression[cursor:].strip():
                 break
             match = _BOOLEAN_TOKEN.match(expression, cursor)
@@ -211,12 +239,12 @@ class _BooleanParser:
 
 def _evaluate_boolean(node: BooleanNode, environment: dict[str, bool]) -> bool:
     operator = node[0]
-    if operator == "VARIABLE":
-        return environment[str(node[1])]
-    if operator == "NOT":
-        return not _evaluate_boolean(node[1], environment)  # type: ignore[arg-type]
-    left = _evaluate_boolean(node[1], environment)  # type: ignore[arg-type]
-    right = _evaluate_boolean(node[2], environment)  # type: ignore[arg-type,index]
+    if len(node) == 2:
+        if node[0] == "VARIABLE":
+            return environment[node[1]]
+        return not _evaluate_boolean(node[1], environment)
+    left = _evaluate_boolean(node[1], environment)
+    right = _evaluate_boolean(node[2], environment)
     if operator in {"AND", "·", "."}:
         return left and right
     if operator in {"OR", "+"}:

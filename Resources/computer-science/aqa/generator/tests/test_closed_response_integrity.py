@@ -20,6 +20,7 @@ from Backend.Core.independent_solver import (
     require_solution_matches_scheme,
 )
 from Backend.Core.providers import _ollama_json_schema
+from tests.generator_fixtures import json_array, json_object
 from tests.support.solver_responses import complete_solver_response
 
 
@@ -27,31 +28,49 @@ def classification():
     return build_paper2_blueprint(load_syllabus(), seed=26083031).questions[0]
 
 
-def test_sound_credit_retains_the_exact_unrounded_mebibytes():
+def test_sound_credit_keeps_exact_unrounded_mebibytes_only_in_working():
     question = build_paper2_blueprint(load_syllabus(), seed=26091309).questions[1]
     part = question.parts[0]
     item = _part_solver_item(question, part)
     solution = IndependentSolver().solve(item, [])
+    assert "give your answer to two decimal places" in part.prompt
     assert solution.answer_slots == {"result": "22.71 MiB"}
-    assert "22.7108001708984375 MiB" in part.marking.closed_answers["result"]
+    assert "22.7108001708984375 MiB before rounding" in part.marking.points[1]
+    assert part.marking.closed_answers["result"] == ["22.71 MiB", "22.71"]
+    for invalid in ["22.7108001708984375 MiB", "22.710 MiB"]:
+        altered = part.marking.model_dump()
+        altered["closed_answers"]["result"].append(invalid)
+        with pytest.raises(ValueError, match="printed media calculation"):
+            require_solution_matches_scheme(solution, altered)
     require_solution_matches_scheme(solution, part.marking.model_dump())
+
+
+def test_sound_sampling_minimum_and_fidelity_credit_are_unambiguous():
+    question = build_paper2_blueprint(load_syllabus(), seed=26080109).questions[1]
+    _, minimum, _, effects = question.parts
+    assert "cannot replace it" in minimum.marking.accept[1]
+    assert "40 kHz" not in minimum.marking.closed_answers["result"]
+    assert "each affect both fidelity and uncompressed file size" in effects.prompt
+    assert effects.marks == 2
+    assert len(effects.marking.points) == 4
+    assert "any two distinct explained effects" in effects.marking.accept[0]
 
 
 def test_figure_exposes_same_maintenance_evidence_to_reader_and_solver():
     question = classification()
     stimulus = question.stimulus
     data = candidate_stimulus_data(stimulus)
-    assert data["links"][0] == {"parent": "Software", "child": "1"}
+    assert json_array(data["links"])[0] == {"parent": "Software", "child": "1"}
     assert data["lines"]
-    assert "backup" in " ".join(data["lines"]).lower()
-    assert "malware" in " ".join(data["lines"]).lower()
+    assert "backup" in " ".join(json_array(data["lines"])).lower()
+    assert "malware" in " ".join(json_array(data["lines"])).lower()
     output = BytesIO()
     pdf = canvas.Canvas(output)
     _draw_classification_diagram(pdf, stimulus, 118, 700)
     pdf.save()
     with pymupdf.open(stream=output.getvalue(), filetype="pdf") as document:
         text = " ".join(document[0].get_text().split())
-        for line in data["lines"]:
+        for line in json_array(data["lines"]):
             assert " ".join(line.split()) in text
         assert "Application software" not in text
         assert "Utility software" not in text
@@ -83,7 +102,7 @@ def test_classification_slot_contract_reaches_solver_without_answers(monkeypatch
     require_solution_matches_scheme(solution, question.parts[0].marking.model_dump())
     # The production Ollama path must allow both mapping-valued fields.
     schema = _ollama_json_schema(captured[0])
-    assert schema["properties"]["answer"]["required"] == ["1", "2"]
+    assert json_object(schema["properties"])["answer"]["required"] == ["1", "2"]
 
 
 def test_classification_final_review_rejects_swapped_slots_before_demand_review():
@@ -189,7 +208,8 @@ def test_old_figure_review_is_not_current_evidence(tmp_path, old_version):
     )
 
     blueprint = build_paper2_blueprint(load_syllabus(), seed=7)
-    identity_data = ADAPTER.checkpoint_identity(blueprint, None, "2")
+    assert ADAPTER.checkpoint_identity is not None
+    identity_data = ADAPTER.checkpoint_identity(blueprint, "", "2")
     current = identity_for_blueprint(
         identity_data,
         provider="ollama",
@@ -201,6 +221,7 @@ def test_old_figure_review_is_not_current_evidence(tmp_path, old_version):
     AssessmentCheckpointStore(path, old).save_payload("question-1", {"approved": True})
     with pytest.raises(CheckpointMismatch):
         AssessmentCheckpointStore(path, current)
+    assert blueprint.questions[0].stimulus is not None
     old_figure = blueprint.questions[0].stimulus.model_copy(update={"lines": []})
     with pytest.raises(ValueError, match="maintenance examples"):
         candidate_stimulus_data(old_figure)
@@ -211,13 +232,10 @@ def test_old_figure_review_is_not_current_evidence(tmp_path, old_version):
     [
         "24.72 MiB",
         "24.72MiB",
-        "24.71923828125 MiB",
-        "24.71923828125MiB",
         "24.72",
-        "24.71923828125",
     ],
 )
-def test_sound_slot_accepts_documented_exact_and_rounded_results(answer, monkeypatch):
+def test_sound_slot_accepts_rounded_results(answer, monkeypatch):
     from Backend.Core import independent_solver
 
     monkeypatch.setattr(
@@ -236,8 +254,18 @@ def test_sound_slot_accepts_documented_exact_and_rounded_results(answer, monkeyp
     require_solution_matches_scheme(solution, part.marking.model_dump())
 
 
-@pytest.mark.parametrize("answer", ["24.72 MB", "24.71923828126 MiB", "24.71 MiB"])
-def test_sound_slot_rejects_wrong_units_and_incorrect_exact_or_rounded_result(
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "24.72 MB",
+        "24.71923828126 MiB",
+        "24.71 MiB",
+        "24.71923828125 MiB",
+        "24.71923828125MiB",
+        "24.71923828125",
+    ],
+)
+def test_sound_slot_rejects_wrong_units_or_incorrect_or_unrounded_result(
     answer, monkeypatch
 ):
     from Backend.Core import independent_solver
@@ -328,6 +356,7 @@ def test_truth_table_solver_preserves_public_expression_and_row_credit(seed):
         assert solution.solution_source == "deterministic-candidate-inputs"
     linked = question.parts[1]
     projection = _part_solver_projection(question, linked)
+    assert isinstance(projection.item["stimulus"], dict)
     assert projection.item["stimulus"]["linked_prompt"] == question.parts[0].prompt
     stripped = {**projection.item["stimulus"]}
     stripped.pop("linked_prompt")

@@ -5,6 +5,7 @@ import heapq
 import operator
 import re
 import sqlite3
+from contextlib import closing
 
 
 def _trace(code: str, variable: str):
@@ -16,7 +17,7 @@ def _trace(code: str, variable: str):
     # Parsing alone misses scope errors, even in branches that never run.
     # Discard the compiled result; only the bounded interpreter runs the trace.
     compile(tree, "<trace Python>", "exec", dont_inherit=True)
-    environment = {}
+    environment: dict[str, object] = {}
     budget = 5000
     binary = {
         ast.Add: operator.add,
@@ -147,13 +148,13 @@ def _trace(code: str, variable: str):
 
 def _sql(contract, *, sql_materials=None):
     schema, query = contract["schema"], contract["query"]
-    if (
-        not isinstance(schema, str)
-        or not isinstance(query, str)
-        or max(len(schema), len(query)) > 8000
+    statements = (schema, query, contract.get("result_query", ""))
+    if any(
+        not isinstance(statement, str) or len(statement) > 8000
+        for statement in statements
     ):
         raise ValueError("Requête hors limites")
-    with sqlite3.connect(":memory:") as db:
+    with closing(sqlite3.connect(":memory:")) as db:
         # Some Python builds omit extension loading altogether. The authorizer
         # below independently denies load_extension even when SQLite exposes it.
         disable_extensions = getattr(db, "enable_load_extension", None)
@@ -258,10 +259,12 @@ def _sql(contract, *, sql_materials=None):
 
 
 def _shortest_path(contract, *, graph_nodes=None):
+    if type(contract.get("directed", True)) is not bool:
+        raise ValueError("Orientation du graphe invalide")
     edges = contract["edges"]
     if not isinstance(edges, list) or len(edges) > 256:
         raise ValueError("Graphe hors limites")
-    graph = {}
+    graph: dict[str, list[tuple[str, int]]] = {}
     if graph_nodes is not None:
         if (
             not isinstance(graph_nodes, (list, tuple))
@@ -326,33 +329,242 @@ def _same_typed_value(actual, expected) -> bool:
     return actual == expected
 
 
-def verify_contract(contract: dict, *, sql_materials=None, graph_nodes=None) -> dict:
-    kind = contract.get("kind")
-    if kind not in {
-        "binary",
-        "sql",
-        "python_trace",
-        "shortest_path",
-        "graph_tree",
-        "graph_tree_depth_contract",
-        "graph_resilience_contract",
-        "graph_route_trace_contract",
+_TASK_KINDS = {
+    "graph_tree",
+    "graph_tree_depth_contract",
+    "graph_resilience_contract",
+    "graph_route_trace_contract",
+    "graph_two_outage_contract",
+    "tree_construction_contract",
+    "route_selection_contract",
+    "route_family_contract",
+    "database_contract",
+    "database_depth_contract",
+    "database_audit_contract",
+    "database_reconciliation_contract",
+    "network_contract",
+    "network_depth_contract",
+    "network_reasoning_contract",
+    "network_incident_contract",
+    "network_incident_timeline_contract",
+}
+
+
+_WHOLE_CASES = {"system_case_contract", "tree_case_contract", "database_case_contract"}
+
+
+def _whole_case_expected(contract: dict) -> dict:
+    """Rebuild the authoritative case before comparing its answer."""
+    kind = contract["kind"]
+    if kind == "system_case_contract":
+        from Backend.Core.france.system_case_families import build_case
+        from Backend.Core.france.system_case_prose import VERSION
+
+        subject, exercise, letters = "system", "3", "abcdefghijkl"
+    elif kind == "tree_case_contract":
+        from Backend.Core.france.tree_case_families import build_case
+        from Backend.Core.france.tree_case_prose import VERSION
+
+        subject, exercise, letters = "tree", "1", "abcdefghij"
+    else:
+        from Backend.Core.france.database_case_families import build_case
+        from Backend.Core.france.database_case_prose import VERSION
+
+        subject, exercise, letters = "database", "2", "abcdefghijkl"
+    if set(contract) != {
+        "kind",
+        "version",
+        "seed",
+        "case_sha256",
+        "task_id",
+        "expected",
+    }:
+        raise ValueError(f"Whole {subject} case contract fields changed")
+    data = build_case(contract["seed"])
+    if (
+        contract["version"] != VERSION
+        or contract["case_sha256"] != data["sha256"]
+        or contract["task_id"] not in {exercise + letter for letter in letters}
+    ):
+        raise ValueError(f"Whole {subject} case identity mismatch")
+    return data["expected"]
+
+
+def _task_expected(kind: str, contract: dict):
+    if kind == "network_incident_timeline_contract":
+        from Backend.Core.france.network_incident_timeline_contract import (
+            NetworkIncidentTimelineContract,
+        )
+
+        data = NetworkIncidentTimelineContract.from_dict(contract["contract"]).to_dict()
+        if contract["task_id"] not in data["task_ids"]:
+            raise ValueError("Tâche de chronologie d'incident réseau absente")
+        actual = data["expected"]
+    elif kind == "network_incident_contract":
+        from Backend.Core.france.network_incident_contract import (
+            NetworkIncidentContract,
+        )
+
+        data = NetworkIncidentContract.from_dict(contract["contract"]).to_dict()
+        if contract["task_id"] not in data["task_ids"]:
+            raise ValueError("Tâche d'incident réseau absente")
+        actual = data["expected"]
+    elif kind in {
         "graph_two_outage_contract",
         "tree_construction_contract",
         "route_selection_contract",
         "route_family_contract",
-        "database_contract",
-        "database_depth_contract",
-        "database_audit_contract",
-        "database_reconciliation_contract",
-        "database_case_contract",
-        "tree_case_contract",
-        "system_case_contract",
-        "network_contract",
-        "network_depth_contract",
-        "network_reasoning_contract",
-        "network_incident_contract",
-        "network_incident_timeline_contract",
+    }:
+        from Backend.Core.france.graph_two_outage_contract import (
+            GraphTwoOutageContract,
+        )
+
+        data = GraphTwoOutageContract.from_dict(contract["contract"]).to_dict()
+        task_id = contract["task_id"]
+        if task_id not in data["task_ids"]:
+            raise ValueError("Tâche de double fermeture absente")
+        actual = data["expected"][task_id]
+        if kind == "tree_construction_contract":
+            from Backend.Core.france.tree_construction_authoring import (
+                tree_construction_expected,
+            )
+
+            if task_id != "1j":
+                raise ValueError("Tâche de construction d'arbre inconnue")
+            actual = tree_construction_expected(data)
+        elif kind == "route_family_contract":
+            from Backend.Core.france.route_task_families import family_expected
+
+            if task_id not in {"1f", "1g"}:
+                raise ValueError("Tâche de famille de trajet inconnue")
+            actual = family_expected(data)
+        elif kind == "route_selection_contract":
+            from Backend.Core.france.route_selection_authoring import (
+                route_selection_expected,
+            )
+
+            if task_id not in {"1f", "1g"}:
+                raise ValueError("Tâche de sélection de trajet inconnue")
+            actual = route_selection_expected(data)
+    elif kind == "graph_route_trace_contract":
+        from Backend.Core.france.graph_route_trace_contract import (
+            GraphRouteTraceContract,
+        )
+
+        data = GraphRouteTraceContract.from_dict(contract["contract"]).to_dict()
+        task_id = contract["task_id"]
+        if task_id not in data["task_ids"]:
+            raise ValueError("Tâche de trace des trajets absente")
+        actual = data["expected"][task_id]
+    elif kind == "graph_resilience_contract":
+        from Backend.Core.france.graph_resilience_contract import (
+            GraphResilienceContract,
+        )
+
+        data = GraphResilienceContract.from_dict(contract["contract"]).to_dict()
+        task_id = contract["task_id"]
+        if task_id not in data["task_ids"]:
+            raise ValueError("Tâche de résilience graphe absente")
+        actual = data["expected"][task_id]
+    elif kind == "network_reasoning_contract":
+        from Backend.Core.france.network_reasoning_contract import (
+            NetworkReasoningContract,
+        )
+
+        data = NetworkReasoningContract.from_dict(contract["contract"]).to_dict()
+        if contract["task_id"] not in data["task_ids"]:
+            raise ValueError("Tâche de raisonnement réseau absente")
+        actual = data["expected"]
+    elif kind == "graph_tree_depth_contract":
+        from Backend.Core.france.graph_tree_depth_contract import (
+            GraphTreeDepthContract,
+        )
+
+        data = GraphTreeDepthContract.from_dict(contract["contract"]).to_dict()
+        task_id = contract["task_id"]
+        if task_id not in data["task_ids"]:
+            raise ValueError("Tâche de graphe/arbre approfondie absente")
+        actual = data["expected"][task_id]
+    elif kind == "network_depth_contract":
+        from Backend.Core.france.network_depth_contract import NetworkDepthContract
+
+        data = NetworkDepthContract.from_dict(contract["contract"]).to_dict()
+        if contract["task_id"] not in data["task_ids"]:
+            raise ValueError("Tâche de réseau approfondi absente")
+        actual = data["expected"]
+    elif kind == "network_contract":
+        from Backend.Core.france.network_contract import NetworkContract
+
+        data = NetworkContract.from_dict(contract["contract"]).to_dict()
+        if contract["task_id"] not in data["task_ids"]:
+            raise ValueError("Tâche de réseau absente")
+        actual = data["expected"]
+    elif kind == "database_reconciliation_contract":
+        from Backend.Core.france.database_reconciliation_contract import (
+            DatabaseReconciliationContract,
+        )
+
+        data = DatabaseReconciliationContract.from_dict(contract["contract"]).to_dict()
+        if contract["task_id"] not in data["task_ids"]:
+            raise ValueError("Tâche de réconciliation d'incidents absente")
+        actual = data["expected"]
+        if "construction_version" in contract:
+            from Backend.Core.france.database_construction_authoring import (
+                construction_expected,
+            )
+
+            if contract["construction_version"] != "v28" or contract["task_id"] not in {
+                "2h",
+                "2l",
+            }:
+                raise ValueError("Contrat de construction inconnu")
+            actual = construction_expected(data)
+    elif kind == "database_audit_contract":
+        from Backend.Core.france.database_audit_contract import (
+            DatabaseAuditContract,
+        )
+
+        data = DatabaseAuditContract.from_dict(contract["contract"]).to_dict()
+        if contract["task_id"] not in data["task_ids"]:
+            raise ValueError("Tâche d'audit d'incidents absente")
+        actual = data["expected"]
+    elif kind == "database_depth_contract":
+        from Backend.Core.france.database_depth_contract import (
+            DatabaseDepthContract,
+        )
+
+        data = DatabaseDepthContract.from_dict(contract["contract"]).to_dict()
+        if contract["task_id"] not in data["task_ids"]:
+            raise ValueError("Tâche de base de données approfondie absente")
+        actual = data["expected"]
+    elif kind == "database_contract":
+        from Backend.Core.france.database_contract import DatabaseContract
+
+        data = DatabaseContract.from_dict(contract["contract"]).to_dict()
+        if contract["task_id"] not in data["task_ids"]:
+            raise ValueError("Tâche de base de données absente")
+        actual = data["expected"]
+    elif kind == "graph_tree":
+        from Backend.Core.france.graph_tree_contract import GraphTreeContract
+
+        data = GraphTreeContract.from_dict(contract["contract"]).to_dict()
+        task_id = contract["task_id"]
+        if task_id not in data["task_ids"]:
+            raise ValueError("Tâche de graphe/arbre absente")
+        actual = data["expected"][task_id]
+
+    else:
+        raise ValueError("Contrat de tâche inconnu")
+    return actual
+
+
+def verify_contract(contract: dict, *, sql_materials=None, graph_nodes=None) -> dict:
+    kind = contract.get("kind")
+    if not isinstance(kind, str) or kind not in _WHOLE_CASES | _TASK_KINDS | {
+        "binary",
+        "sql",
+        "python_trace",
+        "shortest_path",
     }:
         return {
             "state": "unresolved",
@@ -360,235 +572,11 @@ def verify_contract(contract: dict, *, sql_materials=None, graph_nodes=None) -> 
             "reason": "Vérification humaine nécessaire",
         }
     try:
-        if kind == "system_case_contract":
-            from Backend.Core.france.system_case_families import build_case
-            from Backend.Core.france.system_case_prose import VERSION
-
-            if set(contract) != {
-                "kind",
-                "version",
-                "seed",
-                "case_sha256",
-                "task_id",
-                "expected",
-            }:
-                raise ValueError("Whole system case contract fields changed")
-            data = build_case(contract["seed"])
-            if (
-                contract["version"] != VERSION
-                or contract["case_sha256"] != data["sha256"]
-                or contract["task_id"]
-                not in {f"3{letter}" for letter in "abcdefghijkl"}
-            ):
-                raise ValueError("Whole system case identity mismatch")
-            actual = data["expected"]
-        elif kind == "tree_case_contract":
-            from Backend.Core.france.tree_case_families import build_case
-            from Backend.Core.france.tree_case_prose import VERSION
-
-            if set(contract) != {
-                "kind",
-                "version",
-                "seed",
-                "case_sha256",
-                "task_id",
-                "expected",
-            }:
-                raise ValueError("Whole tree case contract fields changed")
-            data = build_case(contract["seed"])
-            if (
-                contract["version"] != VERSION
-                or contract["case_sha256"] != data["sha256"]
-                or contract["task_id"] not in {f"1{letter}" for letter in "abcdefghij"}
-            ):
-                raise ValueError("Whole tree case identity mismatch")
-            actual = data["expected"]
-        elif kind == "database_case_contract":
-            from Backend.Core.france.database_case_families import build_case
-            from Backend.Core.france.database_case_prose import VERSION
-
-            if set(contract) != {
-                "kind",
-                "version",
-                "seed",
-                "case_sha256",
-                "task_id",
-                "expected",
-            }:
-                raise ValueError("Whole database case contract fields changed")
-            data = build_case(contract["seed"])
-            if (
-                contract["version"] != VERSION
-                or contract["case_sha256"] != data["sha256"]
-                or contract["task_id"]
-                not in {f"2{letter}" for letter in "abcdefghijkl"}
-            ):
-                raise ValueError("Whole database case identity mismatch")
-            actual = data["expected"]
-        elif kind == "network_incident_timeline_contract":
-            from Backend.Core.france.network_incident_timeline_contract import (
-                NetworkIncidentTimelineContract,
-            )
-
-            data = NetworkIncidentTimelineContract.from_dict(
-                contract["contract"]
-            ).to_dict()
-            if contract["task_id"] not in data["task_ids"]:
-                raise ValueError("Tâche de chronologie d'incident réseau absente")
-            actual = data["expected"]
-        elif kind == "network_incident_contract":
-            from Backend.Core.france.network_incident_contract import (
-                NetworkIncidentContract,
-            )
-
-            data = NetworkIncidentContract.from_dict(contract["contract"]).to_dict()
-            if contract["task_id"] not in data["task_ids"]:
-                raise ValueError("Tâche d'incident réseau absente")
-            actual = data["expected"]
-        elif kind in {
-            "graph_two_outage_contract",
-            "tree_construction_contract",
-            "route_selection_contract",
-            "route_family_contract",
-        }:
-            from Backend.Core.france.graph_two_outage_contract import (
-                GraphTwoOutageContract,
-            )
-
-            data = GraphTwoOutageContract.from_dict(contract["contract"]).to_dict()
-            task_id = contract["task_id"]
-            if task_id not in data["task_ids"]:
-                raise ValueError("Tâche de double fermeture absente")
-            actual = data["expected"][task_id]
-            if kind == "tree_construction_contract":
-                from Backend.Core.france.tree_construction_authoring import (
-                    tree_construction_expected,
-                )
-
-                if task_id != "1j":
-                    raise ValueError("Tâche de construction d'arbre inconnue")
-                actual = tree_construction_expected(data)
-            elif kind == "route_family_contract":
-                from Backend.Core.france.route_task_families import family_expected
-
-                if task_id not in {"1f", "1g"}:
-                    raise ValueError("Tâche de famille de trajet inconnue")
-                actual = family_expected(data)
-            elif kind == "route_selection_contract":
-                from Backend.Core.france.route_selection_authoring import (
-                    route_selection_expected,
-                )
-
-                if task_id not in {"1f", "1g"}:
-                    raise ValueError("Tâche de sélection de trajet inconnue")
-                actual = route_selection_expected(data)
-        elif kind == "graph_route_trace_contract":
-            from Backend.Core.france.graph_route_trace_contract import (
-                GraphRouteTraceContract,
-            )
-
-            data = GraphRouteTraceContract.from_dict(contract["contract"]).to_dict()
-            task_id = contract["task_id"]
-            if task_id not in data["task_ids"]:
-                raise ValueError("Tâche de trace des trajets absente")
-            actual = data["expected"][task_id]
-        elif kind == "graph_resilience_contract":
-            from Backend.Core.france.graph_resilience_contract import (
-                GraphResilienceContract,
-            )
-
-            data = GraphResilienceContract.from_dict(contract["contract"]).to_dict()
-            task_id = contract["task_id"]
-            if task_id not in data["task_ids"]:
-                raise ValueError("Tâche de résilience graphe absente")
-            actual = data["expected"][task_id]
-        elif kind == "network_reasoning_contract":
-            from Backend.Core.france.network_reasoning_contract import (
-                NetworkReasoningContract,
-            )
-
-            data = NetworkReasoningContract.from_dict(contract["contract"]).to_dict()
-            if contract["task_id"] not in data["task_ids"]:
-                raise ValueError("Tâche de raisonnement réseau absente")
-            actual = data["expected"]
-        elif kind == "graph_tree_depth_contract":
-            from Backend.Core.france.graph_tree_depth_contract import (
-                GraphTreeDepthContract,
-            )
-
-            data = GraphTreeDepthContract.from_dict(contract["contract"]).to_dict()
-            task_id = contract["task_id"]
-            if task_id not in data["task_ids"]:
-                raise ValueError("Tâche de graphe/arbre approfondie absente")
-            actual = data["expected"][task_id]
-        elif kind == "network_depth_contract":
-            from Backend.Core.france.network_depth_contract import NetworkDepthContract
-
-            data = NetworkDepthContract.from_dict(contract["contract"]).to_dict()
-            if contract["task_id"] not in data["task_ids"]:
-                raise ValueError("Tâche de réseau approfondi absente")
-            actual = data["expected"]
-        elif kind == "network_contract":
-            from Backend.Core.france.network_contract import NetworkContract
-
-            data = NetworkContract.from_dict(contract["contract"]).to_dict()
-            if contract["task_id"] not in data["task_ids"]:
-                raise ValueError("Tâche de réseau absente")
-            actual = data["expected"]
-        elif kind == "database_reconciliation_contract":
-            from Backend.Core.france.database_reconciliation_contract import (
-                DatabaseReconciliationContract,
-            )
-
-            data = DatabaseReconciliationContract.from_dict(
-                contract["contract"]
-            ).to_dict()
-            if contract["task_id"] not in data["task_ids"]:
-                raise ValueError("Tâche de réconciliation d'incidents absente")
-            actual = data["expected"]
-            if "construction_version" in contract:
-                from Backend.Core.france.database_construction_authoring import (
-                    construction_expected,
-                )
-
-                if contract["construction_version"] != "v28" or contract[
-                    "task_id"
-                ] not in {"2h", "2l"}:
-                    raise ValueError("Contrat de construction inconnu")
-                actual = construction_expected(data)
-        elif kind == "database_audit_contract":
-            from Backend.Core.france.database_audit_contract import (
-                DatabaseAuditContract,
-            )
-
-            data = DatabaseAuditContract.from_dict(contract["contract"]).to_dict()
-            if contract["task_id"] not in data["task_ids"]:
-                raise ValueError("Tâche d'audit d'incidents absente")
-            actual = data["expected"]
-        elif kind == "database_depth_contract":
-            from Backend.Core.france.database_depth_contract import (
-                DatabaseDepthContract,
-            )
-
-            data = DatabaseDepthContract.from_dict(contract["contract"]).to_dict()
-            if contract["task_id"] not in data["task_ids"]:
-                raise ValueError("Tâche de base de données approfondie absente")
-            actual = data["expected"]
-        elif kind == "database_contract":
-            from Backend.Core.france.database_contract import DatabaseContract
-
-            data = DatabaseContract.from_dict(contract["contract"]).to_dict()
-            if contract["task_id"] not in data["task_ids"]:
-                raise ValueError("Tâche de base de données absente")
-            actual = data["expected"]
-        elif kind == "graph_tree":
-            from Backend.Core.france.graph_tree_contract import GraphTreeContract
-
-            data = GraphTreeContract.from_dict(contract["contract"]).to_dict()
-            task_id = contract["task_id"]
-            if task_id not in data["task_ids"]:
-                raise ValueError("Tâche de graphe/arbre absente")
-            actual = data["expected"][task_id]
+        actual: object
+        if kind in _WHOLE_CASES:
+            actual = _whole_case_expected(contract)
+        elif kind in _TASK_KINDS:
+            actual = _task_expected(kind, contract)
         elif kind == "binary":
             value = contract["input"]
             if not isinstance(value, str) or not re.fullmatch(r"[01]{1,64}", value):

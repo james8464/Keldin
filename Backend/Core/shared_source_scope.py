@@ -10,6 +10,7 @@ from Backend.Core.assessment_quality import numeric_tokens
 from Backend.Core.subjects.ocr_algorithm_tasks import (
     OCR_BOUNDARY_CODE_ID,
     OCR_BOUNDARY_PROMPT,
+    OCR_BOUNDARY_PROMPT_V1,
 )
 from Backend.Core.subjects.ocr_case_discussion import (
     DISCUSSION_CASE_ID,
@@ -137,7 +138,7 @@ def bound_extract_scope(
     }
     if (
         not isinstance(extract_id, str)
-        or expected.get(question.get("number")) != extract_id
+        or expected.get(question.get("number", "")) != extract_id
         or [item.get("number") for item in items] != list(expected)
         or any(
             ctx.get("bound_extract_id") != extract
@@ -177,7 +178,7 @@ def corrected_source_bindings(
     question: dict[str, Any], option: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Only change the replay identity when the old projection differed."""
-    if question.get("prompt") == OCR_BOUNDARY_PROMPT:
+    if question.get("prompt") in (OCR_BOUNDARY_PROMPT, OCR_BOUNDARY_PROMPT_V1):
         return {"printed_stimulus_ids": [OCR_BOUNDARY_CODE_ID]}
     if printed_discussion_case(
         str(question.get("prompt", "")), option.get("stimulus") or []
@@ -226,7 +227,7 @@ def uses_shared_option_source(question: dict[str, Any], option: dict[str, Any]) 
         return True
     prompt = str(question.get("prompt", ""))
     if (
-        prompt == OCR_BOUNDARY_PROMPT
+        prompt in (OCR_BOUNDARY_PROMPT, OCR_BOUNDARY_PROMPT_V1)
         or _OPTION_SOURCE_CUE.search(prompt)
         or printed_discussion_case(prompt, option.get("stimulus") or [])
     ):

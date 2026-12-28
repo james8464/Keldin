@@ -141,17 +141,29 @@ def molecule_diagram(specification: MoleculeSpec) -> Drawing:
 def circuit_diagram(specification: CircuitSpec) -> Drawing:
     if len(specification.components) < 2:
         raise ValueError("circuit requires at least two components")
-    drawing = Drawing(360, 180)
-    left, right, bottom, top = 30, 330, 45, 130
+    span = max(300, 44 * len(specification.components))
+    drawing = Drawing(span + 60, 180)
+    left, right, bottom, top = 30, 30 + span, 45, 130
+    terminals = {
+        "cell": (-4, 5),
+        "resistor": (-18, 18),
+        "ammeter": (-15, 15),
+        "voltmeter": (-15, 15),
+    }
     drawing.add(Line(left, bottom, left, top, strokeColor=INK))
     drawing.add(Line(right, bottom, right, top, strokeColor=INK))
     drawing.add(Line(left, bottom, right, bottom, strokeColor=INK))
     step = (right - left) / len(specification.components)
     for index, component in enumerate(specification.components):
         centre = left + step * (index + 0.5)
-        drawing.add(Line(left + step * index, top, centre - 18, top, strokeColor=INK))
+        if component.kind not in terminals:
+            raise ValueError(f"unsupported circuit component: {component.kind}")
+        start, end = terminals[component.kind]
         drawing.add(
-            Line(centre + 18, top, left + step * (index + 1), top, strokeColor=INK)
+            Line(left + step * index, top, centre + start, top, strokeColor=INK)
+        )
+        drawing.add(
+            Line(centre + end, top, left + step * (index + 1), top, strokeColor=INK)
         )
         if component.kind == "cell":
             drawing.add(
@@ -170,8 +182,6 @@ def circuit_diagram(specification: CircuitSpec) -> Drawing:
             drawing.add(
                 String(centre, top - 4, symbol, textAnchor="middle", fontSize=10)
             )
-        else:
-            raise ValueError(f"unsupported circuit component: {component.kind}")
         if component.label:
             drawing.add(
                 String(

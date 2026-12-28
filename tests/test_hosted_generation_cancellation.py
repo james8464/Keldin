@@ -17,6 +17,7 @@ from Backend.Core.assessment_checkpoints import (
 )
 from Backend.Core.document_publication import GenerationCancelled
 from Backend.Core.review_workers import map_hosted_jobs, map_reviews
+from tests.support.fixtures import required
 from tests.test_assessment_checkpoints import identity
 
 
@@ -107,7 +108,7 @@ except KeyboardInterrupt: pass
         _cancel_after_workers_are_ready(script)
     assert caught.value.timeout == 3
     assert len(children) == 1 and children[0].poll() is not None
-    assert children[0].stdout.closed
+    assert required(children[0].stdout).closed
 
 
 @pytest.mark.parametrize("cold_start_seconds", [0, 3.2])
@@ -223,7 +224,9 @@ def test_hosted_failure_never_commits_a_late_worker_checkpoint(tmp_path, monkeyp
     from types import SimpleNamespace
 
     from Backend.Core import ai_assessment as subject
+    from tests.test_assessment_checkpoints import paper_fixture
 
+    paper, rule, _ = paper_fixture()
     store = AssessmentCheckpointStore(tmp_path / "accepted.json", identity())
     store.save_payload("old", {"approved": True})
     before = store.path.read_bytes()
@@ -259,8 +262,8 @@ def test_hosted_failure_never_commits_a_late_worker_checkpoint(tmp_path, monkeyp
     try:
         with pytest.raises(ValueError, match="rejected hosted batch"):
             subject.generate_unique_paper(
-                SimpleNamespace(seed=1),
-                rule=None,
+                paper.model_copy(update={"seed": 1}),
+                rule=rule,
                 syllabus_topics=[],
                 syllabus_topic_ids=[],
                 client=SimpleNamespace(

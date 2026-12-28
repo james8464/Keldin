@@ -7,6 +7,7 @@ import pytest
 from aqaaccountgen.configs import load_rule
 from aqaaccountgen.generator import build_paper
 from aqaaccountgen.syllabus import load_syllabus
+from pydantic import TypeAdapter
 
 from Backend.Core.ai_assessment import _generation_prompt, _review_prompt, _tasks
 from Backend.Core.assessment_package import (
@@ -15,6 +16,7 @@ from Backend.Core.assessment_package import (
 )
 from Backend.Core.exam_blueprints import validate_generated_paper, validate_rule
 from Backend.Core.model_review import (
+    CanonicalCognitiveOperation,
     DifficultyReviewResult,
     validate_saved_difficulty_evidence,
 )
@@ -63,11 +65,11 @@ def test_accounting_uses_official_item_budgets_and_component_totals(number, sect
     assert [
         q.assessment_objectives for q in paper.sections[1].options[0].questions
     ] == section_b
-    totals = Counter()
+    totals: Counter[str] = Counter()
     for question in questions:
         assert set(question.assessment_objectives) <= {"AO1", "AO2", "AO3"}
         assert sum(question.assessment_objectives.values()) == question.marks
-        credited = Counter()
+        credited: Counter[str] = Counter()
         for point in question.structured_mark_scheme:
             if point.marks:
                 credited[point.assessment_objective] += point.marks
@@ -170,7 +172,9 @@ def test_pre_policy_saved_difficulty_review_is_not_current_after_relabel():
         command_word_fit=True,
         context_fit=True,
         profile_fit=True,
-        observed_cognitive_operations=target.required_cognitive_operations,
+        observed_cognitive_operations=TypeAdapter(
+            list[CanonicalCognitiveOperation]
+        ).validate_python(target.required_cognitive_operations),
         estimated_minutes=question.expected_minutes,
         target_profile_fingerprint=target.reference_profile_fingerprint,
         solution_integrity_version="closed-numeric-v2",
@@ -292,7 +296,9 @@ def test_current_difficulty_evidence_is_bound_to_the_accounting_budget():
                 command_word_fit=True,
                 context_fit=True,
                 profile_fit=True,
-                observed_cognitive_operations=target.required_cognitive_operations,
+                observed_cognitive_operations=TypeAdapter(
+                    list[CanonicalCognitiveOperation]
+                ).validate_python(target.required_cognitive_operations),
                 estimated_minutes=question.expected_minutes,
             ).model_dump(
                 mode="json",

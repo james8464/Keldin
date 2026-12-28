@@ -52,6 +52,7 @@ from Backend.Core.subjects.economics_contracts import (
     verify_aqa_economics_diagram_credit,
 )
 from Backend.Core.subjects.selected_response import solve_selected_response
+from tests.generator_fixtures import OfflineClient, json_array, required
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
@@ -197,9 +198,9 @@ def test_live_explanation_binds_extract_a_without_locking_stem_wording() -> None
     assert authored.prompt == valid_prompt != question.prompt
     assert authored.structured_mark_scheme == question.structured_mark_scheme
     assert question.source_references == ["Extract A"]
-    assert {"id": "Extract A", "text": option.stimulus[0]} in task_source(task)[
-        "evidence"
-    ]
+    assert {"id": "Extract A", "text": option.stimulus[0]} in json_array(
+        task_source(task)["evidence"]
+    )
 
 
 def test_rail_freight_external_cost_is_solved_from_printed_exhibit():
@@ -261,8 +262,8 @@ def test_rail_freight_diagram_keeps_market_output_and_reduces_efficient_output()
     assert solution.verified_scope == AQA_ECONOMICS_DIAGRAM_SCOPE
     assert "does not change market output" in solution.answer
     assert "socially efficient output falls" in solution.answer
-    model, _steps = aqa_economics_diagram(
-        question.prompt, aqa_economics_extract_fact(extract.text)
+    model, _steps = required(
+        aqa_economics_diagram(question.prompt, aqa_economics_extract_fact(extract.text))
     )
     verify_aqa_economics_diagram_credit(question.model_dump(mode="json"), model)
 
@@ -280,19 +281,18 @@ def test_rail_freight_diagram_keeps_market_output_and_reduces_efficient_output()
             return {"direction": "fall"}
 
     editor = Editor()
-    arguments = dict(
-        axes=(("socially efficient output", "fall"), ("market output", "unchanged")),
-        marking=[
-            point for point in question.mark_scheme if "market output Qm" in point
-        ],
-    )
-    assert review_economics_diagram(editor, **arguments).approved
+
+    axes = (("socially efficient output", "fall"), ("market output", "unchanged"))
+    marking = [point for point in question.mark_scheme if "market output Qm" in point]
+
+    assert review_economics_diagram(editor, axes=axes, marking=marking).approved
     assert not review_economics_diagram(
         editor,
-        **(arguments | {"marking": ["Show socially efficient output falling."]}),
+        axes=axes,
+        marking=["Show socially efficient output falling."],
     ).approved
     editor.market_direction = "fall"
-    assert not review_economics_diagram(editor, **arguments).approved
+    assert not review_economics_diagram(editor, axes=axes, marking=marking).approved
 
 
 def test_rail_freight_tax_discussion_requires_both_printed_sources():
@@ -1074,9 +1074,9 @@ def test_applied_source_mutation_reaches_rendered_candidate_text_and_key(
     question = paper.sections[0].options[0].questions[0]
     assert "falls from 80 to 60 units" in question.prompt
     assert question.choices[question.correct_choice] == "20 units of product Y"
-    assert solve_selected_response(question.model_dump(mode="json"))["answer"] == (
-        "20 units of product Y"
-    )
+    assert required(solve_selected_response(question.model_dump(mode="json")))[
+        "answer"
+    ] == ("20 units of product Y")
 
     output = tmp_path / "mutated-applied-source.pdf"
     render_question_paper(paper, output)
@@ -1100,7 +1100,7 @@ def test_opportunity_cost_rejects_stem_labels_inconsistent_with_options(
 ):
     paper = build_paper(RULES["paper_3"], SYLLABUS, seed=26092844)
     item = paper.sections[0].options[0].questions[0].model_dump(mode="json")
-    assert solve_selected_response(item)["answer"] == "12 units of product Y"
+    assert required(solve_selected_response(item))["answer"] == "12 units of product Y"
     item["prompt"] = (
         item["prompt"].replace("product X", primary).replace("product Y", secondary)
     )
@@ -1116,7 +1116,7 @@ def test_opportunity_cost_accepts_case_and_whitespace_variants_of_public_labels(
         .replace("product X", "PRODUCT  X")
         .replace("product Y", "Product\nY")
     )
-    assert solve_selected_response(item)["answer"] == "12 units of product Y"
+    assert required(solve_selected_response(item))["answer"] == "12 units of product Y"
 
 
 @pytest.mark.parametrize(
@@ -1164,7 +1164,7 @@ def test_independent_validation_rejects_product_rename_without_calling_model():
         }
     )
     with pytest.raises(ValueError, match="product labels"):
-        _independently_validate_candidate(task, candidate, client=None)
+        _independently_validate_candidate(task, candidate, client=OfflineClient())
 
 
 def test_checkpoint_replay_rejects_product_rename():
@@ -1229,7 +1229,7 @@ def test_opportunity_cost_rejects_changed_public_fact_roles_at_every_boundary(
             )
 
 
-@pytest.mark.parametrize("entrypoint", ["solver", "checkpoint"])
+@pytest.mark.parametrize("entrypoint", ["solver", "checkpoint", "authoring"])
 @pytest.mark.parametrize(
     "prompt",
     [
@@ -1250,11 +1250,19 @@ def test_opportunity_cost_fact_binding_allows_source_preserving_wording(
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
     candidate = task.question.model_copy(update={"prompt": prompt})
     assert (
-        solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+        required(solve_selected_response(candidate.model_dump(mode="json")))["answer"]
         == "12 units of product Y"
     )
     if entrypoint == "checkpoint":
         _validate_checkpoint_item(task, candidate)
+    elif entrypoint == "authoring":
+        authored = _candidate_question(
+            task,
+            {"prompt": prompt},
+            client=SimpleNamespace(provider="fixture", model="fixture"),
+            policy=GenerationPolicy(),
+        )
+        _validate_checkpoint_item(task, authored)
 
 
 def test_opportunity_cost_parser_accepts_source_preserving_reordered_clauses():
@@ -1273,7 +1281,7 @@ def test_opportunity_cost_parser_accepts_source_preserving_reordered_clauses():
         policy=GenerationPolicy(),
     )
     assert (
-        solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+        required(solve_selected_response(candidate.model_dump(mode="json")))["answer"]
         == "12 units of product Y"
     )
 
@@ -1290,8 +1298,10 @@ def test_opportunity_cost_writer_receives_the_validators_public_stem_grammar():
 
     paper = build_paper(RULES["paper_3"], SYLLABUS, seed=26092844)
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
-    arguments = dict(subject="Economics", seed=26092844, attempt=1, previous_failure="")
-    prompt = _generation_prompt([tasks[0]], **arguments)
+
+    prompt = _generation_prompt(
+        [tasks[0]], subject="Economics", seed=26092844, attempt=1, previous_failure=""
+    )
     data = json.loads(prompt.split("BLUEPRINT_DATA=", 1)[1])[0]
     shape = data["public_stem_constraints"]
     assert shape["operation"] == "opportunity_cost_change"
@@ -1337,11 +1347,13 @@ def test_opportunity_cost_writer_receives_the_validators_public_stem_grammar():
         policy=GenerationPolicy(),
     )
     assert (
-        solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+        required(solve_selected_response(candidate.model_dump(mode="json")))["answer"]
         == "12 units of product Y"
     )
 
-    unrelated = _generation_prompt([tasks[1]], **arguments)
+    unrelated = _generation_prompt(
+        [tasks[1]], subject="Economics", seed=26092844, attempt=1, previous_failure=""
+    )
     unrelated_data = json.loads(unrelated.split("BLUEPRINT_DATA=", 1)[1])[0]
     assert "public_stem_constraints" not in unrelated_data
     assert "public_stem_constraints" not in unrelated.split("BLUEPRINT_DATA=", 1)[0]
@@ -1457,7 +1469,9 @@ def test_legacy_shared_verb_opportunity_cost_keeps_bound_roles(entrypoint, varia
             _validate_checkpoint_item(task, candidate)
         else:
             assert (
-                solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+                required(solve_selected_response(candidate.model_dump(mode="json")))[
+                    "answer"
+                ]
                 == "12 units of product Y"
             )
 
@@ -1526,7 +1540,9 @@ def test_legacy_preposed_verb_opportunity_cost_keeps_bound_roles(entrypoint, var
             _validate_checkpoint_item(task, candidate)
         else:
             assert (
-                solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+                required(solve_selected_response(candidate.model_dump(mode="json")))[
+                    "answer"
+                ]
                 == "12 units of product Y"
             )
 
@@ -1586,7 +1602,7 @@ def test_current_opportunity_cost_source_projections_keep_valid_roles(seed):
         .questions[0]
     )
     assert (
-        solve_selected_response(question.model_dump(mode="json"))["answer"]
+        required(solve_selected_response(question.model_dump(mode="json")))["answer"]
         == question.choices[question.correct_choice]
     )
     source = aqa_generator.APPLIED_SOURCE_BY_NUMBER[1]
@@ -1602,7 +1618,7 @@ def test_current_opportunity_cost_source_projections_keep_valid_roles(seed):
             authoring_context=projection.authoring_context,
         )
         assert (
-            solve_selected_response(item)["answer"]
+            required(solve_selected_response(item))["answer"]
             == projection.choices[projection.correct_choice]
         )
 

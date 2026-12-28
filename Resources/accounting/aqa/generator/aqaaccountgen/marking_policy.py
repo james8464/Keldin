@@ -218,7 +218,7 @@ def source_content(question: GeneratedQuestion) -> list[SourceContent]:
         if (
             not isinstance(entry, dict)
             or set(entry) != {"role", "text"}
-            or entry["role"] not in {"indicative", "level_descriptor", "context"}
+            or entry["role"] not in ("indicative", "level_descriptor", "context")
             or not isinstance(entry["text"], str)
             or not entry["text"].strip()
         ):

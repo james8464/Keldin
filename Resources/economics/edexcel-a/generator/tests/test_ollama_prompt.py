@@ -21,7 +21,7 @@ def test_ollama_prompt_limits_generation_to_syllabus_topic():
     prompt = build_question_prompt(question, topic)
 
     assert "Use only this syllabus topic" in prompt
-    assert "1.3"
+    assert topic.id in prompt
     assert "externalities" in prompt
     assert "Command word: discuss" in prompt
     assert "Parts: none" in prompt

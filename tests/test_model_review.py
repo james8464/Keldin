@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
@@ -13,6 +14,7 @@ from Backend.Core.model_review import (
     require_independent_review,
 )
 from Backend.Core.numeric_integrity import NUMERIC_INTEGRITY_VERSION
+from tests.support.fixtures import RequestOnlyClient, required
 
 
 class ReviewClient:
@@ -27,7 +29,7 @@ class ReviewClient:
 
 @pytest.mark.parametrize("price_direction", ["fall", "rise", "unclear"])
 def test_economics_diagram_checks_each_credited_axis_separately(price_direction):
-    class Editor:
+    class Editor(RequestOnlyClient):
         def generate_request(self, request):
             assert (
                 "Show a rightward shift of supply, lowering equilibrium price"
@@ -146,7 +148,7 @@ def test_compact_editor_retries_only_a_bare_negative_verdict(
 
     client = Editor()
     item = {"stem": "Explain the effect of limited storage.", "parts": []}
-    options = {
+    options: dict[str, Any] = {
         "item_id": "question-3",
         "subject": "AQA A-level Computer Science",
         "blueprint": item,
@@ -210,7 +212,7 @@ def test_focused_compact_editor_retries_only_if_no_finding_has_a_verified_quote(
         "stem": "A missing link is marked none.",
         "parts": [{"prompt": "Identify a leaf.", "answer_format": "written response"}],
     }
-    kwargs = dict(
+    kwargs: dict[str, Any] = dict(
         item_id="3-1",
         subject="AQA A-level Computer Science",
         blueprint=item,
@@ -260,7 +262,7 @@ def test_focused_compact_editor_retries_only_if_no_finding_has_a_verified_quote(
     ],
 )
 def test_focused_retry_never_accepts_malformed_or_conflicting_verdicts(retry, message):
-    class Editor:
+    class Editor(RequestOnlyClient):
         compact_local_ollama = True
         calls = 0
 
@@ -565,6 +567,7 @@ def test_fit_flags_describe_target_fit_not_feature_presence() -> None:
     assert "maximum_scaffolding is a ceiling, not a minimum" in client.prompt
     assert "absence of scaffolding alone is not a failure" in client.prompt
     assert "MAXIMUM_SCAFFOLDING=explicit" in client.prompt
+    assert ", ".join(model_review.CANONICAL_COGNITIVE_OPERATIONS) in client.prompt
 
 
 def test_difficulty_review_is_a_separate_structured_judgement() -> None:
@@ -767,13 +770,13 @@ def test_difficulty_review_receives_independent_solution_and_operation_contract(
 
 
 def test_compact_aqa_demand_keeps_all_calibration_requirements(monkeypatch) -> None:
-    class Client:
+    class Client(RequestOnlyClient):
         compact_local_ollama = True
 
     class Captured(Exception):
         pass
 
-    target = {
+    target: dict[str, Any] = {
         "minimum_reasoning_steps": 2,
         "maximum_reasoning_steps": 4,
         "expected_minutes_min": 4.5,
@@ -1082,7 +1085,7 @@ def test_difficulty_prompt_limits_declarative_sql_fact_to_authored_select_or_ins
 def test_sql_literal_fact_does_not_mirror_a_program_target_for_supplied_analysis() -> (
     None
 ):
-    target = {
+    target: dict[str, Any] = {
         "demand_band": "low",
         "minimum_reasoning_steps": 1,
         "maximum_reasoning_steps": 2,
@@ -1167,7 +1170,7 @@ def _difficulty_raw_with_operations(operations: list[str]) -> dict[str, object]:
 
 
 def test_demand_review_keeps_explanation_separate_from_blocking_findings():
-    target = {
+    target: dict[str, Any] = {
         "demand_band": "low",
         "requires_shortcut_resistance": False,
         "reference_profile_fingerprint": "a" * 64,
@@ -1180,7 +1183,7 @@ def test_demand_review_keeps_explanation_separate_from_blocking_findings():
         "shortcut_resistant": False,
         "rationale": "Recognising the balance is appropriate for one mark.",
     }
-    arguments = dict(
+    arguments: dict[str, Any] = dict(
         item_id="q1",
         subject="Accounting",
         target=target,
@@ -1267,10 +1270,12 @@ def test_public_task_evidence_covers_authored_sql_without_mutating_model_observa
 
     assert result.schema_version == 4
     assert result.observed_cognitive_operations == captured_model_operations
-    assert result.public_task_operation_evidence.model_dump(mode="json") == {
+    assert required(result.public_task_operation_evidence).model_dump(mode="json") == {
         "schema_version": 1,
         "source": "deterministic-public-task-v1",
-        "candidate_task_sha256": result.public_task_operation_evidence.candidate_task_sha256,
+        "candidate_task_sha256": required(
+            result.public_task_operation_evidence
+        ).candidate_task_sha256,
         "candidate_authors_declarative_sql": True,
         "declarative_sql_statement_kind": "SELECT",
         "verified_operations": ["program"],
@@ -1376,7 +1381,7 @@ def test_saved_public_task_evidence_is_recomputed_from_the_current_candidate() -
         item_id="question-6-2",
     )
 
-    forged = result.public_task_operation_evidence.model_copy(
+    forged = required(result.public_task_operation_evidence).model_copy(
         update={"candidate_task_sha256": "0" * 64}
     )
     evidence["public_task_operation_evidence"] = forged.model_dump(mode="json")
@@ -1494,7 +1499,7 @@ def test_saved_difficulty_evidence_binds_all_candidate_content(
             },
         },
     }
-    target = {
+    target: dict[str, Any] = {
         "demand_band": "standard",
         "minimum_reasoning_steps": 1,
         "maximum_reasoning_steps": 5,
@@ -1579,7 +1584,7 @@ def test_saved_evidence_requires_current_candidate_identity_version(
     identity_value,
 ) -> None:
     candidate = {"prompt": "Explain the relationship.", "task_operation": "explain"}
-    target = {
+    target: dict[str, Any] = {
         "demand_band": "standard",
         "minimum_reasoning_steps": 1,
         "maximum_reasoning_steps": 5,
@@ -1648,11 +1653,11 @@ def test_model_observation_can_cover_non_sql_program_without_public_sql_evidence
     )
 
     assert result.observed_cognitive_operations == ["program"]
-    assert result.public_task_operation_evidence.verified_operations == []
+    assert required(result.public_task_operation_evidence).verified_operations == []
 
 
 def test_union_rejects_operation_covered_by_neither_evidence_source() -> None:
-    target = {
+    target: dict[str, Any] = {
         **_sql_difficulty_target(),
         "required_cognitive_operations": ["retrieve", "program"],
     }
@@ -1694,7 +1699,7 @@ def test_compact_demand_preserves_credit_and_requires_independent_skill_decision
         else {"part": task, "parent_source": {}},
     )
     before = deepcopy(candidate)
-    target = {
+    target: dict[str, Any] = {
         "demand_band": "standard",
         "required_cognitive_operations": ["explain", "contextualise", "analyse"],
         "minimum_reasoning_steps": 2,
@@ -1711,7 +1716,7 @@ def test_compact_demand_preserves_credit_and_requires_independent_skill_decision
     }
     response["skills"] = skills
 
-    class Local:
+    class Local(RequestOnlyClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -1766,3 +1771,121 @@ def test_compact_demand_preserves_credit_and_requires_independent_skill_decision
     response["public_task_operation_evidence"] = {}
     with pytest.raises(ValueError, match="invalid difficulty review response"):
         review()
+
+
+def test_business_evaluation_prompt_uses_the_recorded_exam_allocation() -> None:
+    scope = "aqa-business-operating-profit-v1"
+    workload = model_review._VerifiedSourceWorkload(
+        scope, *model_review._SOURCE_WORKLOADS[scope], ["Compare", "Evaluate"]
+    )
+    client = ReviewClient({"verdict": "pass", "failed_checks": []})
+    candidate = difficulty_candidate_projection(
+        route="aqa-business",
+        review_content={"part": {"prompt": "Evaluate both strategies."}},
+    )
+    result = model_review._review_source_workload(client, "q1", candidate, workload, {})
+    assert result.estimated_minutes == 30
+    assert "fits 30 minutes" in client.prompt
+
+
+def test_workload_review_limits_repeated_failures_in_decoder_and_validator():
+    review = model_review._SourceWorkloadReview
+    checks = review.model_json_schema()["properties"]["failed_checks"]
+    names = checks["items"]["enum"]
+    assert checks["maxItems"] == len(names)
+    assert review(verdict="reject", failed_checks=names).failed_checks == names
+    with pytest.raises(ValueError, match="only once"):
+        review.model_validate({"verdict": "reject", "failed_checks": ["timing"] * 2})
+    with pytest.raises(ValueError, match="at most"):
+        review.model_validate(
+            {"verdict": "reject", "failed_checks": [*names, "timing"]}
+        )
+
+
+def test_compact_workload_requires_every_check_and_preserves_rejections():
+    class Compact(ReviewClient):
+        uses_fixed_workload_checks = True
+
+    scope = "aqa-business-operating-profit-v1"
+    workload = model_review._VerifiedSourceWorkload(
+        scope, *model_review._SOURCE_WORKLOADS[scope], ["Compare", "Evaluate"]
+    )
+    candidate = difficulty_candidate_projection(
+        route="aqa-business",
+        review_content={"part": {"prompt": "Evaluate both strategies."}},
+    )
+    names = model_review._SourceWorkloadReview.model_json_schema()["properties"][
+        "failed_checks"
+    ]["items"]["enum"]
+    schema = model_review._compact_workload_schema()
+    assert set(schema["required"]) == {*names, "verdict"}
+    assert schema["additionalProperties"] is False
+    passed = dict.fromkeys(names, True) | {"verdict": "pass"}
+
+    def audit(response):
+        client = Compact(response)
+        result = model_review._review_source_workload(
+            client, "q1", candidate, workload, {}
+        )
+        assert "failed_checks" not in client.prompt
+        assert "all nine checks" in client.prompt
+        assert all(f"{name} =" in client.prompt for name in names)
+        assert "false means failure or uncertainty" in client.prompt
+        return result
+
+    assert audit(passed).approved
+    assert not audit({**passed, "verdict": "reject"}).approved
+    for name in names:
+        assert not audit({**passed, name: False}).approved
+        with pytest.raises(ValueError):
+            audit({k: v for k, v in passed.items() if k != name})
+    for bad in [
+        {"timing": 1},
+        {"extra": True},
+        {"verdict": "maybe"},
+        {"failed_checks": []},
+    ]:
+        with pytest.raises(ValueError):
+            audit({**passed, **bad})
+
+
+def test_fixed_workload_format_is_scoped_to_local_compact_decoder(monkeypatch):
+    from Backend.Core.providers import HostedLLMClient
+
+    monkeypatch.setenv("KELDIN_PARALLEL_LOCAL_REVIEWS", "0")
+    local = HostedLLMClient(provider="ollama", model="qwen3.5:2b-q4_K_M", api_key="")
+    assert local.uses_fixed_workload_checks
+    local.parallel_review_workers = 2
+    assert not local.uses_fixed_workload_checks
+    hosted = HostedLLMClient(provider="openai", model="qwen3.5:2b-q4_K_M", api_key="")
+    assert not hosted.uses_fixed_workload_checks
+
+
+@pytest.mark.parametrize(
+    "minutes", [True, None, 0, -1, float("nan"), float("inf"), "2"]
+)
+def test_invalid_timing_cannot_establish_a_verified_recall_workload(minutes):
+    task = {
+        "kind": "short_answer",
+        "task_operation": "retrieve",
+        "marks": 1,
+        "expected_minutes": minutes,
+        "prompt": "State one reason why speeding up arithmetic alone will not remove every delay in the fetch-decode-execute cycle.",
+    }
+    assert model_review._ocr_recall_workload(task) is None
+    valid = model_review._ocr_recall_workload({**task, "expected_minutes": 1.5})
+    assert valid is not None
+    assert valid.minutes == 1.5
+
+
+def test_unrelated_shared_questions_skip_recall_catalogue_scans(monkeypatch):
+    def unexpected(prompt):
+        pytest.fail(f"unexpected recall search for {prompt}")
+
+    monkeypatch.setattr(model_review, "structure_recall_points", unexpected)
+    candidate = model_review.DifficultyCandidateProjection(
+        route="shared",
+        review_content={"part": {"kind": "essay", "prompt": "Discuss market failure."}},
+        identity_content={"parent_source": {}},
+    )
+    assert model_review._verified_source_workload(candidate) is None

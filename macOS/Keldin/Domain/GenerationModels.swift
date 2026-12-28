@@ -2,6 +2,7 @@
 
 // Generation progress, estimates and saved quality evidence.
 
+import CoreFoundation
 import CryptoKit
 import Foundation
 
@@ -248,6 +249,29 @@ struct GenerationQualityReport: Equatable {
     let evidenceGaps: [String]
     let authoringProvenance: AuthoringProvenanceSummary
 
+    // JSONSerialization bridges both numbers and booleans to NSNumber.
+    // A numeric 1 must never serve as evidence that a check passed.
+    private static func boolean(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+
+    private static func integer(_ value: Any?) -> Int? {
+        guard boolean(value) == nil else { return nil }
+        return value as? Int
+    }
+
+    private static func decimal(_ value: Any?) -> Double? {
+        guard boolean(value) == nil, let number = value as? Double, number.isFinite else { return nil }
+        return number
+    }
+
+    private static func integerArray(_ value: Any?) -> [Int]? {
+        guard let values = value as? [Any] else { return nil }
+        let result = values.compactMap { integer($0) }
+        return result.count == values.count ? result : nil
+    }
+
     static func load(from url: URL) -> GenerationQualityReport? {
         guard let data = try? Data(contentsOf: url),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
@@ -261,11 +285,9 @@ struct GenerationQualityReport: Equatable {
         guard manifests.count == 1, let manifest = manifests.first,
               let board = ExamCatalog.board(id: job.configuration.boardID),
               let paper = board.papers.first(where: { $0.id == job.configuration.paperID }),
-              let metadata = try? manifest.url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
-              metadata.isRegularFile == true, metadata.isSymbolicLink != true,
-              let data = try? Data(contentsOf: manifest.url),
+              let data = try? BoundedFileReader.read(manifest.url, maxBytes: 16 * 1024 * 1024),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let version = root["schema_version"] as? Int, [2, 3].contains(version),
+              let version = integer(root["schema_version"]), [2, 3].contains(version),
               let report = decode(root),
               let jobID = report.identity.jobID.flatMap({ UUID(uuidString: $0) }), jobID == job.id,
               report.identity.subject == board.backendSubject,
@@ -287,7 +309,7 @@ struct GenerationQualityReport: Equatable {
     private static func verifyArtifact(_ file: GeneratedFile, metadata value: Any?) -> Bool {
         guard let metadata = value as? [String: Any],
               let filename = metadata["filename"] as? String, filename == file.url.lastPathComponent,
-              let bytes = metadata["bytes"] as? Int, bytes > 0,
+              let bytes = integer(metadata["bytes"]), bytes > 0,
               let expected = metadata["sha256"] as? String,
               let values = try? file.url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               values.isRegularFile == true, values.isSymbolicLink != true, values.fileSize == bytes,
@@ -315,18 +337,19 @@ struct GenerationQualityReport: Equatable {
         let nearest = novelty["nearest_match"] as? [String: Any]
         let request = root["request"] as? [String: Any]
         let generator = root["generator"] as? [String: Any]
-        let version = root["schema_version"] as? Int
+        let version = integer(root["schema_version"])
         let qualification = evidence[version == 3 ? "route_qualification" : "qualification_levels"] as? [String: Any] ?? [:]
         let checks = version == 3 ? evidence["artifact_checks"] as? [String: Any] : nil
         let referenceDemand = assessment["reference_demand"] as? [String: Any]
-        let distances = referenceDemand?["gated_distances"] as? [String: Double]
+        let distances = referenceDemand?["gated_distances"] as? [String: Any]
+        let validDistances = distances?.values.compactMap { decimal($0) }
         let itemReview = referenceDemand?["item_review_evidence"] as? [String: Any]
         let pathEvidence = assessment["path_evidence"] as? [String: Any]
             ?? referenceDemand?["path_evidence"] as? [String: Any]
         let topicEvidence = referenceDemand?["topic_evidence"] as? [String: Any]
-        let assessmentItemCount = assessment["item_count"] as? Int ?? 0
+        let assessmentItemCount = integer(assessment["item_count"]) ?? 0
         let mode: SavedGenerationMode
-        if let preview = request?["preview_mode"] as? Bool {
+        if let preview = boolean(request?["preview_mode"]) {
             mode = preview ? .preview : .live
         } else {
             mode = .unknown
@@ -338,7 +361,7 @@ struct GenerationQualityReport: Equatable {
             identity: SavedPackageIdentity(
                 subject: Self.nonEmpty(request?["subject"] as? String),
                 paper: Self.nonEmpty(request?["paper"] as? String),
-                seed: request?["seed"] as? Int,
+                seed: integer(request?["seed"]),
                 jobID: Self.nonEmpty(root["job_id"] as? String),
                 generatorID: Self.nonEmpty(generator?["id"] as? String),
                 generatorVersion: Self.nonEmpty(generator?["version"] as? String),
@@ -346,34 +369,34 @@ struct GenerationQualityReport: Equatable {
             ),
             savedMode: mode,
             itemCount: assessmentItemCount,
-            fingerprintsVerified: assessment["fingerprints_verified"] as? Bool ?? false,
-            historicComparisons: novelty["historic_comparisons"] as? Int ?? 0,
-            noveltyPassed: novelty["preview_skipped_history"] as? Bool == true ? nil : novelty["passed"] as? Bool,
+            fingerprintsVerified: boolean(assessment["fingerprints_verified"]) ?? false,
+            historicComparisons: integer(novelty["historic_comparisons"]) ?? 0,
+            noveltyPassed: boolean(novelty["preview_skipped_history"]) == true ? nil : boolean(novelty["passed"]),
             crossGenerationPolicy: novelty["cross_generation_policy"] as? String,
-            withinPaperPassed: novelty["within_paper_passed"] as? Bool,
-            historicalOverlap: novelty["historical_overlap"] as? Bool,
-            nearestSimilarity: nearest?["similarity"] as? Double,
+            withinPaperPassed: boolean(novelty["within_paper_passed"]),
+            historicalOverlap: boolean(novelty["historical_overlap"]),
+            nearestSimilarity: decimal(nearest?["similarity"]),
             pdfCount: pdfCount,
-            routeQualification: qualification.compactMapValues { $0 as? Bool },
+            routeQualification: qualification.compactMapValues { boolean($0) },
             artifactChecks: checks?.compactMapValues { ($0 as? String).flatMap(ArtifactCheckState.init(rawValue:)) },
-            referenceDemandPassed: referenceDemand?["passed"] as? Bool,
-            referenceDemandItems: referenceDemand?["items_checked"] as? Int ?? 0,
-            referenceDemandDocuments: referenceDemand?["source_document_count"] as? Int ?? 0,
-            referenceDemandMaxDistance: distances?.values.max(),
-            referenceDemandExtractionCoverage: referenceDemand?["extraction_coverage"] as? Double,
+            referenceDemandPassed: boolean(referenceDemand?["passed"]),
+            referenceDemandItems: integer(referenceDemand?["items_checked"]) ?? 0,
+            referenceDemandDocuments: integer(referenceDemand?["source_document_count"]) ?? 0,
+            referenceDemandMaxDistance: validDistances?.count == distances?.count ? validDistances?.max() : nil,
+            referenceDemandExtractionCoverage: decimal(referenceDemand?["extraction_coverage"]),
             referenceDemandFailedChecks: referenceDemand?["failed_checks"] as? [String],
-            difficultyReviewedItems: itemReview?["reviewed_items"] as? Int ?? 0,
-            difficultyApprovedItems: itemReview?["approved_items"] as? Int,
-            difficultyReviewCoverage: itemReview?["coverage"] as? Double,
-            difficultyReasoningFitItems: itemReview?["reasoning_range_fit"] as? Int,
-            difficultyContextFitItems: itemReview?["context_fit"] as? Int,
-            difficultyShortcutFitItems: itemReview?["shortcut_resistant"] as? Int,
-            candidatePathEvidencePassed: pathEvidence?["passed"] as? Bool,
+            difficultyReviewedItems: integer(itemReview?["reviewed_items"]) ?? 0,
+            difficultyApprovedItems: integer(itemReview?["approved_items"]),
+            difficultyReviewCoverage: decimal(itemReview?["coverage"]),
+            difficultyReasoningFitItems: integer(itemReview?["reasoning_range_fit"]),
+            difficultyContextFitItems: integer(itemReview?["context_fit"]),
+            difficultyShortcutFitItems: integer(itemReview?["shortcut_resistant"]),
+            candidatePathEvidencePassed: boolean(pathEvidence?["passed"]),
             referenceEvidenceState: referenceDemand?["evidence_state"] as? String,
             pathEvidenceState: pathEvidence?["evidence_state"] as? String,
-            candidatePathCount: pathEvidence?["path_count"] as? Int,
-            candidateMarkRange: pathEvidence?["candidate_mark_range"] as? [Int],
-            printedMarks: pathEvidence?["printed_marks"] as? Int,
+            candidatePathCount: integer(pathEvidence?["path_count"]),
+            candidateMarkRange: integerArray(pathEvidence?["candidate_mark_range"]),
+            printedMarks: integer(pathEvidence?["printed_marks"]),
             evidenceGaps: topicEvidence?["gaps"] as? [String] ?? [],
             authoringProvenance: Self.decodeAuthoringProvenance(
                 assessment["authoring_provenance"] as? [String: Any],
@@ -387,14 +410,14 @@ struct GenerationQualityReport: Equatable {
         expectedItems: Int
     ) -> AuthoringProvenanceSummary {
         guard let value,
-              value["schema_version"] as? Int == 1,
-              let items = value["items"] as? Int,
-              let fixed = value["reviewed_fixed_items"] as? Int,
-              let authored = value["ai_authored_items"] as? Int,
-              let stems = value["ai_authored_stem_items"] as? Int,
-              let unreviewed = value["unreviewed_or_builtin_items"] as? Int,
-              let unknown = value["unknown_items"] as? Int,
-              items >= 0,
+              integer(value["schema_version"]) == 1,
+              let items = integer(value["items"]),
+              let fixed = integer(value["reviewed_fixed_items"]),
+              let authored = integer(value["ai_authored_items"]),
+              let stems = integer(value["ai_authored_stem_items"]),
+              let unreviewed = integer(value["unreviewed_or_builtin_items"]),
+              let unknown = integer(value["unknown_items"]),
+              items > 0,
               items == expectedItems
         else { return .unknown }
         // Consume the declared total so malformed counts cannot overflow a sum.
@@ -411,7 +434,7 @@ struct GenerationQualityReport: Equatable {
             kind = .reviewedFixedOnly
         } else if authored + stems == items {
             kind = .aiAuthoredOnly
-        } else if unreviewed == items {
+        } else if unreviewed > 0 {
             kind = .unreviewed
         } else {
             kind = .mixed

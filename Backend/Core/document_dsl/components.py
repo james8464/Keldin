@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field, replace
+from itertools import accumulate
 from typing import Protocol
 
 from reportlab.pdfbase import pdfmetrics
@@ -59,6 +61,10 @@ class InstructionBlock(BaseComponent):
     minimum_lines_after_heading: int = 2
     keep_together: bool = True
 
+    def __post_init__(self) -> None:
+        if self.minimum_lines_after_heading < 1:
+            raise ValueError("headings require at least one body line")
+
     @property
     def minimum_fragment_height(self) -> Length:
         return Length(12.4 * (1 + self.minimum_lines_after_heading) + 6)
@@ -77,23 +83,22 @@ class InstructionBlock(BaseComponent):
         capacity = int((available.height.pt - 8) // profile.fonts.body.leading.pt) - 1
         if capacity < self.minimum_lines_after_heading or len(self.items) < 2:
             return None, self
-        used: list[str] = []
-        lines = 0
         bullet_width = pdfmetrics.stringWidth(
             "• ", profile.fonts.body.name, profile.fonts.body.size.pt
         )
-        for item in self.items:
-            item_lines = _text_lines(
-                item, profile, available.width.pt - 12 - bullet_width
-            )
-            if lines + item_lines > capacity:
-                break
-            used.append(item)
-            lines += item_lines
-        if not used or len(used) == len(self.items):
+        width = available.width.pt - 12 - bullet_width
+        counts = [_text_lines(item, profile, width) for item in self.items]
+        total = sum(counts)
+        if total <= capacity:
             return None, self
-        return replace(self, items=tuple(used)), replace(
-            self, items=self.items[len(used) :]
+        # Each fragment repeats the heading, so both sides need enough text.
+        limit = min(capacity, total - self.minimum_lines_after_heading)
+        cumulative = list(accumulate(counts))
+        cut = bisect_right(cumulative, limit)
+        if not cut or cumulative[cut - 1] < self.minimum_lines_after_heading:
+            return None, self
+        return replace(self, items=self.items[:cut]), replace(
+            self, items=self.items[cut:]
         )
 
 
@@ -104,13 +109,23 @@ class QuestionBlock(BaseComponent):
     marks: int
     allow_split: bool = True
     keep_together: bool = True
+    continues: bool = False
 
     def __post_init__(self) -> None:
         if self.marks < 0:
             raise ValueError("marks cannot be negative")
 
+    def prompt_inset(self, profile: BoardProfile) -> float:
+        font = profile.fonts.bold
+        return max(42, pdfmetrics.stringWidth(self.number, font.name, font.size.pt) + 8)
+
+    def prompt_width(self, profile: BoardProfile, width: float) -> float:
+        return width - self.prompt_inset(profile) - 73
+
     def measure(self, profile: BoardProfile, available: Size) -> Size:
-        lines = _text_lines(self.prompt, profile, max(20, available.width.pt - 115))
+        lines = _text_lines(
+            self.prompt, profile, self.prompt_width(profile, available.width.pt)
+        )
         return Size(
             available.width, Length(max(28, lines * profile.fonts.body.leading.pt + 10))
         )
@@ -124,20 +139,20 @@ class QuestionBlock(BaseComponent):
         target_lines = int((available.height.pt - 10) // profile.fonts.body.leading.pt)
         if target_lines < 2:
             return None, self
+        width = self.prompt_width(profile, available.width.pt)
         used: list[str] = []
         for word in words:
             candidate = " ".join((*used, word))
-            if (
-                _text_lines(candidate, profile, max(20, available.width.pt - 115))
-                > target_lines
-            ):
+            if _text_lines(candidate, profile, width) > target_lines:
                 break
             used.append(word)
         if not used or len(used) == len(words):
             return None, self
-        first = replace(self, prompt=" ".join(used), marks=0)
+        first = replace(self, prompt=" ".join(used), marks=0, continues=True)
         rest = replace(
-            self, number=f"{self.number} continued", prompt=" ".join(words[len(used) :])
+            self,
+            number=self.number.removesuffix(" continued") + " continued",
+            prompt=" ".join(words[len(used) :]),
         )
         return first, rest
 
@@ -152,6 +167,10 @@ class AnswerSpace(BaseComponent):
     def __post_init__(self) -> None:
         if self.lines < 1:
             raise ValueError("answer space must contain at least one line")
+        if self.line_height is not None and self.line_height.pt <= 0:
+            raise ValueError("answer line height must be positive")
+        if self.minimum_fragment_lines < 1:
+            raise ValueError("minimum fragment size must be positive")
 
     def measure(self, profile: BoardProfile, available: Size) -> Size:
         height = self.line_height or profile.answer_line_height
@@ -160,15 +179,12 @@ class AnswerSpace(BaseComponent):
     def split(self, profile: BoardProfile, available: Size):  # type: ignore[no-untyped-def]
         height = self.line_height or profile.answer_line_height
         capacity = int(available.height.pt // height.pt)
-        if capacity < self.minimum_fragment_lines:
+        if capacity >= self.lines:
             return None, self
-        remaining = self.lines - capacity
-        if remaining and remaining < self.minimum_fragment_lines:
-            capacity -= self.minimum_fragment_lines - remaining
-            remaining = self.lines - capacity
-        if capacity < self.minimum_fragment_lines or capacity >= self.lines:
+        first = min(capacity, self.lines - self.minimum_fragment_lines)
+        if first < self.minimum_fragment_lines:
             return None, self
-        return replace(self, lines=capacity), replace(self, lines=remaining)
+        return replace(self, lines=first), replace(self, lines=self.lines - first)
 
 
 @dataclass(frozen=True)
@@ -274,9 +290,15 @@ class ContinuationPage(BaseComponent):
     lines: int = 24
     keep_together: bool = True
 
+    def __post_init__(self) -> None:
+        if self.lines < 1:
+            raise ValueError("a continuation page requires at least one line")
+
     def measure(self, profile: BoardProfile, available: Size) -> Size:
-        del profile
-        return available
+        del available
+        frame = profile.content_frame
+        # Keep the heading, rules and one line of space below the last rule.
+        return Size(frame.width, max(frame.height, Length(36 + 12 * self.lines)))
 
 
 @dataclass(frozen=True)
@@ -285,8 +307,8 @@ class BlankPage(BaseComponent):
     keep_together: bool = True
 
     def measure(self, profile: BoardProfile, available: Size) -> Size:
-        del profile
-        return available
+        del available
+        return profile.content_frame.size
 
 
 @dataclass(frozen=True)

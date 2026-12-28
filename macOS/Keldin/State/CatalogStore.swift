@@ -15,6 +15,7 @@ final class CatalogStore {
     private(set) var favoriteIDs: Set<String>
     private(set) var recentConfigurationIDs: [String]
     let subjects: [CatalogSubject]
+    private let distributionMode: DistributionMode
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let maximumRecents: Int
@@ -22,8 +23,10 @@ final class CatalogStore {
     init(
         subjects: [CatalogSubject],
         defaults: UserDefaults = .standard,
-        maximumRecents: Int = 8
+        maximumRecents: Int = 8,
+        distributionMode: DistributionMode = .current
     ) {
+        self.distributionMode = distributionMode
         self.subjects = subjects
         self.defaults = defaults
         self.maximumRecents = max(1, maximumRecents)
@@ -32,10 +35,10 @@ final class CatalogStore {
             forKey: AppStorageKey.recentConfigurationIDs
         ) ?? []
         let requestedBoardID = defaults.string(forKey: AppStorageKey.selectedBoardID)
-        let savedBoard = requestedBoardID.flatMap(ExamCatalog.board(id:)) ?? ExamCatalog.defaultBoard
+        let savedBoard = requestedBoardID.flatMap(distributionMode.visibleBoard(id:)) ?? ExamCatalog.defaultBoard
         let navigation = Self.restoredNavigation(
             defaults.string(forKey: AppStorageKey.sidebarSelection),
-            fallbackBoardID: savedBoard.id
+            fallbackBoardID: savedBoard.id, distributionMode: distributionMode
         )
         // Older versions persisted the sidebar before changing the generation target.
         let board = navigation.boardID.flatMap(ExamCatalog.board(id:)) ?? savedBoard
@@ -56,7 +59,7 @@ final class CatalogStore {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
             return subjects.compactMap { subject in
-                let boards = subject.boards.filter { $0.isReady || $0.id == selectedBoardID }
+                let boards = subject.boards.filter { $0.isReady || (distributionMode.showsPlannedFeatures && $0.id == selectedBoardID) }
                 guard !boards.isEmpty else { return nil }
                 return CatalogSubject(
                     id: subject.id,
@@ -72,6 +75,7 @@ final class CatalogStore {
                 LocalizedStringResource(stringLiteral: subject.title), locale: locale
             ))
             let boards = subject.boards.filter { board in
+                guard board.isReady || distributionMode.showsPlannedFeatures else { return false }
                 let description = [title, subject.title, board.title, board.shortTitle].joined(separator: " ")
                 return terms.allSatisfy { description.localizedStandardContains($0) }
             }
@@ -106,7 +110,7 @@ final class CatalogStore {
 
     @discardableResult
     func selectBoard(_ board: ExamBoardOption, isLocked: Bool) -> Bool {
-        guard !isLocked else { return false }
+        guard !isLocked, board.isReady || distributionMode.showsPlannedFeatures else { return false }
         let currentPaperIsValid = board.papers.contains { $0.id == selectedPaperID }
         guard selectedBoardID != board.id || !currentPaperIsValid else { return false }
         selectedBoardID = board.id
@@ -132,7 +136,12 @@ final class CatalogStore {
         return true
     }
 
+    func visibleBoard(id: String) -> ExamBoardOption? {
+        distributionMode.visibleBoard(id: id)
+    }
+
     func show(_ item: SidebarItem) {
+        if let id = item.boardID, visibleBoard(id: id) == nil { return }
         sidebarSelection = item
     }
 
@@ -152,7 +161,8 @@ final class CatalogStore {
 
     private static func restoredNavigation(
         _ value: String?,
-        fallbackBoardID: String
+        fallbackBoardID: String,
+        distributionMode: DistributionMode
     ) -> SidebarItem {
         switch value {
         case "benchmark": return .benchmark
@@ -161,7 +171,7 @@ final class CatalogStore {
         case "admissions-tests": return .admissionsTests
         case let value? where value.hasPrefix("board:"):
             let id = String(value.dropFirst("board:".count))
-            return ExamCatalog.board(id: id).map { .board($0.id) }
+            return distributionMode.visibleBoard(id: id).map { .board($0.id) }
                 ?? .board(fallbackBoardID)
         default:
             return .board(fallbackBoardID)
@@ -196,5 +206,12 @@ final class CatalogStore {
             recentConfigurationIDs,
             forKey: AppStorageKey.recentConfigurationIDs
         )
+    }
+}
+
+private extension DistributionMode {
+    func visibleBoard(id: String) -> ExamBoardOption? {
+        guard let board = ExamCatalog.board(id: id), board.isReady || showsPlannedFeatures else { return nil }
+        return board
     }
 }

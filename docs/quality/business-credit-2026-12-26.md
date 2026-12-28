@@ -1,0 +1,9 @@
+# Business Paper 2 explanation review
+
+Dolphin labelled the freight and profit explanation as an attendance effect. In an isolated replay the earlier classifier also accepted five of six incomplete or duplicated credit sets. The final layout check already compares the printed scheme against the original. The evaluator now checks the source-owned rules before contacting an editor.
+
+The independent solver still derives the scope from the question and its printed extract without seeing the answers. The generator uses that scope and the issued case revision to reconstruct the expected explanation credits. The review checks the owner, question number, topic, reference, prompt, marks, objectives, structured points, printed lines, observable points, permission fields and marking boundaries. A mismatch stops the review. The original task determines the review path so changing the proposed mark total cannot turn a short explanation into an extended answer.
+
+The editor receives the credit and selects a causal conclusion or reports insufficient evidence. The expected conclusion stays private. The three alternatives describe the directions of the attendance and operating profit effects and both sides of the partnership trade-off. Neither an unsupported conclusion nor an unclear answer qualifies. The separate demand and whole-paper checks remain in place. A new checkpoint namespace prevents reuse of decisions from the former review. The previous namespace remains available for historical evidence.
+
+Both local models identified all three original conclusions in both presentation orders in an isolated prompt trial. This small sample cannot establish whole-paper approval. A separate check across 100 seeds and five revisions validated 1,000 genuine credit sets and rejected 7,000 alterations to credit, permissions or guidance. The regression suite also checks changes to marks, conditions, objectives and case identity before any model call.

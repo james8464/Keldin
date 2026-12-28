@@ -8,9 +8,9 @@ import statistics
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .atomic_json import write_json_atomically
     from .calibration_common import (
         CALIBRATION_CONTENT_POLICY,
@@ -73,6 +73,8 @@ def build_reference_profile(corpus_root: Path = CORPUS_ROOT) -> dict[str, Any]:
         }
         if paper == "3":
             inserts = sorted(insert_root.glob("AQA-71363-INS-*.PDF"))
+            if not inserts:
+                raise ValueError("no official AQA Economics Paper 3 inserts found")
             source_paths.extend(inserts)
             insert_words = [
                 len(WORD_PATTERN.findall(_pdf_text(path))) for path in inserts
@@ -104,6 +106,8 @@ def build_reference_profile(corpus_root: Path = CORPUS_ROOT) -> dict[str, Any]:
 def build_generated_profile(
     reference: dict[str, Any], seeds: range = range(100, 120)
 ) -> dict[str, Any]:
+    if not seeds:
+        raise ValueError("calibration requires at least one seed")
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     if str(GENERATOR_ROOT) not in sys.path:
@@ -170,7 +174,7 @@ def build_generated_profile(
                 option.questions[0] for option in generated[0].sections[0].options
             ]
             quantitative = sum(
-                "index linked" in question.prompt for question in mcq_questions
+                question.task_operation == "transform" for question in mcq_questions
             )
             conceptual = len(mcq_questions) - quantitative
             checks["source_insert_page_count"] = (

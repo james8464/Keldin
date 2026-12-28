@@ -101,13 +101,15 @@ class GeneratorCapability:
 @lru_cache(maxsize=1)
 def generator_capabilities() -> Mapping[str, GeneratorCapability]:
     payload = read_json(REGISTRY_PATH)
-    if payload.get("schema_version") not in {2, 3, 4, 5}:
-        raise ValueError(
-            f"unsupported generator registry schema: {payload.get('schema_version')}"
-        )
+    version = payload.get("schema_version")
+    if type(version) is not int or version not in {2, 3, 4, 5}:
+        raise ValueError(f"unsupported generator registry schema: {version}")
     result: dict[str, GeneratorCapability] = {}
     for raw in payload.get("families", []):
-        if not raw.get("advertised"):
+        advertised = raw.get("advertised", False)
+        if not isinstance(advertised, bool):
+            raise ValueError("generator advertised flag must be boolean")
+        if not advertised:
             continue
         capability = _capability(raw)
         if capability.backend_subject in result:
@@ -202,6 +204,12 @@ def _gate_flags(value: object) -> Mapping[str, bool]:
 
 
 def _capability(raw: dict[str, Any]) -> GeneratorCapability:
+    # The subject also appears in staging, checkpoint and manifest filenames.
+    backend_subject = raw.get("backend_subject")
+    if not isinstance(backend_subject, str) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_-]*", backend_subject
+    ):
+        raise ValueError(f"{raw['id']} has an invalid backend subject")
     paper_contracts = _paper_contracts(raw)
     mode = str(raw.get("content_mode", ""))
     if mode not in KNOWN_CONTENT_MODES:
@@ -221,18 +229,16 @@ def _capability(raw: dict[str, Any]) -> GeneratorCapability:
     resource_path = _relative_path(raw, "resource_path")
     python_path = _relative_path(raw, "python_path")
     syllabus_path = _relative_path(raw, "syllabus_path")
-    manifest_version = int(raw.get("manifest_version", 1))
-    if manifest_version != 1:
+    manifest_version = raw.get("manifest_version", 1)
+    if type(manifest_version) is not int or manifest_version != 1:
         raise ValueError(f"{raw['id']} has an unsupported manifest version")
     legacy_subject = {
         "economics-a-2015": "economics",
     }.get(str(raw.get("subject", "")), str(raw.get("subject", "")))
-    subject_plugin = str(raw.get("subject_plugin", legacy_subject)).strip()
-    board_profile = str(raw.get("board_profile", raw.get("board", ""))).strip()
-    specification_version = str(
-        raw.get("specification_version", "legacy-registry-v3")
-    ).strip()
-    blueprint_version = str(raw.get("blueprint_version", "legacy-registry-v3")).strip()
+    subject_plugin = raw.get("subject_plugin", legacy_subject)
+    board_profile = raw.get("board_profile", raw.get("board", ""))
+    specification_version = raw.get("specification_version", "legacy-registry-v3")
+    blueprint_version = raw.get("blueprint_version", "legacy-registry-v3")
     reference_demand_profile = (
         _relative_path(raw, "reference_demand_profile")
         if raw.get("reference_demand_profile")
@@ -241,15 +247,23 @@ def _capability(raw: dict[str, Any]) -> GeneratorCapability:
     if raw.get("advertised") and mode == "ai-assisted" and not reference_demand_profile:
         raise ValueError(f"{raw['id']} is missing its reference demand profile")
     if not all(
-        (subject_plugin, board_profile, specification_version, blueprint_version)
+        isinstance(value, str) and value.strip()
+        for value in (
+            subject_plugin,
+            board_profile,
+            specification_version,
+            blueprint_version,
+        )
     ):
         raise ValueError(f"{raw['id']} has incomplete declarative capability metadata")
+    subject_plugin = subject_plugin.strip()
+    board_profile = board_profile.strip()
     validate_subject_plugin(subject_plugin)
     load_board_profile(board_profile)
     return GeneratorCapability(
         manifest_version=manifest_version,
         id=str(raw["id"]),
-        backend_subject=str(raw["backend_subject"]),
+        backend_subject=backend_subject,
         resource_path=resource_path,
         python_path=python_path,
         package=package,
@@ -257,8 +271,8 @@ def _capability(raw: dict[str, Any]) -> GeneratorCapability:
         syllabus_path=syllabus_path,
         subject_plugin=subject_plugin,
         board_profile=board_profile,
-        specification_version=specification_version,
-        blueprint_version=blueprint_version,
+        specification_version=specification_version.strip(),
+        blueprint_version=blueprint_version.strip(),
         reference_demand_profile=reference_demand_profile,
         content_mode=mode,
         supported_providers=providers,
@@ -344,8 +358,10 @@ def _paper_qualification(raw: dict[str, Any]) -> PaperQualification:
 
 
 def _relative_path(raw: dict[str, Any], name: str) -> str:
-    value = str(raw.get(name, ""))
+    value = raw.get(name)
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        raise ValueError(f"{raw['id']} has an unsafe {name}")
     path = Path(value)
-    if not value or path.is_absolute() or ".." in path.parts:
+    if not path.parts or path.is_absolute() or ".." in path.parts:
         raise ValueError(f"{raw['id']} has an unsafe {name}")
     return value

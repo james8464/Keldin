@@ -11,7 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from Backend.Core.shared_source_scope import corrected_source_bindings
 
-CANDIDATE_PROJECTION_VERSION = "difficulty-candidate-v1"
+CANDIDATE_PROJECTION_VERSION: Literal["difficulty-candidate-v1"] = (
+    "difficulty-candidate-v1"
+)
 
 # Exclude review results and host-computed identities from candidate content.
 # Every other field, including authoring_context contracts,

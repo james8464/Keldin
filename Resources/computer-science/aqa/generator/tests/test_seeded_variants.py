@@ -14,6 +14,8 @@ from cspapergen.ollama_client import _part_solver_projection, _solve_and_reconci
 from cspapergen.syllabus import load_syllabus
 from cspapergen.validation import validate_blueprint
 
+from Backend.Core.subjects.sql_contracts import SQLSelectIntent
+
 
 class NoModel:
     compact_local_ollama = True
@@ -44,7 +46,9 @@ def test_distinct_seeded_papers_keep_independently_solvable_answer_keys():
         layouts.add((sections, sum(len(q.parts) for q in paper.questions)))
         graph = paper.questions[2]
         sql, cpu = written.questions[5:7]
+        assert graph.stimulus is not None
         graphs.add(graph.stimulus.code)
+        assert sql.stimulus is not None
         rows.add(sql.stimulus.code)
         registers.add(cpu.parts[2].prompt)
         for question in (paper.questions[0], graph, paper.questions[4], sql, cpu):
@@ -88,7 +92,11 @@ def test_database_bank_sql_matches_numeric_boundaries_and_printed_member_values(
         validate_blueprint(bank, syllabus)
         question = bank.questions[0]
         select, insert, update, _ = [solve(question, p).answer for p in question.parts]
-        minimum = question.stimulus.sql_contract.intents["2"].minimum_count
+        assert question.stimulus is not None
+        assert question.stimulus.sql_contract is not None
+        intent = question.stimulus.sql_contract.intents["2"]
+        assert isinstance(intent, SQLSelectIntent)
+        minimum = intent.minimum_count
         thresholds.add(minimum)
         inserts.add(insert)
         updates.add(update)

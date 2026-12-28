@@ -1,12 +1,8 @@
-# Hash-bound, selection-only V18 French network authoring and replay.
+# Hash-bound, selection-only V23 French network authoring and replay.
 
 from __future__ import annotations
 
 import json
-import os
-import tempfile
-from copy import deepcopy
-from hashlib import sha256
 from pathlib import Path
 
 from Backend.Core.france.network_incident_contract import NetworkIncidentContract
@@ -17,14 +13,8 @@ from Backend.Core.france.network_incident_prose import (
     render_network_incident_candidate,
     validate_network_incident_selection,
 )
-
-
-def _hash(value: object) -> str:
-    return sha256(
-        json.dumps(
-            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode()
-    ).hexdigest()
+from Backend.Core.france.selection_evidence import SelectionSession
+from Backend.Core.france.selection_evidence import selection_hash as _hash
 
 
 def _identity(
@@ -34,10 +24,10 @@ def _identity(
     run_identity: dict,
 ) -> dict:
     if not isinstance(run_identity, dict) or any(
-        not isinstance(run_identity.get(field), str) or not run_identity[field]
+        not isinstance(run_identity.get(field), str) or not run_identity[field].strip()
         for field in ("provider", "model_digest", "implementation_sha256")
     ):
-        raise ValueError("Incomplete network reasoning run identity")
+        raise ValueError("Incomplete network incident run identity")
     return {
         "contract_sha256": contract.digest,
         "task_sha256": _hash(task),
@@ -71,67 +61,23 @@ def network_incident_selection_prompt(
     )
 
 
-def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(
-        prefix=".nsi-network-incident-", dir=path.parent
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(data, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(name, path)
-    finally:
-        Path(name).unlink(missing_ok=True)
-
-
-def _validate_failures(
-    failures: object,
-    prompt_hash: str,
-    contract: NetworkIncidentContract,
+def _session(
     task: dict,
+    contract: NetworkIncidentContract,
+    references: list[dict],
     *,
-    accepted: bool,
-) -> list[dict]:
-    limit = 2 if accepted else 3
-    if not isinstance(failures, list) or len(failures) > limit:
-        raise ValueError("Invalid network reasoning failure evidence")
-    for number, failure in enumerate(failures, start=1):
-        if (
-            not isinstance(failure, dict)
-            or set(failure)
-            - {
-                "attempt",
-                "error",
-                "prompt_sha256",
-                "response",
-                "response_sha256",
-                "transport_attempts",
-            }
-            or type(failure.get("attempt")) is not int
-            or failure["attempt"] != number
-            or failure.get("prompt_sha256") != prompt_hash
-            or not isinstance(failure.get("error"), str)
-            or not failure["error"]
-            or ("response" in failure) != ("response_sha256" in failure)
-            or (
-                "response" in failure
-                and failure["response_sha256"] != _hash(failure["response"])
-            )
-        ):
-            raise ValueError("Network incident failed response hash mismatch")
-        if "response" in failure:
-            try:
-                validate_network_incident_selection(contract, failure["response"])
-                render_network_incident_candidate(
-                    contract, failure["response"], task["question_blueprint"]
-                )
-            except (ValueError, TypeError, KeyError):
-                continue
-            raise ValueError("Network incident failure contains valid response")
-    return failures
+    run_identity: dict,
+) -> SelectionSession:
+    identity = _identity(task, contract, references, run_identity)
+    prompt = network_incident_selection_prompt(task, contract, references)
+
+    def render(response: dict) -> dict:
+        validate_network_incident_selection(contract, response)
+        return render_network_incident_candidate(
+            contract, response, task["question_blueprint"]
+        )
+
+    return SelectionSession("Network incident", identity, prompt, render)
 
 
 def replay_network_incident_selection(
@@ -142,31 +88,9 @@ def replay_network_incident_selection(
     *,
     run_identity: dict,
 ) -> dict:
-    identity = _identity(task, contract, references, run_identity)
-    if not isinstance(evidence, dict) or any(
-        evidence.get(key) != value for key, value in identity.items()
-    ):
-        raise ValueError("Network incident selection identity mismatch")
-    prompt_hash = _hash(network_incident_selection_prompt(task, contract, references))
-    _validate_failures(
-        evidence.get("failed_attempts"), prompt_hash, contract, task, accepted=True
+    return _session(task, contract, references, run_identity=run_identity).replay(
+        evidence
     )
-    accepted = evidence.get("accepted")
-    if (
-        not isinstance(accepted, dict)
-        or set(accepted)
-        != {"response", "response_sha256", "prompt_sha256", "candidate_sha256"}
-        or accepted["prompt_sha256"] != prompt_hash
-        or accepted["response_sha256"] != _hash(accepted["response"])
-    ):
-        raise ValueError("Network incident accepted response hash mismatch")
-    validate_network_incident_selection(contract, accepted["response"])
-    raw = render_network_incident_candidate(
-        contract, accepted["response"], task["question_blueprint"]
-    )
-    if accepted["candidate_sha256"] != _hash(raw):
-        raise ValueError("Network incident candidate hash mismatch")
-    return raw
 
 
 def author_network_incident_selection(
@@ -178,53 +102,6 @@ def author_network_incident_selection(
     *,
     run_identity: dict,
 ) -> tuple[dict, dict]:
-    identity = _identity(task, contract, references, run_identity)
-    prompt = network_incident_selection_prompt(task, contract, references)
-    prompt_hash = _hash(prompt)
-    if path.exists():
-        state = json.loads(path.read_text(encoding="utf-8"))
-        if any(state.get(key) != value for key, value in identity.items()):
-            raise ValueError("Network incident selection identity changed")
-        if state.get("accepted") is not None:
-            return replay_network_incident_selection(
-                task, contract, references, state, run_identity=run_identity
-            ), deepcopy(state)
-    else:
-        state = {**identity, "failed_attempts": [], "accepted": None}
-    failures = _validate_failures(
-        state.get("failed_attempts"), prompt_hash, contract, task, accepted=False
+    return _session(task, contract, references, run_identity=run_identity).author(
+        client, path
     )
-    for attempt in range(len(failures) + 1, 4):
-        response = None
-        try:
-            response = client.generate_json(prompt)
-            validate_network_incident_selection(contract, response)
-            raw = render_network_incident_candidate(
-                contract, response, task["question_blueprint"]
-            )
-        except (KeyboardInterrupt, InterruptedError):
-            _save(path, state)
-            raise
-        except (ValueError, TypeError, KeyError) as error:
-            failure = {
-                "attempt": attempt,
-                "error": str(error),
-                "prompt_sha256": prompt_hash,
-            }
-            if response is not None:
-                failure.update(response=response, response_sha256=_hash(response))
-            transport = getattr(client, "last_transport_attempts", None)
-            if transport:
-                failure["transport_attempts"] = deepcopy(transport)
-            failures.append(failure)
-            _save(path, state)
-            continue
-        state["accepted"] = {
-            "response": deepcopy(response),
-            "response_sha256": _hash(response),
-            "prompt_sha256": prompt_hash,
-            "candidate_sha256": _hash(raw),
-        }
-        _save(path, state)
-        return raw, deepcopy(state)
-    raise ValueError("Network incident selection rejected after three attempts")

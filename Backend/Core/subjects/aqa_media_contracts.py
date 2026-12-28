@@ -43,7 +43,7 @@ _MEDIA_EXPLANATIONS = {
     ),
     (
         "sound_sampling",
-        "Explain how increasing the sampling rate and sample resolution can affect the stored sound.",
+        "Explain how increasing the sampling rate and increasing the sample resolution each affect both fidelity and uncompressed file size. Assume a fixed duration and channel count.",
     ): (
         AQA_SOUND_QUALITY_SCOPE,
         [
@@ -51,10 +51,10 @@ _MEDIA_EXPLANATIONS = {
             "Greater resolution distinguishes more amplitude levels, reducing quantisation error but storing more bits per sample.",
         ],
         [
-            "Increasing sampling rate captures the waveform more frequently",
-            "Increasing sample resolution increases the number of possible amplitude values",
-            "Both can improve accuracy/quality",
-            "Both increase file size/storage requirement",
+            "A higher sampling rate can capture higher frequencies because it measures the waveform more often",
+            "Greater sample resolution reduces quantisation error by allowing more amplitude levels",
+            "A higher sampling rate stores more samples per second, increasing file size",
+            "Greater sample resolution stores more bits per sample, increasing file size",
         ],
     ),
     (
@@ -119,7 +119,8 @@ def solve_media_contract(item: dict[str, Any]) -> dict[str, Any] | None:
         else None
     )
     if explanation is not None and not item.get("response_slots"):
-        scope, steps, _ = explanation
+        scope, explanation_steps, _ = explanation
+        steps = explanation_steps.copy()
         return {
             "answer": " ".join(steps),
             "mark_points": steps,
@@ -202,6 +203,8 @@ def solve_media_contract(item: dict[str, Any]) -> dict[str, Any] | None:
 def media_credit_matches(
     scope: str, values: dict[str, float], points: list[str], closed: Any
 ) -> bool:
+    if scope not in AQA_MEDIA_SCOPES:
+        return False
     data = {field: int(value) for field, value in values.items()}
     if scope == AQA_NYQUIST_SCOPE:
         exact = rounded = Decimal(data["hertz"])
@@ -219,7 +222,7 @@ def media_credit_matches(
                 "File size = {rate} × {seconds} × {resolution} × {channels} bits".format(
                     **data
                 ),
-                "Divide the bit count by 8 to get bytes. Divide the byte count by 1,048,576 (1024 squared) to get MiB",
+                f"Divide the bit count by 8 to get bytes. Divide the byte count by 1,048,576 (1024 squared) to get {exact} MiB before rounding",
                 f"Final answer = {rounded:.2f} MiB",
             ]
         else:
@@ -250,6 +253,8 @@ def media_credit_matches(
         if unit == "Hz" and match[2] == "kHz":
             value *= 1000
         elif match[2] not in (unit, None):
+            return False
+        if unit == "MiB" and match[1] != f"{rounded:.2f}":
             return False
         if value not in (exact, rounded):
             return False

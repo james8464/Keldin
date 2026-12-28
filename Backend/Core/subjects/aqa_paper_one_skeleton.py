@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,7 +59,7 @@ _TASKS = {
         _REPORT_STEM,
         "Complete print_report. Use one pass through records to calculate the adjusted totals and find the best record in each category. "
         "Display each category and its adjusted total in descending adjusted-total order, breaking ties alphabetically. For each non-empty category, "
-        "also show record.identifier for the record with the greatest adjusted value. Include categories with no records and leave the list and its records unchanged. You may define helper functions.",
+        "also show record.identifier for the first record in input order with the greatest adjusted value. Include categories with no records and leave the list and its records unchanged. You may define helper functions.",
         "program",
         "high",
         11,
@@ -67,7 +68,7 @@ _TASKS = {
             "1 mark: traverses every current record exactly once when accumulating report data;",
             "1 mark: calls adjusted_value, or implements the same threshold rule, instead of adding each raw value;",
             "1 mark: maintains a separate accumulated total for every category, including categories with no records;",
-            "1 mark: tracks the record with the greatest adjusted value separately within each non-empty category;",
+            "1 mark: tracks the greatest adjusted value per non-empty category, keeping the first record in a tie;",
             "1 mark: represents an empty category without attempting to access a missing best record;",
             "1 mark: orders categories using the adjusted total as a descending primary key;",
             "1 mark: uses the category name as an ascending secondary key when adjusted totals are equal;",
@@ -80,13 +81,13 @@ _TASKS = {
     _REPORT_TEST: (
         "extend_program",
         _REPORT_STEM,
-        "State one input data set and its expected output order that tests the alphabetical tie break.",
+        "State an input data set of records testing the alphabetical tie break. Give the expected output order of all category names, including empty categories. No other output is required.",
         "retrieve",
         "low",
         1,
         "supply equal adjusted totals and the alphabetical result",
         (
-            "1 mark: gives two categories with equal adjusted totals and expects those category names in alphabetical order;",
+            "1 mark: gives valid input records producing equal adjusted totals for at least two categories and lists all categories in descending total order with ties alphabetical;",
         ),
     ),
     _TOTALS: (
@@ -127,6 +128,35 @@ class PaperOneSkeleton:
     multiplier: int
 
 
+_PRACTICE_DATA_TITLE = (
+    "Supplied file cs-paper-1-practice-data.txt (identifier, category, value)"
+)
+
+
+def paper_one_supporting_lines(add_stem: str, data_file: str) -> list[str]:
+    """Bind the review to the same synthetic CSV records that accompany the program."""
+    return [add_stem, _PRACTICE_DATA_TITLE, *data_file.removesuffix("\n").split("\n")]
+
+
+def _validate_practice_data(lines: Any, categories: list[str]) -> None:
+    if (
+        not isinstance(lines, list)
+        or len(lines) != 10
+        or lines[1] != _PRACTICE_DATA_TITLE
+    ):
+        raise ValueError("missing or incomplete Skeleton Program practice data")
+    identifiers: set[str] = set()
+    for line in lines[2:]:
+        row = (
+            re.fullmatch(r"([1-9]\d{2}),([A-Za-z]+),(0|[1-9]\d?|100)", line, re.ASCII)
+            if isinstance(line, str) and len(line) <= 64
+            else None
+        )
+        if not row or row[1] in identifiers or row[2] not in categories:
+            raise ValueError("invalid or duplicate Skeleton Program practice record")
+        identifiers.add(row[1])
+
+
 def read_paper_one_skeleton(source: Any) -> PaperOneSkeleton:
     code = source.get("code") if isinstance(source, dict) else None
     if (
@@ -158,16 +188,16 @@ def read_paper_one_skeleton(source: Any) -> PaperOneSkeleton:
         (multiplier,) = _literal_constants(nodes, "MULTIPLIER")
     except (SyntaxError, ValueError, TypeError) as error:
         raise ValueError("malformed public Skeleton Program") from error
-    valid_fields = all(
-        isinstance(node, ast.AnnAssign)
+    fields = [
+        (node.target.id, node.annotation.id)
+        for node in record.body
+        if isinstance(node, ast.AnnAssign)
         and isinstance(node.target, ast.Name)
         and isinstance(node.annotation, ast.Name)
-        for node in record.body
-    )
+    ]
     if (
-        not valid_fields
-        or [(node.target.id, node.annotation.id) for node in record.body]
-        != [("identifier", "int"), ("category", "str"), ("value", "int")]
+        len(fields) != len(record.body)
+        or fields != [("identifier", "int"), ("category", "str"), ("value", "int")]
         or not isinstance(categories, list)
         or len(categories) != 3
         or any(
@@ -187,11 +217,13 @@ def read_paper_one_skeleton(source: Any) -> PaperOneSkeleton:
             != ast.dump(ast.parse(f"def {node.name}(records):\n    pass").body[0])
             for node in stubs
         )
-        or source.get("lines")
-        != [
-            "The ADD command must accept an unused integer identifier, one of "
-            f"{', '.join(categories)}, and a value from 0 to 100."
-        ]
+    ):
+        raise ValueError("Skeleton Program does not match the printed task contract")
+    lines = source.get("lines")
+    _validate_practice_data(lines, categories)
+    if lines[0] != (
+        "The ADD command must accept an unused integer identifier, one of "
+        f"{', '.join(categories)}, and a value from 0 to 100."
     ):
         raise ValueError("Skeleton Program does not match the printed task contract")
     return PaperOneSkeleton(record.name, tuple(categories), threshold, multiplier)
@@ -210,7 +242,7 @@ def _literal_constants(nodes: list[ast.stmt], name: str) -> list[Any]:
 
 
 def solve_paper_one_skeleton(item: dict[str, Any]) -> dict[str, Any] | None:
-    if item.get("kind") not in {"adapt_program", "extend_program"} or item.get(
+    if item.get("kind") not in ("adapt_program", "extend_program") or item.get(
         "response_slots"
     ):
         return None
@@ -229,7 +261,11 @@ def solve_paper_one_skeleton(item: dict[str, Any]) -> dict[str, Any] | None:
         None,
     )
     source = item.get("stimulus") or {}
-    if scope is None or source.get("kind") != "external-skeleton":
+    if (
+        scope is None
+        or not isinstance(source, dict)
+        or source.get("kind") != "external-skeleton"
+    ):
         return None
     skeleton = read_paper_one_skeleton(source)
     first, second, _ = sorted(skeleton.categories)
@@ -249,7 +285,7 @@ def solve_paper_one_skeleton(item: dict[str, Any]) -> dict[str, Any] | None:
         AQA_PAPER_ONE_REPORT_SCOPE: [
             "Initialise totals to zero and best records to absent for every name in CATEGORIES.",
             "In one pass over records, compute adjusted_value(record) and add it to that record's category total.",
-            "In the same pass, keep the current record when its category has no leader or its adjusted value exceeds that of the stored leader.",
+            "In the same pass, keep the current record when its category has no leader or its adjusted value exceeds that of the stored leader. On equality keep the earlier record.",
             "Sort category names using the tuple (-total, category) so equal totals appear in alphabetical order.",
             "Display every category and total, adding the chosen identifier only when a leader exists.",
             "Store aggregates separately and leave records and their fields unchanged.",

@@ -20,7 +20,7 @@ def fake_loader(monkeypatch, mlx_snapshot):
         calls.append((path, kwargs))
         return object(), object()
 
-    module.load = load
+    module.__dict__["load"] = load
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
     monkeypatch.setattr(
         providers, "resolve_local_mlx_model", lambda _: str(mlx_snapshot)

@@ -1,12 +1,33 @@
-// Assemble the process environment shared by generation and French runs.
+// Build the environment for one backend command.
 
 import Foundation
 
 enum BackendEnvironment {
     static func launch(
-        command: String?, inherited: [String: String], overrides: [String: String], offline: Bool
+        command: String?, inherited: [String: String], overrides: [String: String],
+        offline: Bool, distributionMode: DistributionMode = .current
     ) -> [String: String] {
-        var result = inherited.merging(overrides) { _, value in value }
+        // The packaged service needs system paths and locale, never shell
+        // credentials, alternate helper binaries or Python startup settings.
+        let systemKeys: Set<String> = [
+            "HOME", "CFFIXED_USER_HOME", "TMPDIR", "USER", "LOGNAME",
+            "LANG", "TZ", "__CF_USER_TEXT_ENCODING", "COMMAND_MODE",
+        ]
+        var result = inherited.filter { key, _ in
+            if distributionMode == .appStore {
+                return systemKeys.contains(key) || key.hasPrefix("LC_")
+            }
+            return !key.uppercased().hasSuffix("_API_KEY") && key != "HF_TOKEN"
+        }
+        if distributionMode == .appStore {
+            result["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+        }
+        result.merge(overrides) { _, supplied in supplied }
+        result["HF_HUB_DISABLE_TELEMETRY"] = "1"
+        result["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
+        if command != "generate" && command != "generate-assessment" {
+            result.removeValue(forKey: "KELDIN_API_KEY")
+        }
         // Every private import gets its own local-only process, even when
         // the user has enabled hosted AI for unrelated generation jobs.
         let privateImport = command == "inspect-custom-assessment" || command == "inspect-custom-page-layout"

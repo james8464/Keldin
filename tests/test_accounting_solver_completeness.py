@@ -8,6 +8,7 @@ from Backend.Core.ai_assessment import _independently_validate_candidate
 from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.subjects.accounting import derive_accounting_open_response_context
+from tests.support.fixtures import OfflineAssessmentClient, RequestOnlyClient
 from tests.support.solver_responses import complete_solver_response
 from tests.test_shared_numeric_integrity import accounting_tasks
 
@@ -21,6 +22,7 @@ def company_item():
     item["mark_scheme"] = ["PRIVATE_MARKING_CANARY"]
     item["authoring_context"]["verified_answers"] = ["PRIVATE_ANSWER_CANARY"]
     derived = derive_accounting_open_response_context(item)
+    assert derived is not None
     assert derived["numeric_results"]["profit_for_year"] == 1_701_298
     required = {
         "profit_for_year": derived["numeric_results"]["profit_for_year"],
@@ -113,6 +115,29 @@ def test_incorrect_figure_does_not_count_as_the_required_profit():
         IndependentSolver(Client()).solve(item, [])
 
 
+@pytest.mark.parametrize("negative", ["−£1,701,298", "£−1,701,298", "-£1,701,298"])
+def test_wrong_sign_cannot_satisfy_required_profit(negative):
+    item, required = company_item()
+
+    class Client:
+        def generate_json(self, prompt):
+            result = response(required)
+            result["answer"] = result["answer"].replace("£1,701,298", negative)
+            result["steps"] = [
+                step.replace("£1,701,298", negative) for step in result["steps"]
+            ]
+            return result
+
+    with pytest.raises(GenerationEvidenceError, match="numeric evidence") as failure:
+        IndependentSolver(Client()).solve(item, [])
+    assert [
+        attempt["missing_roles"] for attempt in failure.value.details["attempts"]
+    ] == [
+        ["profit_for_year"],
+        ["profit_for_year"],
+    ]
+
+
 def test_numbers_hidden_only_in_mark_points_do_not_complete_the_reviewed_answer():
     item, required = company_item()
 
@@ -154,7 +179,7 @@ def test_writer_cannot_replace_the_public_inputs_or_solver_instructions(field):
     context[field] = {} if field == "referenced_question_data" else []
     candidate = task.question.model_copy(update={"authoring_context": context})
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         def generate_json(self, prompt):
             raise AssertionError("Changed public evidence reached the solver")
 
@@ -165,7 +190,7 @@ def test_writer_cannot_replace_the_public_inputs_or_solver_instructions(field):
 def test_compact_employee_judgement_keeps_independently_verified_figures():
     item, required = company_item()
 
-    class Client:
+    class Client(RequestOnlyClient):
         compact_local_ollama = True
 
         def generate_request(self, request):

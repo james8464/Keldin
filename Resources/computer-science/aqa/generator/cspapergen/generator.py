@@ -7,7 +7,10 @@ import secrets
 from itertools import pairwise
 
 from Backend.Core.subjects.aqa_cpu_derivation import AQA_STORE_STEM, AQA_STORE_TASK
+from Backend.Core.subjects.aqa_paper_one_skeleton import paper_one_supporting_lines
+from Backend.Core.subjects.aqa_sql_derivation import PAPER2_SELECT_CREDIT
 from Backend.Core.subjects.computer_science_contracts import (
+    AQA_PAPER_ONE_ALGORITHMS_STEM,
     AQA_PARITY_STEMS,
     PAPER_TRACE_INSTRUCTIONS,
     aqa_algorithm_task,
@@ -15,6 +18,8 @@ from Backend.Core.subjects.computer_science_contracts import (
 )
 from Backend.Core.subjects.sql_contracts import (
     SQLSampleTableContract,
+    SQLSelectIntent,
+    render_sql_intent_prompt,
     render_sql_schema,
 )
 from cspapergen.models import (
@@ -70,28 +75,28 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
         ),
         (
             (
-                "A clear contrast in purpose earns full credit without examples: utility software maintains or configures the system, while applications help a user complete a task.",
+                "Award 1 mark for one correct purpose. Award 2 marks for contrasting both purposes: utilities maintain or configure the system, while applications help a user complete a task.",
                 "Alternatively, accept a paired example if the two functions make the contrast clear. This is another way to show the same difference, not an extra requirement.",
             ),
             (
-                "Do not award two independent descriptions that never establish a difference between the categories.",
+                "Cap at 1 mark if the response gives correct descriptions without establishing the difference. Do not credit product names alone.",
             ),
         ),
         (
             (
-                "Accept assembly language as the low-level language and any compiled or interpreted high-level language as a valid comparison.",
-                "Credit linked contrasts involving abstraction, portability, hardware control, development time, maintainability or translation.",
+                "Award one mark per explained effect on hardware control, development effort and portability. Each must link the contrast to abstraction.",
+                "Award one further mark for explaining why a logic error can survive translation in both languages. Accept equivalent reasoning.",
             ),
             (
-                "Do not credit the absolute claim that every high-level program is slower or that low-level code needs no translation.",
+                "Do not credit isolated descriptions, repeated comparisons or a claim that every high-level program is slower.",
             ),
         ),
     ),
     "sound_sampling": (
         (
             (
-                "For the answer mark, accept the correct MiB value, rounded to two decimal places or given exactly. For method credit, check the working uses the MiB conversion shown above.",
-                "Allow a single arithmetic slip after a correct rate × duration × resolution × channels method; award subsequent method marks consistently.",
+                "Award 1 mark for a correct bit calculation and conversion to MiB, including as one expression. Award 1 mark for the correct MiB result rounded to two decimal places.",
+                "An arithmetic slip loses the answer mark but not a demonstrated correct method. An unrounded result earns method credit only.",
             ),
             (
                 "Do not accept MB in place of MiB unless the candidate explicitly converts using 1024 squared and merely mislabels the final unit.",
@@ -100,7 +105,7 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
         (
             (
                 "Accept 36 kHz or 36 000 Hz; the numerical answer and the twice-the-highest-frequency justification are separately creditworthy.",
-                "Accept a rate greater than 36 kHz only if it is explicitly identified as sufficient rather than the requested minimum.",
+                "A higher rate may accompany the correct minimum but cannot replace it. Award the numerical mark only for the stated minimum of 36 kHz or its equivalent.",
             ),
             (
                 "Do not accept 18 kHz, or a bare 36 with no unit where its scale is ambiguous.",
@@ -117,7 +122,7 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
         ),
         (
             (
-                "Treat sampling rate and sample resolution as separate dimensions; credit a linked accuracy and storage consequence for each.",
+                "Award 1 mark for any two distinct explained effects and 2 marks for all four. For example, explaining both fidelity effects without discussing storage earns 1 mark.",
                 "Accept bit depth for sample resolution and amplitude levels or quantisation levels for the representable values.",
             ),
             (
@@ -128,7 +133,7 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
     "bitmap_storage": (
         (
             (
-                "Accept any equivalent staged calculation using width × height × colour depth, division by eight, then division by 1024 squared.",
+                "Award each method mark shown by a combined expression, even without intermediate totals. Require the final answer in MiB.",
                 "Award subsequent method marks after one numerical slip when the candidate carries their value forward consistently and states MiB.",
             ),
             (
@@ -160,60 +165,14 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
         (
             (
                 "Credit centrally managed authentication, permissions, backups or shared files when the benefit is applied to the organisation in the stem.",
-                "Accept dedicated service availability or consistent data as a third reason if it is contrasted with peer-to-peer responsibility.",
+                "For each application mark require a contrast with peer-to-peer management of the same task. Accept equivalent comparisons.",
             ),
             (
                 "Do not credit 'faster', 'more secure' or 'more reliable' unless the answer explains which central server feature produces that outcome.",
             ),
         ),
     ),
-    "sql_normalisation": (
-        (
-            (
-                "Accept ISNULL(Email) only for a named SQL dialect that supports it; standard SQL uses Email IS NULL.",
-                "The identification mark may be earned by stating that NULL is not compared using the equality operator.",
-            ),
-            (
-                "Do not accept Email = 'NULL', Email = 0 or Email = an empty string as equivalent to a null value.",
-            ),
-        ),
-        (
-            (
-                "Accept INNER JOIN or an unambiguous equi-join, COUNT of any non-null booking field, and an alias used consistently in HAVING and ORDER BY.",
-                "Allow GROUP BY Activity with SESSION.Activity qualified or unqualified where no ambiguity exists; the ordering must be descending by the aggregate.",
-            ),
-            (
-                "Do not accept a WHERE condition on COUNT, DISTINCT activities without grouping, or ordering alphabetically instead of by booking count.",
-            ),
-        ),
-        (
-            (
-                "Accept omission of the column list only when all three values are supplied in the schema order and the statement remains syntactically valid.",
-                "Allow double-quoted string literals only if the candidate consistently states a database dialect in which they are valid.",
-            ),
-            (
-                "Do not credit a statement that omits either quote-delimited text value or places the email and name against the wrong columns.",
-            ),
-        ),
-        (
-            (
-                "Accept TRUE, 1 or the dialect's equivalent Boolean literal; both composite-key fields must constrain the same WHERE clause.",
-                "Award the update and assignment mark even if one key predicate is wrong, provided no other column is unintentionally changed.",
-            ),
-            (
-                "Do not award full credit for filtering only by MemberID or only by SessionID because that can alter multiple bookings.",
-            ),
-        ),
-        (
-            (
-                "Accept FALSE, 0 or an equivalent Boolean literal and either order of the two AND-connected predicates.",
-                "A valid table alias may qualify both SessionID and Attended without affecting credit.",
-            ),
-            (
-                "Do not accept DELETE * FROM BOOKING, and do not award the selection mark if attended bookings could also be removed.",
-            ),
-        ),
-    ),
+    # SQL standardisation is built from the selected contract in _paper2_sql_task.
     "stored_program": (
         (
             (
@@ -253,12 +212,12 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
     "ipv4_extended": (
         (
             (
-                "Use the level descriptors holistically; a top-level response should compare at least two approaches and reach a context-based recommendation.",
-                "Credit accurate development of private addressing with NAT, DHCP lease management, IPv6 migration, dual stack, routing and firewall policy.",
-                "Accept carrier-grade NAT or address sharing when limitations for inbound services, logging or troubleshooting are considered.",
+                "For each named approach, award 1 mark for its purpose and 1 mark independently for an operating mechanism. Accept equivalent technical explanations.",
+                "Two purposes or two mechanisms alone earn at most 1 mark for that approach.",
             ),
             (
-                "Do not treat NAT as a firewall, IPv6 as automatically secure, or DHCP as creating additional public IPv4 addresses.",
+                "Do not credit a bare product name or an unsupported claim of security.",
+                "Do not treat network address translation as packet filtering or as a firewall.",
             ),
         ),
     ),
@@ -328,7 +287,7 @@ PAPER2_STANDARDISATION: dict[str, tuple[Paper2Standardisation, ...]] = {
         (
             (
                 "Accept head and tail terminology for x and xs when the answer explains how the matching clause selects the recursive definition.",
-                "The termination point must be linked to repeatedly shortening the immutable list until [] matches.",
+                "Award one mark for distinguishing the base and recursive patterns and one for explaining how the match selects a result or recursive expression. Examples such as list processing or factorial are optional.",
             ),
             (
                 "Do not credit only that the function calls itself; the role of the two patterns is required.",
@@ -526,35 +485,15 @@ def _repartition_paper2_question(
             f"Paper 2 standardisation for {question.style_id} has "
             f"{len(standardisation)} parts; expected {desired_count}"
         )
+    if len(source) != desired_count:
+        raise ValueError(
+            f"Paper 2 source for {question.style_id} has {len(source)} parts; "
+            f"expected {desired_count}"
+        )
     rebuilt: list[QuestionPart] = []
-    for index, marks in enumerate(target_marks):
-        if index < desired_count - 1:
-            part = source[min(index, len(source) - 1)]
-            points = list(part.marking.points)
-            prompt = part.prompt
-        else:
-            remaining = source[min(index, len(source) - 1) :]
-            part = remaining[0]
-            points = [point for item in remaining for point in item.marking.points]
-            prompt = (
-                " ".join(item.prompt for item in remaining)
-                if len(remaining) > 1
-                else part.prompt
-            )
-        if index >= len(source):
-            dimension = (
-                "technical requirement",
-                "implementation consequence",
-                "limitation or trade-off",
-            )[(index - len(source)) % 3]
-            prompt = (
-                f"Using the same scenario, explain one further {dimension} associated "
-                f"with {question.title.lower()}."
-            )
-            points = [
-                f"Credit a technically accurate point about {question.title.lower()};",
-                "The point must be developed and applied to the stated scenario;",
-            ]
+    for index, (part, marks) in enumerate(zip(source, target_marks, strict=True)):
+        prompt = part.prompt
+        points = list(part.marking.points)
         accept, reject = standardisation[index]
         if question.style_id == "stored_program" and index == 2:
             # Keep the original current-instruction-register task as one choice.
@@ -621,13 +560,6 @@ def _repartition_paper2_question(
             "Rules accept or reject traffic using fields such as address, port or connection state.",
         ]
         rebuilt[0].marking.levels = []
-        rebuilt[0].marking.accept = [
-            "Credit each distinct correct purpose and mechanism, up to two marks per named approach."
-        ]
-        rebuilt[0].marking.reject = [
-            "Do not credit a bare product name or an unsupported claim of security.",
-            "Do not treat network address translation as packet filtering or as a firewall.",
-        ]
     if question.style_id == "fibonacci_recursion":
         rebuilt[
             2
@@ -672,15 +604,17 @@ _REGISTER_QUESTIONS = {
 def _paper2_sql_task(
     question: Question, target_marks: tuple[int, ...], rng: random.Random
 ) -> Question:
-    assert question.stimulus is not None
+    if question.stimulus is None:
+        raise ValueError("Paper 2 SQL requires a printed schema")
     stimulus = question.stimulus.model_copy(deep=True)
-    assert stimulus.sql_contract is not None
+    if stimulus.sql_contract is None:
+        raise ValueError("Paper 2 SQL requires a source contract")
     member, other, removed = rng.sample(range(1000, 1900), 3)
     session, distractor = rng.sample(range(10, 100), 2)
     first, second = sorted((session, distractor))
     # One row satisfies both delete predicates. Separate distractors satisfy
     # only one, so ignoring either condition leads to the wrong answer.
-    rows = [
+    rows: list[list[int | str | bool]] = [
         [member, first, False],
         [member, second, False],
         [other, session, False],
@@ -688,8 +622,14 @@ def _paper2_sql_task(
         [removed, session, True],
     ]
     rng.shuffle(rows)
+    intents = dict(stimulus.sql_contract.intents)
+    select = intents.get("2")
+    if not isinstance(select, SQLSelectIntent):
+        raise ValueError("Paper 2 requires a grouped SELECT task")
+    intents["2"] = select.model_copy(update={"require_analysis": True})
     sql_contract = stimulus.sql_contract.model_copy(
         update={
+            "intents": intents,
             "source_id": "aqa-7517-fitness-centre-paper2-source-v1",
             "sample_tables": [
                 SQLSampleTableContract(
@@ -710,21 +650,14 @@ def _paper2_sql_task(
         "Identify the error in this SQL condition: Email = NULL.",
         f"Identify the booking removed by DELETE FROM BOOKING WHERE SessionID = {session} AND Attended = TRUE. Give its (MemberID, SessionID) pair.",
         question.parts[2].prompt,
-        question.parts[1].prompt,
+        render_sql_intent_prompt(intents["2"]),
         f"Identify both bookings affected by UPDATE BOOKING SET Attended = TRUE WHERE MemberID = {member}. Give each (MemberID, SessionID) pair in ascending SessionID order.",
     ]
     points = [
-        ["NULL is incorrectly compared using equality; a null test requires IS NULL."],
+        ["The error is using equality to test for NULL."],
         [f"Removed booking: ({removed}, {session})."],
         list(question.parts[2].marking.points),
-        [
-            "AO2: select Activity and count bookings rather than members.",
-            "AO2: join SESSION and BOOKING on their matching SessionID.",
-            "AO2: group on Activity to combine sessions for the same activity.",
-            "AO2: select groups with at least five bookings and sort by count descending.",
-            "AO3: express the projection, FROM/JOIN and GROUP BY as a coherent SELECT statement.",
-            "AO3: implement the aggregate condition using HAVING COUNT(*) >= 5 and ordering using ORDER BY COUNT(*) DESC.",
-        ],
+        list(PAPER2_SELECT_CREDIT),
         [
             f"First affected booking: ({member}, {first}).",
             f"Second affected booking: ({member}, {second}).",
@@ -735,15 +668,20 @@ def _paper2_sql_task(
             label=str(i + 1),
             prompt=prompt,
             marks=marks,
-            answer_lines=8 if marks == 6 else 4,
+            answer_lines=14 if marks == 6 else 4,
             marking=MarkingGuidance(ao="pending", points=points[i]),
             sql_intent_id={3: "2", 2: "3"}.get(i, ""),
         )
         for i, (prompt, marks) in enumerate(zip(prompts, target_marks, strict=True))
     ]
+    parts[0].marking.accept = [
+        "Identifying the misuse of equality earns the mark. No correction is required. Accept Email IS NULL as an implicit identification."
+    ]
+    parts[2].marking.accept = list(question.parts[2].marking.accept)
     parts[3].marking.accept = [
         "Accept an equivalent equi-join, valid aliases and COUNT of a non-null booking field.",
-        "Each of the four analysis requirements and two programming requirements is worth one mark.",
+        "Award one mark per distinct justification in the notes. SQL clauses alone earn no AO2 marks.",
+        "Award each AO3 mark independently for the complete corresponding SQL requirement. Accept equivalent syntax.",
         "Worked exemplar (non-additive): SELECT S.Activity, COUNT(*) FROM SESSION AS S JOIN BOOKING AS B ON S.SessionID = B.SessionID GROUP BY S.Activity HAVING COUNT(*) >= 5 ORDER BY COUNT(*) DESC;",
     ]
 
@@ -915,12 +853,12 @@ def find_best(records):
 
 
 def add_record(records):
-    # Candidate task: validate and append a new record.
+    # Question 11: validate and append a new record.
     pass
 
 
 def print_report(records):
-    # Candidate task: display categories in descending adjusted-total order.
+    # Question 12: display categories in descending adjusted-total order.
     pass
 
 
@@ -996,318 +934,11 @@ def _traversal_case(
     return adjacency, calls, cycle
 
 
-def _build_paper1_questions(
-    context: Paper1Context, rng: random.Random
-) -> list[Question]:
-    recursive_n = rng.randint(4, 29)
-    list_size = rng.randint(55, 80)
-    search_task = rng.choice(("unordered", "linear-stop", "binary-interval"))
-    sort = rng.choice(("merge", "bubble-stop"))
-    combine_search = rng.choice((False, True))
-    test_stem = f"The ADD command must accept an unused integer identifier, one of {', '.join(context.category_names)}, and a value from 0 to 100."
-    adjacency, calls, cycle = _traversal_case(rng)
-    # Draw the new theory choices after traversal to preserve existing graph seeds.
-    hash_insert = "chain" if rng.getrandbits(1) else "insert"
-    hash_recall = "collision" if rng.getrandbits(1) else "lookup"
-    hash_search = "cluster" if rng.getrandbits(1) else "load"
-    toggle = rng.getrandbits(1)
-    if rng.randrange(4) == 0:
-        search_task = "binary-stop"
-    if rng.randrange(3) == 0:
-        sort = "stable"
-    table = aqa_parity_table(toggle)
-    entries = [
-        f"{v}:[{','.join(map(str, neighbours))}]" for v, neighbours in adjacency.items()
-    ]
-    listing = (
-        "AL = {" + ", ".join(entries[:3]) + ",\n      " + ", ".join(entries[3:]) + "}\n"
-    )
-    visited = ["{" + ",".join(map(str, calls[:n])) + "}" for n in range(6)]
-    first_recursive_argument, second_recursive_argument = (
-        recursive_n - 1,
-        recursive_n - 2,
-    )
-    skeleton = Stimulus(
-        kind="external-skeleton",
-        title="Supplied Skeleton Program",
-        code=context.skeleton_program,
-        lines=[test_stem],
-    )
-    parts_by_question: dict[int, list[QuestionPart]] = {
-        1: [
-            _paper1_part(
-                "1",
-                1,
-                *aqa_algorithm_task(hash_recall),
-                2,
-                "AO1",
-            ),
-            _paper1_part("2", 4, *aqa_algorithm_task(hash_insert), 6, "AO2"),
-            _paper1_part("3", 1, *aqa_algorithm_task(hash_search), 2, "AO2"),
-            _paper1_part(
-                "4",
-                1,
-                "Explain why linear search has time complexity O(n).",
-                ["In the worst case every item is examined once;"],
-                2,
-                "AO1",
-            ),
-            _paper1_part(
-                "5",
-                1,
-                "Explain why binary search has time complexity O(log n).",
-                ["Each comparison discards half of the remaining search interval;"],
-                2,
-                "AO1",
-            ),
-            _paper1_part(
-                "6",
-                1,
-                *aqa_algorithm_task(search_task),
-                2,
-                "AO1",
-            ),
-            _paper1_part("7", 1, *aqa_algorithm_task(sort), 2, "AO1"),
-            _paper1_part(
-                "8",
-                1,
-                f"State the maximum number of passes needed to bubble-sort a list containing {list_size} items.",
-                [f"{list_size - 1} passes;"],
-                2,
-                "AO2",
-            ),
-        ],
-        2: [
-            _paper1_part(
-                "1",
-                2,
-                "Define the term decomposition as used in computational thinking.",
-                [
-                    "Breaking a complex problem into smaller sub-problems;",
-                    "Each sub-problem can be solved or developed separately;",
-                ],
-                4,
-                "AO1",
-            ),
-        ],
-        3: [
-            _paper1_part(
-                "1",
-                1,
-                "State the purpose of a depth-first traversal of a graph.",
-                [
-                    "To visit or search all reachable vertices by following a path as far as possible before backtracking;"
-                ],
-                2,
-                "AO1",
-            ),
-            _paper1_part(
-                "2",
-                2,
-                "Using AL, identify one simple cycle and explain why it proves that this graph is not a tree.",
-                [
-                    f"One valid simple cycle, for example {cycle};",
-                    "A tree has no cycles, so this graph is not a tree;",
-                ],
-                4,
-                "AO2",
-                accept=(
-                    "Any valid simple cycle of at least three edges in AL, in either direction and from any starting vertex.",
-                ),
-            ),
-            _paper1_part(
-                "3",
-                2,
-                "Complete every cell of the adjacency matrix for the graph represented by AL. Use 1 for an edge and 0 otherwise.",
-                [
-                    "At least 32 cells correct (1 mark);",
-                    "All 36 cells correct (1 additional mark);",
-                ],
-                5,
-                "AO2",
-            ),
-            _paper1_part(
-                "4",
-                1,
-                "Describe the base case in reachable that returns True.",
-                ["The current vertex is the target vertex;"],
-                2,
-                "AO2",
-            ),
-            _paper1_part(
-                "5",
-                6,
-                f"Trace the call reachable({calls[0]}, {calls[-1]}, set()). "
-                + PAPER_TRACE_INSTRUCTIONS,
-                [
-                    f"Initial call has current vertex {calls[0]}: visited changes from {visited[0]} to {visited[1]};",
-                    f"Next call has current vertex {calls[1]}: visited becomes {visited[2]};",
-                    f"Calls at current vertices {calls[2]}, then {calls[3]}: visited becomes {visited[3]}, then {visited[4]};",
-                    f"Next call has current vertex {calls[4]}: visited becomes {visited[5]}; already visited neighbours are skipped;",
-                    f"Next call has current vertex {calls[5]}: it returns True before visited.add, so {calls[5]} is not added;",
-                    "The initial call returns True;",
-                ],
-                10,
-                "AO2",
-                accept=("Any order of elements within each visited set.",),
-            ),
-        ],
-        4: [
-            _paper1_part(
-                "1",
-                12,
-                "Write a program to compare algorithms X and Y for a supplied input size n. "
-                "The function run_X(data) runs algorithm X and run_Y(data) runs algorithm Y. "
-                "The function make_data(n) supplies the input, and timer() returns a monotonic "
-                "time in seconds. Run five comparable trials of each algorithm, using fresh "
-                "copies of the same data. Output both mean elapsed times and identify the faster "
-                "algorithm, or report a tie if the means are equal. Use a programming language "
-                "or unambiguous executable pseudocode.",
-                [
-                    "Accept or receive the input size;",
-                    "Generate equivalent input data for both algorithms;",
-                    "Use the supplied monotonic timer;",
-                    "Record the start time immediately before execution;",
-                    "Record the end time immediately after execution;",
-                    "Calculate elapsed time;",
-                    "Repeat exactly five trials for each implementation;",
-                    "Use the same data or equivalent copies;",
-                    "Calculate each arithmetic mean as its sum of elapsed times divided by five;",
-                    "Select the algorithm with the lower mean time, or report a tie if the means are equal;",
-                    "Return or display the selection and evidence;",
-                    "Algorithm is complete, unambiguous and terminates;",
-                ],
-                18,
-                "AO3",
-            ),
-            _paper1_part(
-                "2",
-                1,
-                "One trial found X faster than Y. A student claims that X will always be faster at this input size. "
-                "State one limitation of the evidence for this claim. You may refer to the trial or the stated time complexities.",
-                [
-                    "Award one mark for either explanation: a single trial may be affected by caching, background processes or timer variation, so repeated comparable trials are needed. "
-                    "Alternatively, Big O describes growth as input size increases and omits constant factors and lower-order terms, so it does not rule out Y being faster at this input size;"
-                ],
-                3,
-                "AO3",
-            ),
-        ],
-        5: [
-            _paper1_part(
-                "1",
-                2,
-                f"State the first two recursive calls made when evaluating the supplied function for n = {recursive_n}.",
-                [
-                    f"The initial call makes the recursive call value({first_recursive_argument});",
-                    f"That call then makes the recursive call value({second_recursive_argument});",
-                ],
-                4,
-                "AO1",
-            ),
-            _paper1_part(
-                "2",
-                2,
-                "Explain the purpose of the base case.",
-                [
-                    "It supplies a result without another recursive call;",
-                    "It ensures that the recursion terminates;",
-                ],
-                4,
-                "AO1",
-            ),
-            _paper1_part(
-                "3",
-                1,
-                "State one consequence of removing the base case.",
-                [
-                    "Calls continue until a recursion-depth or stack-overflow error occurs;"
-                ],
-                3,
-                "AO2",
-            ),
-        ],
-        6: [
-            _paper1_part(
-                "1",
-                2,
-                "Complete the missing transitions in the supplied state-transition table.",
-                [
-                    "Correct transition from state S1;",
-                    "Correct transition from state S2;",
-                ],
-                4,
-                "AO2",
-            ),
-            _paper1_part(
-                "2",
-                2,
-                "Write a regular expression that accepts exactly the same strings as the finite-state machine.",
-                [
-                    "Requires an initial 1 and allows only binary symbols thereafter;",
-                    "Rejects an odd number of 0s and accepts all continuations with an even number of 0s, with 1s anywhere;",
-                ],
-                4,
-                "AO2",
-            ),
-            _paper1_part(
-                "3",
-                2,
-                "State two test strings: one accepted and one rejected by the finite-state machine.",
-                ["Valid accepted string;", "Valid rejected string;"],
-                4,
-                "AO2",
-            ),
-            _paper1_part(
-                "4",
-                1,
-                "State what a self-loop does in a state-transition diagram.",
-                ["Consumes the labelled input without changing the current state;"],
-                2,
-                "AO1",
-            ),
-            _paper1_part(
-                "5",
-                1,
-                "State whether a deterministic finite-state machine may have two transitions with the same input from one state.",
-                ["No;"],
-                2,
-                "AO1",
-            ),
-            _paper1_part(
-                "6",
-                2,
-                "Explain why an input beginning with 0 is rejected, but a 0 after the initial 1 can be processed by this machine.",
-                [
-                    "S0 has no transition on 0, so a leading 0 cannot be consumed;",
-                    "After the initial 1, S1 has a transition on 0 to S2;",
-                ],
-                4,
-                "AO2",
-            ),
-            _paper1_part(
-                "7",
-                1,
-                "State one reason for representing validation rules as a finite-state machine.",
-                [
-                    "It provides an unambiguous, implementable model of every valid transition;"
-                ],
-                3,
-                "AO2",
-            ),
-            _paper1_part(
-                "8",
-                3,
-                "Trace input 12. Explain why reaching an accepting state on the first symbol does not accept the complete input.",
-                [
-                    "S0 goes to S1 when it reads the first symbol, 1;",
-                    "There is no transition for 2, so the machine cannot consume it;",
-                    "The complete input can be accepted only if every symbol is consumed and the last state is accepting;",
-                ],
-                6,
-                "AO2",
-            ),
-        ],
+def _paper1_design_and_program_parts(
+    context: Paper1Context,
+) -> dict[int, list[QuestionPart]]:
+    """Build questions 7 to 12 covering design, searching, testing and programming."""
+    return {
         7: [
             _paper1_part(
                 "1",
@@ -1320,10 +951,10 @@ def _build_paper1_questions(
             _paper1_part(
                 "2",
                 2,
-                "Explain one benefit of encapsulating the record fields.",
+                "Each record stores an identifier, category and value. Explain how encapsulation could prevent a category outside the permitted list being stored.",
                 [
-                    "Fields can be accessed through controlled methods or properties;",
-                    "This protects invariants and reduces unintended changes;",
+                    "1 mark: restrict category changes to a method or property so callers cannot write directly;",
+                    "1 mark: check membership of the permitted list before accepting a new category. Accept equivalent validation;",
                 ],
                 4,
                 "AO2",
@@ -1343,6 +974,7 @@ def _build_paper1_questions(
             _paper1_part(
                 "1",
                 4,
+                "The identifier has already been validated. "
                 f"Write code that accepts a category from {', '.join(context.category_names)}, "
                 "ignoring case and surrounding spaces, and a number supplied as text. "
                 "Return True for an allowed category and an integer from 0 to 100 inclusive. Return False otherwise.",
@@ -1444,13 +1076,13 @@ def _build_paper1_questions(
                 11,
                 "Complete print_report. Use one pass through records to calculate the adjusted totals and find the best record in each category. "
                 "Display each category and its adjusted total in descending adjusted-total order, breaking ties alphabetically. "
-                "For each non-empty category, also show record.identifier for the record with the greatest adjusted value. "
+                "For each non-empty category, also show record.identifier for the first record in input order with the greatest adjusted value. "
                 "Include categories with no records and leave the list and its records unchanged. You may define helper functions.",
                 [
                     "1 mark: traverses every current record exactly once when accumulating report data;",
                     "1 mark: calls adjusted_value, or implements the same threshold rule, instead of adding each raw value;",
                     "1 mark: maintains a separate accumulated total for every category, including categories with no records;",
-                    "1 mark: tracks the record with the greatest adjusted value separately within each non-empty category;",
+                    "1 mark: tracks the greatest adjusted value per non-empty category, keeping the first record in a tie;",
                     "1 mark: represents an empty category without attempting to access a missing best record;",
                     "1 mark: orders categories using the adjusted total as a descending primary key;",
                     "1 mark: uses the category name as an ascending secondary key when adjusted totals are equal;",
@@ -1465,9 +1097,9 @@ def _build_paper1_questions(
             _paper1_part(
                 "2",
                 1,
-                "State one input data set and its expected output order that tests the alphabetical tie break.",
+                "State an input data set of records testing the alphabetical tie break. Give the expected output order of all category names, including empty categories. No other output is required.",
                 [
-                    "1 mark: gives two categories with equal adjusted totals and expects those category names in alphabetical order;"
+                    "1 mark: gives valid input records producing equal adjusted totals for at least two categories and lists all categories in descending total order with ties alphabetical;"
                 ],
                 3,
                 "AO3",
@@ -1485,59 +1117,104 @@ def _build_paper1_questions(
             ),
         ],
     }
-    passes = str(list_size - 1)
-    parts_by_question[1][7].set_closed_answers({"passes": [passes, f"{passes} passes"]})
-    if combine_search:
-        # An alternative two-mark explanation tests both search methods in a
-        # single comparison. Each reason retains independent AO1 credit.
-        search = parts_by_question[1]
-        search[3:5] = [
-            _paper1_part(
-                "4",
-                2,
-                "Explain why the worst-case time complexity of linear search is O(n) but that of binary search on an ordered list is O(log n).",
-                [search[3].marking.points[0], search[4].marking.points[0]],
-                4,
-                "AO1",
-            )
-        ]
-        for index, part in enumerate(search, 1):
-            part.label = str(index)
-    parts_by_question[5][0].set_closed_answers(
-        {
-            "first-call-n": [str(first_recursive_argument)],
-            "second-call-n": [str(second_recursive_argument)],
-        }
-    )
-    parts_by_question[3][2].set_closed_answers(
-        {
-            f"r{r}c{c}": [str(int(c in adjacency[r]))]
-            for r in range(1, 7)
-            for c in range(1, 7)
-        }
-    )
-    trace = ",".join(map(str, calls))
-    additions = ",".join(map(str, calls[:-1]))
-    parts_by_question[3][4].set_closed_answers(
-        {
-            "called-current-vertices-in-order": [trace, f"[{trace}]"],
-            "visited-additions-in-order": [additions, f"[{additions}]"],
-            "result": ["True"],
-        }
-    )
+
+
+def _parity_question(toggle: int) -> Question:
+    table = aqa_parity_table(toggle)
+    parts = [
+        _paper1_part(
+            "1",
+            2,
+            "Complete the missing transitions in the supplied state-transition table.",
+            [
+                "Correct transition from state S1;",
+                "Correct transition from state S2;",
+            ],
+            4,
+            "AO2",
+        ),
+        _paper1_part(
+            "2",
+            2,
+            "Write a regular expression that accepts exactly the same strings as the finite-state machine.",
+            [
+                "Requires an initial 1 and allows only binary symbols thereafter;",
+                "Rejects an odd number of 0s and accepts all continuations with an even number of 0s, with 1s anywhere;",
+            ],
+            4,
+            "AO2",
+        ),
+        _paper1_part(
+            "3",
+            2,
+            "State two test strings: one accepted and one rejected by the finite-state machine.",
+            ["Valid accepted string;", "Valid rejected string;"],
+            4,
+            "AO2",
+        ),
+        _paper1_part(
+            "4",
+            1,
+            "State what a self-loop does in a state-transition diagram.",
+            ["Consumes the labelled input without changing the current state;"],
+            2,
+            "AO1",
+        ),
+        _paper1_part(
+            "5",
+            1,
+            "State whether a deterministic finite-state machine may have two transitions with the same input from one state.",
+            ["No;"],
+            2,
+            "AO1",
+        ),
+        _paper1_part(
+            "6",
+            2,
+            "Explain why an input beginning with 0 is rejected, but a 0 after the initial 1 can be processed by this machine.",
+            [
+                "S0 has no transition on 0, so a leading 0 cannot be consumed;",
+                "After the initial 1, S1 has a transition on 0 to S2;",
+            ],
+            4,
+            "AO2",
+        ),
+        _paper1_part(
+            "7",
+            1,
+            "State one reason for representing validation rules as a finite-state machine.",
+            [
+                "Accept any valid reason, such as unambiguous transitions, systematic testing of reachable states or bounded memory for tracking the current state;"
+            ],
+            3,
+            "AO2",
+        ),
+        _paper1_part(
+            "8",
+            3,
+            "Trace input 12. Explain why reaching an accepting state on the first symbol does not accept the complete input.",
+            [
+                "S0 goes to S1 when it reads the first symbol, 1;",
+                "There is no transition for 2, so the machine cannot consume it;",
+                "The complete input can be accepted only if every symbol is consumed and the last state is accepting;",
+            ],
+            6,
+            "AO2",
+        ),
+    ]
     incomplete_state, *destinations = table[-1]
-    parts_by_question[6][0].set_closed_answers(
+    parts[0].set_closed_answers(
         {
             f"{incomplete_state}-input-{symbol}": [destination]
             for symbol, destination in enumerate(destinations)
         }
     )
-    parts_by_question[6][0].marking.points = [
+    parts[0].marking.points = [
         f"{incomplete_state} with input {symbol} transitions to {destination};"
         for symbol, destination in enumerate(destinations)
     ]
     if toggle == 1:
-        parts_by_question[6][1] = _paper1_part(
+        parts[1] = _paper1_part(
             "2",
             2,
             "Write a regular expression for the binary strings accepted by this validator.",
@@ -1548,7 +1225,7 @@ def _build_paper1_questions(
             4,
             "AO2",
         )
-        parts_by_question[6][5] = _paper1_part(
+        parts[5] = _paper1_part(
             "6",
             2,
             "Explain why the strings 01 and 10 give different results although each contains one 1.",
@@ -1560,90 +1237,299 @@ def _build_paper1_questions(
             "AO2",
         )
     regex = ("1(1|01*0)*", "1(0|10*1)*")[toggle]
-    parts_by_question[6][1].marking.accept = [
+    parts[1].marking.accept = [
         f"For example, {regex}. Accept any equivalent expression applied to the whole string.",
     ]
-    parts_by_question[6][4].set_closed_answers({"answer": ["no"]})
-    return [
-        _paper1_question(
+    parts[4].set_closed_answers({"answer": ["no"]})
+    return _paper1_question(
+        6,
+        "4.4",
+        "finite_state_machine",
+        "Finite-state machines",
+        AQA_PARITY_STEMS[toggle],
+        Stimulus(
+            kind="fsm",
+            title="Finite-state machine and incomplete transition table",
+            headers=["Current state", "Input 0", "Input 1"],
+            rows=[
+                *table[:-1],
+                [incomplete_state, "", ""],
+            ],
+        ),
+        parts,
+    )
+
+
+def _algorithm_question(
+    *,
+    hash_recall: str,
+    hash_insert: str,
+    hash_search: str,
+    search_task: str,
+    sort: str,
+    list_size: int,
+    smaller_keys: int,
+    combine_search: bool,
+) -> Question:
+    swap_passes = list_size - 1 - smaller_keys
+    parts = [
+        _paper1_part(
+            "1",
             1,
-            "4.3",
-            "hash_search_sort",
-            "Hashing, searching and sorting",
-            "A data service stores records either in a hash table or in an ordered list.",
-            None,
-            parts_by_question[1],
-        ),
-        _paper1_question(
+            *aqa_algorithm_task(hash_recall),
             2,
-            "4.3",
-            "decomposition",
-            "Computational thinking",
-            "",
-            None,
-            parts_by_question[2],
+            "AO1",
         ),
-        _paper1_question(
-            3,
-            "4.2",
-            "recursive_graph_traversal",
-            "Graph representation and traversal",
-            "A graph is stored as the adjacency list AL. The recursive function searches for a path between two vertices.",
-            Stimulus(
-                kind="code",
-                title="Adjacency list and recursive traversal",
-                code=(
-                    listing + "def reachable(current, target, visited):\n"
-                    "    if current == target: return True\n"
-                    "    visited.add(current)\n"
-                    "    for neighbour in AL[current]:\n"
-                    "        if neighbour not in visited:\n"
-                    "            if reachable(neighbour, target, visited):\n"
-                    "                return True\n"
-                    "    return False"
-                ),
+        _paper1_part("2", 4, *aqa_algorithm_task(hash_insert), 6, "AO2"),
+        _paper1_part("3", 1, *aqa_algorithm_task(hash_search), 2, "AO2"),
+        _paper1_part(
+            "4",
+            1,
+            "Explain why linear search has time complexity O(n).",
+            ["In the worst case every item is examined once;"],
+            2,
+            "AO1",
+        ),
+        _paper1_part(
+            "5",
+            1,
+            "Explain why binary search has time complexity O(log n).",
+            ["Each comparison discards half of the remaining search interval;"],
+            2,
+            "AO1",
+        ),
+        _paper1_part(
+            "6",
+            1,
+            *aqa_algorithm_task(search_task),
+            2,
+            "AO1",
+        ),
+        _paper1_part("7", 1, *aqa_algorithm_task(sort), 2, "AO1"),
+        _paper1_part(
+            "8",
+            1,
+            "Deduce how many bubble-sort passes contain a swap when restoring the list after the import. "
+            "Each pass compares adjacent keys from left to right. "
+            f"Of the {list_size} records now in the list, exactly {smaller_keys} have smaller keys than the new record.",
+            [f"{swap_passes} passes;"],
+            2,
+            "AO2",
+            accept=(
+                f"The new record crosses {list_size - 1} - {smaller_keys} larger keys, one per pass. "
+                "Accept the correct number alone. Exclude any final check with no swaps.",
             ),
-            parts_by_question[3],
         ),
-        _paper1_question(
+    ]
+    bubble = parts[7]
+    bubble.reference_source_dependency = "task-context"
+    bubble.set_closed_answers({"passes": [str(swap_passes), f"{swap_passes} passes"]})
+    if combine_search:
+        # An alternative two-mark explanation tests both search methods in a
+        # single comparison. Each reason retains independent AO1 credit.
+        parts[3:5] = [
+            _paper1_part(
+                "4",
+                2,
+                "Explain why the worst-case time complexity of linear search is O(n) but that of binary search on an ordered list is O(log n).",
+                [parts[3].marking.points[0], parts[4].marking.points[0]],
+                4,
+                "AO1",
+            )
+        ]
+        for index, part in enumerate(parts, 1):
+            part.label = str(index)
+    return _paper1_question(
+        1,
+        "4.3",
+        "hash_search_sort",
+        "Hashing, searching and sorting",
+        AQA_PAPER_ONE_ALGORITHMS_STEM,
+        None,
+        parts,
+    )
+
+
+def _traversal_question(
+    adjacency: dict[int, list[int]], calls: list[int], cycle: str
+) -> Question:
+    entries = [
+        f"{v}:[{','.join(map(str, neighbours))}]" for v, neighbours in adjacency.items()
+    ]
+    listing = (
+        "AL = {" + ", ".join(entries[:3]) + ",\n      " + ", ".join(entries[3:]) + "}\n"
+    )
+    visited = ["{" + ",".join(map(str, calls[:n])) + "}" for n in range(6)]
+    parts = [
+        _paper1_part(
+            "1",
+            1,
+            "State the purpose of a depth-first traversal of a graph.",
+            [
+                "To visit or search all reachable vertices by following a path as far as possible before backtracking;"
+            ],
+            2,
+            "AO1",
+        ),
+        _paper1_part(
+            "2",
+            2,
+            "Using AL, identify one simple cycle and explain why it proves that this graph is not a tree.",
+            [
+                f"One valid simple cycle, for example {cycle};",
+                "A tree has no cycles, so this graph is not a tree;",
+            ],
             4,
-            "4.3",
-            "complexity",
-            "Algorithm complexity",
-            "Two algorithms solve the same problem. Algorithm X is O(n log n) and Algorithm Y is O(n²).",
-            None,
-            parts_by_question[4],
+            "AO2",
+            accept=(
+                "Any valid simple cycle of at least three edges in AL, in either direction and from any starting vertex.",
+            ),
         ),
-        _paper1_question(
+        _paper1_part(
+            "3",
+            2,
+            "Complete every cell of AL's adjacency matrix. Order rows and columns 1 to 6. Use 1 for an edge and 0 otherwise.",
+            [
+                "At least 32 cells correct (1 mark);",
+                "All 36 cells correct (1 additional mark);",
+            ],
             5,
-            "4.1",
-            "recursion",
-            "Recursive programming",
-            "A recursive function calculates a value from a positive integer.",
-            Stimulus(
-                kind="code",
-                title="Recursive function",
-                code="def value(n):\n    if n == 1:\n        return 2\n    return n + value(n - 1)",
-            ),
-            parts_by_question[5],
+            "AO2",
         ),
-        _paper1_question(
+        _paper1_part(
+            "4",
+            1,
+            "Describe the base case in reachable that returns True.",
+            ["The current vertex is the target vertex;"],
+            2,
+            "AO2",
+        ),
+        _paper1_part(
+            "5",
             6,
-            "4.4",
-            "finite_state_machine",
-            "Finite-state machines",
-            AQA_PARITY_STEMS[toggle],
-            Stimulus(
-                kind="fsm",
-                title="Finite-state machine and incomplete transition table",
-                headers=["Current state", "Input 0", "Input 1"],
-                rows=[
-                    *table[:-1],
-                    [incomplete_state, "", ""],
-                ],
-            ),
-            parts_by_question[6],
+            f"Trace the call reachable({calls[0]}, {calls[-1]}, set()). "
+            + PAPER_TRACE_INSTRUCTIONS,
+            [
+                f"Initial call has current vertex {calls[0]}: visited changes from {visited[0]} to {visited[1]};",
+                f"Next call has current vertex {calls[1]}: visited becomes {visited[2]};",
+                f"Calls at current vertices {calls[2]}, then {calls[3]}: visited becomes {visited[3]}, then {visited[4]};",
+                f"Next call has current vertex {calls[4]}: visited becomes {visited[5]}; already visited neighbours are skipped;",
+                f"Next call has current vertex {calls[5]}: it returns True before visited.add, so {calls[5]} is not added;",
+                "The initial call returns True;",
+            ],
+            10,
+            "AO2",
+            accept=("Any order of elements within each visited set.",),
         ),
+    ]
+    parts[2].set_closed_answers(
+        {
+            f"r{r}c{c}": [str(int(c in adjacency[r]))]
+            for r in range(1, 7)
+            for c in range(1, 7)
+        }
+    )
+    trace = ",".join(map(str, calls))
+    additions = ",".join(map(str, calls[:-1]))
+    parts[4].set_closed_answers(
+        {
+            "called-current-vertices-in-order": [trace, f"[{trace}]"],
+            "visited-additions-in-order": [additions, f"[{additions}]"],
+            "result": ["True"],
+        }
+    )
+    return _paper1_question(
+        3,
+        "4.2",
+        "recursive_graph_traversal",
+        "Graph representation and traversal",
+        "A graph is stored as the adjacency list AL. The recursive function searches for a path between two vertices.",
+        Stimulus(
+            kind="code",
+            title="Adjacency list and recursive traversal",
+            code=(
+                listing + "def reachable(current, target, visited):\n"
+                "    if current == target: return True\n"
+                "    visited.add(current)\n"
+                "    for neighbour in AL[current]:\n"
+                "        if neighbour not in visited:\n"
+                "            if reachable(neighbour, target, visited):\n"
+                "                return True\n"
+                "    return False"
+            ),
+        ),
+        parts,
+    )
+
+
+def _recursion_question(recursive_n: int) -> Question:
+    first_recursive_argument, second_recursive_argument = (
+        recursive_n - 1,
+        recursive_n - 2,
+    )
+    parts = [
+        _paper1_part(
+            "1",
+            2,
+            f"State the first two recursive calls made when evaluating the supplied function for n = {recursive_n}.",
+            [
+                f"The initial call makes the recursive call value({first_recursive_argument});",
+                f"That call then makes the recursive call value({second_recursive_argument});",
+            ],
+            4,
+            "AO1",
+        ),
+        _paper1_part(
+            "2",
+            2,
+            "Explain the purpose of the base case.",
+            [
+                "It supplies a result without another recursive call;",
+                "It ensures that the recursion terminates;",
+            ],
+            4,
+            "AO1",
+        ),
+        _paper1_part(
+            "3",
+            1,
+            "State one consequence of removing the base case.",
+            ["Calls continue until a recursion-depth or stack-overflow error occurs;"],
+            3,
+            "AO2",
+        ),
+    ]
+    parts[0].set_closed_answers(
+        {
+            "first-call-n": [str(first_recursive_argument)],
+            "second-call-n": [str(second_recursive_argument)],
+        }
+    )
+    return _paper1_question(
+        5,
+        "4.1",
+        "recursion",
+        "Recursive programming",
+        "A recursive function calculates a value from a positive integer.",
+        Stimulus(
+            kind="code",
+            title="Recursive function",
+            code="def value(n):\n    if n == 1:\n        return 2\n    return n + value(n - 1)",
+        ),
+        parts,
+    )
+
+
+def _program_questions(context: Paper1Context) -> list[Question]:
+    test_stem = f"The ADD command must accept an unused integer identifier, one of {', '.join(context.category_names)}, and a value from 0 to 100."
+    skeleton = Stimulus(
+        kind="external-skeleton",
+        title="Supplied Skeleton Program",
+        code=context.skeleton_program,
+        lines=paper_one_supporting_lines(test_stem, context.data_file),
+    )
+    parts_by_question = _paper1_design_and_program_parts(context)
+    return [
         _paper1_question(
             7,
             "4.1",
@@ -1703,6 +1589,117 @@ def _build_paper1_questions(
             skeleton,
             parts_by_question[12],
         ),
+    ]
+
+
+def _build_paper1_questions(
+    context: Paper1Context, rng: random.Random
+) -> list[Question]:
+    recursive_n = rng.randint(4, 29)
+    list_size = rng.randint(55, 80)
+    search_task = rng.choice(("unordered", "linear-stop", "binary-interval"))
+    sort = rng.choice(("merge", "bubble-stop"))
+    combine_search = rng.choice((False, True))
+    adjacency, calls, cycle = _traversal_case(rng)
+    # Draw the new theory choices after traversal to preserve existing graph seeds.
+    hash_insert = "chain" if rng.getrandbits(1) else "insert"
+    hash_recall = "collision" if rng.getrandbits(1) else "lookup"
+    hash_search = "cluster" if rng.getrandbits(1) else "load"
+    toggle = rng.getrandbits(1)
+    if rng.randrange(4) == 0:
+        search_task = "binary-stop"
+    if rng.randrange(3) == 0:
+        sort = "stable"
+    smaller_keys = rng.randint(2, list_size - 4)
+    parts_by_question: dict[int, list[QuestionPart]] = {
+        2: [
+            _paper1_part(
+                "1",
+                2,
+                "Define the term decomposition as used in computational thinking.",
+                [
+                    "Breaking a complex problem into smaller sub-problems;",
+                    "Each sub-problem can be solved or developed separately;",
+                ],
+                4,
+                "AO1",
+            ),
+        ],
+        4: [
+            _paper1_part(
+                "1",
+                12,
+                "Write a program to compare algorithms X and Y for a supplied input size n. "
+                "The function run_X(data) runs algorithm X and run_Y(data) runs algorithm Y. "
+                "The function make_data(n) supplies the input, and timer() returns a monotonic "
+                "time in seconds. Run five comparable trials of each algorithm, using fresh "
+                "copies of the same data. Output both mean elapsed times and identify the faster "
+                "algorithm, or report a tie if the means are equal. Use a programming language "
+                "or unambiguous executable pseudocode.",
+                [
+                    "Accept or receive the input size;",
+                    "Generate equivalent input data for both algorithms;",
+                    "Use the supplied monotonic timer;",
+                    "Record the start time immediately before execution;",
+                    "Record the end time immediately after execution;",
+                    "Calculate elapsed time;",
+                    "Repeat exactly five trials for each implementation;",
+                    "Use a fresh copy of the same input for each run of each algorithm;",
+                    "Calculate each arithmetic mean as its sum of elapsed times divided by five;",
+                    "Select the algorithm with the lower mean time, or report a tie if the means are equal;",
+                    "Output both mean elapsed times and the faster algorithm or a tie;",
+                    "Algorithm is complete, unambiguous and terminates;",
+                ],
+                18,
+                "AO3",
+            ),
+            _paper1_part(
+                "2",
+                1,
+                "A single run on one input found X faster than Y. A student predicts X will be faster on every run for every input of this size. "
+                "State one limitation of the evidence for this claim. You may refer to the trial or the stated time complexities.",
+                [
+                    "Award one mark for either a trial limitation or a limit of the complexity evidence. A concise statement suffices. Accept that only one input was tested, that there were no repeated comparable trials or that caching, background activity or timer variation may affect a run. "
+                    "Alternatively, Big O describes growth as input size increases and omits constant factors and lower-order terms, so it does not rule out Y being faster at this input size;"
+                ],
+                3,
+                "AO3",
+            ),
+        ],
+    }
+    return [
+        _algorithm_question(
+            hash_recall=hash_recall,
+            hash_insert=hash_insert,
+            hash_search=hash_search,
+            search_task=search_task,
+            sort=sort,
+            list_size=list_size,
+            smaller_keys=smaller_keys,
+            combine_search=combine_search,
+        ),
+        _paper1_question(
+            2,
+            "4.3",
+            "decomposition",
+            "Computational thinking",
+            "",
+            None,
+            parts_by_question[2],
+        ),
+        _traversal_question(adjacency, calls, cycle),
+        _paper1_question(
+            4,
+            "4.3",
+            "complexity",
+            "Algorithm complexity",
+            "Two algorithms solve the same problem. Algorithm X is O(n log n) and Algorithm Y is O(n²).",
+            None,
+            parts_by_question[4],
+        ),
+        _recursion_question(recursive_n),
+        _parity_question(toggle),
+        *_program_questions(context),
     ]
 
 

@@ -126,166 +126,199 @@ def structured_material(
     )
     title = Paragraph(escape(heading), body)
     if isinstance(material, NSITableMaterial):
-        rows = [
-            [Paragraph(escape(value), body) for value in material.columns],
-            *[
-                [Paragraph(escape(value), body) for value in row]
-                for row in material.rows
-            ],
-        ]
-        route_trace_table = not generic_tables and material.id in (
-            "trace_initial",
-            "trace_fermeture",
-        )
-        two_outage_table = (
-            not generic_tables and material.id == "route_double_fermeture"
-        )
-        column_widths = (
-            [available_width * 0.3, *([available_width * 0.7 / 6] * 6)]
-            if route_trace_table
-            else [available_width / len(material.columns)] * len(material.columns)
-        )
-        horizontal_padding = 5
-        if content_widths and generic_tables:
-            # Keep complete tokens at body size when the table can fit them.
-            # If it cannot, retain the existing wrapping and column widths.
-            token_widths = [
-                max(
-                    (
-                        stringWidth(word, body.fontName, body.fontSize)
-                        for value in (column, *(row[index] for row in material.rows))
-                        for word in value.split()
-                    ),
-                    default=0.0,
-                )
-                for index, column in enumerate(material.columns)
-            ]
-            if any(
-                width + 10 > column_widths[index]
-                for index, width in enumerate(token_widths)
-            ):
-                for padding in (5, 2):
-                    minimums = [width + 2 * padding for width in token_widths]
-                    spare = available_width - sum(minimums)
-                    if spare >= 0:
-                        column_widths = [
-                            width + spare / len(minimums) for width in minimums
-                        ]
-                        horizontal_padding = padding
-                        break
-        elif balance_columns:
-            # Preserve identifiers at the requested font size. Equal columns
-            # otherwise split "temperature" despite ample room in ID columns.
-            minimums = [
-                max(
-                    stringWidth(word, body.fontName, body.fontSize)
-                    for value in (column, *(row[index] for row in material.rows))
-                    for word in value.split()
-                )
-                + 10
-                for index, column in enumerate(material.columns)
-            ]
-            spare = available_width - sum(minimums)
-            if spare >= 0:
-                column_widths = [width + spare / len(minimums) for width in minimums]
-        table = Table(
-            rows,
-            colWidths=column_widths,
-            rowHeights=(
-                [None, *([body.leading * 2 + 8] * 4)]
-                if route_trace_table
-                else [None, body.leading * 4 + 12]
-                if two_outage_table
-                else None
-            ),
-            repeatRows=1,
-        )
-        table.setStyle(
-            TableStyle(
-                [
-                    ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8E8E8")),
-                    ("FONTNAME", (0, 0), (-1, 0), bold_font),
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("LEFTPADDING", (0, 0), (-1, -1), horizontal_padding),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), horizontal_padding),
-                    ("TOPPADDING", (0, 0), (-1, -1), 4),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ]
-            )
-        )
-        from Backend.Core.france.sql_sources import sql_caption
-
-        caption = sql_caption(material)
-        return KeepTogether(
-            [
-                title,
-                *([Paragraph(escape(caption), body)] if caption else []),
-                Spacer(1, 4),
-                table,
-                Spacer(1, 10),
-            ]
-        )
-
-    if modern_graph:
-        geometry = graph_layout(
+        return _table_material(
             material,
-            large_print,
+            title,
+            body,
+            bold_font,
             available_width,
-            avoid_foreign_edges=avoid_foreign_graph_edges,
+            generic_tables=generic_tables,
+            content_widths=content_widths,
+            balance_columns=balance_columns,
         )
-        drawing = Drawing(geometry.width, geometry.height)
-        for route in geometry.routes:
-            drawing.add(Line(*route.start, *route.end, strokeWidth=1.2))
-            if route.arrow:
-                drawing.add(
-                    Polygon(
-                        [value for point in route.arrow for value in point],
-                        fillColor=colors.black,
-                        strokeColor=colors.black,
-                    )
-                )
-        # Paint every label after the complete edge stream so a later edge
-        # cannot strike through an earlier weight.
-        for route in geometry.routes:
-            left, bottom, right, top = route.label_box
-            drawing.add(
-                Rect(
-                    left,
-                    bottom,
-                    right - left,
-                    top - bottom,
-                    fillColor=colors.white,
-                    strokeColor=None,
-                )
-            )
-            drawing.add(
-                String(
-                    *route.label_origin,
-                    route.label,
-                    fontName=geometry.regular_font,
-                    fontSize=geometry.font_size,
-                )
-            )
-        for node, (x, y) in geometry.positions.items():
-            drawing.add(
-                Circle(x, y, geometry.radius, fillColor=colors.white, strokeWidth=1.2)
-            )
-            drawing.add(
-                String(
-                    x,
-                    y - geometry.font_size * 0.3,
-                    node,
-                    textAnchor="middle",
-                    fontName=geometry.bold_font,
-                    fontSize=geometry.font_size,
-                )
-            )
-        return KeepTogether([title, Spacer(1, 4), drawing, Spacer(1, 10)])
+    if modern_graph:
+        drawing = _modern_graph(
+            material, large_print, available_width, avoid_foreign_graph_edges
+        )
+    else:
+        drawing = _legacy_graph(
+            material, available_width, body, regular_font, bold_font
+        )
+    return KeepTogether([title, Spacer(1, 4), drawing, Spacer(1, 10)])
 
-    width = min(available_width, 440)
-    height = min(280, max(180, 42 * len(material.nodes)))
-    drawing = Drawing(width, height)
+
+def _table_material(
+    material: NSITableMaterial,
+    title: Paragraph,
+    body: ParagraphStyle,
+    bold_font: str,
+    available_width: float,
+    *,
+    generic_tables: bool,
+    content_widths: bool,
+    balance_columns: bool,
+) -> KeepTogether:
+    rows = [
+        [Paragraph(escape(value), body) for value in material.columns],
+        *[[Paragraph(escape(value), body) for value in row] for row in material.rows],
+    ]
+    route_trace_table = not generic_tables and material.id in (
+        "trace_initial",
+        "trace_fermeture",
+    )
+    two_outage_table = not generic_tables and material.id == "route_double_fermeture"
+    column_widths = (
+        [available_width * 0.3, *([available_width * 0.7 / 6] * 6)]
+        if route_trace_table
+        else [available_width / len(material.columns)] * len(material.columns)
+    )
+    if (content_widths and generic_tables) or balance_columns:
+        column_widths, horizontal_padding = _fit_columns(
+            material,
+            body,
+            available_width,
+            column_widths,
+            flexible_padding=content_widths and generic_tables,
+        )
+    else:
+        horizontal_padding = 5
+    table = Table(
+        rows,
+        colWidths=column_widths,
+        rowHeights=(
+            [None, *([body.leading * 2 + 8] * 4)]
+            if route_trace_table
+            else [None, body.leading * 4 + 12]
+            if two_outage_table
+            else None
+        ),
+        repeatRows=1,
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8E8E8")),
+                ("FONTNAME", (0, 0), (-1, 0), bold_font),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), horizontal_padding),
+                ("RIGHTPADDING", (0, 0), (-1, -1), horizontal_padding),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    from Backend.Core.france.sql_sources import sql_caption
+
+    caption = sql_caption(material)
+    return KeepTogether(
+        [
+            title,
+            *([Paragraph(escape(caption), body)] if caption else []),
+            Spacer(1, 4),
+            table,
+            Spacer(1, 10),
+        ]
+    )
+
+
+def _fit_columns(
+    material: NSITableMaterial,
+    body: ParagraphStyle,
+    available_width: float,
+    column_widths: list[float],
+    *,
+    flexible_padding: bool,
+) -> tuple[list[float], int]:
+    """Preserve complete identifiers at body size whenever the table permits."""
+    token_widths = [
+        max(
+            (
+                stringWidth(word, body.fontName, body.fontSize)
+                for value in (column, *(row[index] for row in material.rows))
+                for word in value.split()
+            ),
+            default=0.0,
+        )
+        for index, column in enumerate(material.columns)
+    ]
+    if flexible_padding and all(
+        width + 10 <= column_widths[index] for index, width in enumerate(token_widths)
+    ):
+        return column_widths, 5
+    for padding in (5, 2) if flexible_padding else (5,):
+        minimums = [width + 2 * padding for width in token_widths]
+        spare = available_width - sum(minimums)
+        if spare >= 0:
+            return [width + spare / len(minimums) for width in minimums], padding
+    return column_widths, 5
+
+
+def _modern_graph(
+    material: NSIWeightedGraphMaterial,
+    large_print: bool,
+    available_width: float,
+    avoid_foreign_graph_edges: bool,
+) -> Drawing:
+    geometry = graph_layout(
+        material,
+        large_print,
+        available_width,
+        avoid_foreign_edges=avoid_foreign_graph_edges,
+    )
+    drawing = Drawing(geometry.width, geometry.height)
+    for route in geometry.routes:
+        drawing.add(Line(*route.start, *route.end, strokeWidth=1.2))
+        if route.arrow:
+            drawing.add(
+                Polygon(
+                    [value for point in route.arrow for value in point],
+                    fillColor=colors.black,
+                    strokeColor=colors.black,
+                )
+            )
+    # Paint every label after the complete edge stream so a later edge
+    # cannot strike through an earlier weight.
+    for route in geometry.routes:
+        left, bottom, right, top = route.label_box
+        drawing.add(
+            Rect(
+                left,
+                bottom,
+                right - left,
+                top - bottom,
+                fillColor=colors.white,
+                strokeColor=None,
+            )
+        )
+        drawing.add(
+            String(
+                *route.label_origin,
+                route.label,
+                fontName=geometry.regular_font,
+                fontSize=geometry.font_size,
+            )
+        )
+    for node, (x, y) in geometry.positions.items():
+        drawing.add(
+            Circle(x, y, geometry.radius, fillColor=colors.white, strokeWidth=1.2)
+        )
+        drawing.add(
+            String(
+                x,
+                y - geometry.font_size * 0.3,
+                node,
+                textAnchor="middle",
+                fontName=geometry.bold_font,
+                fontSize=geometry.font_size,
+            )
+        )
+    return drawing
+
+
+def _legacy_positions(
+    material: NSIWeightedGraphMaterial, width: float, height: float
+) -> dict[str, tuple[float, float]]:
     centre_x, centre_y = width / 2, height / 2
     radius = min(width * 0.34, height * 0.34)
     app_graph_pairs = {
@@ -349,6 +382,20 @@ def structured_material(
             )
             for index, node in enumerate(material.nodes)
         }
+    return positions
+
+
+def _legacy_graph(
+    material: NSIWeightedGraphMaterial,
+    available_width: float,
+    body: ParagraphStyle,
+    regular_font: str,
+    bold_font: str,
+) -> Drawing:
+    width = min(available_width, 440)
+    height = min(280, max(180, 42 * len(material.nodes)))
+    drawing = Drawing(width, height)
+    positions = _legacy_positions(material, width, height)
     label_size = body.fontSize if material.id == "directory_graph" else 9
     node_size = body.fontSize if material.id == "directory_graph" else 8
     for start, end, weight in material.edges:
@@ -407,7 +454,7 @@ def structured_material(
                 fontSize=node_size,
             )
         )
-    return KeepTogether([title, Spacer(1, 4), drawing, Spacer(1, 10)])
+    return drawing
 
 
 # Never rewrite executable text to make it fit a page.
@@ -602,145 +649,190 @@ def draw_cover_page(
     canvas.setAuthor(brand_name)
 
 
-def render_assessment(
-    path: Path,
-    exercises: list[NSIExercise],
-    *,
-    correction: bool,
-    large_print: bool = False,
-    human_readable_graph_titles: bool = False,
-    coherent_material_flow: bool = False,
-    compact_correction: bool = False,
-    print_policy: str | None = None,
-):
-    if print_policy is not None and print_policy not in INTERNAL_REVIEW_POLICIES:
-        raise ValueError("Unknown French print policy")
-    brand_name = "Keldin"
-    faces = register_fonts("ExamSans", "ExamSans-Bold", "ExamSans-Italic")
-    regular = faces["ExamSans"]
-    bold = faces["ExamSans-Bold"]
-    italic = faces["ExamSans-Italic"]
-    layout = code_layout(large_print)
-    mono = layout.font_name
-    size = layout.font_size
-    body = ParagraphStyle(
-        "NSIBody",
-        fontName=regular,
-        fontSize=size,
-        leading=size * 1.25,
-        spaceAfter=6 if correction else 10,
-    )
-    heading = ParagraphStyle(
-        "NSIHeading",
-        parent=body,
-        fontName=bold,
-        fontSize=13 if not large_print else 17,
-        leading=16 if not large_print else 21,
-        spaceBefore=10,
-        spaceAfter=8,
-        keepWithNext=True,
-    )
-    exercise_heading = ParagraphStyle(
-        "NSIExerciseHeading",
-        parent=body,
-        fontName=bold,
-        alignment=1,
-        fontSize=layout.exercise_heading_size,
-        leading=18 if not large_print else 23,
-        spaceBefore=0,
-        spaceAfter=15,
-        keepWithNext=True,
-    )
-    exercise_scope = ParagraphStyle(
-        "NSIExerciseScope",
-        parent=body,
-        fontName=italic,
-        spaceBefore=6,
-        spaceAfter=6 if correction else 10,
-        keepWithNext=True,
-    )
-    question_style = ParagraphStyle(
-        "NSIQuestion",
-        parent=body,
-        leftIndent=30,
-        firstLineIndent=0,
-        bulletIndent=6,
-        bulletFontName=regular,
-        bulletFontSize=size,
-        spaceAfter=4 if correction else 10,
-    )
-    question_followup = ParagraphStyle(
-        "NSIQuestionFollowup",
-        parent=body,
-        leftIndent=30,
-        spaceAfter=6 if correction else 10,
-    )
-    code = ParagraphStyle(
-        "NSICode", parent=body, fontName=mono, fontSize=size, leading=size * 1.2
-    )
-    trace_row = ParagraphStyle("NSITraceRow", parent=body, leftIndent=12, spaceAfter=2)
-    credit = ParagraphStyle(
-        "NSICredit",
-        parent=body,
-        fontName=bold,
-        spaceBefore=3 if correction else 4,
-        spaceAfter=2 if correction else 4,
-        keepWithNext=True,
-    )
-    doc = SimpleDocTemplate(
-        str(path),
-        pagesize=A4,
-        leftMargin=LEFT_MARGIN,
-        rightMargin=RIGHT_MARGIN,
-        topMargin=60,
-        bottomMargin=65,
-        title=(
-            "NSI - corrigé proposé et barème indicatif"
-            if correction
-            else "NSI - sujet d'entraînement non officiel"
-        ),
-        author=brand_name,
-        pageCompression=1,
-    )
-    # Platypus frames reserve six points of padding on each side.
-    story = [Spacer(1, doc.height - 14), PageBreak()]
+class _AssessmentStory:
+    """One document's typography, flowables and pagination rules."""
 
-    def paragraph(text, style=body, *, inline=None):
+    def __init__(
+        self,
+        path: Path,
+        exercises: list[NSIExercise],
+        *,
+        correction: bool,
+        large_print: bool = False,
+        human_readable_graph_titles: bool = False,
+        coherent_material_flow: bool = False,
+        compact_correction: bool = False,
+        print_policy: str | None = None,
+    ):
+        self.exercises = exercises
+        self.correction = correction
+        self.large_print = large_print
+        self.human_readable_graph_titles = human_readable_graph_titles
+        self.coherent_material_flow = coherent_material_flow
+        self.compact_correction = compact_correction
+        self.print_policy = print_policy
+        if (
+            self.print_policy is not None
+            and self.print_policy not in INTERNAL_REVIEW_POLICIES
+        ):
+            raise ValueError("Unknown French print policy")
+        self.brand_name = "Keldin"
+        self._init_styles()
+        self.doc = SimpleDocTemplate(
+            str(path),
+            pagesize=A4,
+            leftMargin=LEFT_MARGIN,
+            rightMargin=RIGHT_MARGIN,
+            topMargin=60,
+            bottomMargin=65,
+            title=(
+                "NSI - corrigé proposé et barème indicatif"
+                if self.correction
+                else "NSI - sujet d'entraînement non officiel"
+            ),
+            author=self.brand_name,
+            pageCompression=1,
+        )
+        # Platypus frames reserve six points of padding on each side.
+        self.story = [Spacer(1, self.doc.height - 14), PageBreak()]
+        self.v18_paper = any(
+            question.verification.get("kind")
+            in {
+                "network_reasoning_contract",
+                "network_incident_contract",
+                "network_incident_timeline_contract",
+            }
+            for exercise in self.exercises
+            for question in exercise.questions
+        )
+        self.v22_paper = any(
+            question.verification.get("kind") == "graph_route_trace_contract"
+            for exercise in self.exercises
+            for question in exercise.questions
+        )
+
+    def _init_styles(self) -> None:
+        faces = register_fonts("ExamSans", "ExamSans-Bold", "ExamSans-Italic")
+        self.regular = faces["ExamSans"]
+        self.bold = faces["ExamSans-Bold"]
+        self.italic = faces["ExamSans-Italic"]
+        self.layout = code_layout(self.large_print)
+        mono = self.layout.font_name
+        self.size = self.layout.font_size
+        self.body = ParagraphStyle(
+            "NSIBody",
+            fontName=self.regular,
+            fontSize=self.size,
+            leading=self.size * 1.25,
+            spaceAfter=6 if self.correction else 10,
+        )
+        self.heading = ParagraphStyle(
+            "NSIHeading",
+            parent=self.body,
+            fontName=self.bold,
+            fontSize=13 if not self.large_print else 17,
+            leading=16 if not self.large_print else 21,
+            spaceBefore=10,
+            spaceAfter=8,
+            keepWithNext=True,
+        )
+        self.exercise_heading = ParagraphStyle(
+            "NSIExerciseHeading",
+            parent=self.body,
+            fontName=self.bold,
+            alignment=1,
+            fontSize=self.layout.exercise_heading_size,
+            leading=18 if not self.large_print else 23,
+            spaceBefore=0,
+            spaceAfter=15,
+            keepWithNext=True,
+        )
+        self.exercise_scope = ParagraphStyle(
+            "NSIExerciseScope",
+            parent=self.body,
+            fontName=self.italic,
+            spaceBefore=6,
+            spaceAfter=6 if self.correction else 10,
+            keepWithNext=True,
+        )
+        self.question_style = ParagraphStyle(
+            "NSIQuestion",
+            parent=self.body,
+            leftIndent=30,
+            firstLineIndent=0,
+            bulletIndent=6,
+            bulletFontName=self.regular,
+            bulletFontSize=self.size,
+            spaceAfter=4 if self.correction else 10,
+        )
+        self.question_followup = ParagraphStyle(
+            "NSIQuestionFollowup",
+            parent=self.body,
+            leftIndent=30,
+            spaceAfter=6 if self.correction else 10,
+        )
+        self.code = ParagraphStyle(
+            "NSICode",
+            parent=self.body,
+            fontName=mono,
+            fontSize=self.size,
+            leading=self.size * 1.2,
+        )
+        self.trace_row = ParagraphStyle(
+            "NSITraceRow", parent=self.body, leftIndent=12, spaceAfter=2
+        )
+        self.credit = ParagraphStyle(
+            "NSICredit",
+            parent=self.body,
+            fontName=self.bold,
+            spaceBefore=3 if self.correction else 4,
+            spaceAfter=2 if self.correction else 4,
+            keepWithNext=True,
+        )
+
+    def paragraph(self, text, style=None, *, inline=None):
+        if style is None:
+            style = self.body
         if inline is None:
-            inline = print_policy in V36_INLINE_PRINT_POLICIES
-        story.append(
+            inline = self.print_policy in V36_INLINE_PRINT_POLICIES
+        self.story.append(
             Paragraph(
                 french_prose_markup(text, inline=inline),
                 style,
             )
         )
 
-    def content(text, *, paragraph_style=body):
+    def content(self, text, *, paragraph_style=None):
+        if paragraph_style is None:
+            paragraph_style = self.body
         first_paragraph = True
-        for index, (is_code, part) in enumerate(_content_parts(text, print_policy)):
+        for index, (is_code, part) in enumerate(
+            _content_parts(text, self.print_policy)
+        ):
             if not part.strip():
                 continue
             if is_code:
-                story.append(
+                self.story.append(
                     code_listing(
                         part.strip("\r\n")
-                        if print_policy in V36_INLINE_PRINT_POLICIES
+                        if self.print_policy in V36_INLINE_PRINT_POLICIES
                         else part.strip("\n"),
-                        code,
-                        layout.content_width,
+                        self.code,
+                        self.layout.content_width,
                     )
                 )
             else:
-                paragraph(
+                self.paragraph(
                     part.strip(),
-                    paragraph_style if first_paragraph else body,
+                    paragraph_style if first_paragraph else self.body,
                     # Current parser alternates prose/fence/prose, preserving
                     # empty segments. Unsupported fences stay literal prose.
-                    inline=print_policy in V36_INLINE_PRINT_POLICIES and index % 2 == 0,
+                    inline=self.print_policy in V36_INLINE_PRINT_POLICIES
+                    and index % 2 == 0,
                 )
                 first_paragraph = False
 
-    def network_depth_trace_answer(answer: str) -> None:
+    def network_depth_trace_answer(self, answer: str) -> None:
         marker = (
             "Après le changement, trace de Dijkstra "
             "(sommet fixé et distances provisoires) : "
@@ -750,66 +842,72 @@ def render_assessment(
         rows = trace.split("; ")
         if not separator or not ending or len(rows) != 5:
             raise ValueError("Network depth correction trace is incomplete")
-        paragraph(introduction + marker)
+        self.paragraph(introduction + marker)
         for index, row in enumerate(rows):
-            paragraph(row + (";" if index < len(rows) - 1 else "."), trace_row)
-        paragraph("Le nouveau trajet " + conclusion)
+            self.paragraph(
+                row + (";" if index < len(rows) - 1 else "."), self.trace_row
+            )
+        self.paragraph("Le nouveau trajet " + conclusion)
 
-    def question_content(identifier: str, text: str) -> None:
+    def question_content(self, identifier: str, text: str) -> None:
         first_paragraph = True
-        for index, (is_code, part) in enumerate(_content_parts(text, print_policy)):
+        for index, (is_code, part) in enumerate(
+            _content_parts(text, self.print_policy)
+        ):
             if not part.strip():
                 continue
             if is_code:
                 source = (
                     part.strip("\r\n")
-                    if print_policy in V36_INLINE_PRINT_POLICIES
+                    if self.print_policy in V36_INLINE_PRINT_POLICIES
                     else part.strip("\n")
                 )
-                if first_paragraph and print_policy in V36_READABLE_PRINT_POLICIES:
+                if first_paragraph and self.print_policy in V36_READABLE_PRINT_POLICIES:
                     marker = Paragraph(
-                        "&#160;", question_style, bulletText=f"{identifier}."
+                        "&#160;", self.question_style, bulletText=f"{identifier}."
                     )
                     marker.keepWithNext = True
-                    story.append(marker)
+                    self.story.append(marker)
                     first_paragraph = False
-                listing = code_listing(source, code, layout.question_width)
-                story.append(
+                listing = code_listing(source, self.code, self.layout.question_width)
+                self.story.append(
                     KeepTogether([listing])
-                    if large_print and len(source.splitlines()) <= 24
+                    if self.large_print and len(source.splitlines()) <= 24
                     else listing
                 )
             else:
                 value = french_prose_markup(
                     part.strip(),
-                    inline=print_policy in V36_INLINE_PRINT_POLICIES and index % 2 == 0,
+                    inline=self.print_policy in V36_INLINE_PRINT_POLICIES
+                    and index % 2 == 0,
                 )
-                story.append(
+                self.story.append(
                     Paragraph(
                         value,
-                        question_style if first_paragraph else question_followup,
+                        self.question_style,
                         bulletText=f"{identifier}.",
                     )
                     if first_paragraph
-                    else Paragraph(value, question_followup)
+                    else Paragraph(value, self.question_followup)
                 )
                 first_paragraph = False
 
+    @staticmethod
     def point_label(value: str) -> str:
         numeric = value.replace(".", ",")
         return f"{numeric} point" if Decimal(value) <= 1 else f"{numeric} points"
 
-    if correction:
-        paragraph("Consignes générales de correction", heading)
-        paragraph(
+    def _correction_guidance(self) -> None:
+        self.paragraph("Consignes générales de correction", self.heading)
+        self.paragraph(
             V34_CORRECTION_GUIDANCE
-            if print_policy in INTERNAL_REVIEW_POLICIES
+            if self.print_policy in INTERNAL_REVIEW_POLICIES
             else "Barème indicatif : attribuer uniquement les crédits explicitement justifiés. Accepter une méthode équivalente correcte. Ne pas compter deux fois le même élément. Faire vérifier les réponses, variantes et cas limites par un enseignant avant toute utilisation évaluative."
         )
-        paragraph(
-            "Maîtrise de la langue - 2 points sur l'ensemble de la copie", heading
+        self.paragraph(
+            "Maîtrise de la langue - 2 points sur l'ensemble de la copie", self.heading
         )
-        paragraph(
+        self.paragraph(
             "Apprécier l'orthographe, la syntaxe, la précision du vocabulaire et l'organisation du raisonnement conformément à la grille nationale. La répartition détaillée entre ces dimensions n'est pas présentée comme officielle. Cette application ne note pas les copies des élèves."
         )
         rubric_rows = [["Appréciation globale", "Points indicatifs"]]
@@ -820,16 +918,18 @@ def render_assessment(
             ]
             for band in LANGUAGE_RUBRIC_2027["bands"]
         )
-        rubric = Table(rubric_rows, colWidths=[doc.width * 0.72, doc.width * 0.28])
+        rubric = Table(
+            rubric_rows, colWidths=[self.doc.width * 0.72, self.doc.width * 0.28]
+        )
         rubric.setStyle(
             TableStyle(
                 [
                     ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8E8E8")),
-                    ("FONTNAME", (0, 0), (-1, 0), bold),
-                    ("FONTNAME", (0, 1), (-1, -1), regular),
-                    ("FONTSIZE", (0, 0), (-1, -1), size),
-                    ("LEADING", (0, 0), (-1, -1), size * 1.2),
+                    ("FONTNAME", (0, 0), (-1, 0), self.bold),
+                    ("FONTNAME", (0, 1), (-1, -1), self.regular),
+                    ("FONTSIZE", (0, 0), (-1, -1), self.size),
+                    ("LEADING", (0, 0), (-1, -1), self.size * 1.2),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("LEFTPADDING", (0, 0), (-1, -1), 6),
                     ("RIGHTPADDING", (0, 0), (-1, -1), 6),
@@ -838,34 +938,87 @@ def render_assessment(
                 ]
             )
         )
-        story.extend([Spacer(1, 5), rubric, Spacer(1, 8)])
-        paragraph(
+        self.story.extend([Spacer(1, 5), rubric, Spacer(1, 8)])
+        self.paragraph(
             "Profil indicatif du logiciel, non barème officiel : retenir une appréciation globale à partir des quatre dimensions officielles (orthographe, syntaxe, lexique et organisation du raisonnement)."
         )
-    v18_paper = any(
-        question.verification.get("kind")
-        in {
-            "network_reasoning_contract",
-            "network_incident_contract",
-            "network_incident_timeline_contract",
+
+    def _flatten_material(self, question, question_index: int) -> bool:
+        kind = question.verification.get("kind")
+        if not self.coherent_material_flow:
+            return False
+        if self.correction and self._separate_source(kind, question_index):
+            return False
+        return question_index > 0 or (self.correction and kind in WHOLE_CASE_KINDS)
+
+    def _separate_source(self, kind: str | None, question_index: int) -> bool:
+        return (self.compact_correction and question_index == 0) or kind in {
+            "expression_synthesis_contract",
+            "postfix_synthesis_contract",
+            "loan_case_contract",
+            "curriculum_database_case_contract",
+            "round_robin_case_contract",
         }
-        for exercise in exercises
-        for question in exercise.questions
-    )
-    v22_paper = any(
-        question.verification.get("kind") == "graph_route_trace_contract"
-        for exercise in exercises
-        for question in exercise.questions
-    )
-    for exercise_index, exercise in enumerate(exercises):
-        if correction or exercise_index:
-            story.append(PageBreak())
-        paragraph(
-            f"Exercice {exercise.id} ({exercise.target_points.replace('.', ',')} points)",
-            exercise_heading,
+
+    def _material_writer(self, exercise: NSIExercise):
+        database_case = any(
+            question.verification.get("kind")
+            in {
+                "database_case_contract",
+                "loan_case_contract",
+                "curriculum_database_case_contract",
+                "allocation_case_contract",
+            }
+            for question in exercise.questions
         )
-        paragraph(exercise_scope_text(exercise.title), exercise_scope)
-        content(exercise.context)
+
+        def add_material(
+            material,
+            *,
+            show_id=exercise.id != "3"
+            and not (self.human_readable_graph_titles and exercise.id == "1"),
+            deduplicate_title=database_case,
+            balance_columns=database_case,
+            flatten=False,
+        ):
+            material_block = structured_material(
+                material,
+                body=self.body,
+                bold_font=self.bold,
+                regular_font=self.regular,
+                available_width=self.doc.width,
+                balance_columns=balance_columns,
+                show_id=show_id
+                and material.id not in {"case_states", "tree_nodes", "tree_states"}
+                and not (deduplicate_title and material.title == material.id)
+                and not (
+                    self.coherent_material_flow and material.id.startswith("recon_")
+                ),
+                modern_graph=self.print_policy in V36_READABLE_PRINT_POLICIES,
+                avoid_foreign_graph_edges=self.print_policy
+                in V36_FOREIGN_EDGE_PRINT_POLICIES,
+                large_print=self.large_print,
+                generic_tables=self.print_policy in V36_GENERIC_TABLE_PRINT_POLICIES,
+                content_widths=self.print_policy == V36_PRINT_POLICY,
+            )
+            if flatten:
+                # Avoid nested KeepTogether blocks: the outer question group owns
+                # pagination, so its measured height must include real children.
+                self.story.extend(material_block._content)
+            else:
+                self.story.append(material_block)
+
+        return add_material
+
+    def _add_exercise(self, exercise_index: int, exercise: NSIExercise) -> None:
+        if self.correction or exercise_index:
+            self.story.append(PageBreak())
+        self.paragraph(
+            f"Exercice {exercise.id} ({exercise.target_points.replace('.', ',')} points)",
+            self.exercise_heading,
+        )
+        self.paragraph(exercise_scope_text(exercise.title), self.exercise_scope)
+        self.content(exercise.context)
         staged_network_materials = bool(exercise.questions) and all(
             question.verification.get("kind")
             in WHOLE_CASE_KINDS
@@ -885,58 +1038,14 @@ def render_assessment(
             for question in exercise.questions
         )
         staged_material_ids: set[str] = set()
-        database_case = any(
-            question.verification.get("kind")
-            in {
-                "database_case_contract",
-                "loan_case_contract",
-                "curriculum_database_case_contract",
-                "allocation_case_contract",
-            }
-            for question in exercise.questions
-        )
-
-        def add_material(
-            material,
-            *,
-            show_id=exercise.id != "3"
-            and not (human_readable_graph_titles and exercise.id == "1"),
-            deduplicate_title=database_case,
-            balance_columns=database_case,
-            flatten=False,
-        ):
-            material_block = structured_material(
-                material,
-                body=body,
-                bold_font=bold,
-                regular_font=regular,
-                available_width=doc.width,
-                balance_columns=balance_columns,
-                show_id=show_id
-                and material.id not in {"case_states", "tree_nodes", "tree_states"}
-                and not (deduplicate_title and material.title == material.id)
-                and not (coherent_material_flow and material.id.startswith("recon_")),
-                modern_graph=print_policy in V36_READABLE_PRINT_POLICIES,
-                avoid_foreign_graph_edges=print_policy
-                in V36_FOREIGN_EDGE_PRINT_POLICIES,
-                large_print=large_print,
-                generic_tables=print_policy in V36_GENERIC_TABLE_PRINT_POLICIES,
-                content_widths=print_policy == V36_PRINT_POLICY,
-            )
-            if flatten:
-                # Avoid nested KeepTogether blocks: the outer question group owns
-                # pagination, so its measured height must include real children.
-                story.extend(material_block._content)
-            else:
-                story.append(material_block)
-
+        add_material = self._material_writer(exercise)
         if not staged_network_materials:
             for material in exercise.materials:
                 add_material(material)
         final_network_pair_start = None
         security_case_start = None
         for question_index, question in enumerate(exercise.questions):
-            material_start = len(story)
+            material_start = len(self.story)
             if staged_network_materials:
                 for material in exercise.materials:
                     if (
@@ -945,306 +1054,326 @@ def render_assessment(
                     ):
                         add_material(
                             material,
-                            flatten=coherent_material_flow
-                            and not (
-                                correction
-                                and (
-                                    (compact_correction and question_index == 0)
-                                    or question.verification.get("kind")
-                                    in {
-                                        "expression_synthesis_contract",
-                                        "postfix_synthesis_contract",
-                                        "loan_case_contract",
-                                        "curriculum_database_case_contract",
-                                        "round_robin_case_contract",
-                                    }
-                                )
-                            )
-                            and (
-                                question_index > 0
-                                or (
-                                    correction
-                                    and question.verification.get("kind")
-                                    in WHOLE_CASE_KINDS
-                                )
-                            ),
+                            flatten=self._flatten_material(question, question_index),
                         )
                         staged_material_ids.add(material.id)
             graph_depth_correction = (
-                correction
+                self.correction
                 and question.verification.get("kind") == "graph_tree_depth_contract"
             )
-            question_start = len(story)
+            question_start = len(self.story)
             if (
-                not correction
-                and not large_print
-                and v22_paper
+                not self.correction
+                and not self.large_print
+                and self.v22_paper
                 and question.id == "3i"
                 and question.verification.get("kind") == "network_reasoning_contract"
             ):
                 security_case_start = material_start
             if (
-                not correction
+                not self.correction
                 and question.id == "3e"
                 and question.verification.get("kind") == "network_depth_contract"
             ):
                 final_network_pair_start = question_start
-            question_content(
+            self.question_content(
                 question.id,
                 correction_prompt(question.prompt)
-                if correction and compact_correction
+                if self.correction and self.compact_correction
                 else question.prompt,
             )
-            if (
-                question.id == "3l"
-                and security_case_start is not None
-                and question.verification.get("kind") == "network_reasoning_contract"
-            ):
-                story[security_case_start:] = [
-                    KeepTogether(story[security_case_start:])
-                ]
-            if (
-                coherent_material_flow
-                and question_index > 0
-                and not correction
-                and material_start < question_start
-            ):
-                story[material_start:] = [KeepTogether(story[material_start:])]
-            elif (
-                not correction
-                and question.verification.get("kind")
-                in {"graph_route_trace_contract", "graph_two_outage_contract"}
-                and question.id
-                in (
-                    {"1f", "1g", "1h", "1j"}
-                    if question.verification.get("kind") == "graph_two_outage_contract"
-                    else {"1h", "1j"}
-                )
-            ):
-                start = (
-                    material_start
-                    if question.id in {"1f", "1g", "1h"}
-                    else question_start
-                )
-                story[start:] = [KeepTogether(story[start:])]
-            if (
-                not correction
-                and (
-                    not coherent_material_flow
-                    or material_start == question_start
-                    or question_index == 0
-                )
-                and question.verification.get("kind")
-                in WHOLE_CASE_KINDS
-                | {
-                    "database_audit_contract",
-                    "database_reconciliation_contract",
-                }
-            ):
-                start = material_start if question.id == "2g" else question_start
-                story[start:] = [KeepTogether(story[start:])]
-            if (
-                not correction
-                and question.verification.get("kind") == "database_depth_contract"
-            ):
-                story[question_start:] = [KeepTogether(story[question_start:])]
-            if (
-                not correction
-                and question.id == "3f"
-                and question.verification.get("kind") == "network_depth_contract"
-                and final_network_pair_start is not None
-            ):
-                story[final_network_pair_start:] = [
-                    KeepTogether(story[final_network_pair_start:])
-                ]
-            if correction:
-                story[-1].keepWithNext = True
-                answer_start = len(story)
-                paragraph(
-                    f"Réponse attendue — question {question.id}"
-                    if question.verification.get("kind")
-                    in WHOLE_CASE_KINDS
-                    | {
-                        "tree_construction_contract",
-                        "route_selection_contract",
-                        "route_family_contract",
-                    }
-                    else "Réponse attendue",
-                    credit,
-                )
-                if (
-                    question.id == "3b"
-                    and question.verification.get("kind") == "network_depth_contract"
-                ):
-                    network_depth_trace_answer(question.answer)
-                else:
-                    content(question.answer)
-                paragraph(f"Barème indicatif — question {question.id}", credit)
-                marking_rows = [
-                    [
-                        Paragraph(escape(point_label(item.points)), body),
-                        Paragraph(
-                            (
-                                inline_markup
-                                if print_policy in V36_INLINE_PRINT_POLICIES
-                                else escape
-                            )(
-                                printable_database_criterion(item.criterion)
-                                if question.verification.get("kind")
-                                == "database_depth_contract"
-                                else item.criterion
-                            ),
-                            body,
-                        ),
-                    ]
-                    for item in question.marking
-                ]
-                marking_table = Table(
-                    marking_rows,
-                    colWidths=[100, doc.width - 100]
-                    if large_print
-                    else [72, doc.width - 72],
-                    hAlign="LEFT",
-                )
-                marking_table.setStyle(
-                    TableStyle(
-                        [
-                            (
-                                "GRID",
-                                (0, 0),
-                                (-1, -1),
-                                0.35,
-                                colors.HexColor("#B8B8B8"),
-                            ),
-                            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                            ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-                            (
-                                "TOPPADDING",
-                                (0, 0),
-                                (-1, -1),
-                                2
-                                if graph_depth_correction
-                                else (3 if correction else 4),
-                            ),
-                            (
-                                "BOTTOMPADDING",
-                                (0, 0),
-                                (-1, -1),
-                                2
-                                if graph_depth_correction
-                                else (3 if correction else 4),
-                            ),
-                        ]
-                    )
-                )
-                story.append(marking_table)
-                whole_case_question = (
-                    question.verification.get("kind") in WHOLE_CASE_KINDS
-                )
-                if (
-                    question.verification.get("kind")
-                    in WHOLE_CASE_KINDS
-                    | {
-                        "tree_construction_contract",
-                        "route_selection_contract",
-                        "route_family_contract",
-                    }
-                    and not whole_case_question
-                ):
-                    # Keep the complete construction, justification and credit
-                    # together when they fit, without dragging the prompt along.
-                    story[answer_start:] = [KeepTogether(story[answer_start:])]
-                if print_policy in V36_INLINE_PRINT_POLICIES:
-                    story[question_start:] = [
-                        _QuestionGroup(
-                            story[question_start:],
-                            space_before=0
-                            if question_index == 0
-                            else (2 if graph_depth_correction else 5),
-                        )
-                    ]
-                elif whole_case_question:
-                    # A single flat group keeps a prompt, its answer and credits
-                    # together when they fit. Nested KeepTogether groups can
-                    # falsely consume a full page and strand the prompt.
-                    start = material_start if coherent_material_flow else question_start
-                    if (
-                        compact_correction and question_index == 0
-                    ) or question.verification.get("kind") in {
-                        "expression_synthesis_contract",
-                        "postfix_synthesis_contract",
-                        "loan_case_contract",
-                        "curriculum_database_case_contract",
-                        "round_robin_case_contract",
-                    }:
-                        # Source tables must remain available beside the case
-                        # introduction. Group only the worked question here;
-                        # including its table can push both onto the next page.
-                        start = question_start
-                    story[start:] = [KeepTogether(story[start:])]
-                elif (
-                    coherent_material_flow
-                    and question_index > 0
-                    and material_start < question_start
-                ):
-                    story[material_start:] = [KeepTogether(story[material_start:])]
-                elif (
-                    # The recursive construction owns an answer group above;
-                    # grouping its prompt too would leave the prior page sparse.
-                    (
-                        v18_paper
-                        and question.verification.get("kind")
-                        not in WHOLE_CASE_KINDS
-                        | {
-                            "tree_construction_contract",
-                            "route_selection_contract",
-                            "route_family_contract",
-                        }
-                    )
-                    or question.verification.get("kind") == "graph_resilience_contract"
-                    or question.verification.get("kind") == "network_reasoning_contract"
-                    or question.verification.get("kind") == "network_incident_contract"
-                    or question.verification.get("kind")
-                    == "network_incident_timeline_contract"
-                    or question.id == "3f"
-                    or (
-                        question.id == "3d"
-                        and question.verification.get("kind")
-                        == "network_depth_contract"
-                    )
-                    or (
-                        question.id in {"1b", "1e", "1f", "1h", "1j"}
-                        and question.verification.get("kind")
-                        == "graph_tree_depth_contract"
-                    )
-                ):
-                    story[question_start:] = [KeepTogether(story[question_start:])]
-                if print_policy not in V36_INLINE_PRINT_POLICIES and (
-                    question_index < len(exercise.questions) - 1
-                    or (exercise_index < len(exercises) - 1 and not compact_correction)
-                ):
-                    # V34 starts the next exercise with PageBreak. A trailing
-                    # spacer can spill onto a fresh page and leave it empty.
-                    story.append(Spacer(1, 2 if graph_depth_correction else 5))
 
-    def cover_page(canvas, built_doc):
+            if self.correction:
+                self._add_correction(
+                    exercise,
+                    exercise_index,
+                    question,
+                    question_index,
+                    material_start,
+                    question_start,
+                    graph_depth_correction,
+                )
+            else:
+                self._group_prompt(
+                    question,
+                    question_index,
+                    material_start,
+                    question_start,
+                    security_case_start,
+                    final_network_pair_start,
+                )
+
+    def _group_prompt(
+        self,
+        question,
+        question_index: int,
+        material_start: int,
+        question_start: int,
+        security_case_start: int | None,
+        final_network_pair_start: int | None,
+    ) -> None:
+        if (
+            question.id == "3l"
+            and security_case_start is not None
+            and question.verification.get("kind") == "network_reasoning_contract"
+        ):
+            self.story[security_case_start:] = [
+                KeepTogether(self.story[security_case_start:])
+            ]
+        if (
+            self.coherent_material_flow
+            and question_index > 0
+            and material_start < question_start
+        ):
+            self.story[material_start:] = [KeepTogether(self.story[material_start:])]
+        elif question.verification.get("kind") in {
+            "graph_route_trace_contract",
+            "graph_two_outage_contract",
+        } and question.id in (
+            {"1f", "1g", "1h", "1j"}
+            if question.verification.get("kind") == "graph_two_outage_contract"
+            else {"1h", "1j"}
+        ):
+            start = (
+                material_start if question.id in {"1f", "1g", "1h"} else question_start
+            )
+            self.story[start:] = [KeepTogether(self.story[start:])]
+        if (
+            not self.coherent_material_flow
+            or material_start == question_start
+            or question_index == 0
+        ) and question.verification.get("kind") in WHOLE_CASE_KINDS | {
+            "database_audit_contract",
+            "database_reconciliation_contract",
+        }:
+            start = material_start if question.id == "2g" else question_start
+            self.story[start:] = [KeepTogether(self.story[start:])]
+        if question.verification.get("kind") == "database_depth_contract":
+            self.story[question_start:] = [KeepTogether(self.story[question_start:])]
+        if (
+            question.id == "3f"
+            and question.verification.get("kind") == "network_depth_contract"
+            and final_network_pair_start is not None
+        ):
+            self.story[final_network_pair_start:] = [
+                KeepTogether(self.story[final_network_pair_start:])
+            ]
+
+    def _marking_table(self, question, graph_depth_correction: bool) -> None:
+        marking_rows = [
+            [
+                Paragraph(escape(self.point_label(item.points)), self.body),
+                Paragraph(
+                    (
+                        inline_markup
+                        if self.print_policy in V36_INLINE_PRINT_POLICIES
+                        else escape
+                    )(
+                        printable_database_criterion(item.criterion)
+                        if question.verification.get("kind")
+                        == "database_depth_contract"
+                        else item.criterion
+                    ),
+                    self.body,
+                ),
+            ]
+            for item in question.marking
+        ]
+        marking_table = Table(
+            marking_rows,
+            colWidths=[100, self.doc.width - 100]
+            if self.large_print
+            else [72, self.doc.width - 72],
+            hAlign="LEFT",
+        )
+        marking_table.setStyle(
+            TableStyle(
+                [
+                    (
+                        "GRID",
+                        (0, 0),
+                        (-1, -1),
+                        0.35,
+                        colors.HexColor("#B8B8B8"),
+                    ),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                    (
+                        "TOPPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        2 if graph_depth_correction else 3,
+                    ),
+                    (
+                        "BOTTOMPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        2 if graph_depth_correction else 3,
+                    ),
+                ]
+            )
+        )
+        self.story.append(marking_table)
+
+    def _add_correction(
+        self,
+        exercise: NSIExercise,
+        exercise_index: int,
+        question,
+        question_index: int,
+        material_start: int,
+        question_start: int,
+        graph_depth_correction: bool,
+    ) -> None:
+        self.story[-1].keepWithNext = True
+        answer_start = len(self.story)
+        self.paragraph(
+            f"Réponse attendue — question {question.id}"
+            if question.verification.get("kind")
+            in WHOLE_CASE_KINDS
+            | {
+                "tree_construction_contract",
+                "route_selection_contract",
+                "route_family_contract",
+            }
+            else "Réponse attendue",
+            self.credit,
+        )
+        if (
+            question.id == "3b"
+            and question.verification.get("kind") == "network_depth_contract"
+        ):
+            self.network_depth_trace_answer(question.answer)
+        else:
+            self.content(question.answer)
+        self.paragraph(f"Barème indicatif — question {question.id}", self.credit)
+        self._marking_table(question, graph_depth_correction)
+        whole_case_question = question.verification.get("kind") in WHOLE_CASE_KINDS
+        if (
+            question.verification.get("kind")
+            in WHOLE_CASE_KINDS
+            | {
+                "tree_construction_contract",
+                "route_selection_contract",
+                "route_family_contract",
+            }
+            and not whole_case_question
+        ):
+            # Keep the complete construction, justification and credit
+            # together when they fit, without dragging the prompt along.
+            self.story[answer_start:] = [KeepTogether(self.story[answer_start:])]
+        if self.print_policy in V36_INLINE_PRINT_POLICIES:
+            self.story[question_start:] = [
+                _QuestionGroup(
+                    self.story[question_start:],
+                    space_before=0
+                    if question_index == 0
+                    else (2 if graph_depth_correction else 5),
+                )
+            ]
+        elif whole_case_question:
+            # A single flat group keeps a prompt, its answer and credits
+            # together when they fit. Nested KeepTogether groups can
+            # falsely consume a full page and strand the prompt.
+            start = material_start if self.coherent_material_flow else question_start
+            if self._separate_source(question.verification.get("kind"), question_index):
+                # Source tables must remain available beside the case
+                # introduction. Group only the worked question here;
+                # including its table can push both onto the next page.
+                start = question_start
+            self.story[start:] = [KeepTogether(self.story[start:])]
+        elif (
+            self.coherent_material_flow
+            and question_index > 0
+            and material_start < question_start
+        ):
+            self.story[material_start:] = [KeepTogether(self.story[material_start:])]
+        elif (
+            # The recursive construction owns an answer group above;
+            # grouping its prompt too would leave the prior page sparse.
+            (
+                self.v18_paper
+                and question.verification.get("kind")
+                not in WHOLE_CASE_KINDS
+                | {
+                    "tree_construction_contract",
+                    "route_selection_contract",
+                    "route_family_contract",
+                }
+            )
+            or question.verification.get("kind") == "graph_resilience_contract"
+            or question.verification.get("kind") == "network_reasoning_contract"
+            or question.verification.get("kind") == "network_incident_contract"
+            or question.verification.get("kind") == "network_incident_timeline_contract"
+            or question.id == "3f"
+            or (
+                question.id == "3d"
+                and question.verification.get("kind") == "network_depth_contract"
+            )
+            or (
+                question.id in {"1b", "1e", "1f", "1h", "1j"}
+                and question.verification.get("kind") == "graph_tree_depth_contract"
+            )
+        ):
+            self.story[question_start:] = [KeepTogether(self.story[question_start:])]
+        if self.print_policy not in V36_INLINE_PRINT_POLICIES and (
+            question_index < len(exercise.questions) - 1
+            or (
+                exercise_index < len(self.exercises) - 1 and not self.compact_correction
+            )
+        ):
+            # V34 starts the next exercise with PageBreak. A trailing
+            # spacer can spill onto a fresh page and leave it empty.
+            self.story.append(Spacer(1, 2 if graph_depth_correction else 5))
+
+    def cover_page(self, canvas, built_doc):
         draw_cover_page(
             canvas,
             built_doc,
-            correction=correction,
-            large_print=large_print,
-            regular_font=regular,
-            bold_font=bold,
-            italic_font=italic,
-            brand_name=brand_name,
-            print_policy=print_policy,
+            correction=self.correction,
+            large_print=self.large_print,
+            regular_font=self.regular,
+            bold_font=self.bold,
+            italic_font=self.italic,
+            brand_name=self.brand_name,
+            print_policy=self.print_policy,
         )
 
-    doc.build(
-        story,
-        canvasmaker=partial(
-            NumberedCanvas, brand_name=brand_name, print_policy=print_policy
-        ),
-        onFirstPage=cover_page,
-    )
+    def build(self) -> None:
+        if self.correction:
+            self._correction_guidance()
+        for exercise_index, exercise in enumerate(self.exercises):
+            self._add_exercise(exercise_index, exercise)
+        self.doc.build(
+            self.story,
+            canvasmaker=partial(
+                NumberedCanvas,
+                brand_name=self.brand_name,
+                print_policy=self.print_policy,
+            ),
+            onFirstPage=self.cover_page,
+        )
+
+
+def render_assessment(
+    path: Path,
+    exercises: list[NSIExercise],
+    *,
+    correction: bool,
+    large_print: bool = False,
+    human_readable_graph_titles: bool = False,
+    coherent_material_flow: bool = False,
+    compact_correction: bool = False,
+    print_policy: str | None = None,
+):
+    _AssessmentStory(
+        path,
+        exercises,
+        correction=correction,
+        large_print=large_print,
+        human_readable_graph_titles=human_readable_graph_titles,
+        coherent_material_flow=coherent_material_flow,
+        compact_correction=compact_correction,
+        print_policy=print_policy,
+    ).build()

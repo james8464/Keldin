@@ -11,7 +11,7 @@ from tests.test_french_reviewed_redraft import ReviewedClient
 
 
 def test_rejected_round_is_recorded_before_another_model_call(tmp_path, monkeypatch):
-    snapshots = []
+    snapshots: list[dict] = []
 
     class Client(ReviewedClient):
         def generate_request(self, request):
@@ -39,7 +39,7 @@ def test_rejected_round_is_recorded_before_another_model_call(tmp_path, monkeypa
 
 
 def test_terminal_refusal_is_recorded_without_approving_it(tmp_path, monkeypatch):
-    snapshots = []
+    snapshots: list[dict] = []
     original = subject.generate
     monkeypatch.setattr(
         subject,
@@ -106,7 +106,7 @@ def test_recorder_cannot_mutate_the_generation_history(tmp_path, monkeypatch):
 def test_partial_nonsemantic_failure_keeps_returned_objects_without_retry(
     tmp_path, monkeypatch, failure, error, calls, returned
 ):
-    snapshots = []
+    snapshots: list[dict] = []
     original = subject.generate
     monkeypatch.setattr(
         subject,
@@ -140,7 +140,7 @@ def test_partial_storage_failure_keeps_the_original_error_type(tmp_path, monkeyp
 
 def test_cancellation_does_not_wait_for_a_partial_snapshot(tmp_path, monkeypatch):
     original = subject.generate
-    snapshots = []
+    snapshots: list[dict] = []
     monkeypatch.setattr(
         subject,
         "generate",

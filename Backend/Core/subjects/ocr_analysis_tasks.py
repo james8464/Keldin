@@ -1,11 +1,29 @@
 """Code-derived verification for fixed OCR algorithm and data-structure questions."""
 
+import re
 from copy import copy
 from dataclasses import dataclass
 from itertools import product
 from typing import ClassVar
 
 BINARY_PROGRESS_SCOPE = "ocr-cs-binary-search-progress-v1"
+OCR_BUS_WIDTH_DRAFT = "Explain how address-bus width and data-bus width affect a processor's memory transfers, and distinguish the directions of information flow on these buses."
+OCR_BUS_WIDTH_PROMPT = (
+    "Explain why adding one line to an address bus has a different effect from adding "
+    "one line to a data bus. Account for the exact change in each capacity and why only "
+    "one of these buses reverses direction between processor reads and writes."
+)
+OCR_BUS_WIDTH_SCOPE = "ocr-cs-memory-bus-width-v2"
+OCR_CIRCULAR_QUEUE_DRAFT = (
+    "Explain the two separate roles of modulo arithmetic and the full-queue test in a circular queue. "
+    "The implementation reserves one empty position and advances tail using (tail + 1) MOD capacity."
+)
+OCR_CIRCULAR_QUEUE_SCOPE = "ocr-cs-modulo-and-full-test-v2"
+OCR_CIRCULAR_QUEUE_PROMPT = (
+    "Explain how (tail + 1) MOD capacity advances tail in a zero-based circular queue "
+    "and why this helps after removals. Explain how to test for full and empty. "
+    "One slot is reserved, head is the removal index and tail is the insertion index."
+)
 OCR_SHORT_CIRCUIT_DRAFT = (
     "Explain why index < length AND values[index] > limit must use short-circuit evaluation, "
     "in that order, when index might be outside the array."
@@ -14,10 +32,11 @@ OCR_SHORT_CIRCUIT_PROMPT = (
     "Assume index is non-negative. Explain why index < length AND values[index] > limit "
     "must use short-circuit evaluation in that order."
 )
+OCR_MEMORY_READ_PROMPT = "Explain how a processor reads memory location 42, which holds 17. Include what each bus carries, in which direction and how the value transfer differs for a write."
 OCR_PROCESSOR_DESIGN_PROMPT = (
-    "Develop a clearly labelled technical design showing how an input request is "
-    "processed and stored. Include the processor, main memory, relevant registers, "
-    "address/data/control buses, input and output, and the direction of each transfer."
+    "Develop a register-transfer trace using memory-mapped input 240 and output 241. "
+    "Increment the input, store the result at main memory address 42, then output it. "
+    "Show registers and all address, data and control bus directions."
 )
 OCR_PROCESSOR_DESIGN_SCOPE = "ocr-cs-processor-input-storage-design-v1"
 OCR_WARNING_CIRCUIT_SCOPE = "ocr-cs-warning-circuit-design-v1"
@@ -59,18 +78,43 @@ OCR_LICENSE_PROMPT = (
     "Describe how copyright protects software and how proprietary and open-source "
     "licences differ in permitted use of source code."
 )
-OCR_PROCESSOR_TABLE_SCOPE = "ocr-cs-controller-processor-table-v1"
+OCR_PROCESSOR_TABLE_SCOPE = "ocr-cs-controller-processor-table-v2"
 OCR_SOFTWARE_TABLE_SCOPE = "ocr-cs-appointment-software-table-v1"
 OCR_SOFTWARE_TABLE_PROMPT = (
-    "Complete the table comparing operating systems and applications for a clinic that books appointments "
-    "and shares a printer. Give each one's role, a benefit, a reliability limitation and a use in this clinic."
+    "Complete the table for a clinic that books appointments and shares a printer. "
+    "Give one answer in each blank response cell. The five row labels are "
+    "operating system role, application role, benefit of OS services, reliability limitation and clinic use."
 )
 OCR_PROCESSOR_TABLE_PROMPT = (
-    "Complete the table for a controller that processes independent sensor readings and "
-    "issues actuator commands. Each actuator command uses the result of the preceding command. "
-    "Compare the fetch-decode-execute cycle on one core with distributing work across cores. "
-    "Give an operation for each, one benefit, one correctness limitation and one suitable use in the controller."
+    "Complete the table. Explain the single-core instruction cycle, multicore operation, "
+    "parallel benefit and dependency hazard. A 3-core controller runs 7 independent 6 ms tasks. "
+    "Once all finish, it runs 2 sequential 4 ms tasks. Each occupies one core. "
+    "Ignore overheads. Calculate minimum time with working."
 )
+
+OCR_TABLE_ROWS = {
+    OCR_SOFTWARE_TABLE_PROMPT: (
+        "Operating system role",
+        "Application role",
+        "Benefit of OS services",
+        "Reliability limitation",
+        "Clinic use",
+    ),
+    OCR_PROCESSOR_TABLE_PROMPT: (
+        "Single-core instruction cycle",
+        "Multicore operation",
+        "Parallel benefit",
+        "Dependency hazard",
+        "Minimum time",
+    ),
+}
+
+
+def _table_credit(prompt: str, entries: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(
+        f"{label}: {entry}"
+        for label, entry in zip(OCR_TABLE_ROWS[prompt], entries, strict=True)
+    )
 
 
 @dataclass(frozen=True)
@@ -215,12 +259,15 @@ ANALYSIS_TASKS = {
         "AO1",
         "transform",
         "standard",
-        (
-            "The operating system manages hardware resources and provides services to running programs.",
-            "An application performs a task for the user using services provided by the operating system.",
-            "Shared operating-system device services allow applications to use hardware without implementing device drivers separately.",
-            "An operating-system or driver fault can stop applications using a device; an application fault can also interrupt its own work.",
-            "The clinic's booking application manages appointment records, while the operating system services its print requests to the shared printer.",
+        _table_credit(
+            OCR_SOFTWARE_TABLE_PROMPT,
+            (
+                "The operating system manages hardware resources and provides services to running programs.",
+                "An application performs a task for the user using services provided by the operating system.",
+                "Shared operating-system device services allow applications to use hardware without implementing device drivers separately.",
+                "A driver fault can prevent applications using the device.",
+                "The clinic’s booking application stores appointment times or the OS queues print jobs for the shared printer.",
+            ),
         ),
         credit_objectives=("AO1", "AO1", "AO1", "AO1", "AO2"),
     ),
@@ -230,12 +277,15 @@ ANALYSIS_TASKS = {
         "AO1",
         "transform",
         "standard",
-        (
-            "On one core, the processor fetches an instruction from memory, decodes it and performs its operation.",
-            "With several cores, each core can execute instructions for a separate job concurrently.",
-            "Independent jobs can use different cores to finish more work in the same time.",
-            "A job that needs an earlier result must wait for that result to avoid using stale or missing data.",
-            "Process independent sensor readings on different cores, or keep dependent actuator commands in order on one core.",
+        _table_credit(
+            OCR_PROCESSOR_TABLE_PROMPT,
+            (
+                "The core fetches an instruction, decodes it to identify the operation and executes it.",
+                "Separate cores can follow different instruction streams concurrently because each has its own execution resources.",
+                "Overlapping independent work reduces elapsed time compared with running the same jobs in sequence.",
+                "Running a dependent task too early can use a stale value because its predecessor has not supplied the new result.",
+                "3 × 6 + 2 × 4 = 26 ms.",
+            ),
         ),
         credit_objectives=("AO1", "AO1", "AO1", "AO1", "AO2"),
     ),
@@ -246,16 +296,16 @@ ANALYSIS_TASKS = {
         "program",
         "standard",
         (
-            "The processor and main memory are identified and connected correctly.",
-            "Relevant registers, such as the program counter, memory address register and memory data register, are labelled and used consistently.",
-            "The address bus, data bus and control bus are labelled with technically correct roles or transfer directions.",
-            "Input, processing, storage and output form a coherent transfer path.",
+            "Design a read cycle that addresses input 240, asserts READ and loads its data into a register.",
+            "Increment the input in a register and retain the result for both writes.",
+            "Write that result to main memory at 42 using WRITE. Require the transfer directions on all three buses for this cycle.",
+            "Complete the trace with a WRITE of the same result to output 241. For each I/O mark require its address, control and data directions.",
         ),
         (
-            "Connect input and output interfaces to the processor and connect the processor to main memory.",
-            "Use the program counter for the next instruction address, MAR for the addressed location and MDR for a transferred value.",
-            "Send addresses from MAR to memory, carry data in either direction and use control signals to identify reads and writes.",
-            "Receive the input, process it, write the result to the addressed memory location, and send any required output to the output interface.",
+            "Send address 240 and READ to the input controller, then load the returned data into ACC.",
+            "Compute ACC + 1 and copy the result into MDR without losing it after the first write.",
+            "Drive address 42, the incremented data and WRITE from the CPU to memory.",
+            "Drive address 241, the retained data and WRITE from the CPU to the output controller.",
         ),
     ),
     "Explain how a larger cache, a higher clock speed and additional processor cores can each improve processor performance.": AnalysisTask(
@@ -320,7 +370,20 @@ ANALYSIS_TASKS = {
             "Sequential dependencies prevent all work being divided between additional cores.",
         ),
     ),
-    "Explain how address-bus width and data-bus width affect a processor's memory transfers, and distinguish the directions of information flow on these buses.": AnalysisTask(
+    OCR_BUS_WIDTH_PROMPT: AnalysisTask(
+        OCR_BUS_WIDTH_SCOPE,
+        4,
+        "AO1",
+        "explain",
+        "standard",
+        (
+            "Each old address pattern gains two possible values for the extra bit, doubling the number of distinct addresses.",
+            "One extra data line carries one more bit in parallel per transfer, without selecting extra addresses.",
+            "The processor selects the memory location for both operations, so the address travels towards memory in both.",
+            "The data source changes from memory on a read to the processor on a write, reversing the data flow.",
+        ),
+    ),
+    OCR_BUS_WIDTH_DRAFT: AnalysisTask(
         "ocr-cs-memory-bus-width-v1",
         4,
         "AO1",
@@ -333,23 +396,22 @@ ANALYSIS_TASKS = {
             "The data bus is bidirectional because data can be read from or written to memory.",
         ),
     ),
-    "Explain the separate roles of the address, data and control buses in reading a value "
-    "from memory, including how the processor indicates that a read is required.": AnalysisTask(
+    OCR_MEMORY_READ_PROMPT: AnalysisTask(
         "ocr-cs-memory-read-buses-v1",
         4,
         "AO1",
         "explain",
         "standard",
         (
-            "The address bus carries the address of the required memory location from the processor.",
-            "The data bus carries the value returned from memory to the processor.",
-            "The control bus carries signals coordinating the transfer.",
-            "A memory-read control signal requests reading rather than writing the addressed location.",
+            "The address bus carries address 42 from the processor to memory.",
+            "The data bus carries value 17 from memory to the processor.",
+            "The control bus carries the memory-read request from the processor to memory.",
+            "On a write the direction on the data bus reverses, with the processor supplying the new value to memory.",
         ),
         (
-            "Send the address from the processor to memory.",
+            "Send address 42 from the processor to memory.",
             "Assert the read signal on the control bus so memory reads the addressed location.",
-            "Transfer the addressed value back to the processor on the data bus.",
+            "Transfer the addressed value 17 back to the processor on the data bus. A write sends data the other way, from processor to memory.",
         ),
     ),
     "Develop a Record class constructor that accepts an identifier and name, stores both in instance "
@@ -579,8 +641,20 @@ ANALYSIS_TASKS = {
             "Looking up matching indices can associate a score with the wrong person.",
         ),
     ),
-    "Explain the two separate roles of modulo arithmetic and the full-queue test in a circular queue. "
-    "The implementation reserves one empty position and advances tail using (tail + 1) MOD capacity.": AnalysisTask(
+    OCR_CIRCULAR_QUEUE_PROMPT: AnalysisTask(
+        OCR_CIRCULAR_QUEUE_SCOPE,
+        4,
+        "AO1",
+        "explain",
+        "standard",
+        (
+            "MOD makes the next index zero after the last array slot.",
+            "This allows slots freed by removals to be reused without shifting items.",
+            "The queue is full when the proposed next tail equals head.",
+            "An empty queue instead has the current tail equal to head.",
+        ),
+    ),
+    OCR_CIRCULAR_QUEUE_DRAFT: AnalysisTask(
         "ocr-cs-modulo-and-full-test-v1",
         4,
         "AO1",
@@ -700,9 +774,15 @@ EDITOR_CHECKS = {
         "A",
     ),
     OCR_PROCESSOR_TABLE_SCOPE: (
-        "Which work could be processed by multiple cores at the same time without changing the stated dependency?",
-        "The actuator commands that need previous results",
-        "The independent sensor readings",
+        "A core is idle but one independent task is still running. Can the first sequential task start now?",
+        "Yes, because a core is free",
+        "No, it must wait for all independent tasks to finish",
+        "B",
+    ),
+    OCR_BUS_WIDTH_SCOPE: (
+        "What can a further address line change when the data bus stays the same?",
+        "The number of data bits per transfer",
+        "The number of distinct address patterns",
         "B",
     ),
     "ocr-cs-memory-bus-width-v1": (
@@ -831,6 +911,12 @@ EDITOR_CHECKS = {
         "Appending the score",
         "B",
     ),
+    OCR_CIRCULAR_QUEUE_SCOPE: (
+        "Which comparison detects a full queue in this implementation?",
+        "Current tail equals head",
+        "Proposed next tail equals head",
+        "B",
+    ),
     "ocr-cs-modulo-and-full-test-v1": (
         "What does wrapping the tail to the start tell you about whether the queue is full?",
         "The queue is full only if the next tail would meet head",
@@ -853,6 +939,29 @@ EDITOR_CHECKS = {
 
 
 def worked_analysis(task: AnalysisTask) -> str:
+    if task.scope == OCR_PROCESSOR_TABLE_SCOPE:
+        # Read the fixed task's quantities in printed order, independently of the key.
+        cores, jobs, job_ms, serial, serial_ms = map(
+            int, re.findall(r"\d+", OCR_PROCESSOR_TABLE_PROMPT)
+        )
+        waves = (jobs + cores - 1) // cores
+        elapsed = waves * job_ms + serial * serial_ms
+        timing = (
+            f"Minimum time: {waves} × {job_ms} + {serial} × {serial_ms} = {elapsed} ms. "
+            f"The {jobs} independent tasks need {waves} batches on {cores} cores. "
+            "The sequential work starts only after the last batch completes."
+        )
+        return "\n".join((*task.points[:-1], timing))
+    if task.scope == OCR_SOFTWARE_TABLE_SCOPE:
+        return "\n".join(task.points)
+    if task.scope == OCR_BUS_WIDTH_SCOPE:
+        return (
+            "For example, extending eight address bits to nine gives "
+            f"{2**9} addresses instead of {2**8} because each pattern can be prefixed by either binary digit. "
+            "A seventeenth data line adds only one bit per transfer to sixteen parallel bits. "
+            "The processor always selects the location, so it sends the address both times. "
+            "Memory supplies data for reads but receives it for writes, so only the data direction changes."
+        )
     if task.scope == "ocr-cs-memory-bus-width-v1":
         address_bits = 8
         data_bits = 16
@@ -864,11 +973,13 @@ def worked_analysis(task: AnalysisTask) -> str:
         )
     if task.scope == OCR_PROCESSOR_DESIGN_SCOPE:
         return (
-            "Input device → input controller → CPU over the data bus. "
-            "The program counter supplies the instruction address to MAR for the next fetch. "
-            "To save the processed value, load its destination into MAR and the value into MDR. "
-            "MAR sends the address to memory, MDR sends the data to memory, and the control bus requests a write. "
-            "Send the required result from the CPU to the output controller over the data bus."
+            "MAR ← 240. CPU MAR → input controller (address bus), CPU → input controller "
+            "(READ on control bus), input controller → CPU accumulator (data bus). "
+            "ACC ← ACC + 1. MDR ← ACC. MAR ← 42. "
+            "CPU MAR → main memory (address bus), CPU MDR → main memory (data bus), "
+            "CPU → main memory (the control bus requests a write). "
+            "MAR ← 241. CPU MAR → output controller (address bus), CPU MDR → output "
+            "controller (data bus), CPU → output controller (WRITE on control bus)."
         )
     if task.scope == OCR_WEB_LOG_SCOPE:
         return (
@@ -900,6 +1011,20 @@ def worked_analysis(task: AnalysisTask) -> str:
             "        self.status = 'new'\n"
             "        self.bookings = []"
         )
+    return _worked_counterexample(task)
+
+
+def _premature_import(lines: tuple[str, ...]) -> list[int]:
+    """Demonstrate the premature return in the printed algorithm."""
+    imported = []
+    for line in lines:
+        if line.isdecimal():
+            imported.append(int(line))
+            return imported
+    return imported
+
+
+def _worked_counterexample(task: AnalysisTask) -> str:
     # Minimal counterexamples expose the behaviour of each operation.
     if task.scope == "ocr-cs-reverse-recursive-visit-v1":
         names = ("A", "B", "C")
@@ -952,17 +1077,8 @@ def worked_analysis(task: AnalysisTask) -> str:
         first.bookings.append("A")
         return f"After the first customer's append, the second object sees {second.bookings} through its bookings field."
     if task.scope == "ocr-cs-return-inside-import-v1":
-
-        def import_records(lines: tuple[str, ...]) -> list[int]:
-            imported = []
-            for line in lines:
-                if line.isdecimal():
-                    imported.append(int(line))
-                    return imported
-            return imported
-
         lines = ("bad", "4", "7")
-        return f"For {lines}, the routine returns {import_records(lines)} and never reaches the later valid record."
+        return f"For {lines}, the routine returns {_premature_import(lines)} and never reaches the later valid record."
     if task.scope == "ocr-cs-short-circuit-bounds-v1":
         values, limit = [7], 3
         index = length = len(values)
@@ -974,18 +1090,22 @@ def worked_analysis(task: AnalysisTask) -> str:
             access_first = "IndexError"
         return f"At index = length = {length}, the guarded result is {guarded}; evaluating the access first gives {access_first}."
     if task.scope == "ocr-cs-parallel-array-rejection-v1":
-        names, scores = [], []
+        submitted_names: list[str] = []
+        scores: list[int] = []
         for name, score in (("Rey", None), ("Jo", 8)):
-            names.append(name)
+            submitted_names.append(name)
             if score is not None:
                 scores.append(score)
-        return f"The arrays are {names} and {scores}, so the first score is now paired with {names[0]}."
-    if task.scope == "ocr-cs-modulo-and-full-test-v1":
+        return f"The arrays are {submitted_names} and {scores}, so the first score is now paired with {submitted_names[0]}."
+    if task.scope in {"ocr-cs-modulo-and-full-test-v1", OCR_CIRCULAR_QUEUE_SCOPE}:
         capacity, tail, head = 4, 3, 0
         advance = (tail + 1) % capacity
         return (
-            f"The next tail wraps to {advance} and equals head ({head}). "
-            "The full test must block the insertion. With a different head the same wrap can be safe."
+            f"For example, with capacity {capacity}, tail {tail} and head {head}, "
+            f"the proposed next tail wraps to {advance} and equals head ({head}). "
+            "The queue is full, so insertion must be blocked. After a removal advances "
+            "head, the same wrap is safe and makes a freed slot available for reuse "
+            "without shifting items. An empty queue has current tail equal to head."
         )
     if task.scope == "ocr-cs-linked-insertion-order-v1":
         correct = {"previous": "current"}
@@ -999,8 +1119,8 @@ def worked_analysis(task: AnalysisTask) -> str:
         )
     if task.scope == "ocr-cs-record-aliasing-v1":
         active = {"status": "ready"}
-        backup = active
-        backup["status"] = "paused"
+        alias = active
+        alias["status"] = "paused"
         copied = dict(active)
         copied["status"] = "finished"
         return (

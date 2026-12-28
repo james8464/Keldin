@@ -11,16 +11,9 @@ from Backend.Core.render_transaction import render_pdf_atomically
 from tests.test_french_llm_pipeline import raw_exercise
 
 
-@pytest.fixture(autouse=True)
-def policy(monkeypatch):
-    # Runtime integration registers this new version. Keep this isolated source
-    # commit testable without editing the shared historical policy module.
+def test_current_policy_registered_for_render_and_validation():
     for module in (rendering, whole_case_pdf):
-        monkeypatch.setattr(
-            module,
-            "INTERNAL_REVIEW_POLICIES",
-            module.INTERNAL_REVIEW_POLICIES | {PRINT_POLICY},
-        )
+        assert PRINT_POLICY in module.INTERNAL_REVIEW_POLICIES
 
 
 def exercises(*, graphs=False):

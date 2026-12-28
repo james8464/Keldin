@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pymupdf
 import pytest
@@ -39,7 +40,7 @@ def test_ocr_scheme_checks_credit_per_question_not_reference_page_count(
 ):
     from Backend.Core.ocr_scheme_content import verify_ocr_scheme_content
 
-    questions = [
+    questions: list[dict[str, Any]] = [
         {
             "number": "1(a)",
             "prompt": "Give the first result.",

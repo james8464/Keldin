@@ -127,11 +127,13 @@ def boolean_credit_matches(steps: list[str], points: list[str]) -> bool:
         return False
     try:
         table = truth_table(expected, variables=("A", "B", "C"))
-        return all(
-            (match := re.fullmatch(r"1 mark: [a-z ]+ gives (.+);", point))
-            and truth_table(match[1], variables=("A", "B", "C")) == table
-            for point in points[:-1]
-        )
+        expressions = set()
+        for point in points[:-1]:
+            match = re.fullmatch(r"1 mark: [a-z ]+ gives (.+);", point)
+            if not match or truth_table(match[1], variables=("A", "B", "C")) != table:
+                return False
+            expressions.add("".join(match[1].split()))
+        return len(expressions) == len(points) - 1
     except ValueError:
         return False
 

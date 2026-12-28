@@ -13,9 +13,12 @@ from Backend.Core.providers import HostedLLMClient
 def test_typed_apple_request_forwards_its_budget(monkeypatch):
     client = HostedLLMClient(provider="apple", model="fixture", api_key="")
     seen = []
-    monkeypatch.setattr(
-        client, "_apple", lambda *args, **kwargs: seen.append(kwargs) or {}
-    )
+
+    def record_seen(*args, **kwargs):
+        seen.append(kwargs)
+        return {}
+
+    monkeypatch.setattr(client, "_apple", record_seen)
     request = GenerationRequest(
         prompt="Solve the task.",
         operation="solver",
@@ -40,9 +43,12 @@ def test_serial_structured_path_uses_typed_budget(monkeypatch):
     client = HostedLLMClient(provider="apple", model="fixture", api_key="")
     monkeypatch.setattr(client, "_load_apple_model", lambda: None)
     seen = []
-    monkeypatch.setattr(
-        client, "_mlx_structured_response", lambda *args: seen.append(args) or "{}"
-    )
+
+    def structured_response(*args):
+        seen.append(args)
+        return "{}"
+
+    monkeypatch.setattr(client, "_mlx_structured_response", structured_response)
     assert client._apple_response("prompt", {"required": ["answer"]}, 12000) == "{}"
     assert seen == [("prompt", {"required": ["answer"]}, 12000)]
 
@@ -56,10 +62,13 @@ def test_serial_fallback_keeps_each_request_budget(monkeypatch):
         lambda *args: (_ for _ in ()).throw(BatchUnavailable("memory")),
     )
     seen = []
-    monkeypatch.setattr(
-        client, "_apple_response", lambda *args: seen.append(args) or args[0]
-    )
-    requests = [
+
+    def apple_response(*args):
+        seen.append(args)
+        return args[0]
+
+    monkeypatch.setattr(client, "_apple_response", apple_response)
+    requests: list[tuple[str, dict] | tuple[str, dict, int]] = [
         ("first", {"required": ["a"]}, 14000),
         ("second", {"required": ["b"]}, 6000),
     ]
@@ -137,7 +146,7 @@ def test_batch_passes_unequal_budgets_to_corresponding_uids():
             seen["insert"] = kwargs
             return [9, 3]
 
-        def next(self):
+        def next_generated(self):
             return next(self.rows)
 
         def close(self):

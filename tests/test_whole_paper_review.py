@@ -1,8 +1,11 @@
 import json
 from importlib import import_module
 from itertools import combinations
+from typing import Any
 
 import pytest
+
+from tests.support.fixtures import RequestOnlyClient
 
 
 def _controller():
@@ -551,7 +554,8 @@ def test_compact_uk_packet_retries_shape_but_not_invalid_evidence(
         ("mixed", "no_retry"),
     ],
 )
-def test_numbered_cross_item_review_shares_one_recovery_attempt(tmp_path, replies):
+@pytest.mark.parametrize("numbered", [True, False])
+def test_cross_item_review_shares_one_recovery_attempt(tmp_path, replies, numbered):
     from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
     from tests.test_assessment_checkpoints import identity
 
@@ -585,7 +589,7 @@ def test_numbered_cross_item_review_shares_one_recovery_attempt(tmp_path, replie
                 return {"issues": []}
             evidence = json.loads(request.prompt.rsplit("\n", 1)[1])
             refs = {
-                (owner, field): int(ref)
+                (owner, field): int(ref) if numbered else ref
                 for field, _, owners in evidence["references"]
                 for ref, owner in owners.items()
             }
@@ -598,7 +602,9 @@ def test_numbered_cross_item_review_shares_one_recovery_attempt(tmp_path, replie
                 "reason": "The cited prompt exposes the marking answer.",
             }
             if reply == "wrong_number":
-                return {"findings": [{**finding, "target_ref": 0}]}
+                return {
+                    "findings": [{**finding, "target_ref": 0 if numbered else "P99.1"}]
+                }
             wrong_role = {**finding, "target_ref": refs["Q15.1", "mark_scheme"]}
             if reply == "wrong_role":
                 return {"findings": [wrong_role]}
@@ -615,9 +621,15 @@ def test_numbered_cross_item_review_shares_one_recovery_attempt(tmp_path, replie
             french_transport=False,
             presented={item.id: item for item in items},
             window_checkpoint=store,
-            numbered_references=True,
+            numbered_references=numbered,
         )
 
+    if not numbered and replies[0] == "malformed":
+        with pytest.raises(ValueError):
+            review()
+        assert len(reviewer.requests) == 1
+        assert not store.path.exists()
+        return
     if replies[-1] == "no_retry":
         with pytest.raises(ValueError):
             review()
@@ -846,7 +858,7 @@ def test_whole_paper_review_reports_each_validated_packet_in_order(tmp_path):
     controller = _controller()
     items = _items(controller)
     store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
-    progress = []
+    progress: list[tuple[int, int, int]] = []
     requests = []
 
     class CompleteReviewer:
@@ -1180,7 +1192,7 @@ def test_within_item_plan_covers_every_source_to_credit_pair(payload_bytes):
     windows = controller._within_item_windows(items, payload_bytes=payload_bytes)
 
     seen = {}
-    actual_pairs = set()
+    actual_pairs: set[tuple[str, str]] = set()
     for window in windows:
         assert len(window.payload.encode()) <= payload_bytes
         seen.update(window.references)
@@ -1413,7 +1425,7 @@ def test_interrupted_whole_paper_review_resumes_only_exact_completed_windows(tmp
         for index in range(3)
     )
     assert len(controller._review_windows(items)) == 3
-    successful = {"findings": []}
+    successful: dict[str, list[dict[str, Any]]] = {"findings": []}
 
     class InterruptedReviewer(ScriptedReviewer):
         def generate_json(self, prompt):
@@ -1591,7 +1603,7 @@ def test_french_review_plan_must_fit_all_remaining_calls(
         for i in range(3)
     )
 
-    class LocalReviewer:
+    class LocalReviewer(RequestOnlyClient):
         def generate_request(self, request):
             return {"findings": []}
 
@@ -1624,7 +1636,7 @@ def test_french_oversized_item_uses_staged_review_without_dropping_evidence():
     )
     requests = []
 
-    class LocalReviewer:
+    class LocalReviewer(RequestOnlyClient):
         def generate_request(self, request):
             requests.append(request)
             return {"findings": []}
@@ -1667,7 +1679,7 @@ def test_french_review_can_choose_a_smaller_complete_plan_before_dispatch(monkey
     )
     requests = []
 
-    class LocalReviewer:
+    class LocalReviewer(RequestOnlyClient):
         def generate_request(self, request):
             requests.append(request)
             return {"findings": []}
@@ -1690,7 +1702,7 @@ def test_uk_export_receipt_verifies_exact_reviewed_content(tmp_path):
 
     controller = _controller()
     path = tmp_path / "paper.json"
-    args = dict(
+    args: dict[str, Any] = dict(
         subject="fixture",
         paper_number="1",
         preview=False,
@@ -2103,3 +2115,77 @@ def test_ocr_computing_verifies_claims_before_repairing_fixed_tasks(paper):
     policy = ADAPTER.staged_paper_review(ADAPTER.load_rule(paper))
     assert policy.verify_same_item_findings
     assert policy.verify_cross_item_findings
+
+
+def test_option_leak_verification_sees_all_unmarked_choices_and_keeps_real_clues():
+    controller = _controller()
+    source = controller.ReviewItem(
+        "1",
+        "Which city hosted the games?",
+        "Paris",
+        options=("A. Athens", "B. Paris", "C. Rome", "D. London"),
+    )
+    other = controller.ReviewItem("2", "Name the capital of Greece.", "Athens")
+    finding = controller.PaperFinding(
+        kind="answer_leakage",
+        target_id="1",
+        peer_id="2",
+        target_quote="A. Athens",
+        peer_quote="Athens",
+        reason="Repeated answer",
+    )
+    reviewer = ScriptedReviewer(
+        {"verdict": "unsubstantiated", "printed_quote": ""},
+        {"verdict": "confirmed", "printed_quote": "Athens is the capital of Greece"},
+    )
+    verify = controller._verify_printed_finding
+    assert verify(finding, other, reviewer, None, clue_source=source) is None
+    evidence = json.loads(reviewer.prompts[0].rsplit("\n", 1)[1])
+    assert evidence["source task"] == source.prompt
+    assert evidence["source choices"].splitlines() == list(source.options)
+    text = "A. Athens is the capital of Greece"
+    leak = finding.model_copy(update={"target_quote": text})
+    marked = controller.ReviewItem(
+        "1", source.prompt, "Paris", options=(text, *source.options[1:])
+    )
+    assert verify(leak, other, reviewer, None, clue_source=marked) is not None
+
+
+@pytest.mark.parametrize("paper", ["1", "2"])
+def test_ocr_economics_uses_bounded_numbered_citation_review(paper):
+    from ocregen.cli import ADAPTER
+
+    policy = ADAPTER.staged_paper_review(ADAPTER.load_rule(paper))
+    assert policy.numbered_references
+    assert policy.verify_same_item_findings and policy.verify_cross_item_findings
+
+
+def test_shared_extract_clue_review_restores_context_without_disclosing_key():
+    controller = _controller()
+    shared = "Household consumption fell. Firms reported spare capacity."
+    source = controller.ReviewItem(
+        "1", "Identify a trend.", "Falling.", context=(shared,)
+    )
+    task = controller.ReviewItem(
+        "2", "Explain the impact on jobs.", "Private key", context=(shared,)
+    )
+    finding = controller.PaperFinding(
+        kind="answer_leakage",
+        target_id="1",
+        peer_id="2",
+        target_quote="sehold consumption fell.",
+        peer_quote="Private key",
+        reason="The source repeats a premise.",
+    )
+    reviewer = ScriptedReviewer(
+        {"verdict": "unsubstantiated", "printed_quote": ""},
+        {"verdict": "confirmed", "printed_quote": "consumption fell"},
+    )
+    verify = controller._verify_printed_finding
+    assert verify(finding, task, reviewer, None, clue_source=source) is None
+    evidence = json.loads(reviewer.prompts[0].rsplit("\n", 1)[1])
+    assert evidence["source passage"] == shared
+    assert evidence["shared passage"] is True
+    assert "Private key" not in reviewer.prompts[0]
+    # Shared text can still disclose an answer to a different task.
+    assert verify(finding, source, reviewer, None, clue_source=source) is not None

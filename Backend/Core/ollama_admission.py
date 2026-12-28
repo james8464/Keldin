@@ -439,12 +439,18 @@ def _read_memory_snapshot() -> tuple[int, int | None]:
     try:
         system = platform.system()
         if system == "Darwin":
-            values = []
-            for key in ("hw.memsize", "kern.memorystatus_vm_pressure_level"):
-                values.append(
-                    int(_sensor_output(["/usr/sbin/sysctl", "-n", key]).strip())
-                )
-            return values[0], values[1]
+            sample = _sensor_output(
+                [
+                    "/usr/sbin/sysctl",
+                    "-n",
+                    "hw.memsize",
+                    "kern.memorystatus_vm_pressure_level",
+                ]
+            )
+            counters = re.fullmatch(r"([0-9]+)\n([0-9]+)\n?", sample)
+            if counters is None:
+                raise ValueError("Malformed memory snapshot")
+            return int(counters[1]), int(counters[2])
         if system == "Linux":
             # Kernel-reported physical memory, not guessed free/reclaimable RAM.
             return _linux_memory_value("MemTotal"), None

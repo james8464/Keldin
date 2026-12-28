@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Protocol
+
 from Backend.Core.france.database_contract import DatabaseContract
 
 
-def database_materials(contract: DatabaseContract) -> list[dict]:
+class _DatabaseTables(Protocol):
+    def to_dict(self) -> dict: ...
+
+
+def database_materials(contract: _DatabaseTables) -> list[dict]:
     data = contract.to_dict()
     titles = {
         "agent": "Agents enregistrés",

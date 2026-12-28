@@ -6,8 +6,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-import pymupdf
-
+from Backend.Core import pdf as pdf_engine
 from Backend.Core.exam_blueprints import (
     is_level_budget,
     level_budget_summary,
@@ -20,6 +19,21 @@ OCR_ECONOMICS_SCHEME_PAGINATION = "generated-ocr-economics-mark-scheme-content-v
 
 def _normalise(text: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+
+
+def _credit_pattern(value: str) -> str:
+    return r"(?<!\w)" + r"\s*".join(map(re.escape, value)) + r"(?!\w)"
+
+
+def _without_exclusions(text: str, points: list[tuple[str, str]]) -> str:
+    """Remove complete negative directions, including wrapped continuation lines."""
+    text = unicodedata.normalize("NFKC", text)
+    for point, prefix in points:
+        if prefix in {"Do not accept", "Ignore"}:
+            directive = _normalise(f"{prefix}: {point}")
+            text = re.sub(_credit_pattern(directive), "\0", text)
+    # An unexpected directive must not supply otherwise missing positive credit.
+    return re.sub(r"(?i)\b(?:Do\s+not\s+accept|Ignore)\s*:.*", "\0", text)
 
 
 def _contains_credit(text: str, point: str, prefix: str = "") -> bool:
@@ -35,7 +49,7 @@ def _contains_credit(text: str, point: str, prefix: str = "") -> bool:
         )
     if prefix:
         value = _normalise(f"{prefix}: {point}")
-    pattern = r"(?<!\w)" + r"\s*".join(map(re.escape, value)) + r"(?!\w)"
+    pattern = _credit_pattern(value)
     return re.search(pattern, unicodedata.normalize("NFKC", text)) is not None
 
 
@@ -97,7 +111,7 @@ def verify_ocr_scheme_content(
     seen_pages: set[str] = set()
     diagram_questions: set[str] = set()
     objectives_seen = False
-    with pymupdf.open(pdf_path) as document:
+    with pdf_engine.open(pdf_path) as document:
         count = len(document)
         if count < 12:
             raise LayoutConformanceError(
@@ -125,7 +139,9 @@ def verify_ocr_scheme_content(
                 raise LayoutConformanceError(
                     "OCR assessed scheme page must remain landscape"
                 )
-            body = page.get_text(clip=pymupdf.Rect(30, 45, 800, page.rect.height - 35))
+            body = page.get_text(
+                clip=pdf_engine.Rect(30, 45, 800, page.rect.height - 35)
+            )
             fingerprint = _normalise(body)
             if fingerprint in seen_pages:
                 raise LayoutConformanceError("OCR scheme has duplicate body pages")
@@ -195,13 +211,13 @@ def verify_ocr_scheme_content(
                         and not any(abs(word[1] - y) < 0.5 for y in table_header_y)
                     ):
                         lines.setdefault(word[5:7], []).append(word)
-                answer, guidance = by_question[anchor[4]]
+                answer_lines, guidance_lines = by_question[anchor[4]]
                 # Read each column separately across pages. A spanning level
                 # descriptor starts in the answer column; retain its full line.
                 for line in lines.values():
                     first_x = min(word[0] for word in line)
                     if first_x < 417 or first_x >= 467:
-                        column = answer if first_x < 417 else guidance
+                        column = answer_lines if first_x < 417 else guidance_lines
                         column.append(" ".join(word[4] for word in line))
     for identifier, points in expected.items():
         answer, guidance = map("\n".join, by_question[identifier])
@@ -212,14 +228,20 @@ def verify_ocr_scheme_content(
         if prompt:
             pattern = r"\s*".join(map(re.escape, prompt))
             answer = re.sub(pattern, "", unicodedata.normalize("NFKC", answer), count=1)
-        if any(
-            not _contains_credit(answer, point, prefix)
-            and not _contains_credit(guidance, point, prefix)
-            for point, prefix in points
-        ):
-            raise LayoutConformanceError(
-                f"OCR scheme omits or truncates marking guidance for {identifier}"
+        positive = (
+            _without_exclusions(answer, points),
+            _without_exclusions(guidance, points),
+        )
+        for point, prefix in points:
+            columns = (
+                (answer, guidance)
+                if prefix in {"Do not accept", "Ignore"}
+                else positive
             )
+            if not any(_contains_credit(column, point, prefix) for column in columns):
+                raise LayoutConformanceError(
+                    f"OCR scheme omits or truncates marking guidance for {identifier}"
+                )
     return {
         "policy": OCR_ECONOMICS_SCHEME_PAGINATION,
         "reference_page_count": reference_count,

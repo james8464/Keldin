@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -18,14 +19,18 @@ from pastpapergen.render_pdf import (
     RAIL_H,
     RAIL_Y,
     SECTION_A_INSTRUCTION_LINES,
+    _apply_edexcel_page_boxes,
     _extra_answer_pages,
     _table_rows,
+    render_mark_scheme,
     render_question_paper,
+    render_source_booklet,
 )
 from pastpapergen.syllabus import load_syllabus
 
 from Backend.Core.generation_date import formatted_generation_date
 from Backend.Core.pdf_text import extract_pdf_text, pdf_font_names
+from tests.generator_fixtures import pdf_page_count, required
 
 
 def _blueprint_with_section_a_question(config, syllabus, predicate):
@@ -41,14 +46,45 @@ def _normalised(text: str) -> str:
     return " ".join(text.split()).lower()
 
 
+def test_rail_warnings_booklet_cover_and_mark_rows_follow_reading_order(tmp_path):
+    from Backend.Core import pdf
+    from Backend.Core.pdf_validation import _reading_order_score
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    config = load_builtin_paper_config("paper_1")
+    blueprint = build_paper_blueprint(config, syllabus, seed=42)
+    paper = tmp_path / "paper.pdf"
+    booklet = tmp_path / "booklet.pdf"
+    scheme = tmp_path / "scheme.pdf"
+    render_question_paper(blueprint, paper)
+    render_source_booklet(blueprint, syllabus, booklet)
+    render_mark_scheme(blueprint, syllabus, scheme)
+
+    with pdf.open(paper) as document:
+        page = document[2]
+        warning = "DO NOT WRITE IN THIS AREA"
+        parts = page.get_text().split(warning)
+        assert len(parts) == 4
+        assert "(b)" in parts[1]
+        assert not parts[2].strip()
+        assert _reading_order_score(page) >= 0.95
+    with pdf.open(booklet) as document:
+        assert _reading_order_score(document[0]) >= 0.95
+    with pdf.open(scheme) as document:
+        assert _reading_order_score(document[4]) >= 0.95
+
+
 def test_render_question_paper_writes_pdf(tmp_path):
     syllabus = load_syllabus(Path("data/syllabus_seed.json"))
     config = load_builtin_paper_config("paper_1")
     blueprint = build_paper_blueprint(config, syllabus, seed=42)
     output = tmp_path / "paper.pdf"
+    sibling = tmp_path / "paper.tmp.pdf"
+    sibling.write_bytes(b"existing document")
 
     render_question_paper(blueprint, output)
 
+    assert sibling.read_bytes() == b"existing document"
     assert output.read_bytes().startswith(b"%PDF")
 
 
@@ -399,6 +435,47 @@ def test_answer_line_style_matches_reference_dot_text_grammar(tmp_path):
     assert rules[-1]["bbox"][1] == pytest.approx(765.6, abs=1)
 
 
+def test_print_registration_keeps_each_original_a4_content_stream(tmp_path):
+    from pypdf import PdfReader
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    output = tmp_path / "registration.pdf"
+    pdf = canvas.Canvas(str(output), pagesize=A4, pageCompression=0)
+    pdf.setTitle("Print registration")
+    for label in ("Front", "Back"):
+        pdf.drawString(30, 750, label)
+        pdf.line(28.35, 40.125, 556.2, 40.125)
+        pdf.showPage()
+    pdf.save()
+
+    with PdfReader(output, strict=True) as source:
+        artwork = [required(page.get_contents()).get_data() for page in source.pages]
+
+    _apply_edexcel_page_boxes(output)
+
+    with PdfReader(output, strict=True) as printed:
+        assert required(printed.metadata).title == "Print registration"
+        assert len(printed.pages) == 2
+        for page, original in zip(printed.pages, artwork, strict=True):
+            assert page.bleedbox == page.mediabox
+            assert page.cropbox == page.trimbox == page.artbox
+            assert tuple(page.cropbox) == pytest.approx(
+                (28.35, 28.340018, 623.62, 870.23007), rel=0, abs=0.000001
+            )
+            content = required(page.get_contents())
+            assert content.get_data().count(original) == 1
+            operations = content.operations
+            assert [op for _, op in operations[:5]] == [b"q", b"cm", b"re", b"W", b"n"]
+            assert tuple(operations[1][0]) == pytest.approx(
+                (0.99999, 0, 0, 0.99999, 28.34998, 28.34409), rel=0, abs=0.000001
+            )
+            assert tuple(operations[2][0]) == pytest.approx(
+                (0, 0, *A4), rel=0, abs=0.0001
+            )
+            assert operations[-1][1] == b"Q"
+
+
 def test_question_paper_uses_reference_bleed_and_crop_boxes(tmp_path):
     import pymupdf as fitz
 
@@ -509,7 +586,7 @@ def test_paper_1_render_uses_question_specific_pages(tmp_path):
 
     render_question_paper(blueprint, output)
 
-    assert _pdf_page_count(output) == 32
+    assert pdf_page_count(output) == 32
 
 
 def test_paper_1_long_question_4_context_keeps_mcq_on_source_page(tmp_path):
@@ -520,13 +597,22 @@ def test_paper_1_long_question_4_context_keeps_mcq_on_source_page(tmp_path):
 
     render_question_paper(blueprint, output)
 
-    assert _pdf_page_count(output) == 32
+    assert pdf_page_count(output) == 32
     assert _first_page_containing(output, "possible business objective") == 7
-    assert _first_page_containing(output, "changes in data linked to a firm") == 8
+    assert _first_page_containing(output, "Total for Question 4") == 7
+    assert _first_page_containing(output, "output index for a firm adding") == 8
     assert _answer_rule_count(output, 7) >= 10
     import pymupdf
 
     with pymupdf.open(output) as pdf:
+        source_page = " ".join(pdf[6].get_text().split())
+        question = next(q for q in blueprint.questions if q.number == "4")
+        mcq = next(part for part in question.parts if part.command_word == "mcq")
+        assert question.source_text in source_page
+        assert mcq.prompt in source_page
+        assert len(mcq.options) == 4
+        for option in mcq.options:
+            assert f"{option.label} {option.text}" in source_page
         prompt_spans = [
             span
             for block in pdf[6].get_text("dict")["blocks"]
@@ -548,7 +634,7 @@ def test_paper_1_tall_question_4_mcq_keeps_adequate_answer_space_and_32_pages(
 
     render_question_paper(blueprint, output)
 
-    assert _pdf_page_count(output) == 32
+    assert pdf_page_count(output) == 32
     assert _first_page_containing(output, "Total for Question 4") == 7
     assert _answer_rule_count(output, 7) >= 9
 
@@ -565,7 +651,7 @@ def test_papers_2_and_3_match_current_reference_page_counts(tmp_path):
 
         render_question_paper(blueprint, output)
 
-        assert _pdf_page_count(output) == 36
+        assert pdf_page_count(output) == 36
 
 
 def test_paper_3_ends_with_three_labelled_blank_pages(tmp_path):
@@ -619,6 +705,9 @@ def test_paper_3_embeds_sources_and_matches_reference_page_sequence(tmp_path):
     assert "(b)" in pages[22] and "(8)" in pages[22]
     assert "(c)" in pages[24] and "(12)" in pages[24]
     assert "Chosen question number" in pages[27]
+    for number, first in ((1, 12), (2, 28)):
+        label = f"Question {number}(d) or {number}(e) continued"
+        assert all(label in page for page in pages[first : first + 5])
     assert sum("Chosen question number" in page for page in pages) == 2
 
 
@@ -718,7 +807,7 @@ def test_paper_1_section_b_intro_matches_reference_wording(tmp_path):
 
     render_question_paper(blueprint, output)
     pages = _pdf_text(output).split("\f")
-    section_b_page = pages[_first_page_containing(output, "SECTION B") - 1]
+    section_b_page = pages[required(_first_page_containing(output, "SECTION B")) - 1]
 
     assert (
         "Read the following extracts (A to D) before answering Question 6"
@@ -775,29 +864,65 @@ def test_section_a_question_splits_written_answer_before_mcq(tmp_path):
     assert text.index("(b)") < text.index("Total for Question 1 = 5 marks")
 
 
-def test_section_a_pages_include_graph_labels(tmp_path):
-    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
-    config = load_builtin_paper_config("paper_1")
-    config.sections[0].stimulus_slots[3] = ["cost_revenue_graph"]
-    blueprint = next(
-        build_paper_blueprint(config, syllabus, seed=seed)
-        for seed in range(100)
-        if any(
-            question.section == "A"
-            and question.stimulus_kind == "cost_revenue_graph"
-            and question.parts[0].command_word != "draw"
-            for question in build_paper_blueprint(config, syllabus, seed=seed).questions
-        )
-    )
-    output = tmp_path / "paper.pdf"
-
-    render_question_paper(blueprint, output)
+@pytest.mark.parametrize(
+    "kind, labels",
+    [
+        ("cost_revenue_graph", {"MC", "AC", "AR", "MR"}),
+        ("consumer_surplus_diagram", {"D", "S", "CS", "PS"}),
+    ],
+)
+def test_section_a_graph_labels_and_shading(tmp_path, monkeypatch, kind, labels):
     import pymupdf as fitz
 
-    doc = fitz.open(output)
-    image_count = sum(len(page.get_images()) for page in doc)
-    doc.close()
-    assert image_count >= 1, "Expected at least one graph image"
+    from Backend.Core.overlay import graphs
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    config = load_builtin_paper_config("paper_1")
+    config.sections[0].stimulus_slots[3] = [kind]
+    blueprint, question = _blueprint_with_section_a_question(
+        config,
+        syllabus,
+        lambda candidate: (
+            candidate.stimulus_kind == kind
+            and candidate.parts[0].command_word != "draw"
+        ),
+    )
+
+    # The PDF embeds a raster graph, so inspect its legend before saving.
+    axes = []
+    make_axes = graphs._ax
+
+    def capture_axes():
+        axis = make_axes()
+        axes.append(axis)
+        return axis
+
+    monkeypatch.setattr(graphs, "_ax", capture_axes)
+    output = tmp_path / "paper.pdf"
+    render_question_paper(blueprint, output)
+    with fitz.open(output) as document:
+        page = next(
+            page
+            for page in document
+            if f"\n{question.number}\nThe diagram below" in page.get_text()
+        )
+        assert page.get_images()
+
+    axis = next(
+        axis for axis in axes if labels <= set(axis.get_legend_handles_labels()[1])
+    )
+    assert labels <= {
+        text.get_text() for text in required(axis.get_legend()).get_texts()
+    }
+    if kind == "consumer_surplus_diagram":
+        shaded = {
+            region.get_label()
+            for region in axis.collections
+            if region.get_visible()
+            and (region.get_alpha() or 0) > 0
+            and region.get_paths()
+        }
+        assert {"CS", "PS"} <= shaded
 
 
 def test_market_share_chart_uses_reference_style_labels(tmp_path):
@@ -1045,29 +1170,6 @@ def test_section_a_context_uses_specific_source_text(tmp_path):
     assert "A short item of economic context" not in text
 
 
-def test_section_a_surplus_diagrams_label_shaded_area(tmp_path):
-    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
-    config = load_builtin_paper_config("paper_1")
-    config.sections[0].stimulus_slots[3] = ["consumer_surplus_diagram"]
-    blueprint, question = _blueprint_with_section_a_question(
-        config,
-        syllabus,
-        lambda candidate: candidate.stimulus_kind == "consumer_surplus_diagram",
-    )
-    output = tmp_path / "paper.pdf"
-
-    render_question_paper(blueprint, output)
-    text = _pdf_text(output)
-
-    assert f"Total for Question {question.number}" in text
-    import pymupdf as fitz
-
-    doc = fitz.open(output)
-    image_count = sum(len(page.get_images()) for page in doc)
-    doc.close()
-    assert image_count >= 1, "Expected at least one graph image"
-
-
 def test_paper_2_three_part_section_a_questions_render_all_parts(tmp_path):
     syllabus = load_syllabus(Path("data/syllabus_seed.json"))
     config = load_builtin_paper_config("paper_2")
@@ -1084,18 +1186,6 @@ def test_paper_2_three_part_section_a_questions_render_all_parts(tmp_path):
 
     assert f"Total for Question {three_part_question.number} = 5 marks" in text
     assert all(f"({part.label})" in text for part in three_part_question.parts)
-
-
-def _pdf_page_count(path: Path) -> int:
-    import subprocess
-
-    result = subprocess.run(
-        ["pdfinfo", str(path)], check=True, capture_output=True, text=True
-    )
-    for line in result.stdout.splitlines():
-        if line.startswith("Pages:"):
-            return int(line.split(":", 1)[1].strip())
-    raise AssertionError("Pages not found")
 
 
 def _pdf_text(path: Path) -> str:
@@ -1147,7 +1237,7 @@ def _blank_axis_lines(path: Path) -> dict[str, list[float]]:
     vertical: list[float] = []
     doc = fitz.open(path)
     try:
-        for page in doc:
+        for page in doc.pages():
             text = page.get_text().casefold()
             if "draw" not in text or "diagram" not in text:
                 continue
@@ -1192,7 +1282,7 @@ def test_edexcel_chart_keeps_decimal_ticks_and_labels_above_steep_slopes(tmp_pat
     source = EconomicsSource(
         source_id="gini-readings",
         kind="inequality_line_chart",
-        values=["0.351", "0.349"] * 5 + ["0.351"],
+        values=[Decimal("0.351"), Decimal("0.349")] * 5 + [Decimal("0.351")],
         labels=[str(2010 + i) for i in range(11)],
         y_label="Gini coefficient",
     )

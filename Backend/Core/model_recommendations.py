@@ -25,6 +25,7 @@ class OllamaModelTier:
     minimum_memory_gb: float
     maximum_memory_gb: float | None
     model: str
+    download_bytes: int
     validated_for_full_matrix: bool
 
 
@@ -68,6 +69,9 @@ def parse_model_recommendations(
             raise ValueError("minimum_memory_gb must be non-negative")
         if maximum is not None and maximum <= minimum:
             raise ValueError("maximum_memory_gb must be greater than its minimum")
+        download = _memory_boundary(raw.get("download_size_gb"), "download_size_gb")
+        if download <= 0 or not math.isfinite(download * 10**9):
+            raise ValueError("download_size_gb must describe a positive finite size")
         qualified = raw.get("validated_for_full_matrix")
         if type(qualified) is not bool:
             raise ValueError("validated_for_full_matrix must be a boolean")
@@ -77,6 +81,7 @@ def parse_model_recommendations(
                 minimum_memory_gb=minimum,
                 maximum_memory_gb=maximum,
                 model=_required_text(raw, "model"),
+                download_bytes=math.ceil(download * 10**9),
                 validated_for_full_matrix=qualified,
             )
         )
@@ -147,13 +152,9 @@ def handle_local_model_guidance(args: Any) -> int:
 
     gib = 1 << 30
     budget = min(available, physical - max(4 * gib, (physical + 3) // 4))
-    payload = read_json(MODEL_RECOMMENDATIONS_PATH)
-    candidates = [
-        (row["model"], math.ceil(row["download_size_gb"] * 10**9))
-        for row in reversed(payload["tiers"])
-    ]
     rows = []
-    for model, download_estimate in candidates:
+    for tier in reversed(model_recommendations().tiers):
+        model, download_estimate = tier.model, tier.download_bytes
         cached_size = cached_sizes.get(model)
         size = cached_size if cached_size is not None else download_estimate
         download_bytes = download_estimate if cached_size is None else 0
@@ -168,14 +169,11 @@ def handle_local_model_guidance(args: Any) -> int:
                 "quality_verified": False,
             }
         )
-    reason_fields = (
-        {}
-        if any(row["estimated_fit_now"] for row in rows)
-        else {"reason_code": LocalReadinessReason.NO_MODEL_FITS}
-    )
+    fits = any(row["estimated_fit_now"] for row in rows)
+    reason_fields = {} if fits else {"reason_code": LocalReadinessReason.NO_MODEL_FITS}
     emit(
         "model_guidance",
-        prefer_cloud=True,
+        prefer_cloud=not fits,
         conditions_verified=True,
         physical_memory_bytes=physical,
         available_memory_bytes=available,

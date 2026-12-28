@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, asdict
+from typing import Any
 
 import pytest
 
@@ -11,7 +12,7 @@ from Backend.Core.assessment_quality import assert_distinct_items
 @pytest.mark.parametrize("field", ["batch_size", "attempts", "max_workers"])
 @pytest.mark.parametrize("invalid", [True, False, 0, -1, 1.5, "3", None, float("inf")])
 def test_generation_counts_require_positive_non_boolean_integers(
-    field: str, invalid: object
+    field: str, invalid: Any
 ) -> None:
     with pytest.raises(ValueError, match=field):
         GenerationPolicy(**{field: invalid})
@@ -34,7 +35,7 @@ def test_generation_counts_require_positive_non_boolean_integers(
     ],
 )
 def test_similarity_limits_require_finite_numbers_in_the_score_range(
-    field: str, invalid: object
+    field: str, invalid: Any
 ) -> None:
     with pytest.raises(ValueError, match=field):
         GenerationPolicy(**{field: invalid})
@@ -67,8 +68,9 @@ def test_policy_defaults_and_immutability_are_unchanged() -> None:
         "require_difficulty_review": False,
         "review_fixed_items_first": False,
     }
+    attribute = "attempts"
     with pytest.raises(FrozenInstanceError):
-        policy.attempts = 0
+        setattr(policy, attribute, 0)
 
 
 def test_maximum_similarity_limit_still_rejects_an_identical_item() -> None:

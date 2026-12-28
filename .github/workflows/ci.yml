@@ -64,6 +64,11 @@ jobs:
         run: xcodegen generate --spec macOS/project.yml
       - name: Bootstrap the packaged backend
         run: make -C macOS backend-env
+      - name: Audit resolved backend dependencies
+        run: |
+          .venv/bin/python -m pip check
+          .venv/bin/python -m pip list --exclude-editable --format=freeze > "$RUNNER_TEMP/keldin-dependencies.txt"
+          pipx run --spec pip-audit==2.10.1 pip-audit --disable-pip --no-deps --progress-spinner off -r "$RUNNER_TEMP/keldin-dependencies.txt"
       - name: Run Swift tests
         run: make -C macOS test AGENT_NAME=ci SIGNING_IDENTITY=- SIGNING_STYLE=Manual
       - name: Verify the App Store build

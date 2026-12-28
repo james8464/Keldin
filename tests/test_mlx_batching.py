@@ -41,7 +41,7 @@ def test_two_callers_share_one_owner_and_get_ordered_individual_results():
 
 
 def test_bad_request_does_not_poison_neighbour_or_future_request():
-    runner = CoalescingRunner(
+    runner: CoalescingRunner[int, int] = CoalescingRunner(
         lambda values, _: [
             ValueError("bad") if value == 1 else value for value in values
         ]
@@ -70,9 +70,9 @@ def test_close_releases_waiters_and_refuses_new_work():
         future = pool.submit(runner.call, 1)
         assert started.wait(timeout=2)
         runner.close()
-        with pytest.raises(Exception, match="cancelled"):
+        with pytest.raises(CancelledError, match="cancelled"):
             future.result(timeout=2)
-    with pytest.raises(Exception, match="cancelled"):
+    with pytest.raises(CancelledError, match="cancelled"):
         runner.call(2)
 
 
@@ -127,7 +127,7 @@ def test_batch_uses_separate_processors_and_uid_order_and_always_closes():
             captured["prompts"] = prompts
             return [17, 3]
 
-        def next(self):
+        def next_generated(self):
             return next(self.rows)
 
         def close(self):
@@ -142,6 +142,8 @@ def test_batch_uses_separate_processors_and_uid_order_and_always_closes():
         Event(),
         generator_factory=Generator,
     ) == ["A", "B"]
+    assert captured["stop_tokens"] == [[0]]
+    assert captured["max_tokens"] == [4096, 4096]
     assert captured["logits_processors"] == [[processors[0]], [processors[1]]]
     assert captured["completion_batch_size"] == captured["prefill_batch_size"] == 2
     assert captured["closed"]
@@ -222,7 +224,10 @@ def test_unbatchable_pair_uses_the_existing_constrained_serial_path(monkeypatch)
         "_mlx_batch_structured_responses",
         lambda *args: (_ for _ in ()).throw(BatchUnavailable("cache")),
     )
-    requests = [("first", {"required": ["a"]}), ("second", {"required": ["b"]})]
+    requests: list[tuple[str, dict] | tuple[str, dict, int]] = [
+        ("first", {"required": ["a"]}),
+        ("second", {"required": ["b"]}),
+    ]
     seen = []
 
     def serial(prompt, schema):
@@ -244,7 +249,7 @@ def test_fallback_still_loads_one_model_on_one_owner_thread(monkeypatch, mlx_sna
         loaded.append((get_ident(), path, kwargs))
         return object(), object()
 
-    module.load = load
+    module.__dict__["load"] = load
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
     monkeypatch.setattr(
         "Backend.Core.providers.resolve_local_mlx_model", lambda _: str(mlx_snapshot)
@@ -302,7 +307,7 @@ def test_batch_integrity_failures_close_generator(failure):
         def insert(self, *args, **kwargs):
             return [7, 7] if failure == "duplicate_uid" else [7, 9]
 
-        def next(self):
+        def next_generated(self):
             if state["called"]:
                 return []
             state["called"] = True
@@ -348,7 +353,7 @@ def test_one_truncated_sequence_does_not_discard_completed_neighbour():
         def insert(self, *args, **kwargs):
             return [1, 3]
 
-        def next(self):
+        def next_generated(self):
             return next(self.rows)
 
         def close(self):
@@ -403,8 +408,10 @@ def test_batch_builds_a_fresh_decoder_for_each_original_schema(monkeypatch, budg
         {"type": "object", "required": ["right"]},
     ]
     grammar_module = ModuleType("llguidance")
-    grammar_module.grammar_from = lambda _, value: value
-    grammar_module.LLMatcher = SimpleNamespace(validate_grammar=lambda _: "")
+    grammar_module.__dict__["grammar_from"] = lambda _, value: value
+    grammar_module.__dict__["LLMatcher"] = SimpleNamespace(
+        validate_grammar=lambda _: ""
+    )
     monkeypatch.setitem(sys.modules, "llguidance", grammar_module)
     monkeypatch.setitem(sys.modules, "outlines", ModuleType("outlines"))
     backend_module = ModuleType("outlines.backends.llguidance")
@@ -421,21 +428,28 @@ def test_batch_builds_a_fresh_decoder_for_each_original_schema(monkeypatch, budg
             processors.append(processor)
             return processor
 
-    backend_module.LLGuidanceBackend = Backend
+    backend_module.__dict__["LLGuidanceBackend"] = Backend
     monkeypatch.setitem(sys.modules, "outlines.backends.llguidance", backend_module)
     monkeypatch.setattr(providers, "_mlx_json_prompt", lambda tokenizer, prompt: prompt)
     captured = []
     options = []
+
+    def record_options(model, tokenizer, prompts, decoders, cancelled, **kwargs):
+        options.append(kwargs)
+        captured.append(decoders)
+        return ["left", "right"]
+
     monkeypatch.setattr(
         providers,
         "generate_batch",
-        lambda model, tokenizer, prompts, decoders, cancelled, **kwargs: (
-            options.append(kwargs) or captured.append(decoders) or ["left", "right"]
-        ),
+        record_options,
     )
     client = HostedLLMClient(provider="apple", model="fixture", api_key="")
     client._apple_structured_model = object()
-    requests = [("first", schemas[0]), ("second", schemas[1])]
+    requests: list[tuple[str, dict] | tuple[str, dict, int]] = [
+        ("first", schemas[0]),
+        ("second", schemas[1]),
+    ]
     if budgets is not None:
         requests = [
             (*request, budget)

@@ -49,6 +49,9 @@ def test_migration_all_refuses_missing_malformed_or_empty_advertised_registry(
         ("geology", ("1", "1")),
         ("geology", (" 1", "2")),
         ("geology", (1,)),
+        ("geology", ("../paper",)),
+        ("geology", ("bad\nline",)),
+        ("geology", "12"),
     ],
 )
 def test_scaffold_refuses_invalid_module_identifiers_and_paper_ids(
@@ -75,6 +78,7 @@ def test_generated_fail_closed_test_actually_calls_the_adapter(tmp_path, monkeyp
     specification = importlib.util.spec_from_file_location(
         "scaffold_guard_test", test_path
     )
+    assert specification is not None and specification.loader is not None
     module = importlib.util.module_from_spec(specification)
     specification.loader.exec_module(module)
     output = tmp_path / "output"
@@ -90,6 +94,7 @@ def test_dependency_gate_states_its_actual_manifest_scope():
 
     root = Path(__file__).resolve().parents[1]
     report = inspect_release_compliance(root)
+    assert isinstance(report["dependency_scope"], dict)
     assert report["dependency_scope"]["editable_project_constraints_checked"] is False
     assert report["dependency_scope"]["transitive_resolution_checked"] is False
     assert report["dependency_scope"]["manifests"] == [
@@ -103,3 +108,14 @@ def test_current_advertised_inventory_still_validates_without_preview_generation
     reports = MigrationValidator(root, run_preview=False).validate_all()
     assert len(reports) == 7
     assert all(report.passed for report in reports)
+
+
+def test_scaffold_rejects_redirected_subject_folder(tmp_path):
+    destination = tmp_path / "resources"
+    destination.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (destination / "geology").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ValueError, match="symbolic link"):
+        scaffold_family(ScaffoldRequest("geology", "aqa", ("1",), destination))
+    assert not list(outside.iterdir())

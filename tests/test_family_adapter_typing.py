@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.fixtures import RequestOnlyClient
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = """
 from collections.abc import Sequence
@@ -129,10 +131,11 @@ def test_build_result_serialization_and_nullable_context_are_unchanged():
     from Backend.Core.family_adapter import BuildResult
 
     assessment = {"paper_id": "fixture", "seed": -123}
-    result = BuildResult(assessment)
+    result: BuildResult[dict[str, object], None] = BuildResult(assessment)
     assert asdict(result) == {"assessment": assessment, "context": None}
+    attribute = "context"
     with pytest.raises(FrozenInstanceError):
-        result.context = "changed"
+        setattr(result, attribute, "changed")
     contextual = BuildResult(assessment, {"source": "fixture"})
     assert asdict(contextual) == {
         "assessment": assessment,
@@ -174,7 +177,7 @@ def test_specialised_route_validates_blueprint_before_authoring_and_output(
         improved.append(True)
         return corrupted(paper)
 
-    class NoProvider:
+    class NoProvider(RequestOnlyClient):
         model = "test"
         provider = "test"
 
@@ -204,3 +207,19 @@ def test_specialised_route_validates_blueprint_before_authoring_and_output(
     assert not list(tmp_path.rglob("*.pdf"))
     if bad_blueprint:
         assert not checkpoint.with_suffix(".json.lock").exists()
+
+
+@pytest.mark.parametrize("module", ["cspapergen.cli", "pastpapergen.cli"])
+def test_specialised_route_uses_requested_local_model_and_endpoint(module: str) -> None:
+    from importlib import import_module
+
+    from Backend.Core.providers import OllamaClient
+
+    factory = import_module(module).ADAPTER.client_factory
+    assert factory is not None
+    client = factory("fixture:small", "http://127.0.0.1:11435/")
+    assert isinstance(client, OllamaClient)
+    assert client.provider == "ollama"
+    assert client.model == "fixture:small"
+    assert client.base_url == "http://127.0.0.1:11435"
+    assert client.api_key == ""

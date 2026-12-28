@@ -28,6 +28,7 @@ def test_matrix_review_packet_deduplicates_only_lossless_slot_fields():
     blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     question = blueprint.questions[2]
     part = question.parts[2]
+    assert "Order rows and columns 1 to 6" in part.prompt
     solution, _ = _solve_and_reconcile_part(
         NoModel(), part, _part_solver_projection(question, part)
     )

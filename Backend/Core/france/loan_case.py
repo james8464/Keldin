@@ -4,6 +4,7 @@
 # not been returned. These sources belong to one new family, not unlimited variety.
 
 import sqlite3
+from contextlib import closing
 
 AVAILABILITY_QUERY = """SELECT e.code
 FROM exemplaire AS e
@@ -31,7 +32,7 @@ def _validate(copies, loans):
             type(row) not in (list, tuple)
             or len(row) != 2
             or type(row[0]) is not int
-            or row[0] < 1
+            or not 1 <= row[0] < 2**63
             or row[0] in identifiers
             or type(row[1]) is not str
             or not row[1].strip()
@@ -48,7 +49,7 @@ def _validate(copies, loans):
         identifier, copy, borrower, start, end = row
         if (
             type(identifier) is not int
-            or identifier < 1
+            or not 1 <= identifier < 2**63
             or identifier in seen
             or type(copy) is not int
             or copy not in identifiers
@@ -84,7 +85,7 @@ def available(copies, loans, time):
 def sql_available(copies, loans, time):
     _validate(copies, loans)
     _time(time)
-    with sqlite3.connect(":memory:") as database:
+    with closing(sqlite3.connect(":memory:")) as database:
         database.execute("PRAGMA foreign_keys = ON")
         database.executescript(
             "CREATE TABLE exemplaire (code INTEGER PRIMARY KEY, titre TEXT NOT NULL);"

@@ -53,7 +53,8 @@ struct FrenchLLMAssessmentRequest {
     }
 
     static func validatePublication(at url: URL, configuration: GenerationConfiguration) throws {
-        try validatePublication(data: Data(contentsOf: url), configuration: configuration)
+        let data = try BoundedFileReader.read(url, maxBytes: FrenchAssessmentRequest.maximumManifestBytes)
+        try validatePublication(data: data, configuration: configuration)
     }
 
     private static func validatePublication(data: Data, configuration: GenerationConfiguration) throws {
@@ -96,7 +97,7 @@ struct FrenchLLMAssessmentRequest {
                 throw CocoaError(.fileReadCorruptFile)
             }
         }
-        let manifestData = try Data(contentsOf: manifest.url)
+        let manifestData = try BoundedFileReader.read(manifest.url, maxBytes: FrenchAssessmentRequest.maximumManifestBytes)
         try validatePublication(data: manifestData, configuration: configuration)
         let decoder = JSONDecoder()
         let metadata = try decoder.decode(ArtifactManifest.self, from: manifestData)
@@ -114,7 +115,9 @@ struct FrenchLLMAssessmentRequest {
                   record.sha256.allSatisfy({ "0123456789abcdef".contains($0) }) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            let data = try Data(contentsOf: artifact.url)
+            let limit = artifact.role == "assessment_package"
+                ? FrenchAssessmentRequest.maximumPackageBytes : PDFDocumentAccess.maximumPDFBytes
+            let data = try BoundedFileReader.read(artifact.url, maxBytes: limit)
             let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             guard hash == record.sha256 else { throw CocoaError(.fileReadCorruptFile) }
             if artifact.role == "assessment_package" {

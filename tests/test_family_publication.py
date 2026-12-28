@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
+from typing import Any
 
 import pymupdf as fitz
 import pytest
@@ -137,7 +138,7 @@ def test_unverified_final_review_stops_before_artifact_creation(tmp_path, monkey
 
 @pytest.mark.parametrize("changes_peer", [False, True])
 def test_family_renders_only_the_reviewed_repair(tmp_path, monkeypatch, changes_peer):
-    original = {
+    original: dict[str, Any] = {
         "questions": [
             {
                 "number": "1",
@@ -230,7 +231,7 @@ def test_same_seed_retry_reauthors_a_rejected_whole_paper_repair(tmp_path, monke
     from Backend.Core.generation_requests import GenerationRequest, request_json
     from Backend.Core.item_stage_checkpoints import checkpoint_stage
 
-    original = {
+    original: dict[str, Any] = {
         "id": "owned-paper-1",
         "seed": 1,
         "sections": [
@@ -366,7 +367,7 @@ def test_actual_direct_edexcel_late_render_failure_preserves_old_set(
         raise failure_type("owned later source-render failure")
 
     monkeypatch.setattr(cli, "render_source_booklet", fail_source)
-    progress = []
+    progress: list[str] = []
     with pytest.raises(failure_type, match="owned later source-render failure"):
         cli.generate_package(
             paper="2",
@@ -403,7 +404,7 @@ def test_no_final_role_is_replaced_until_every_stage_succeeds(
         monkeypatch.setattr(family_adapter, "validate_preview_pdf", fail)
     elif stage == "assessment":
         monkeypatch.setattr(family_adapter, "write_assessment_package", fail)
-    progress = []
+    progress: list[str] = []
     with pytest.raises(RuntimeError, match=f"owned {stage} failure"):
         run_owned(owned_adapter(supporting=support), tmp_path, progress.append)
     assert visible_files(tmp_path) == before
@@ -443,7 +444,10 @@ def test_success_returns_final_paths_in_order_with_support_and_done_after_commit
         path.write_bytes(b"new:support")
         return {"support": path}
 
+    messages = []
+
     def progress(message):
+        messages.append(message)
         if message == "Done":
             assert (tmp_path / "question.pdf").read_bytes() == b"new:question"
             assert (
@@ -451,6 +455,8 @@ def test_success_returns_final_paths_in_order_with_support_and_done_after_commit
             ).read_bytes() == b"new:assessment"
 
     result = run_owned(owned_adapter(supporting=support), tmp_path, progress)
+    assert messages.count("Done") == 1
+    assert messages[-1] == "Done"
     assert list(result) == ["scheme", "question", "support", "assessment_package"]
     assert all(path.parent == tmp_path and path.is_file() for path in result.values())
     assert stages and stages[0].parent.parent == tmp_path and not stages[0].exists()
@@ -670,7 +676,7 @@ def test_inner_cleanup_cancellation_cannot_reach_outer_publication(
         monkeypatch.setattr(family_adapter.TemporaryDirectory, "cleanup", cleanup)
     else:
         monkeypatch.setattr(document_publication.shutil, "rmtree", rmtree)
-    progress = []
+    progress: list[str] = []
     with pytest.raises(generation.GenerationCancelled) as caught:
         result = run_owned(owned_adapter(), stage, progress.append)
         document_publication.publish_document_set(result, output)

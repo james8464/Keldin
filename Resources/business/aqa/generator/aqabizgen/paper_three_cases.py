@@ -46,7 +46,7 @@ SYNOPTIC_EVALUATIONS = {
         "The effect of a price cut depends on demand response and contribution per sale. Differentiation can make customers less sensitive to price.",
         "A price cut could reduce switching and protect demand while customers are still forming preferences for the rival service. Additional sales would have to offset the lower contribution per sale.",
         "A possible regulatory cost increase reduces room to cut prices. Interest in repairability offers a way to differentiate, while a single quarter provides weak evidence that the shift in demand will last.",
-        "Target a limited price response if lost volume would otherwise outweigh the margin sacrificed. Preserve prices where customers will pay for repairability, especially if compliance costs rise.",
+        "Credit a reasoned judgement for or against cutting prices. A cut is justified if retained sales outweigh lost margin. Holding prices is justified if buyers value repairability or compliance costs rise.",
     ),
     "05": CaseEvaluation(
         5,
@@ -56,8 +56,8 @@ SYNOPTIC_EVALUATIONS = {
         "Investors want a return within a stated period. Staff favour training and predictable hours, residents want fewer emissions, and the finance director prioritises liquidity.",
         "Stakeholder objectives can conflict. A short payback can reduce financial exposure but excludes later benefits if it is the only decision rule.",
         "Prioritising a return can retain investors' support and discipline spending. Screening proposals for cash needs can protect liquidity and keep viable investments affordable.",
-        "Giving too little weight to training can worsen service and raise labour costs later. Ignoring local concerns about traffic and emissions can also delay implementation. A low survey response limits confidence in apparent customer satisfaction.",
-        "Give liquidity priority where short-term funding is genuinely at risk. Assess credible longer-term gains from training and lower emissions before rejecting projects solely for a slower return, using milestones to protect investor confidence.",
+        "An investor deadline can rule out training whose savings arrive later, leaving staff less able to resolve customer problems. Cutting emissions spending to meet that deadline risks local opposition and delays to expansion.",
+        "Credit either supported judgement. Prioritise timely returns if losing investor support threatens liquidity. Favour training and emissions cuts if later savings and fewer delays outweigh the funding risk.",
     ),
     "06": CaseEvaluation(
         6,
@@ -68,8 +68,11 @@ SYNOPTIC_EVALUATIONS = {
         "Scenario analysis compares plausible outcomes without assigning certainty. Committing to capacity has an opportunity cost and can be hard to reverse.",
         "Investing now can prevent a bottleneck if the upside materialises. Providing for peak demand can preserve otherwise lost orders and give the business time to prepare capacity before it becomes scarce.",
         "If the downside materialises, unused capacity raises fixed costs per unit and commits cash that could address a supply shock. The central sales forecast alone neither proves a bottleneck nor shows that additional capacity would pay for itself.",
-        "Use a staged or reversible commitment until orders approach the measured capacity limit. Commit earlier only if lead times make delay costly and the business can carry the extra costs under the downside scenario.",
+        "Award full credit for either conclusion supported by a comparison of the scenarios. A long lead time may justify investing now if the business can absorb downside costs. Otherwise, staging investment until orders approach capacity can limit losses.",
     ),
 }
 
-SYNOPTIC_QUESTIONS = {**SYNOPTIC_ANALYSES, **SYNOPTIC_EVALUATIONS}
+SYNOPTIC_QUESTIONS: dict[str, CaseAnalysis | CaseEvaluation] = {
+    **SYNOPTIC_ANALYSES,
+    **SYNOPTIC_EVALUATIONS,
+}

@@ -15,6 +15,8 @@ final class AccessibilityTests: XCTestCase {
             backing: .buffered,
             defer: false
         )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
         window.contentView = NSHostingView(
             rootView: ContentView()
                 .environmentObject(application)

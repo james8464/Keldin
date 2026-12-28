@@ -9,6 +9,7 @@
     "type": {
       "enum": [
         "hello",
+        "bundle_status",
         "progress",
         "file",
         "done",
@@ -50,6 +51,19 @@
     }
   },
   "allOf": [
+    {
+      "if": {"properties": {"type": {"const": "bundle_status"}}},
+      "then": {
+        "required": ["healthy", "generators", "errors", "french_case_families", "french_prompt_version"],
+        "properties": {
+          "healthy": {"type": "boolean"},
+          "generators": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+          "errors": {"type": "array", "items": {"type": "string"}},
+          "french_case_families": {"type": "integer", "minimum": 0},
+          "french_prompt_version": {"type": ["string", "null"]}
+        }
+      }
+    },
     {
       "if": {"properties": {"type": {"const": "file"}}},
       "then": {"required": ["role", "path"]}

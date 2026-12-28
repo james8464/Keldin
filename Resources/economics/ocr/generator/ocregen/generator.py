@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import math
 import random
 import secrets
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import NotRequired, TypedDict
 
 from Backend.Core.exam_blueprints import (
     GeneratedOption,
@@ -333,6 +335,8 @@ def build_paper(
     rule: PaperRule, syllabus: Syllabus, seed: int | None = None, *, live: bool = False
 ) -> GeneratedPaper:
     # Resolve optional timing/demand before enrichment without warming the
+    if seed is not None and type(seed) is not int:
+        raise ValueError("Paper seed must be an integer")
     # caller's reusable rule or making output depend on previous builds.
     rule = rule.model_copy(deep=True)
     validate_rule(rule, syllabus.topic_ids)
@@ -438,7 +442,7 @@ def _written_option(
     values = [float(rng.randint(70, 135))]
     for _ in range(4):
         values.append(round(values[-1] * (1 + rng.randint(-8, 13) / 100), 1))
-    figure_contexts: list[dict[str, object]] = []
+    figure_contexts: list[_ThemeFigure] = []
     marginal_cost_change = None
     macro = (
         MacroRelationships(tuple(values), case_id)
@@ -507,10 +511,10 @@ def _written_option(
             numbers = [f"1({chr(97 + index)})" for index in range(len(rules))]
     else:
         base = 2 if section_id == "B" else 4
-        number = base + option_index
+        number = str(base + option_index)
         title = f"Question {number}"
         extracts = []
-        numbers = [str(number)]
+        numbers = [number]
     questions = []
     for rule, number in zip(rules, numbers, strict=True):
         question_topic, decision = topic, None
@@ -583,26 +587,451 @@ def _written_option(
     )
 
 
-def _question(
+def _check_comparison_source(
+    rule: QuestionRule, figure: _ThemeFigure | None, question_values: list[float]
+) -> None:
+    if len(question_values) < 2:
+        raise ValueError("An index comparison requires two readings")
+    if not all(
+        type(value) in {float, int} and math.isfinite(value)
+        for value in question_values
+    ):
+        raise ValueError("Index readings must be finite numbers")
+    if figure is None:
+        if rule.id == "extract_2_compare":
+            raise ValueError("Missing paired comparison figure")
+        return
+    series = figure["series"]
+    if not series or series[0]["values"] != question_values:
+        raise ValueError("The primary comparison values differ from the printed figure")
+    if any(
+        len(row["values"]) != len(figure["labels"])
+        or not all(
+            type(value) in {int, float} and math.isfinite(value)
+            for value in row["values"]
+        )
+        for row in series
+    ):
+        raise ValueError("Index readings must be finite and match the printed labels")
+    if rule.id == "extract_2_compare" and (
+        len(series) != 2
+        or len({row["label"] for row in series}) != 2
+        or any(row["label"] not in _INDEX_DEFINITIONS for row in series)
+    ):
+        raise ValueError("The paired comparison requires two known index definitions")
+
+
+def _data_response(
     rule: QuestionRule,
-    number: str,
+    point: str,
+    evidence: str,
+    figure: _ThemeFigure | None,
+    question_values: list[float],
+    authoring_context: dict[str, object],
+    source_references: list[str],
+) -> tuple[str, list[str]]:
+    """Build the prompt and credit together from the printed series."""
+    _check_comparison_source(rule, figure, question_values)
+    comparison_series = (
+        figure["series"][1]
+        if figure is not None and len(figure["series"]) > 1
+        else None
+    )
+    if rule.id.startswith("extract_"):
+        extract_number = int(rule.id.split("_")[1])
+        figure_number = f"{extract_number}.1"
+        if (
+            rule.command_word == "Compare"
+            and comparison_series is not None
+            and figure is not None
+        ):
+            primary_series = figure["series"][0]
+            first, *_, last = figure["labels"]
+            if rule.id == "extract_2_compare":
+                prompt = (
+                    f"Using Figure {figure_number}, compare what the {primary_series['label'].lower()} "
+                    f"and the {comparison_series['label'].lower()} measure. State each overall change from "
+                    f"{first} to {last} in index points."
+                )
+            else:
+                prompt = (
+                    f"Using Figure {figure_number}, compare the overall change from "
+                    f"{first} to {last} in the "
+                    f"{primary_series['label'].lower()} with the "
+                    f"{comparison_series['label'].lower()}."
+                )
+            authoring_context["required_prompt_terms"] = [
+                primary_series["label"],
+                comparison_series["label"],
+            ]
+        else:
+            verb = "compare" if rule.command_word == "Compare" else "explain"
+            prompt = (
+                f"Using Figure {figure_number}, {verb} the changes shown and relate them to "
+                f"{point}."
+            )
+        source_references.append(f"Figure {figure_number}")
+    elif rule.id == "comparison":
+        raw_figure = authoring_context.get("figure")
+        if not isinstance(raw_figure, dict):
+            raise ValueError("Missing comparison figure")
+        comparison_figure = raw_figure
+        labels = comparison_figure["labels"]
+        prompt = OCR_ACTIVITY_COMPARISON_PROMPT.format(first=labels[0], last=labels[-1])
+        source_references.append("Figure 1")
+    else:
+        verb = "compare" if rule.command_word == "Compare" else "explain"
+        prompt = f"Using the data in {evidence}, {verb} the observed changes and relate them to {point}."
+    if (
+        rule.id.startswith("extract_")
+        and comparison_series is not None
+        and figure is not None
+    ):
+        primary_series = figure["series"][0]
+        figure_prefix = f"In Figure {figure['number']}, the "
+        primary_change = Decimal(str(question_values[-1])) - Decimal(
+            str(question_values[0])
+        )
+        comparison_values = [float(value) for value in comparison_series["values"]]
+        comparison_change = Decimal(str(comparison_values[-1])) - Decimal(
+            str(comparison_values[0])
+        )
+
+        def change_text(value: Decimal) -> str:
+            if value == 0:
+                return "has no net change"
+            direction = "increases" if value > 0 else "decreases"
+            return f"{direction} by {abs(value):.1f} index points"
+
+        if primary_change == comparison_change == 0:
+            relationship = "Neither index has a net change."
+        elif primary_change == 0 or comparison_change == 0:
+            relationship = "Only one index has a nonzero net change."
+        elif primary_change * comparison_change > 0:
+            relationship = "The indices move in the same direction."
+        else:
+            relationship = "The indices move in opposite directions."
+        comparison = (
+            f"{relationship} Their signed changes differ by "
+            f"{abs(primary_change - comparison_change):.1f} index points."
+        )
+        if rule.id == "extract_2_compare":
+            primary_label = primary_series["label"]
+            comparison_label = comparison_series["label"]
+            scheme = [
+                _INDEX_DEFINITIONS[primary_label],
+                _INDEX_DEFINITIONS[comparison_label],
+                f"{figure_prefix}{primary_label.lower()} {change_text(primary_change)} "
+                f"and the {comparison_label.lower()} {change_text(comparison_change)}. "
+                f"{relationship} Award only for both correct net changes, including direction. "
+                "Accept signed changes or equivalent words. Endpoints alone earn no mark.",
+            ]
+        else:
+            scheme = [
+                f"{figure_prefix}{primary_series['label'].lower()} {change_text(primary_change)} while "
+                f"the {comparison_series['label']} {change_text(comparison_change)}.",
+                comparison,
+            ]
+        authoring_context["item_specific_mark_scheme"] = True
+    elif rule.id == "comparison":
+        comparison_work = ocr_activity_comparison_work(prompt, comparison_figure)
+        if comparison_work is None:
+            raise ValueError("The OCR comparison must use the printed Activity index")
+        scheme = comparison_work
+    else:
+        difference = question_values[-1] - question_values[0]
+        direction = "an increase" if difference > 0 else "a decrease"
+        scheme = [
+            "Accurate comparison: the primary index changes from "
+            f"{question_values[0]} to {question_values[-1]}.",
+            f"This is {direction} of {abs(difference):.1f} index points."
+            if difference
+            else "The primary index is unchanged (0.0 index points).",
+            f"Developed economic reasoning involving {point}.",
+            "Recognition of the limits of the comparison.",
+        ]
+    if (
+        comparison_series is not None
+        and not rule.id.startswith("extract_")
+        and rule.id
+        not in {
+            "relationship_3",
+            "relationship_4",
+        }
+    ):
+        scheme.insert(
+            2,
+            f"The {comparison_series['label'].lower()} changes from "
+            f"{comparison_series['values'][0]} to "
+            f"{comparison_series['values'][-1]}.",
+        )
+    return prompt, scheme
+
+
+def _calculation_credit(
+    rule: QuestionRule,
+    question_values: list[float],
+    extract_number: int | None,
+    figure: _ThemeFigure | None,
+    evidence: str,
+    macro: MacroRelationships | None,
+    authoring_context: dict[str, object],
+    source_references: list[str],
+) -> tuple[str, list[str], list[MarkSchemePoint]]:
+    from Backend.Core.numeric_integrity import (
+        NumericOutput,
+        display,
+        percentage_change_context,
+    )
+
+    start = Decimal(str(question_values[0]))
+    end = Decimal(str(question_values[-1]))
+    calculation_context = percentage_change_context(
+        question_values[0], question_values[-1]
+    )
+    output = NumericOutput.model_validate(calculation_context["calculation_output"])
+    change = display((end - start) / start * Decimal(100), output)
+    authoring_context.update(calculation_context)
+    authoring_context.update(
+        {
+            "preserve_prompt": True,
+            "preserve_mark_scheme": True,
+            "item_specific_mark_scheme": True,
+        }
+    )
+    figure_reference = (
+        f"Figure {extract_number}.1" if extract_number is not None else "Figure 1"
+    )
+    if extract_number is not None:
+        if figure is None:
+            raise ValueError("Missing primary index figure")
+        first, *_, last = figure["labels"]
+        series_label = figure["series"][0]["label"]
+        prompt = (
+            f"Using {figure_reference} and the information in {evidence}, "
+            f"calculate the percentage change in the {series_label} from {first} to {last}. "
+            "Give a signed percentage to one decimal place."
+        )
+    elif macro is not None:
+        prompt = (
+            f"Using {figure_reference}, calculate the percentage change in the "
+            f"{OUTPUT.lower()} index from 2021 to 2025. Give your answer to one decimal place."
+        )
+    else:
+        prompt = (
+            f"Using {figure_reference}, calculate the percentage change in the activity "
+            "index from 2021 to 2025. Give your answer to one decimal place."
+        )
+    source_references.append(figure_reference)
+    mark_label = "mark" if rule.marks == 1 else "marks"
+    method_marks = rule.marks - 1
+    scheme = [
+        f"Substitute the first and last index values from {figure_reference}: "
+        f"({end} − {start}) ÷ {start} × 100.",
+        (
+            f"Calculation: (({question_values[-1]} - {question_values[0]}) / "
+            f"{question_values[0]}) "
+            f"x 100 = {change}."
+        ),
+        f"Correct answer: {change}.",
+        f"Award {rule.marks} {mark_label} for the correct answer, even without working.",
+        "If the answer is incorrect or missing, award 1 mark for correct substitution."
+        if method_marks
+        else "Do not award a mark for method alone.",
+        f"Maximum {rule.marks} {mark_label}.",
+    ]
+    structured_scheme = [
+        MarkSchemePoint(
+            text=scheme[0],
+            marks=method_marks,
+            assessment_objective="AO2" if method_marks else None,
+            credit_type="point" if method_marks else "guidance",
+        ),
+        MarkSchemePoint(text=scheme[1], marks=0, credit_type="guidance"),
+        MarkSchemePoint(
+            text=scheme[2],
+            marks=1,
+            assessment_objective="AO2",
+            credit_type="answer",
+        ),
+        *[
+            MarkSchemePoint(text=text, marks=0, credit_type="guidance")
+            for text in scheme[3:]
+        ],
+    ]
+    return prompt, scheme, structured_scheme
+
+
+def _identification_credit(
+    identification_extract: _SourceExtract | None,
+    authoring_context: dict[str, object],
+    source_references: list[str],
+) -> tuple[str, list[str], list[MarkSchemePoint]]:
+    if identification_extract is None:
+        raise ValueError("OCR Paper 2 identification requires Extract 1")
+    prompt = OCR_ECONOMICS_IDENTIFICATION_PROMPT
+    source_references.append("Extract 1")
+    structured_scheme = [
+        MarkSchemePoint(
+            text=f"Award 1 mark for the proposed policy: {identification_extract.proposed_policy}.",
+            marks=1,
+            assessment_objective="AO2",
+        ),
+        MarkSchemePoint(
+            text=f"Award 1 mark for one evidence limitation: {identification_extract.evidence_limitation}.",
+            marks=1,
+            assessment_objective="AO2",
+            allow=["Any other limitation supported by Extract 1."],
+            do_not_accept=["A generic limitation without a basis in Extract 1."],
+        ),
+    ]
+    scheme = [row.text for row in structured_scheme]
+    authoring_context.update(
+        {
+            "preserve_prompt": True,
+            "preserve_mark_scheme": True,
+            "item_specific_mark_scheme": True,
+            "required_prompt_terms": ["Extract 1"],
+        }
+    )
+    return prompt, scheme, structured_scheme
+
+
+def _evaluation_credit(
+    rule: QuestionRule,
+    topic: Topic,
+    point: str,
+    evidence: str,
+    context: str,
+    authoring_context: dict[str, object],
+    source_references: list[str],
+    *,
+    extract_number: int | None,
+    theme_decision: Decision | None,
+    policy_extract: _SourceExtract | None,
+    activity_extracts: list[str] | None,
+    macro_essay: MacroEssay | None,
+) -> tuple[str, list[str]]:
+    if theme_decision is not None and rule.id in _THEMES_LEVEL_POLICIES:
+        if extract_number is None:
+            raise ValueError("Missing extract for theme decision")
+        prompt = theme_decision.prompt(extract_number)
+        scheme = theme_decision.guidance(extract_number)
+        authoring_context.update(
+            {
+                "case_specific_evaluation": True,
+                "item_specific_mark_scheme": True,
+                "required_prompt_terms": [
+                    evidence,
+                    theme_decision.policy,
+                    theme_decision.outcome,
+                ],
+            }
+        )
+    elif policy_extract is not None:
+        prompt = OCR_ECONOMICS_POLICY_EVALUATION_PROMPT
+        source_references[:] = ["Extract 1"]
+        mechanism = _POLICY_ALLOCATION_MECHANISMS[policy_extract.proposed_policy]
+        scheme = [
+            f"Apply the proposal in Extract 1: {policy_extract.proposed_policy}.",
+            mechanism,
+            "Assess how administrative costs, avoidance or unequal regional effects "
+            "could offset the gains described in Extract 1. Develop a relevant limitation.",
+            f"Consider the evidence limitation in Extract 1: "
+            f"{policy_extract.evidence_limitation}. The reported change alone cannot show "
+            "how effective the proposed policy would be.",
+            "Make a supported judgement about whether the allocation gains would outweigh "
+            "the costs in this market. Credit any defensible judgement supported by the extract.",
+            *_evaluation_scheme(topic, point, rule.marks)[4:],
+        ]
+        authoring_context.update(
+            {
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "case_specific_evaluation": True,
+                "item_specific_mark_scheme": True,
+            }
+        )
+    elif activity_extracts is not None:
+        prompt = ocr_economics_activity_prompt(topic.id)
+        source_references[:] = ["Extract 2", "Extract 3"]
+        work = ocr_economics_activity_work(prompt, activity_extracts)
+        if work is None:
+            raise ValueError(
+                "OCR Economics index evaluation has no public source contract"
+            )
+        scheme = [
+            f"Use the printed readings to support an argument. {work[0]}",
+            f"Develop a chain linking the named factor to an index movement. {work[1]}",
+            f"Develop an expectations-based explanation. {work[2]}",
+            f"Evaluate what the two extracts can establish about causation. {work[3]}",
+            "Credit a supported comparative judgement in either direction. A candidate "
+            "may explain that the effects interact, if they use the evidence to weigh their importance.",
+            *_evaluation_scheme(topic, point, rule.marks)[4:],
+        ]
+        authoring_context.update(
+            {
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "case_specific_evaluation": True,
+                "item_specific_mark_scheme": True,
+            }
+        )
+    elif macro_essay is not None:
+        prompt = macro_essay.prompt
+        application, effect, counter_effect, conditions, judgement = macro_essay.work
+        scheme = [
+            f"Apply the economic analysis to the printed conditions. {application}",
+            f"Develop a reason why the proposed effect could occur. {effect}",
+            f"Develop a counter-effect and explain what limits the outcome. {counter_effect}",
+            f"Weigh the competing effects under the stated assumptions. {conditions}",
+            f"Credit a supported judgement in either direction. One defensible judgement is: {judgement}",
+            *_evaluation_scheme(topic, point, rule.marks)[4:],
+        ]
+        authoring_context.update(
+            {
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "case_specific_evaluation": True,
+                "item_specific_mark_scheme": True,
+            }
+        )
+    elif rule.kind == "essay":
+        prompt = f"Evaluate, using an appropriate diagram where relevant, the impact of {point} on {topic.title.lower()}."
+        scheme = _evaluation_scheme(topic, point, rule.marks)
+    else:
+        if rule.id.startswith("extract_"):
+            extract_number = int(rule.id.split("_")[1])
+            prompt = (
+                f"Evaluate, using the information in Extract {extract_number}, whether {point} "
+                f"is the main influence on outcomes in {context}."
+            )
+        elif rule.id == "evaluation_8":
+            prompt = (
+                f"Evaluate, using evidence from {evidence}, the effectiveness of a policy "
+                f"designed to change {point}."
+            )
+        else:
+            prompt = (
+                f"Evaluate, using evidence from {evidence}, the extent to which {point} is the "
+                "main influence on outcomes."
+            )
+        scheme = _evaluation_scheme(
+            topic, point, rule.marks, registered=rule.id in _THEMES_LEVEL_POLICIES
+        )
+    return prompt, scheme
+
+
+def _question_source(
+    rule: QuestionRule,
     topic: Topic,
     context: str,
-    case_id: int,
     values: list[float],
     rng: random.Random,
-    *,
-    live: bool = False,
-    figure_contexts: list[dict[str, object]] | None = None,
-    identification_extract: _SourceExtract | None = None,
-    policy_extract: _SourceExtract | None = None,
-    activity_extracts: list[str] | None = None,
-    marginal_cost_change: MarginalCostChange | None = None,
-    theme_decision: Decision | None = None,
-    opening_trend: TrendEvidence | None = None,
-    macro: MacroRelationships | None = None,
-    macro_essay: MacroEssay | None = None,
-) -> GeneratedQuestion:
+    figure_contexts: list[_ThemeFigure] | None,
+    theme_decision: Decision | None,
+    macro: MacroRelationships | None,
+):
     extract_number = _extract_number(rule.id)
     if extract_number is None:
         point = rng.choice(topic.points)
@@ -626,20 +1055,13 @@ def _question(
         if figure is not None
         else values
     )
-    comparison_series = (
-        figure["series"][1]
-        if figure is not None and len(figure["series"]) > 1
-        else None
-    )
     evidence = (
         f"Extract {extract_number}"
         if extract_number is not None
         else f"the extracts about {context}"
     )
     authoring_context: dict[str, object] = {}
-    topic_id = topic.id
     source_references: list[str] = []
-    structured_scheme: list[MarkSchemePoint] = []
     if figure is not None:
         authoring_context = {
             "bound_extract_id": f"Extract {extract_number}",
@@ -677,111 +1099,64 @@ def _question(
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
         }
-    if rule.kind == "calculation":
-        from Backend.Core.numeric_integrity import (
-            NumericOutput,
-            display,
-            percentage_change_context,
-        )
+    return (
+        extract_number,
+        point,
+        figure,
+        question_values,
+        evidence,
+        authoring_context,
+        source_references,
+    )
 
-        start = Decimal(str(question_values[0]))
-        end = Decimal(str(question_values[-1]))
-        calculation_context = percentage_change_context(
-            question_values[0], question_values[-1]
+
+def _question(
+    rule: QuestionRule,
+    number: str,
+    topic: Topic,
+    context: str,
+    case_id: int,
+    values: list[float],
+    rng: random.Random,
+    *,
+    live: bool = False,
+    figure_contexts: list[_ThemeFigure] | None = None,
+    identification_extract: _SourceExtract | None = None,
+    policy_extract: _SourceExtract | None = None,
+    activity_extracts: list[str] | None = None,
+    marginal_cost_change: MarginalCostChange | None = None,
+    theme_decision: Decision | None = None,
+    opening_trend: TrendEvidence | None = None,
+    macro: MacroRelationships | None = None,
+    macro_essay: MacroEssay | None = None,
+) -> GeneratedQuestion:
+    (
+        extract_number,
+        point,
+        figure,
+        question_values,
+        evidence,
+        authoring_context,
+        source_references,
+    ) = _question_source(
+        rule, topic, context, values, rng, figure_contexts, theme_decision, macro
+    )
+    topic_id = topic.id
+    structured_scheme: list[MarkSchemePoint] = []
+    if rule.kind == "calculation":
+        prompt, scheme, structured_scheme = _calculation_credit(
+            rule,
+            question_values,
+            extract_number,
+            figure,
+            evidence,
+            macro,
+            authoring_context,
+            source_references,
         )
-        output = NumericOutput.model_validate(calculation_context["calculation_output"])
-        change = display((end - start) / start * Decimal(100), output)
-        authoring_context.update(calculation_context)
-        authoring_context.update(
-            {
-                "preserve_prompt": True,
-                "preserve_mark_scheme": True,
-                "item_specific_mark_scheme": True,
-            }
-        )
-        figure_reference = (
-            f"Figure {extract_number}.1" if extract_number is not None else "Figure 1"
-        )
-        if extract_number is not None:
-            prompt = (
-                f"Using {figure_reference} and the information in {evidence}, "
-                "calculate the percentage change in the primary index. Give your "
-                "answer to one decimal place."
-            )
-        elif macro is not None:
-            prompt = (
-                f"Using {figure_reference}, calculate the percentage change in the "
-                f"{OUTPUT.lower()} index from 2021 to 2025. Give your answer to one decimal place."
-            )
-        else:
-            prompt = (
-                f"Using {figure_reference}, calculate the percentage change in the activity "
-                "index from 2021 to 2025. Give your answer to one decimal place."
-            )
-        source_references.append(figure_reference)
-        mark_label = "mark" if rule.marks == 1 else "marks"
-        method_marks = rule.marks - 1
-        scheme = [
-            f"Substitute the first and last index values from {figure_reference}: "
-            f"({end} − {start}) ÷ {start} × 100.",
-            (
-                f"Calculation: (({question_values[-1]} - {question_values[0]}) / "
-                f"{question_values[0]}) "
-                f"x 100 = {change}."
-            ),
-            f"Correct answer: {change}.",
-            f"Award {rule.marks} {mark_label} for the correct answer, even without working.",
-            "If the answer is incorrect or missing, award 1 mark for correct substitution."
-            if method_marks
-            else "Do not award a mark for method alone.",
-            f"Maximum {rule.marks} {mark_label}.",
-        ]
-        structured_scheme = [
-            MarkSchemePoint(
-                text=scheme[0],
-                marks=method_marks,
-                assessment_objective="AO2" if method_marks else None,
-                credit_type="point" if method_marks else "guidance",
-            ),
-            MarkSchemePoint(text=scheme[1], marks=0, credit_type="guidance"),
-            MarkSchemePoint(
-                text=scheme[2],
-                marks=1,
-                assessment_objective="AO2",
-                credit_type="answer",
-            ),
-            *[
-                MarkSchemePoint(text=text, marks=0, credit_type="guidance")
-                for text in scheme[3:]
-            ],
-        ]
     elif rule.id == "identification":
-        if identification_extract is None:
-            raise ValueError("OCR Paper 2 identification requires Extract 1")
-        prompt = OCR_ECONOMICS_IDENTIFICATION_PROMPT
-        source_references.append("Extract 1")
-        structured_scheme = [
-            MarkSchemePoint(
-                text=f"Award 1 mark for the proposed policy: {identification_extract.proposed_policy}.",
-                marks=1,
-                assessment_objective="AO2",
-            ),
-            MarkSchemePoint(
-                text=f"Award 1 mark for one evidence limitation: {identification_extract.evidence_limitation}.",
-                marks=1,
-                assessment_objective="AO2",
-                allow=["Any other limitation supported by Extract 1."],
-                do_not_accept=["A generic limitation without a basis in Extract 1."],
-            ),
-        ]
-        scheme = [row.text for row in structured_scheme]
-        authoring_context.update(
-            {
-                "preserve_prompt": True,
-                "preserve_mark_scheme": True,
-                "item_specific_mark_scheme": True,
-                "required_prompt_terms": ["Extract 1"],
-            }
+        prompt, scheme, structured_scheme = _identification_credit(
+            identification_extract, authoring_context, source_references
         )
     elif rule.id == "extract_2_identify":
         if figure is None:
@@ -809,6 +1184,11 @@ def _question(
         if live and rule.id == "definition":
             authoring_context.update(
                 authoring_syllabus_point=point,
+                task_scope=(
+                    f"Explain the meaning of the exact syllabus phrase '{point}'. "
+                    "Use a noun phrase after Explain, avoiding the draft construction "
+                    "'what is meant by'. Require two distinct definition credits."
+                ),
                 required_prompt_terms=[point],
                 preserve_mark_scheme=False,
             )
@@ -869,222 +1249,29 @@ def _question(
             }
         )
     elif rule.kind == "data_response":
-        if rule.id.startswith("extract_"):
-            extract_number = rule.id.split("_")[1]
-            figure_number = f"{extract_number}.1"
-            if rule.command_word == "Compare" and comparison_series is not None:
-                primary_series = figure["series"][0]
-                first, *_, last = figure["labels"]
-                prompt = (
-                    f"Using Figure {figure_number}, compare the overall change from "
-                    f"{first} to {last} in the "
-                    f"{primary_series['label'].lower()} with the "
-                    f"{comparison_series['label'].lower()}."
-                )
-                authoring_context["required_prompt_terms"] = [
-                    primary_series["label"],
-                    comparison_series["label"],
-                ]
-            else:
-                verb = "compare" if rule.command_word == "Compare" else "explain"
-                prompt = (
-                    f"Using Figure {figure_number}, {verb} the changes shown and relate them to "
-                    f"{point}."
-                )
-            source_references.append(f"Figure {figure_number}")
-        elif rule.id == "comparison":
-            labels = authoring_context["figure"]["labels"]
-            prompt = OCR_ACTIVITY_COMPARISON_PROMPT.format(
-                first=labels[0], last=labels[-1]
-            )
-            source_references.append("Figure 1")
-        else:
-            verb = "compare" if rule.command_word == "Compare" else "explain"
-            prompt = f"Using the data in {evidence}, {verb} the observed changes and relate them to {point}."
-        if rule.id.startswith("extract_") and comparison_series is not None:
-            primary_series = figure["series"][0]
-            figure_prefix = f"In Figure {figure['number']}, the "
-            primary_change = Decimal(str(question_values[-1])) - Decimal(
-                str(question_values[0])
-            )
-            comparison_values = [float(value) for value in comparison_series["values"]]
-            comparison_change = Decimal(str(comparison_values[-1])) - Decimal(
-                str(comparison_values[0])
-            )
-
-            def change_text(value: Decimal) -> str:
-                if value == 0:
-                    return "has no net change"
-                direction = "increases" if value > 0 else "decreases"
-                return f"{direction} by {abs(value):.1f} index points"
-
-            if primary_change == comparison_change == 0:
-                relationship = "Neither index has a net change."
-            elif primary_change == 0 or comparison_change == 0:
-                relationship = "Only one index has a nonzero net change."
-            elif primary_change * comparison_change > 0:
-                relationship = "The indices move in the same direction."
-            else:
-                relationship = "The indices move in opposite directions."
-            comparison = (
-                f"{relationship} Their signed changes differ by "
-                f"{abs(primary_change - comparison_change):.1f} index points."
-            )
-            if rule.marks == 3:
-                scheme = [
-                    f"{figure_prefix}{primary_series['label'].lower()} {change_text(primary_change)}, "
-                    f"from {question_values[0]} to {question_values[-1]}.",
-                    f"The {comparison_series['label']} {change_text(comparison_change)}, "
-                    f"from {comparison_values[0]} to {comparison_values[-1]}.",
-                    comparison,
-                ]
-            else:
-                scheme = [
-                    f"{figure_prefix}{primary_series['label'].lower()} {change_text(primary_change)} while "
-                    f"the {comparison_series['label']} {change_text(comparison_change)}.",
-                    comparison,
-                ]
-            authoring_context["item_specific_mark_scheme"] = True
-        elif rule.id == "comparison":
-            scheme = ocr_activity_comparison_work(prompt, authoring_context["figure"])
-            if scheme is None:
-                raise ValueError(
-                    "The OCR comparison must use the printed Activity index"
-                )
-        else:
-            direction = (
-                "an increase"
-                if question_values[-1] >= question_values[0]
-                else "a decrease"
-            )
-            scheme = [
-                "Accurate comparison: the primary index changes from "
-                f"{question_values[0]} to {question_values[-1]}.",
-                f"This is {direction} of "
-                f"{abs(question_values[-1] - question_values[0]):.1f} index points.",
-                f"Developed economic reasoning involving {point}.",
-                "Recognition of the limits of the comparison.",
-            ]
-        if (
-            comparison_series is not None
-            and not rule.id.startswith("extract_")
-            and rule.id
-            not in {
-                "relationship_3",
-                "relationship_4",
-            }
-        ):
-            scheme.insert(
-                2,
-                f"The {comparison_series['label'].lower()} changes from "
-                f"{comparison_series['values'][0]} to "
-                f"{comparison_series['values'][-1]}.",
-            )
-    elif theme_decision is not None and rule.id in _THEMES_LEVEL_POLICIES:
-        assert extract_number is not None
-        prompt = theme_decision.prompt(extract_number)
-        scheme = theme_decision.guidance(extract_number)
-        authoring_context.update(
-            {
-                "case_specific_evaluation": True,
-                "item_specific_mark_scheme": True,
-                "required_prompt_terms": [
-                    evidence,
-                    theme_decision.policy,
-                    theme_decision.outcome,
-                ],
-            }
+        prompt, scheme = _data_response(
+            rule,
+            point,
+            evidence,
+            figure,
+            question_values,
+            authoring_context,
+            source_references,
         )
-    elif policy_extract is not None:
-        prompt = OCR_ECONOMICS_POLICY_EVALUATION_PROMPT
-        source_references = ["Extract 1"]
-        mechanism = _POLICY_ALLOCATION_MECHANISMS[policy_extract.proposed_policy]
-        scheme = [
-            f"Apply the proposal in Extract 1: {policy_extract.proposed_policy}.",
-            mechanism,
-            "Assess how administrative costs, avoidance or unequal regional effects "
-            "could offset the gains described in Extract 1. Develop a relevant limitation.",
-            f"Consider the evidence limitation in Extract 1: "
-            f"{policy_extract.evidence_limitation}. The reported change alone cannot show "
-            "how effective the proposed policy would be.",
-            "Make a supported judgement about whether the allocation gains would outweigh "
-            "the costs in this market. Credit any defensible judgement supported by the extract.",
-            *_evaluation_scheme(topic, point, rule.marks)[4:],
-        ]
-        authoring_context.update(
-            {
-                "preserve_prompt": True,
-                "preserve_mark_scheme": True,
-                "case_specific_evaluation": True,
-                "item_specific_mark_scheme": True,
-            }
-        )
-    elif activity_extracts is not None:
-        prompt = ocr_economics_activity_prompt(topic_id)
-        source_references = ["Extract 2", "Extract 3"]
-        work = ocr_economics_activity_work(prompt, activity_extracts)
-        if work is None:
-            raise ValueError(
-                "OCR Economics index evaluation has no public source contract"
-            )
-        scheme = [
-            f"Use the printed readings to support an argument. {work[0]}",
-            f"Develop a chain linking the named factor to an index movement. {work[1]}",
-            f"Develop an expectations-based explanation. {work[2]}",
-            f"Evaluate what the two extracts can establish about causation. {work[3]}",
-            "Credit a supported comparative judgement in either direction. A candidate "
-            "may explain that the effects interact, if they use the evidence to weigh their importance.",
-            *_evaluation_scheme(topic, point, rule.marks)[4:],
-        ]
-        authoring_context.update(
-            {
-                "preserve_prompt": True,
-                "preserve_mark_scheme": True,
-                "case_specific_evaluation": True,
-                "item_specific_mark_scheme": True,
-            }
-        )
-    elif macro_essay is not None:
-        prompt = macro_essay.prompt
-        application, effect, counter_effect, conditions, judgement = macro_essay.work
-        scheme = [
-            f"Apply the economic analysis to the printed conditions. {application}",
-            f"Develop a reason why the proposed effect could occur. {effect}",
-            f"Develop a counter-effect and explain what limits the outcome. {counter_effect}",
-            f"Weigh the competing effects under the stated assumptions. {conditions}",
-            f"Credit a supported judgement in either direction. One defensible judgement is: {judgement}",
-            *_evaluation_scheme(topic, point, rule.marks)[4:],
-        ]
-        authoring_context.update(
-            {
-                "preserve_prompt": True,
-                "preserve_mark_scheme": True,
-                "case_specific_evaluation": True,
-                "item_specific_mark_scheme": True,
-            }
-        )
-    elif rule.kind == "essay":
-        prompt = f"Evaluate, using an appropriate diagram where relevant, the impact of {point} on {topic.title.lower()}."
-        scheme = _evaluation_scheme(topic, point, rule.marks)
     else:
-        if rule.id.startswith("extract_"):
-            extract_number = rule.id.split("_")[1]
-            prompt = (
-                f"Evaluate, using the information in Extract {extract_number}, whether {point} "
-                f"is the main influence on outcomes in {context}."
-            )
-        elif rule.id == "evaluation_8":
-            prompt = (
-                f"Evaluate, using evidence from {evidence}, the effectiveness of a policy "
-                f"designed to change {point}."
-            )
-        else:
-            prompt = (
-                f"Evaluate, using evidence from {evidence}, the extent to which {point} is the "
-                "main influence on outcomes."
-            )
-        scheme = _evaluation_scheme(
-            topic, point, rule.marks, registered=rule.id in _THEMES_LEVEL_POLICIES
+        prompt, scheme = _evaluation_credit(
+            rule,
+            topic,
+            point,
+            evidence,
+            context,
+            authoring_context,
+            source_references,
+            extract_number=extract_number,
+            theme_decision=theme_decision,
+            policy_extract=policy_extract,
+            activity_extracts=activity_extracts,
+            macro_essay=macro_essay,
         )
     return GeneratedQuestion(
         rule_id=rule.id,
@@ -1107,7 +1294,7 @@ def _question(
 
 
 def _extract_explanation_credit(
-    evidence: TrendEvidence, figure: dict
+    evidence: TrendEvidence, figure: _ThemeFigure
 ) -> tuple[str, list[MarkSchemePoint]]:
     series = figure["series"][0]
     index = series["label"]
@@ -1127,7 +1314,7 @@ def _extract_explanation_credit(
         MarkSchemePoint(
             text=(
                 "Award 1 mark for a relevant economic mechanism. For example: "
-                + evidence.mechanism
+                + evidence.mechanism(start, end)
             ),
             marks=1,
             assessment_objective="AO1",
@@ -1161,7 +1348,17 @@ def _extract_explanation_credit(
     ]
 
 
-def _extract_relationship_credit(figure: dict) -> tuple[str, list[MarkSchemePoint]]:
+_INDEX_DEFINITIONS = {
+    "Export volume index": "The export volume index tracks the quantity of goods and services sold abroad, excluding the effect of price changes.",
+    "Freight cost index": "The freight cost index tracks the price of transporting goods, rather than the quantity shipped.",
+    "Productive capacity index": "The productive capacity index tracks maximum sustainable output with available resources and technology.",
+    "Vacancy index for skilled installers": "The vacancy index for skilled installers tracks unfilled posts for which employers are recruiting, rather than the number already employed.",
+}
+
+
+def _extract_relationship_credit(
+    figure: _ThemeFigure,
+) -> tuple[str, list[MarkSchemePoint]]:
     primary, comparison = figure["series"]
     start, end = figure["labels"][:2]
     reference = f"Figure {figure['number']}"
@@ -1172,40 +1369,48 @@ def _extract_relationship_credit(figure: dict) -> tuple[str, list[MarkSchemePoin
     primary_start, primary_end = primary["values"][:2]
     comparison_start, comparison_end = comparison["values"][:2]
 
-    def movement(before: float, after: float) -> str:
-        return (
-            "rose" if after > before else "fell" if after < before else "did not change"
-        )
+    def direction(before: float, after: float) -> str:
+        if before == after:
+            return "did not change"
+        return "rose" if after > before else "fell"
 
+    inverse = (primary_end - primary_start) * (comparison_end - comparison_start) < 0
+    finding = "show" if inverse else "do not show"
     prompt = (
-        f"Using {reference}, identify the relationship between movements in the "
-        f"{primary_label} and the {comparison_label} from {start} to {end}. "
+        "Identify what an inverse relationship means. "
+        f"Using {reference}, state whether the {primary_label} and the "
+        f"{comparison_label} show this relationship from {start} to {end}. "
         "Support your answer with figures for both indices."
     )
     return prompt, [
         MarkSchemePoint(
             text=(
-                f"Award 1 mark for identifying the relationship: the "
-                f"{primary_label} {movement(primary_start, primary_end)} and the "
-                f"{comparison_label} {movement(comparison_start, comparison_end)}."
+                "Award 1 mark for knowing that an inverse relationship means one variable increases as the other decreases. "
+                f"Do not award for merely stating that the {primary_label} {direction(primary_start, primary_end)} "
+                f"and the {comparison_label} {direction(comparison_start, comparison_end)}."
             ),
             marks=1,
             assessment_objective="AO1",
-            allow=["Accept equivalent wording that gives the correct relationship."],
+            allow=[
+                "Accept an equivalent definition, including opposite directions of change."
+            ],
             do_not_accept=[
-                "For the relationship mark only: isolated numbers or an unsupported causal claim."
+                "Figures alone or a claim that one variable causes the other."
             ],
         ),
         MarkSchemePoint(
             text=(
-                f"Award 1 mark for numerical evidence from {start} to {end}: "
-                f"{primary_label}, {primary_start:g} to {primary_end:g}; "
+                f"Award 1 mark for applying the definition to {reference} in Extract 2: the changes from {start} to {end} "
+                f"{finding} an inverse relationship: {primary_label}, {primary_start:g} to {primary_end:g}; "
                 f"{comparison_label}, {comparison_start:g} to {comparison_end:g}."
             ),
             marks=1,
             assessment_objective="AO2",
             allow=[
-                "Award this mark independently. Accept the correct signed change in index points for each series."
+                "Award independently for the correct conclusion supported by both pairs of values or both signed changes in index points."
+            ],
+            do_not_accept=[
+                "A conclusion without both series or a claim based only on the levels of the two indices."
             ],
         ),
     ]
@@ -1218,6 +1423,21 @@ def _extract_number(rule_id: str) -> int | None:
     return int(part) if part.isdigit() else None
 
 
+class _Series(TypedDict):
+    label: str
+    values: list[float]
+
+
+class _ThemeFigure(TypedDict):
+    number: str
+    title: str
+    labels: list[str]
+    series: list[_Series]
+    units: str
+    reading_table_layout: str
+    extract_text: NotRequired[str]
+
+
 def _theme_figure(
     topic: Topic,
     context: str,
@@ -1226,7 +1446,7 @@ def _theme_figure(
     *,
     primary_label: str | None,
     comparison_label: str | None,
-) -> dict[str, object]:
+) -> _ThemeFigure:
     labels = [str(year) for year in range(2019, 2024)]
 
     def series_values() -> list[float]:
@@ -1255,7 +1475,7 @@ def _theme_figure(
             "macro-5": "Credit activity index",
         }[topic.id]
     )
-    series = [
+    series: list[_Series] = [
         {
             "label": primary_label,
             "values": series_values(),
@@ -1343,7 +1563,7 @@ def _mcq(
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
             "selected_response_contract": selected_response_contract(
-                operation, inputs=inputs
+                operation, inputs={**inputs}
             ),
         }
     else:
@@ -1462,7 +1682,7 @@ def _extract(
     rng: random.Random,
     index: int,
     *,
-    figure: dict[str, object] | None = None,
+    figure: _ThemeFigure | None = None,
 ) -> _SourceExtract:
     focus = topic.points[(index - 1) % len(topic.points)]
     share = rng.randint(18, 76)

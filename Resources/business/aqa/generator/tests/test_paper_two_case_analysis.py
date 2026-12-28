@@ -7,6 +7,7 @@ import pymupdf
 import pytest
 from aqabizgen.configs import RULES, load_rule
 from aqabizgen.generator import build_paper
+from aqabizgen.paper_two_cases import verified_explanation_credit
 from aqabizgen.render_pdf import render_mark_scheme
 from aqabizgen.syllabus import load_syllabus
 
@@ -17,18 +18,23 @@ from Backend.Core.ai_assessment import (
     _independently_validate_candidate,
     _tasks,
     _validate_checkpoint_item,
+    _validate_release_mark_scheme,
 )
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import AssessmentPromptTask, task_source
 from Backend.Core.business_scheme_content import (
+    BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
     BUSINESS_PAPER_TWO_CASE_ANALYSIS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
+    BUSINESS_PAPER_TWO_GRID,
     verify_business_paper_two_scheme,
 )
 from Backend.Core.candidate_identity import ensure_difficulty_candidate_projection
+from Backend.Core.exam_blueprints import is_level_budget
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 from Backend.Core.model_review import _verified_source_workload
 from Backend.Core.preview_presentation import preview_presentation
+from tests.generator_fixtures import OfflineClient, json_array
 
 SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
 
@@ -50,6 +56,7 @@ def test_paper_three_binds_all_six_tasks_to_the_printed_case(seed):
         paper.model_dump(mode="json"), subject="business_aqa", paper_number="3"
     )
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    assert len(tasks) == 6
     for index, task in enumerate(tasks, start=1):
         question = task.question
         assert question.number == f"{index:02}"
@@ -60,7 +67,9 @@ def test_paper_three_binds_all_six_tasks_to_the_printed_case(seed):
         )
         assert question.authoring_context["preserve_prompt"] is True
         assert question.authoring_context["preserve_mark_scheme"] is True
-        solution = _independently_validate_candidate(task, question, client=None)
+        solution = _independently_validate_candidate(
+            task, question, client=OfflineClient()
+        )
         assert solution.evidence_ids == question.source_references
         assert (
             _verified_source_workload(_difficulty_candidate(task, question)) is not None
@@ -122,11 +131,14 @@ def test_live_business_paper_three_prints_registered_bands(
         row for row in task.question.mark_scheme if row.startswith("Level ")
     ]
     assert len(expected_bands) == 4
+    levels = [
+        row for row in candidate.structured_mark_scheme if row.credit_type == "level"
+    ]
     assert [
-        row.text
-        for row in candidate.structured_mark_scheme
-        if row.credit_type == "level"
-    ] == expected_bands
+        (row.assessment_objective, row.marks) for row in levels if is_level_budget(row)
+    ] == list(task.question.assessment_objectives.items())
+    assert [row.text for row in levels if not is_level_budget(row)] == expected_bands
+    assert all(row.marks == 0 for row in levels if not is_level_budget(row))
     _validate_checkpoint_item(task, candidate)
     missing_band = candidate.model_copy(
         update={"mark_scheme": candidate.mark_scheme[:-1]}
@@ -161,11 +173,24 @@ def test_case_tasks_keep_the_printed_extract_and_support_blind_solution(seed):
     historical = build_paper(
         load_rule("2"), SYLLABUS, seed, case_revision=BUSINESS_PAPER_TWO_CASE_EVALUATION
     )
+    previous = build_paper(
+        load_rule("2"), SYLLABUS, seed, case_revision=BUSINESS_PAPER_TWO_GRID
+    )
     assert [
-        option.stimulus for section in paper.sections for option in section.options
+        option.stimulus for section in previous.sections for option in section.options
     ] == [
         option.stimulus for section in historical.sections for option in section.options
     ]
+    first, second, third = [section.options[0].stimulus for section in paper.sections]
+    assert "transport costs may remain volatile" in first[1]
+    assert all(
+        "transport costs may remain volatile" not in case[1] for case in (second, third)
+    )
+    assert "new regional markets" in second[2]
+    assert "shared investment decisions" in second[2]
+    assert "new regional markets" not in third[2]
+    assert "shared investment decisions" not in third[2]
+    assert "process orders twice daily instead of weekly" in third[2]
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     evaluated = []
     for task in tasks:
@@ -177,7 +202,9 @@ def test_case_tasks_keep_the_printed_extract_and_support_blind_solution(seed):
             len(question.prompt.split())
             <= question.authoring_context["max_prompt_words"]
         )
-        solution = _independently_validate_candidate(task, question, client=None)
+        solution = _independently_validate_candidate(
+            task, question, client=OfflineClient()
+        )
         assert solution.evidence_ids == question.source_references
         workload = _verified_source_workload(_difficulty_candidate(task, question))
         assert workload is not None
@@ -201,7 +228,7 @@ def test_case_tasks_keep_the_printed_extract_and_support_blind_solution(seed):
             task.key, question, changed, task.topic, task.paper_code
         )
         with pytest.raises(ValueError, match="printed extract"):
-            _independently_validate_candidate(forged, question, client=None)
+            _independently_validate_candidate(forged, question, client=OfflineClient())
     assert len(evaluated) == 9
 
 
@@ -421,7 +448,7 @@ def test_paper_two_analysis_uses_the_same_named_evidence_in_print_review_and_cre
             (section, 0, index), question, option, None, paper.paper_code
         )
     )
-    assert {row["id"]: row["text"] for row in reviewer_source["evidence"]}[
+    assert {row["id"]: row["text"] for row in json_array(reviewer_source["evidence"])}[
         reference
     ] == printed
     items = _extract_items(
@@ -612,3 +639,92 @@ def test_saved_case_evaluation_prints_and_exports_inline_sixteen_mark_bands(
         == "aqa-business-16-mark-evaluation"
         for item in evaluated
     )
+
+
+def test_pricing_case_credits_both_reasoned_judgements():
+    paper = build_paper(load_rule("3"), SYLLABUS, 26080107)
+    question = next(
+        q for q in paper.sections[0].options[0].questions if q.number == "04"
+    )
+    judgement = next(
+        row for row in question.mark_scheme if row.startswith("AO4, judgement:")
+    )
+    assert "for or against cutting prices" in judgement
+    assert "retained sales outweigh lost margin" in judgement
+    assert "buyers value repairability" in judgement
+
+
+def test_investor_deadline_drives_the_stakeholder_counterargument():
+    paper = build_paper(load_rule("3"), SYLLABUS, 26080107)
+    question = next(
+        q for q in paper.sections[0].options[0].questions if q.number == "05"
+    )
+    counter = next(
+        row for row in question.mark_scheme if row.startswith("AO3, counterargument:")
+    )
+    assert "investor deadline" in counter and "savings arrive later" in counter
+    assert "customer problems" in counter
+    assert "meet that deadline" in counter and "local opposition" in counter
+    assert question.assessment_objectives == {"AO1": 4, "AO2": 3, "AO3": 5, "AO4": 8}
+    assert any("either supported judgement" in line for line in question.mark_scheme)
+
+
+@pytest.mark.parametrize("seed", [123, 26080106, 26094607, 26095807])
+def test_paper_two_application_credit_requires_inference_from_the_extract(
+    seed: int,
+) -> None:
+    from aqabizgen.paper_two_cases import CASE_ANALYSES, CASE_EVALUATIONS
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    questions = {
+        q.number: q for section in paper.sections for q in section.options[0].questions
+    }
+    for number, case in {**CASE_ANALYSES, **CASE_EVALUATIONS}.items():
+        row = next(
+            line for line in questions[number].mark_scheme if line.startswith("AO2 (")
+        )
+        assert case.facts not in row
+        assert case.decision in row
+    assert "customers most at risk" in " ".join(questions["01.3"].mark_scheme)
+    question = questions["01.2"]
+    application = [
+        line.text
+        for line in question.structured_mark_scheme
+        if line.assessment_objective == "AO2"
+    ]
+    assert len(application) == 2
+    expected = (
+        "pressure on colleagues"
+        if question.topic_id == "business-6"
+        else "freight surcharge"
+    )
+    assert expected in " ".join(application)
+    _validate_release_mark_scheme(question)
+    assert "Extract 2" in " ".join(application)
+
+
+@pytest.mark.parametrize("revision", BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS)
+@pytest.mark.parametrize("seed", [26080106, 26080119])
+def test_explanation_review_uses_the_issued_case_and_marking_revision(seed, revision):
+    paper = build_paper(RULES["paper_2"], SYLLABUS, seed, case_revision=revision)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    explanations = [task for task in tasks if task.question.number in {"01.2", "02.2"}]
+    assert len(explanations) == 2
+    for task in explanations:
+        item = task.question
+        solution = _independently_validate_candidate(task, item, client=OfflineClient())
+        assert verified_explanation_credit(
+            item, solution.verified_scope, task.option.title, revision=revision
+        ) == [point.text for point in item.structured_mark_scheme]
+        assert (
+            verified_explanation_credit(
+                item, "unknown", task.option.title, revision=revision
+            )
+            is None
+        )
+        assert (
+            verified_explanation_credit(
+                item, solution.verified_scope, task.option.title, revision="unknown"
+            )
+            is None
+        )

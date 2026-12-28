@@ -8,12 +8,14 @@ import math
 import os
 import re
 import shutil
+import stat
 import tempfile
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -24,6 +26,7 @@ from Backend.Core.psychometrics import (
 )
 
 SCHEMA_VERSION = 1
+_DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 ALLOWED_COLUMNS = {
     "candidate_id",
     "item_id",
@@ -93,7 +96,11 @@ class CalibrationStore:
         except (TypeError, ValueError) as error:
             raise ValueError("calibration encryption key is invalid") from error
         self.root.mkdir(parents=True, exist_ok=True)
-        os.chmod(self.root, 0o700)
+        directory = os.open(self.root, _DIRECTORY_FLAGS)
+        try:
+            os.fchmod(directory, 0o700)
+        finally:
+            os.close(directory)
 
     def import_csv(
         self,
@@ -191,13 +198,45 @@ class CalibrationStore:
             )
         return report
 
-    def export_encrypted(self, dataset_id: str, destination: Path) -> Path:
+    @contextmanager
+    def _open_dataset(self, dataset_id: str) -> Iterator[tuple[int, BinaryIO]]:
+        """Keep the dataset and its containing directory pinned during reads."""
         source = self.dataset_path(dataset_id)
-        if not source.is_file():
-            raise FileNotFoundError(f"calibration dataset {dataset_id} does not exist")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
-        os.chmod(destination, 0o600)
+        with ExitStack() as stack:
+            root = os.open(self.root, _DIRECTORY_FLAGS)
+            stack.callback(os.close, root)
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            try:
+                descriptor = os.open(source.name, flags, dir_fd=root)
+            except FileNotFoundError as error:
+                raise FileNotFoundError(
+                    f"calibration dataset {dataset_id} does not exist"
+                ) from error
+            incoming = stack.enter_context(os.fdopen(descriptor, "rb"))
+            original = os.fstat(descriptor)
+            if not stat.S_ISREG(original.st_mode):
+                raise ValueError("Calibration dataset must be a regular file")
+
+            yield root, incoming
+
+    def export_encrypted(self, dataset_id: str, destination: Path) -> Path:
+        """Stream ciphertext into a private sibling, then replace the export atomically."""
+        with self._open_dataset(dataset_id) as (root, incoming), ExitStack() as stack:
+            original = os.fstat(incoming.fileno())
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            folder = os.open(destination.parent, _DIRECTORY_FLAGS)
+            stack.callback(os.close, folder)
+            name = destination.name
+            if not name or name in {".", ".."}:
+                raise ValueError("Invalid calibration export filename")
+            current = _export_entry(folder, name)
+            if current is not None and os.path.samestat(original, current):
+                raise shutil.SameFileError("Cannot export over the source dataset")
+            if os.path.samestat(os.fstat(root), os.fstat(folder)) and re.fullmatch(
+                r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.pcal", name, re.I
+            ):
+                raise ValueError("Cannot export over a calibration dataset")
+            _publish_export(incoming, folder, name, current)
         return destination
 
     def delete(self, dataset_id: str) -> bool:
@@ -215,9 +254,9 @@ class CalibrationStore:
         return self.root / f"{canonical}.pcal"
 
     def _load(self, dataset_id: str) -> dict[str, Any]:
-        path = self.dataset_path(dataset_id)
         try:
-            plaintext = self._cipher.decrypt(path.read_bytes())
+            with self._open_dataset(dataset_id) as (_, incoming):
+                plaintext = self._cipher.decrypt(incoming.read())
         except InvalidToken as error:
             raise ValueError(
                 "could not decrypt calibration dataset with the supplied key"
@@ -251,10 +290,63 @@ class CalibrationStore:
             temporary.unlink(missing_ok=True)
 
 
+def _export_entry(folder: int, name: str) -> os.stat_result | None:
+    try:
+        entry = os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(entry.st_mode):
+        raise ValueError("Calibration export must replace a regular file")
+    return entry
+
+
+def _publish_export(
+    incoming: BinaryIO, folder: int, name: str, previous: os.stat_result | None
+) -> None:
+    temporary = f".calibration-{uuid.uuid4().hex}.tmp"
+    descriptor = os.open(
+        temporary,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=folder,
+    )
+
+    def still_owned() -> bool:
+        current = os.stat(temporary, dir_fd=folder, follow_symlinks=False)
+        return os.path.samestat(owned, current)
+
+    owned = os.fstat(descriptor)
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            os.fchmod(output.fileno(), 0o600)
+            shutil.copyfileobj(incoming, output)
+            output.flush()
+            os.fsync(output.fileno())
+        # Never write through the destination. Recheck its identity after a
+        # potentially lengthy copy, then replace the directory entry itself.
+        current = _export_entry(folder, name)
+        if (previous is None) != (current is None) or (
+            previous is not None
+            and current is not None
+            and not os.path.samestat(previous, current)
+        ):
+            raise OSError("Calibration export destination changed during copy")
+        if not still_owned():
+            raise OSError("Calibration temporary file changed during copy")
+        os.replace(temporary, name, src_dir_fd=folder, dst_dir_fd=folder)
+    except BaseException:
+        with suppress(FileNotFoundError):
+            if still_owned():
+                os.unlink(temporary, dir_fd=folder)
+        raise
+
+
 def _read_rows(path: Path, *, metadata: CalibrationMetadata) -> list[dict[str, Any]]:
     with path.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
         columns = set(reader.fieldnames or ())
+        if len(columns) != len(reader.fieldnames or ()):
+            raise ValueError("response CSV contains a duplicate column")
         direct = columns & DIRECT_IDENTIFIER_COLUMNS
         unsupported = columns - ALLOWED_COLUMNS
         if direct or unsupported:
@@ -297,6 +389,8 @@ def _normalise_row(
     row_number: int,
     metadata: CalibrationMetadata,
 ) -> dict[str, Any]:
+    if None in row or None in row.values():
+        raise ValueError(f"response row {row_number} has an unexpected column count")
     candidate_id = (row.get("candidate_id") or "").strip()
     item_id = (row.get("item_id") or "").strip()
     _validate_pseudonym(candidate_id)

@@ -195,7 +195,7 @@ struct AdmissionsAttempt: Identifiable, Sendable {
             ? "Start with the area πr² of the circular base and multiply by the height."
             : "Multiply the area πr² by the fraction of a full turn covered by the sector."
         case 11: return "Find the hypotenuse first. Sine is the ratio of the opposite leg to the hypotenuse."
-        case 12: return "Rewrite 4 and 8 as powers of 2 and equate the exponents."
+        case 12: return "Express both sides as powers of 2 and equate the exponents."
         case 16: return item.stem.contains("garden")
             ? "Set width times length equal to area and solve for the positive width."
             : "Assume 100 tickets were sold. Count the balcony tickets in each group before finding the fraction."

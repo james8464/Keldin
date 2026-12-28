@@ -77,7 +77,7 @@ _EXTENDED_ROUTES = {
         (
             "Compare investors' required timing with staff, residents' and finance priorities in the extract.",
             "Explain how delivering returns can sustain access to funds and why cash receipts and outflows still matter.",
-            "Develop the strategic cost of missing benefits from training or failing to address local concerns.",
+            "Explain how the investor deadline could exclude slower training gains or defer emissions cuts, leading to poorer service or local opposition.",
             "Weigh short-term liquidity against later benefits and judge when prioritising investor returns is justified.",
         ),
     ),
@@ -135,6 +135,20 @@ _EXTENDED_ROUTES = {
             "Explain why reaching new buyers may happen sooner through those channels.",
             "Link additional sales during the period to faster revenue growth.",
             "Qualify the gain if the partner diverts demand or keeps part of the revenue.",
+        ),
+    ),
+    "aqa-business-case-distribution-v2": (
+        9,
+        "Extract 3",
+        "distribution partnership",
+        "the rate of revenue growth",
+        "process orders twice daily instead of weekly",
+        "could limit orders at peak times",
+        (
+            "Identify the increase in processing frequency.",
+            "Explain why a shorter wait can reduce cancellations and convert orders into completed sales.",
+            "Compare this year's revenue with last year's at unchanged prices to show how growth could accelerate.",
+            "Qualify the effect if peak orders are limited. Separate the annual fee from revenue.",
         ),
     ),
     "aqa-business-case-training-v1": (

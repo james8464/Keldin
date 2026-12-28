@@ -12,6 +12,7 @@ from pastpapergen.render_pdf import candidate_stimulus_data
 from Backend.Core.subjects import economics_contracts
 from Backend.Core.subjects.economics_contracts import solve_economics_contract
 from tests.support.edexcel import forced_part
+from tests.support.fixtures import required
 
 
 def test_supplied_diagram_is_bound_to_each_question_part_without_private_parameters():
@@ -428,7 +429,7 @@ def test_source_choice_uses_only_the_printed_evidence(paper, seed, kind, expecte
 
     blind = {k: item[k] for k in ("marks", "prompt", "choices", "stimulus")}
     blind["choices"] = list(reversed(item["choices"]))
-    assert printed_reasoning(blind).answer == expected
+    assert required(printed_reasoning(blind)).answer == expected
     assert (
         printed_reasoning({**blind, "prompt": "Identify another relationship."}) is None
     )
@@ -438,8 +439,63 @@ def test_source_choice_uses_only_the_printed_evidence(paper, seed, kind, expecte
     elif kind in {"line_graph", "index_number_chart"}:
         # Keep the choices and key fixed. Reversing the observations must reverse the result.
         source["values"].reverse()
-        assert printed_reasoning(blind).answer == "-13.8"
+        assert required(printed_reasoning(blind)).answer == "-13.8"
         source["point_labels"].reverse()
     else:
         source["diagram"]["relationships"].clear()
     assert printed_reasoning(blind) is None
+
+
+@pytest.mark.parametrize("number", ["1E+1000000", "1E-1000000", "0E-1000000", "1" * 29])
+def test_source_rejects_unprintable_decimal_before_rendering(number: str) -> None:
+    with pytest.raises(ValueError, match="printable"):
+        economics_contracts.SourceCell.model_validate({"number": number})
+    with pytest.raises(ValueError, match="printable"):
+        economics_contracts.EconomicsSource.model_validate(
+            {"source_id": "id", "kind": "chart", "values": [number], "labels": ["A"]}
+        )
+
+
+def test_printed_points_rechecks_mutable_series_and_preserves_scale() -> None:
+    from decimal import Decimal
+
+    source = economics_contracts.EconomicsSource(
+        source_id="id", kind="chart", values=[Decimal("1.2300")], labels=["A"]
+    )
+    assert source.printed_points() == (("A", "1.2300"),)
+    source.values[0] = Decimal("1E-1000")
+    with pytest.raises(ValueError, match="printable"):
+        source.printed_points()
+
+
+@pytest.mark.parametrize(
+    ("kind", "row"),
+    [
+        ("inequality_line_chart", None),
+        ("pes_data_table", 2),
+        ("data_table", 1),
+        ("inflation_index_table", 1),
+        ("wage_rate_table", 1),
+    ],
+)
+def test_four_mark_calculation_rejects_zero_divisor(kind: str, row: int | None) -> None:
+    source = forced_part(kind, "calculate", 4).source_instance.model_dump(mode="json")
+    if row is None:
+        source["values"][0] = "0"
+    else:
+        source["rows"][row][1]["number"] = "0"
+    parsed = economics_contracts.EconomicsSource.model_validate(source)
+    with pytest.raises(ValueError, match="denominator"):
+        economics_contracts.calculation(parsed, 4)
+    if kind in {"inequality_line_chart", "data_table", "inflation_index_table"}:
+        assert economics_contracts.calculation(parsed, 2)["answer"]
+
+
+def test_overlarge_result_fails_before_publication() -> None:
+    source = forced_part("wage_rate_table", "calculate", 4).source_instance.model_dump(
+        mode="json"
+    )
+    source["rows"][1][1]["number"] = "1E-28"
+    parsed = economics_contracts.EconomicsSource.model_validate(source)
+    with pytest.raises(ValueError, match="precision"):
+        economics_contracts.calculation(parsed, 4)

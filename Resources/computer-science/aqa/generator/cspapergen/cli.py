@@ -7,7 +7,6 @@ from cspapergen import _cli_runtime as _cli_runtime
 # isort: split
 
 import argparse
-from collections.abc import Callable
 from pathlib import Path
 
 from Backend.Core.family_adapter import (
@@ -16,6 +15,7 @@ from Backend.Core.family_adapter import (
     FamilyAdapter,
     run_family_adapter,
 )
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.paper_review_contract import BoundedStagedReview
@@ -104,7 +104,7 @@ ADAPTER = FamilyAdapter(
     backend_subject="computer_science",
     load_message="Loading AQA Computer Science specification map",
     build_message="Building AQA 7517 paper blueprint",
-    prompt_version="aqa-computer-science-v18-part-classification-review",
+    prompt_version="aqa-computer-science-v19-source-roles",
     load_syllabus=load_syllabus,
     load_rule=_load_rule,
     build=_build,
@@ -131,7 +131,9 @@ ADAPTER = FamilyAdapter(
             verify_cross_item_findings=True,
         )
         if paper == "2"
-        else BoundedStagedReview(12_000, verify_same_item_findings=True)
+        else BoundedStagedReview(
+            12_000, verify_same_item_findings=True, verify_cross_item_findings=True
+        )
         if paper.startswith("bank-")
         else False
     ),
@@ -170,7 +172,7 @@ def generate_package(
     ollama_url: str = "http://localhost:11434",
     syllabus_path: Path = DEFAULT_SYLLABUS_PATH,
     notes_source: Path = DEFAULT_NOTES_SOURCE,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     client: JSONGenerationClient | None = None,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:

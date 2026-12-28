@@ -73,13 +73,18 @@ the printed task because its wording and source determine the answer or marking.
 The app validates both kinds of slot before export. When a slot requires model
 authorship and the retries fail, generation reports the error.
 
+The default MLX integration is **Built with Llama**. Keldin downloads the
+[quantised Llama 3.2 model](https://huggingface.co/mlx-community/Llama-3.2-3B-Instruct-4bit)
+only when you prepare it. Review the [Llama 3.2 licence](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct/blob/main/LICENSE.txt)
+before use.
+
 ## Requirements
 
 - macOS 15 or later on Apple Silicon.
 - Xcode 26.4.1 with the command-line tools selected, plus XcodeGen
   (`brew install xcodegen`).
 - Python 3.12 for the backend virtual environment.
-- Poppler for the PDF checks (`brew install poppler`).
+- Poppler for development checks (`brew install poppler`). The packaged Mac app is self-contained.
 - A local model that fits the Mac, or an account and API key for a hosted provider.
 
 AQA A-level Business practice follows [specification 7132](https://www.aqa.org.uk/subjects/business/a-level/business-7132/assessment-resources),
@@ -99,6 +104,7 @@ Active development, not an examiner-qualified or App Store-approved release.
 Build and automated checks do not establish identical appearance, originality
 across every generated paper, or empirically matched difficulty. Preview papers
 are not live AI qualification evidence. See the
+[Mac App Store checklist](docs/MAC_APP_STORE.md),
 [release verification steps](docs/ASSESSMENT_QUALITY.md), the
 [teacher-feedback review](docs/quality/teacher-feedback-review-2026-09-27.md) and
 [open release gates](https://github.com/james8464/Keldin/issues/8).
@@ -244,8 +250,11 @@ tight. Status and model-guide checks do not load the PDF generation stack.
 Single-worker UK generation on a local Ollama server uses the compact profile
 for explicit model size tags up to 4B, including `qwen3.5:2b-q4_K_M` and
 `qwen3.5:4b-q4_K_M`. Aliases without a size and quantisation labels alone
-use the standard profile. Compact requests use at most 8,192 tokens, including
-the answer allowance. Keldin rejects silent prompt truncation. If local memory
+use the standard profile. Short requests start with a 4,096-token context.
+When more space is needed, Keldin requests up to 8,192 tokens and keeps that
+size for the rest of the session to avoid repeated model reloads. The full
+answer allowance is reserved at both sizes. Keldin rejects silent prompt
+truncation. If local memory
 runs low, Keldin briefly waits and rechecks. If it has to stop, create the same paper again with unchanged
 settings to reuse any accepted work. Keldin does not switch to a hosted model.
 After relaunching, restore the paused run's configuration from History first.
@@ -257,13 +266,28 @@ for measured results, known limits and the checks applied to small-model drafts.
 The bundled guide offers five local choices, from the compact
 `qwen3.5:2b-q4_K_M` through `qwen3.5:4b-q4_K_M`, `qwen2.5:7b`,
 `qwen3.5:9b-q4_K_M`, and `gemma4:12b`. These are starting points, not
-guaranteed fits or approved models for paper generation. If no suitable local model fits,
-choose a hosted provider after reviewing its costs and privacy terms, or make
-an offline layout preview. No listed model has passed the complete live paper
+guaranteed fits or approved models for paper generation. In Settings, **Check
+this Mac** checks the selected guide option against current memory and disk
+space. If it does not fit, the guide suggests the smallest option that does.
+You choose whether to use or download it. If none fits, try again when more
+memory is free or make an offline layout preview.
+No listed model has passed the complete live paper
 matrix. Check generated questions and marking guidance before using them.
 
 The guide's models, download estimates, warnings, and sources are maintained
 in `Resources/ollama-model-recommendations.json`.
+
+## PDF runtime
+
+ReportLab draws the papers. pypdf preserves vector artwork, page boxes and
+accessibility structure. pdfminer.six and pdfplumber inspect text, drawing
+order and tables. PDFium renders bounded images for validation and private
+source inspection. The Mac viewer uses native PDFKit.
+
+The build requirements exclude PyMuPDF. The test environment keeps an
+independent reference reader for historical comparisons, fixture generation
+and archived French research. Keep these environments separate when checking
+distribution dependencies. See the [PDF migration review](docs/quality/pdf-runtime-review-2026-12-20.md).
 
 ## Development reference corpus
 
@@ -438,6 +462,15 @@ consent** and choose **Withdraw Consent** beside the provider. This stops new
 generation with that provider until you give consent again. It doesn't remove
 your API key or delete data the provider has already received. Use the
 provider's account or privacy controls to manage that copy.
+
+Choose **Save Key** in AI settings to save or replace a key. The Mac app
+passes the selected key to its backend through a private pipe. For CLI use,
+prefer `--api-key-stdin` to avoid exposing a key in process arguments.
+
+To remove a stored key, choose **Remove Key** beside the provider in Privacy
+settings and confirm. Check for any Keychain error. Clearing a key locally does
+not revoke it at the provider. To revoke access everywhere, revoke the key
+in the provider’s account controls.
 
 Keldin keeps recent jobs up to the limit in Settings. You can remove a job from
 History and delete its exported PDFs separately in Finder. For help, use the

@@ -4,6 +4,7 @@ import io
 import json
 import subprocess
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -16,7 +17,9 @@ DIGEST = "a" * 64
 
 @pytest.fixture
 def machine(monkeypatch):
-    state = dict(free=9 * GIB, inactive=0, ps=[], pressure=1, vm=None, calls=[])
+    state: dict[str, Any] = dict(
+        free=9 * GIB, inactive=0, ps=[], pressure=1, vm=None, calls=[]
+    )
     monkeypatch.setattr(admission.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(
         admission, "_headroom_snapshot", admission._read_headroom_snapshot

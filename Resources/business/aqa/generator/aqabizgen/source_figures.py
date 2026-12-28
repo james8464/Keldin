@@ -2,6 +2,10 @@
 
 from dataclasses import dataclass
 
+from Backend.Core.business_scheme_content import (
+    BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_TWO_MARKET_SERIES,
+)
 from Backend.Core.exam_blueprints import GeneratedOption
 from Backend.Core.subjects.selected_response import SelectedResponseContract
 
@@ -77,8 +81,33 @@ def grouped_chart_title(title: str) -> str:
     return f"Market value and {title} sales (index values)"
 
 
+# Five annual observations for the 2021 to 2025 case. Endpoints are far enough
+# apart that a business trend cannot rule out every market scenario.
+_MARKET_INDICES = (
+    (100.0, 94.5, 96.0, 88.5, 84.0),
+    (100.0, 98.0, 102.5, 97.5, 99.0),
+    (100.0, 105.5, 104.0, 109.0, 114.0),
+    (100.0, 108.0, 117.5, 115.0, 129.0),
+)
+
+
 def market_chart_values(option: GeneratedOption) -> list[float]:
-    return [round(value * 5.4, 1) for value in option.chart_values]
+    """Keep the market distractor distinct from the assessed sales growth."""
+    if not option.questions:
+        raise ValueError("Grouped market chart requires a case question")
+    revision = option.questions[0].authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+    sales = option.chart_values
+    if revision != BUSINESS_PAPER_TWO_MARKET_SERIES:
+        # Historical package evidence includes the original plotted values.
+        return [round(value * 5.4, 1) for value in sales]
+
+    if len(sales) != 5 or not all(0 < value <= 10**13 for value in sales):
+        raise ValueError("Expected five positive business sales indices")
+    sales_index = 100 * sales[-1] / sales[0]
+    eligible = [
+        series for series in _MARKET_INDICES if abs(series[-1] - sales_index) >= 5
+    ]
+    return list(eligible[int(sales[0]) % len(eligible)])
 
 
 def printed_index_chart(option: GeneratedOption, *, grouped: bool) -> dict:

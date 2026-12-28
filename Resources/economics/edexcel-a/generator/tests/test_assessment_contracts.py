@@ -22,6 +22,11 @@ from Backend.Core.independent_solver import (
     IndependentSolver,
     require_solution_matches_scheme,
 )
+from tests.generator_fixtures import (
+    OfflineClient,
+    json_array,
+    json_object,
+)
 from tests.support.edexcel import forced_part
 
 
@@ -69,6 +74,51 @@ def test_elasticity_table_explanation_has_one_explicit_income_task_and_all_valid
     assert "Bus travel (0.2), Cinema (1.8) or Fuel (0.1)" in scheme
     assert "positive YED identifies a normal good" in scheme
     assert "demand curve shifts right" in scheme
+    assert "equilibrium price" not in scheme
+    assert scheme.count("(1).") >= 2
+
+
+def test_inactivity_prompt_and_credit_assess_the_same_economic_effect():
+    question = paper(2, 26080119).questions[2]
+    part = question.parts[0]
+    assert question.stimulus_kind == "labour_inactivity_context"
+    assert "inactivity" in part.prompt
+    assert "productive potential" in part.prompt
+    assert "productive potential" in " ".join(part.mark_scheme)
+    knowledge, definition, application, analysis = part.mark_scheme
+    assert (
+        knowledge.startswith("AO1 (1 mark):")
+        and "outside the labour force" in knowledge
+    )
+    assert (
+        definition.startswith("AO1 (1 mark):")
+        and "maximum sustainable output" in definition
+    )
+    assert (
+        question.source_text in application
+        and "smaller proportion available" in application
+    )
+    assert (
+        "headcount change" in application
+        and "population and productivity unchanged" in analysis
+    )
+
+
+def test_expansion_credit_uses_the_output_index_in_the_cost_mechanism():
+    question = paper(1, 26080118).questions[4]
+    part = question.parts[0]
+    concept, meaning, application, analysis, alternatives = part.mark_scheme
+    assert "organic growth" in part.prompt and "motivate" in part.prompt
+    assert "own factory" in question.prompt and "own factory" in question.source_text
+    assert concept.startswith("AO1 (1 mark):") and "without a merger" in concept
+    assert "internal economies" in meaning and "organic expansion" in alternatives
+    assert meaning.startswith("AO1 (1 mark):") and "long-run average cost" in meaning
+    assert application.startswith("AO2 (1 mark):")
+    assert all(value in application for value in ("74.2", "88.0", "13.8 index points"))
+    assert "quotation alone earns no credit" in application
+    assert analysis.startswith("AO3 (1 mark):") and "output per worker" in analysis
+    assert "average fixed cost" in analysis
+    assert "Neither price competitiveness nor evaluation" in alternatives
 
 
 def test_business_expansion_short_credit_marks_one_complete_route():
@@ -147,6 +197,7 @@ def test_review_does_not_claim_hidden_context_is_printed():
         ),
         q,
     )
+    assert isinstance(specification["rendered_stimulus"], dict)
     assert (
         specification["rendered_stimulus"]["source_text"] == q.source_instance.context
     )
@@ -169,7 +220,7 @@ def test_candidate_context_renderer_never_silently_elides_source_ending():
         if draw is _draw_context_box:
             draw(canvas, 82, 760, text)
         else:
-            draw(canvas, text, 80, 760)
+            _draw_inline_context(canvas, text, 80, 760)
         canvas.save()
         with pymupdf.open(stream=output.getvalue(), filetype="pdf") as document:
             printed = " ".join(document[0].get_text().split())
@@ -229,11 +280,11 @@ def test_numeric_contract_rejects_changed_candidate_request_or_source(mutation):
     if mutation == "prompt":
         item["prompt"] = "Calculate the mean saving rate."
     elif mutation == "visible_source":
-        item["stimulus"]["values"][0] = 999
+        json_object(item["stimulus"])["values"][0] = 999
     elif mutation == "unit":
-        item["authoring_context"]["economics_input_contract"]["source"]["unit"] = (
-            "index"
-        )
+        json_object(item["authoring_context"])["economics_input_contract"]["source"][
+            "unit"
+        ] = "index"
     else:
         item["marks"] = 4
     with pytest.raises(ValueError):
@@ -604,7 +655,7 @@ def test_printed_scheme_is_the_contract_not_renderer_reconstructed_credit(number
     blueprint = paper(number, 26083122)
     syllabus = load_syllabus(Path(__file__).parents[1] / "data/syllabus_seed.json")
     rows = _mark_scheme_rows(blueprint, syllabus)
-    printed = " ".join(line for row in rows for line in row["answer_lines"])
+    printed = " ".join(line for row in rows for line in json_array(row["answer_lines"]))
     for q in blueprint.questions:
         for item in q.parts or [q]:
             for point in item.mark_scheme:
@@ -624,6 +675,28 @@ def test_paper_three_figure_prints_its_source_values_not_hash_noise():
     assert "Quantity supplied" in text
 
 
+def test_legacy_paper_three_text_figure_still_prints_and_reviews_as_saved():
+    from Backend.Core.assessment_package import whole_paper_review_items
+
+    saved = paper(3, 26080120)
+    first = saved.questions[0]
+    # Earlier packages stored this figure as prose without a table.
+    source = first.source_instance.model_copy(update={"rows": [], "givens": {}})
+    saved.questions[0] = first.model_copy(update={"source_instance": source})
+    data = BytesIO()
+    canvas = Canvas(data)
+    _draw_paper_3_source_page(canvas, saved.questions[:5], "A", 0, 787)
+    canvas.save()
+    with pymupdf.open(stream=data.getvalue(), filetype="pdf") as document:
+        text = " ".join(document[0].get_text().split())
+    assert source.context in text
+    items = whole_paper_review_items(
+        saved.model_dump(mode="json"), subject="economics", paper_number="3"
+    )
+    item = next(item for item in items if item.id.startswith("1(a)@"))
+    assert source.context in item.context
+
+
 @pytest.mark.parametrize(
     "field",
     ["source_instance", "assessment_objectives", "assessment_contract", "scheme_mode"],
@@ -632,7 +705,7 @@ def test_resume_guards_new_source_and_credit_fields(field):
     from pastpapergen.ollama_client import _validate_ai_question
 
     q = paper(2, 1).questions[5]
-    change = None if field == "source_instance" else {}
+    change: dict | None = None if field == "source_instance" else {}
     candidate = q.model_copy(
         update={
             field: change,
@@ -659,7 +732,7 @@ def test_fixed_review_uses_printed_multipart_projection_and_truthful_provenance(
         lambda *args, **kwargs: seen.append(kwargs),
     )
     result = ollama_client.generate_questions_with_ollama(
-        object(),
+        OfflineClient(),
         full.model_copy(update={"questions": [q]}),
         load_syllabus(Path(__file__).parents[1] / "data/syllabus_seed.json"),
     )
@@ -773,7 +846,234 @@ def test_percentage_point_answer_rejects_wrong_units_scale_or_extra_endpoint(suf
     solution = IndependentSolver().solve(item, [])
     item["mark_scheme"] = [
         line.replace("11.0 percentage points", "11.0 " + suffix)
-        for line in item["mark_scheme"]
+        for line in json_array(item["mark_scheme"])
     ]
     with pytest.raises(ValueError):
         require_solution_matches_scheme(solution, item)
+
+
+def test_elasticity_choice_requires_comparing_the_actual_table():
+    q = paper(1, 26080118).questions[1]
+    part = q.parts[1]
+    assert part.assessment_objectives == {"AO2": 1}
+    assert "Using the table" in part.prompt
+    assert "1% rise in income" in part.prompt
+    assert (
+        next(o.text for o in part.options if o.label == part.correct_option) == "Cinema"
+    )
+    assert "Cinema" in part.mark_scheme[0]
+
+
+def test_current_account_credit_accepts_valid_non_trade_causes():
+    part = paper(2, 26080119).questions[0].parts[2]
+    assert part.assessment_objectives == {"AO1": 1, "AO3": 1}
+    scheme = " ".join(part.mark_scheme)
+    assert "any other economically valid cause" in scheme
+    assert "net primary income outflows" in scheme
+
+
+def test_source_bound_effect_can_change_sentence_order_without_losing_scope():
+    from pastpapergen.ollama_client import (
+        _merge_question_text,
+        _validate_ai_question,
+        build_question_prompt,
+    )
+
+    question = paper(3, 26080120).questions[0]
+    syllabus = load_syllabus(Path(__file__).parents[1] / "data/syllabus_seed.json")
+    topic = next(t for t in syllabus.topics if t.id == question.topic_id)
+    instruction = build_question_prompt(question, topic)
+    assert "one likely change" in instruction
+    assert (
+        "Put the outcome 'demand for own-brand food' before the cause 'a fall in real household incomes'"
+        in instruction
+    )
+    stem = _merge_question_text(
+        question,
+        "With reference to Figure 1 and Extract A, explain how demand for own-brand food is likely to change following a fall in real household incomes.",
+    )
+    _validate_ai_question(question, question.model_copy(update={"prompt": stem}))
+    with pytest.raises(ValueError, match="only a paraphrase"):
+        _validate_ai_question(question, question)
+
+
+def test_bakery_application_uses_both_wages_and_credits_one_mechanism():
+    q = paper(1, 26080118).questions[3]
+    explanation, choice = q.parts
+    assert "packers" in q.source_text and "£13" in q.source_text
+    assert "bakery" in explanation.prompt
+    assert "£1 extra per packing hour" in explanation.mark_scheme[2]
+    assert "automate packing" in explanation.mark_scheme[3]
+    assert (
+        next(o.text for o in choice.options if o.label == choice.correct_option)
+        == "It narrows from £2 to £1"
+    )
+
+
+def test_paper_three_review_contains_printed_figure_and_shared_extract():
+    blueprint = paper(3, 26080120)
+    q, second = blueprint.questions[:2]
+    topic = load_syllabus(
+        Path(__file__).parents[1] / "data/syllabus_seed.json"
+    ).get_topic(q.topic_id)
+    sources = _review_specification(topic, q, blueprint)["printed_sources"]
+    rows = q.source_instance.printed_case_rows()
+    assert rows == [
+        ("Indicator", "Value"),
+        ("Annual change in real household income", "-4%"),
+        ("Own-brand food per 500 g", "£1.80"),
+        ("Premium food per 500 g", "£2.40"),
+    ]
+    assert sources == {
+        "Figure 1: illustrative case information": rows,
+        "Extract A": f"{q.source_text} {second.source_text}",
+    }
+    assert "Quoting the bills increase alone earns no mark" in q.mark_scheme[2]
+    assert "price gap for equal weights" in q.mark_scheme[2]
+    assert "A quotation alone earns no mark" in q.mark_scheme[3]
+
+
+@pytest.mark.parametrize("seed", [2, 5, 42, 123, 26080120])
+def test_paper_three_cases_have_distinct_tasks_and_structured_figures(seed):
+    questions = paper(3, seed).questions
+    stems = [re.sub(r"^With reference to .*?, ", "", q.prompt) for q in questions]
+    assert len(set(stems)) == len(questions)
+    assert len({q.source_text for q in questions}) == len(questions)
+    figures = [q for q in questions if "Figure" in q.source_reference]
+    assert len(figures) == 3
+    for q in figures:
+        source = q.source_instance
+        header, *data = source.printed_case_rows()
+        assert header == ("Indicator", "Value")
+        assert len(data) >= 2
+        assert data == [(name, cell.printed()) for name, cell in source.givens.items()]
+        if q.topic_id in {"3.3", "3.4"}:
+            assert any(
+                "Figure 2" in line and line.startswith("AO2") for line in q.mark_scheme
+            )
+
+
+def test_paper_three_investment_direction_is_in_the_printed_extract():
+    q = paper(3, 22).questions[8]
+    assert q.topic_id == "2.3"
+    change = q.source_instance.givens["Planned investment change"].printed()
+    assert change == "9%"
+    assert f"increased planned investment by {change}" in q.source_text
+    assert any(
+        f"{change} planned-investment increase" in line for line in q.mark_scheme
+    )
+
+
+def test_vegetable_shortage_credit_requires_application_and_both_sides():
+    q = next(x for x in paper(1, 26080118).questions if x.number == "6(a)")
+    assert q.assessment_objectives == {"AO1": 2, "AO2": 2, "AO3": 1}
+    first, second, chain = q.mark_scheme[2:]
+    assert "weather-damaged harvest" in first and "at each price" in first
+    assert "draw down stocks" in q.source_text
+    assert "stocks or replacement deliveries" in second
+    assert "Quotation alone earns neither mark" in second
+    assert "Both groups are required" in chain
+    assert "consumer surplus" in chain and "receipts per unit" in chain
+
+
+def test_transport_development_credit_goes_beyond_copying_the_cost_change():
+    q = paper(2, 26080119).questions[4]
+    assert "distribution costs" in q.source_text
+    assert "no loading facilities" in q.source_text
+    mcq = q.parts[1]
+    assert "obstacle" in mcq.prompt
+    assert [o.text for o in mcq.options if o.label == mcq.correct_option] == [
+        "Building a rail freight terminal"
+    ]
+    assert "existing railway" in mcq.mark_scheme[1]
+    theory, meaning, application, analysis = q.parts[0].mark_scheme
+    assert theory.startswith("AO1 (1 mark):") and "physical capital" in theory
+    assert meaning.startswith("AO1 (1 mark):") and "living standards" in meaning
+    assert "distribution costs" in application and "distant customers" in application
+    assert "schooling or healthcare" in analysis
+
+
+def test_food_demand_credit_allows_equivalent_knowledge_but_requires_direction():
+    q = paper(3, 26080120).questions[0]
+    assert q.number == "1(a)"
+    knowledge, alternative, first, second, analysis = q.mark_scheme
+    assert "purchasing power" in knowledge
+    assert "inferior good" in alternative and "income elasticity" in alternative
+    assert "movement along demand" in alternative
+    assert "essential bills" in first and "substitutes" in second
+    assert (
+        "source-supported chain only if" in analysis and "rightward shift" in analysis
+    )
+
+
+def test_trade_application_requires_two_distinct_uses_of_the_manufacturing_case():
+    question = paper(2, 26080119).questions[5]
+    assert question.number == "6(a)" and "trade barriers" in question.prompt
+    assert "one chain of effects" in question.prompt
+    assert "firms, consumers and the wider economy" in question.prompt
+    _, _, first, second, analysis = question.mark_scheme
+    assert first.startswith("AO2 (1 mark):") and "imported parts" in first
+    assert second.startswith("AO2 (1 mark):") and "pass these savings" in second
+    assert "not for quotation alone" in second
+    assert "firms, consumers and the wider economy" in analysis
+    assert "inflationary pressure" in analysis
+
+
+def test_harvest_factors_have_distinct_applied_routes_and_conditional_judgements():
+    q = next(x for x in paper(1, 26080118).questions if x.number == "6(b)")
+    assert q.assessment_objectives == {"AO1": 2, "AO2": 2, "AO3": 2, "AO4": 2}
+    assert "two distinct factors" in q.mark_scheme[0]
+    first, second = [p for p in q.mark_scheme if p.startswith("AO2")]
+    assert "smaller harvest loss" in first and "Quotation alone" in first
+    assert "import delay" in second and "switch" in second
+    assert "import" not in first and "harvest loss" not in second
+    guidance, heating, imports = q.mark_scheme[-4:-1]
+    assert "Award 1 for one" in guidance and "Award 2 for two" in guidance
+    assert "relative effects on consumers and producers" in guidance
+    assert "protected growers' extra heating bills" in heating
+    assert "consumers paying more" in heating and "Exposed farms" in heating
+    assert "quality requirements" in imports and "price relief" in imports
+
+
+def test_vegetable_credit_uses_only_evidence_in_each_printed_extract():
+    questions = [x for x in paper(1, 26080118).questions if x.number.startswith("6(")]
+    assert [q.marks for q in questions] == [5, 8, 10, 12, 15]
+    for q in questions:
+        credit = " ".join(q.mark_scheme + q.indicative_content)
+        assert "higher unit costs can reduce other growers" not in credit
+        assert "later harvests" not in credit
+        if q.marks in {8, 10, 12}:
+            for term in ("heating bills", "quality requirements"):
+                assert term in q.source_text and term in credit
+        if q.marks == 12:
+            assert "Weigh any gains" in credit
+        if q.marks == 15:
+            assert (
+                "heating bills" not in credit and "quality requirements" not in credit
+            )
+            assert "next growing season" in q.source_text
+            assert "switch of land next season" in credit
+
+
+def test_current_account_deficit_calculation_requires_and_marks_units():
+    q = paper(2, 26080119).questions[0]
+    part = next(part for part in q.parts if part.command_word == "calculate")
+    assert "State the unit." in part.prompt
+    assert "0.9 percentage points" in part.mark_scheme[0]
+    assert "Full 2 marks" in part.mark_scheme[1]
+    assert (
+        "1 AO2 mark only for the correct number with an omitted or incorrect unit"
+        in part.mark_scheme[1]
+    )
+    assert "correct source substitution and operation" in part.mark_scheme[-1]
+
+
+def test_intervention_judgement_requires_sector_incentives():
+    q = next(x for x in paper(3, 26080120).questions if x.number == "1(c)")
+    scheme = " ".join(q.mark_scheme)
+    assert (
+        "whether and how far intervention changes incentives in tourism and hospitality"
+        in scheme
+    )
+    assert "consumption, production or investment" in scheme
+    assert "welfare or distribution alone is insufficient" in scheme

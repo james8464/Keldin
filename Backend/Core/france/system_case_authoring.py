@@ -5,13 +5,14 @@ from hashlib import sha256
 from pathlib import Path
 
 from Backend.Core.france.database_depth_authoring import _hash, _save
+from Backend.Core.france.source_identity import catalogue_identity
 from Backend.Core.france.system_case_families import build_case
 from Backend.Core.france.system_case_prose import VERSION, case_task, render_case
 
 
 def catalogue_digest():
     root = Path(__file__).parent
-    return _hash(
+    identity = _hash(
         {
             name: sha256((root / name).read_bytes()).hexdigest()
             for name in (
@@ -22,6 +23,7 @@ def catalogue_digest():
             )
         }
     )
+    return catalogue_identity(identity)
 
 
 def _build(task, references, run_identity):

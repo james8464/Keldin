@@ -36,6 +36,7 @@ from Backend.Core.subjects.computer_science_contracts import (
 )
 from Backend.Core.subjects.sql_contracts import (
     SQL_VALIDATION_VERSION,
+    SQLSelectIntent,
     SQLSourceContract,
     render_sql_intent_prompt,
     selected_sql_answer_contract,
@@ -206,10 +207,13 @@ def _functional_list_contract(
 def aqa_cs_solver_item(
     question: dict[str, Any], part: dict[str, Any], stimulus: dict[str, Any]
 ) -> dict[str, Any]:
+    prompt = part.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("CS solver requires a non-blank candidate prompt")
     authoring_context: dict[str, Any] = {
         "open_credit_contract": part.get("open_credit_contract", {}),
         "expected_answer_form": "numeric"
-        if part["prompt"].split(maxsplit=1)[0].casefold() in {"calculate", "determine"}
+        if prompt.split(maxsplit=1)[0].casefold() in {"calculate", "determine"}
         else "constructed_response",
     }
     functional = _functional_list_contract(question, part, stimulus)
@@ -238,6 +242,11 @@ def aqa_cs_solver_item(
             raise ValueError(
                 "SQL stimulus source identity differs from its public contract"
             )
+        if isinstance(intent, SQLSelectIntent) and intent.require_analysis:
+            authoring_context["independent_solver_instructions"] = [
+                "Put only the executable SQL statement in answer. Give each of the four "
+                "requested justifications in steps, separately from the statement."
+            ]
         authoring_context.update(
             {
                 "sql_answer_contract": selected_sql_answer_contract(
@@ -314,7 +323,7 @@ def validate_question_review(
     if (
         question.get("reviewed_content_sha256") != digest
         or not isinstance(blueprint_digest, str)
-        or len(blueprint_digest) != 64
+        or not re.fullmatch(r"[a-f0-9]{64}", blueprint_digest)
     ):
         raise ValueError("question content review is stale")
     if expected == "reviewed-fixed" and blueprint_digest != digest:

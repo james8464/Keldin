@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from Backend.Core import assessment_checkpoints as checkpoints
 from Backend.Core.ai_assessment import GenerationPolicy, generate_unique_paper
 from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
@@ -113,6 +116,30 @@ def test_checkpoint_round_trips_an_accepted_question(tmp_path: Path) -> None:
     assert store.load_item("0/0/1") is None
 
 
+@pytest.mark.parametrize("marks", [True, "1", 1.0])
+@pytest.mark.parametrize(
+    "field", ["marks", "assessment_objectives", "structured_mark_scheme"]
+)
+def test_checkpoint_rejects_coercible_marks(tmp_path: Path, field: str, marks) -> None:
+    store = AssessmentCheckpointStore(tmp_path / "job.json", identity())
+    payload = question().model_dump(mode="json")
+    payload["structured_mark_scheme"] = [
+        {"text": payload["mark_scheme"][0], "marks": 1, "assessment_objective": "AO1"}
+    ]
+    store.save_payload("valid", payload)
+    if field == "marks":
+        payload["marks"] = marks
+    elif field == "assessment_objectives":
+        payload[field]["AO1"] = marks
+    else:
+        payload[field][0]["marks"] = marks
+    store.save_payload("invalid", payload)
+    with pytest.raises(CheckpointCorrupt, match="question schema"):
+        store.load_item("invalid")
+    valid = store.load_item("valid")
+    assert valid is not None and valid.structured_mark_scheme[0].marks == 1
+
+
 @pytest.mark.parametrize("key", [True, "1", 1.0])
 @pytest.mark.parametrize("deferred", [False, True])
 def test_checkpoint_rejects_coercible_choice_keys(
@@ -205,6 +232,63 @@ def test_checkpoint_write_is_atomic_and_valid_json(tmp_path: Path) -> None:
     document = json.loads(path.read_text(encoding="utf-8"))
     assert document["schema_version"] == 1
     assert document["items"]["0/0/0"]["prompt"] == question().prompt
+
+
+def test_oversized_checkpoint_is_neither_loaded_nor_retired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "job.json"
+    store = AssessmentCheckpointStore(path, identity())
+    store.save_payload("accepted", {"text": "validé"})
+    previous = path.read_bytes()
+    monkeypatch.setattr(checkpoints, "MAX_CHECKPOINT_BYTES", len(previous))
+    assert store.load_payload("accepted") == {"text": "validé"}
+    receipt = checkpoints.checkpoint_receipt(path)
+
+    with pytest.raises(OSError) as write_error:
+        store.save_payload("more", {"text": "too large"})
+    assert write_error.value.errno == errno.EFBIG
+    assert path.read_bytes() == previous
+    assert not list(tmp_path.glob("*.tmp"))
+
+    # One extra space leaves the document valid JSON but exceeds the byte limit.
+    path.write_bytes(previous + b" ")
+    with pytest.raises(CheckpointCorrupt, match="unreadable") as read_error:
+        AssessmentCheckpointStore(path, identity())
+    assert isinstance(read_error.value.__cause__, OSError)
+    assert read_error.value.__cause__.errno == errno.EFBIG
+    with pytest.raises(OSError) as receipt_error:
+        checkpoints.checkpoint_receipt(path)
+    assert receipt_error.value.errno == errno.EFBIG
+    with pytest.raises(OSError) as retire_error:
+        checkpoints.retire_checkpoint(path, receipt)
+    assert retire_error.value.errno == errno.EFBIG
+    assert path.read_bytes() == previous + b" "
+
+
+def test_checkpoint_rejects_nonregular_files(tmp_path: Path) -> None:
+    path = tmp_path / "job.json"
+    path.mkdir()
+    with pytest.raises(OSError, match="regular file"):
+        checkpoints.checkpoint_receipt(path)
+
+
+def test_checkpoint_does_not_hash_a_partial_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "job.json"
+    path.write_bytes(b"{}")
+    original_size = checkpoints._checkpoint_size
+
+    def grow_after_inspection(descriptor: int) -> int:
+        size = original_size(descriptor)
+        with path.open("ab") as handle:
+            handle.write(b"   ")
+        return size
+
+    monkeypatch.setattr(checkpoints, "_checkpoint_size", grow_after_inspection)
+    with pytest.raises(OSError, match="size changed"):
+        checkpoints.checkpoint_receipt(path)
 
 
 def test_corrupt_checkpoint_fails_closed_with_actionable_identity(
@@ -455,7 +539,7 @@ def test_checkpoint_rejects_source_drift_outside_the_question(
         )
 
 
-def paper_fixture() -> tuple[GeneratedPaper, PaperRule, list[object]]:
+def paper_fixture() -> tuple[GeneratedPaper, PaperRule, list[SimpleNamespace]]:
     draft = question().model_copy(
         update={
             "prompt": "Explain how a change in costs can affect profit.",
@@ -512,11 +596,7 @@ def paper_fixture() -> tuple[GeneratedPaper, PaperRule, list[object]]:
             )
         ],
     )
-    topic = type(
-        "Topic",
-        (),
-        {"id": "topic", "title": "Costs and profit", "points": []},
-    )()
+    topic = SimpleNamespace(id="topic", title="Costs and profit", points=[])
     return paper, rule, [topic]
 
 
@@ -560,7 +640,9 @@ class FirstPassClient:
         )
 
     def generate_json(self, _prompt: str) -> dict[str, object]:
-        return next(self.responses)
+        response = next(self.responses)
+        assert isinstance(response, dict)
+        return response
 
 
 class FirstPassDifficultyClient(FirstPassClient):

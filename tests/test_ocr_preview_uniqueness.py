@@ -23,14 +23,49 @@ SYLLABUS = load_syllabus(
 
 def _digest(value: dict) -> str:
     # This digest predates the live author's selected-syllabus-point field.
-    # Keep every other blueprint field in the historical comparison.
+    # Keep the full Paper 2 question 1(c) wording, including its line 03 reference.
     for section in value["sections"]:
         for option in section["options"]:
             for question in option["questions"]:
                 question["authoring_context"].pop("authoring_syllabus_point", None)
+                if (
+                    question["number"] == "3(a)"
+                    and question["mark_scheme"][0] == "Accept the array and target."
+                ):
+                    _restore_historical_search_credit(question)
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+def _restore_historical_search_credit(question):
+    # The new split credits each initialisation and each update independently.
+    # Check it exactly before comparing all other fields to the original digest.
+    current = [
+        "Initialise the count to zero (1 mark) and independently set the last index to -1 (1 mark).",
+        "Visit every valid index, including those after a match.",
+        "Compare each identifier with the target.",
+        "Increment the count once per match and never for a non-match.",
+        "Retain the most recent matching index, leaving it unchanged on a non-match.",
+    ]
+    original = [
+        "Initialise the match count to zero.",
+        "Initialise the last index to -1.",
+        "Visit each valid index.",
+        "Compare the identifier at that index with the target.",
+        "On a match, increment the count and retain that index.",
+    ]
+    for rows in (
+        question["mark_scheme"],
+        question["authoring_context"]["observable_mark_points"],
+    ):
+        assert rows[1:6] == current
+        rows[1:6] = original
+    for row, new, old in zip(
+        question["structured_mark_scheme"][1:6], current, original, strict=True
+    ):
+        assert row["text"] == new
+        row["text"] = old
 
 
 def _items(paper):
@@ -64,7 +99,7 @@ def test_known_seed_replaces_the_colliding_knowledge_not_its_label() -> None:
     unchanged["sections"][8]["options"][0]["questions"].pop(1)
     assert (
         _digest(unchanged)
-        == "2fc5c23602dd54060b0d2216173dbf8ac7ac705505293aceca8b172e7adef27f"
+        == "d420c37b1ab3723d7b4b4eacf90be3ac3e5a925a1b31db6ac5e0be4837598440"
     )
 
 
@@ -77,16 +112,16 @@ def test_finite_preview_seeds_pass_the_unmodified_duplicate_guard(seed: int) -> 
 @pytest.mark.parametrize(
     ("paper", "expected"),
     [
-        ("1", "ac85a42a4a02944a0caf9c5722420b96d92ccb8d1e4ca237bf942bb594416d71"),
-        ("2", "1301195efca52297834f5d14325c05b907ef8ff34fc96e69abbc9a061c2d451b"),
+        ("1", "bd49275f14f9fea9c171ec4df48b05ff361583a7c01dd5e3128856f74c5ef3b5"),
+        ("2", "259017f4ccdb7354f803b200e56410160046e86496314a96dc6666519a6e9804"),
     ],
 )
 def test_noncolliding_seed_preserves_the_complete_blueprint(
     paper: str,
     expected: str,
 ) -> None:
-    # Includes the Q1(b) processor-credit repair, best-fit budgets and
-    # live draft-credit metadata. The preview questions and source are unchanged.
+    # Includes distinct Q1(a) read and write transfers, the Q1(b) repair and
+    # grouped trace credit with a separate final output mark.
     assert (
         _digest(
             build_paper(RULES[f"paper_{paper}"], SYLLABUS, 123).model_dump(mode="json")
@@ -140,7 +175,7 @@ def test_early_collision_does_not_steal_a_later_original_knowledge_point() -> No
     unchanged["sections"][6]["options"][0]["questions"].pop(0)
     assert (
         _digest(unchanged)
-        == "e0d0482fd4c999d8800ce0276d17e3a6c75849694cdf1e7553c2680bc92bfbc7"
+        == "d39ed4b2a41566015bb7f79dd7e2c8ac906ae8b97542f8f4d794dd7c8c76dff0"
     )
 
 
@@ -192,6 +227,7 @@ def test_known_seed_completes_actual_public_preview_publication(tmp_path: Path) 
             str(tmp_path),
         ],
         capture_output=True,
+        timeout=120,
         text=True,
         check=False,
     )

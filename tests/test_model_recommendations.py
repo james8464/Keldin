@@ -4,6 +4,7 @@ import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -15,7 +16,7 @@ from Backend.Core.model_recommendations import (
 )
 
 
-def payload() -> dict[str, object]:
+def payload() -> dict[str, Any]:
     return json.loads(MODEL_RECOMMENDATIONS_PATH.read_text(encoding="utf-8"))
 
 
@@ -50,7 +51,8 @@ def test_live_guidance_checks_headroom_and_disk(
     assert handle_local_model_guidance(None) == 0
     [(kind, report)] = events
     assert kind == "model_guidance"
-    assert report["conditions_verified"] and report["prefer_cloud"]
+    assert report["conditions_verified"]
+    assert report["prefer_cloud"] is (not fitting)
     assert report.get("reason_code") == (None if fitting else "no_model_fits")
     assert [row["model"] for row in report["recommendations"]] == [
         "gemma4:12b",
@@ -89,7 +91,12 @@ def test_fit_guidance_only_waives_download_space_for_verified_installed_model(
 
     gib = 1 << 30
     model = "qwen3.5:4b-q4_K_M"
-    installed = {"name": model, "model": model, "size": 3 * gib, "digest": "a" * 64}
+    installed: dict[str, Any] = {
+        "name": model,
+        "model": model,
+        "size": 3 * gib,
+        "digest": "a" * 64,
+    }
     if catalogue == "larger-variant":
         installed["size"] = 6 * gib
     if catalogue == "remote":

@@ -57,7 +57,8 @@ def test_french_review_discloses_model_and_contract_limits_with_question_warning
     assert 'package["checks"]' in report
     assert 'package["reviews"]' in report
     assert 'package["warnings"]' in report
-    assert "expected.subtracting(checked)" in report
+    assert "for (key, finding) in expected where !checked.contains(key)" in report
+    assert "notChecked.append(finding)" in report
     assert '"sql", "python_trace", "shortest_path"' in report
     assert 'findings("Not checked", report.notChecked)' in source
 

@@ -1,6 +1,7 @@
 """Closed Accounting choices are derived from public multi-step cases."""
 
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from Backend.Core.independent_solver import IndependentSolver, reconcile_solutio
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.subjects import accounting_selected_response
 from Backend.Core.subjects.selected_response import solve_selected_response
+from tests.support.fixtures import OfflineAssessmentClient, RequestOnlyClient, required
 from tests.test_shared_numeric_integrity import accounting_tasks
 
 
@@ -33,7 +35,7 @@ def test_prime_entry_choice_binds_the_printed_transaction_to_the_derived_key(
         "prime_entry_book", {"transaction": transaction}
     )
     prompt = accounting_selected_response.prime_entry_prompt(contract)
-    item = {
+    item: dict[str, Any] = {
         "kind": "multiple_choice",
         "marks": 1,
         "prompt": prompt,
@@ -45,8 +47,8 @@ def test_prime_entry_choice_binds_the_printed_transaction_to_the_derived_key(
         ],
         "authoring_context": {"selected_response_contract": contract},
     }
-    assert solve_selected_response(item)["answer"] == answer
-    assert len(solve_selected_response(item)["steps"]) >= 2
+    assert required(solve_selected_response(item))["answer"] == answer
+    assert len(required(solve_selected_response(item))["steps"]) >= 2
     with pytest.raises(ValueError, match="visible wording"):
         solve_selected_response(
             item | {"prompt": "Where is the cash receipt recorded?"}
@@ -77,6 +79,8 @@ def test_four_paper_one_choices_have_source_owned_multi_step_contracts(number):
     public_item.pop("mark_scheme")
     public_item.pop("structured_mark_scheme")
     solved = solve_selected_response(public_item)
+    assert solved is not None
+    assert question.correct_choice is not None
     assert solved["answer"] == question.choices[question.correct_choice]
     assert len(solved["steps"]) >= 2
     canonical = IndependentSolver().solve(public_item, [])
@@ -100,7 +104,7 @@ def test_liquidity_ratio_is_independently_selected_from_the_printed_definition(
         )
     )
     working = accounting_selected_response.derive_accounting_choice(public_contract)
-    item = {
+    item: dict[str, Any] = {
         "kind": "multiple_choice",
         "marks": 1,
         "prompt": working.paper_one_prompt,
@@ -134,7 +138,7 @@ def test_writer_cannot_replace_accounting_source_choices_or_key(number):
     )
     original = task.question
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         provider = "test"
         model = "fixture"
 
@@ -261,7 +265,7 @@ def test_changed_printed_case_cannot_reuse_the_scoped_demand_budget():
         for task in accounting_tasks("paper_1", 26080100)
         if task.question.number == "06"
     )
-    raw = demand_item(task)
+    raw: dict[str, Any] = demand_item(task)
     assert "£230,000" in raw["prompt"]
     raw["prompt"] = raw["prompt"].replace("£230,000", "£220,000")
     with pytest.raises(ValueError, match="visible wording"):
@@ -273,6 +277,7 @@ def test_changed_printed_case_cannot_reuse_the_scoped_demand_budget():
 @pytest.mark.parametrize("case", PUBLIC_CASES)
 def test_public_fixtures_recompute_without_an_answer_key(case):
     result = solve_selected_response(item_for(case))
+    assert result is not None
     assert result["answer"] == case[-1]
     assert result["mark_points"] == [case[-1]]
 
@@ -302,7 +307,7 @@ def test_accounting_distractors_require_canonical_currency(choice):
 def test_accounting_distractors_accept_zero_and_negative_grouped_pounds():
     item = item_for(PUBLIC_CASES[0])
     item["choices"][1:] = ["£0", "-£1,000", "£1"]
-    assert solve_selected_response(item)["answer"] == "£99,000"
+    assert required(solve_selected_response(item))["answer"] == "£99,000"
 
 
 @pytest.mark.parametrize(
@@ -358,7 +363,7 @@ def test_generic_selected_response_contracts_are_not_reclassified_as_accounting(
         "decimal_places": 1,
     }
     item["choices"] = ["110.0", "100.0", "90.0", "10.0"]
-    assert solve_selected_response(deepcopy(item))["answer"] == "110.0"
+    assert required(solve_selected_response(deepcopy(item)))["answer"] == "110.0"
 
 
 @pytest.mark.parametrize("number", ["06", "07", "08", "09"])
@@ -399,7 +404,7 @@ def test_changed_public_choice_contract_is_rejected_before_solving():
         "carriage_gross_profit"
     )
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         def generate_json(self, _prompt):
             raise AssertionError("mutated public operation reached a model")
 
@@ -419,7 +424,9 @@ def test_choice_construction_varies_without_changing_later_case_arithmetic():
         assert len({question.prompt for question in questions}) == len(questions)
         for question in questions:
             assert (
-                solve_selected_response(question.model_dump(mode="json"))["answer"]
+                required(solve_selected_response(question.model_dump(mode="json")))[
+                    "answer"
+                ]
                 == question.choices[question.correct_choice]
             )
 
@@ -477,10 +484,12 @@ def test_compact_prime_entry_editor_checks_the_printed_question_against_the_blin
 
     task = _credit_sale_task()
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
     calls = []
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -498,8 +507,75 @@ def test_compact_prime_entry_editor_checks_the_printed_question_against_the_blin
         task, question, Client(), "accounting", solution, None
     )
     assert result.approved is approved
-    assert result.issues == ([issue] if issue else [])
+    expected_issue = issue or "The editor reported a defect without explaining it."
+    assert result.issues == ([] if approved else [expected_issue])
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "paper,seed,number,answer,distractor,reason",
+    [
+        (
+            "paper_1",
+            26080100,
+            "08",
+            "Debit trade receivables £23,500; credit cash £23,500",
+            "Debit trade receivables £23,500; credit sales £23,500",
+            "sales credit is already correct",
+        ),
+        (
+            "paper_2",
+            26080101,
+            "02",
+            "Profit from operations",
+            "Profit after finance costs but before tax",
+            "before finance costs",
+        ),
+    ],
+    ids=["credit-sale-correction", "return-on-capital-employed"],
+)
+def test_accounting_editor_checks_working_and_can_still_veto_the_choice(
+    paper, seed, number, answer, distractor, reason
+):
+    from Backend.Core.ai_assessment import _checkpointed_review
+
+    task = next(
+        task
+        for task in accounting_tasks(paper, seed, live_choice_credit=True)
+        if task.question.number == number
+    )
+    question = task.question
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
+    assert solution.answer == answer
+    wrong = question.model_copy(
+        update={"correct_choice": question.choices.index(distractor)}
+    )
+    assert not reconcile_solution(solution, wrong).passed
+    working = "\n".join(solution.steps)
+    assert reason in working
+    if paper == "paper_1":
+        assert "sales adjustment is £0" in working
+        assert "£47,000" in working
+    assert answer.casefold() not in working.casefold()
+    issue = "The question has two plausible choices."
+
+    class Editor(OfflineAssessmentClient):
+        compact_local_ollama = True
+
+        def generate_json(self, prompt):
+            assert question.prompt in prompt
+            assert "one-mark calculation" not in prompt
+            assert f"Verified answer: {answer}" in prompt
+            assert f"Working to check:\n{working}" in prompt
+            return {"verdict": "defect", "issue": issue}
+
+    review = _checkpointed_review(
+        task, question, Editor(), "accounting", solution, None
+    )
+    assert not review.approved
+    assert review.issues == [issue]
 
 
 @pytest.mark.parametrize("number", ["01", "02", "03", "07", "08", "09", "10"])
@@ -528,7 +604,9 @@ def test_paper_two_choice_demand_review_audits_verified_working(number):
         if task.question.number == number
     )
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
 
     class Client:
         compact_local_ollama = True
@@ -565,7 +643,9 @@ def test_compact_prime_entry_workload_binds_reference_review_to_public_transacti
 
     task = _credit_sale_task()
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
     candidate = _difficulty_candidate(task, question)
     target = build_item_demand_target(
         demand_item(task), profile_for("aqa/accounting", "1")
@@ -623,6 +703,7 @@ def test_live_margin_formula_is_verified_from_printed_options():
         exclude={"correct_choice", "mark_scheme", "structured_mark_scheme"}
     )
     solved = solve_selected_response(public)
+    assert solved is not None
     assert solved["answer"] == "Gross profit ÷ revenue × 100"
     assert question.choices[question.correct_choice] == solved["answer"]
     assert len(solved["steps"]) == 1
@@ -655,10 +736,12 @@ def test_cash_budget_uses_printed_operands_for_calculation_editorial_review(
 
     task = accounting_tasks("paper_2", 26080101)[3]
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
     observed = []
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -686,8 +769,13 @@ def test_cash_budget_uses_printed_operands_for_calculation_editorial_review(
         verify_accounting_choice_printed_inputs(
             altered.authoring_context["selected_response_contract"], altered.prompt
         )
-    assert solve_selected_response(altered.model_dump())["answer"] == solution.answer
-    assert "verified_scope" not in solve_selected_response(altered.model_dump())
+    assert (
+        required(solve_selected_response(altered.model_dump()))["answer"]
+        == solution.answer
+    )
+    assert "verified_scope" not in required(
+        solve_selected_response(altered.model_dump())
+    )
 
 
 @pytest.mark.parametrize(
@@ -711,11 +799,11 @@ def test_cash_budget_uses_printed_operands_for_calculation_editorial_review(
         ("2", "06", 2),
         ("2", "10", 1),
         ("2", "11", 2),
-        ("2", "12.1", 3),
+        ("2", "12.1", 6),
         ("2", "12.2", 2),
         ("2", "13", 4),
         ("2", "14.1", 4),
-        ("2", "14.2", 3),
+        ("2", "14.2", 8),
     ],
 )
 def test_compact_accounting_workload_keeps_reference_target_and_binds_saved_evidence(
@@ -735,7 +823,9 @@ def test_compact_accounting_workload_keeps_reference_target_and_binds_saved_evid
         if task.question.number == number
     )
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
     target = build_item_demand_target(
         demand_item(task), profile_for("aqa/accounting", paper)
     )
@@ -779,7 +869,7 @@ def test_compact_accounting_workload_keeps_reference_target_and_binds_saved_evid
     assert result.reasoning_steps == steps
     assert result.estimated_minutes == question.marks * 1.5
     assert set(target.required_cognitive_operations) <= set(
-        result.public_task_operation_evidence.verified_operations
+        required(result.public_task_operation_evidence).verified_operations
     )
     validate_saved_difficulty_evidence(
         result.model_dump(), target, item_id=task.id, candidate=projection
@@ -843,7 +933,7 @@ def test_fixed_short_explanation_review_sees_all_linked_mark_points(verdict, iss
         item_id=task.id, answer="Equivalent figures support investor comparisons."
     )
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -870,11 +960,13 @@ def test_contribution_editor_requires_verified_method_and_answer_credit():
         if task.question.number == "12.1"
     )
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
 
     prompts = []
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -902,18 +994,99 @@ def test_contribution_editor_requires_verified_method_and_answer_credit():
     assert len(prompts) == 1
 
 
+@pytest.mark.parametrize("seed", [123, 26080101, 26083122])
+def test_live_contribution_derives_costs_from_both_printed_observations(seed):
+    from Backend.Core.subjects.accounting import (
+        solve_accounting_calculation,
+        verify_accounting_contribution_credit,
+    )
+
+    task = next(
+        t
+        for t in accounting_tasks("paper_2", seed, live_choice_credit=True)
+        if t.question.number == "12.1"
+    )
+    item = task.question.model_dump(mode="json")
+    data = item["authoring_context"]["source_data"]
+    rate = (data["high_cost"] - data["low_cost"]) / (
+        data["high_units"] - data["low_units"]
+    )
+    fixed = data["high_cost"] - rate * data["high_units"]
+    margin = data["selling_price_per_unit"] - data["commission_per_unit"] - rate
+    expected = margin * data["units_sold"]
+    result = required(solve_accounting_calculation(item))
+    assert result["numeric_results"] == {
+        "contribution_per_unit": margin,
+        "contribution": expected,
+        "profit": expected - fixed,
+    }
+    verify_accounting_contribution_credit(item)
+    for field in ("low_cost", "high_cost", "commission_per_unit"):
+        prompt = item["prompt"].replace(f"£{data[field]:,} ", "£999 ", 1)
+        with pytest.raises(ValueError, match="printed contribution inputs"):
+            solve_accounting_calculation(item | {"prompt": prompt})
+    item["structured_mark_scheme"][0]["text"] = (
+        "Use total cost per unit as variable cost."
+    )
+    with pytest.raises(ValueError, match="each verified method"):
+        verify_accounting_contribution_credit(item)
+
+
+@pytest.mark.parametrize("second_benefit", ["revenue", "receivables"])
+def test_live_discount_requires_two_distinct_ledger_effects(second_benefit):
+    from Backend.Core.ai_assessment import _checkpointed_review
+
+    task = next(
+        t
+        for t in accounting_tasks("paper_1", 26080100, live_choice_credit=True)
+        if t.question.number == "11"
+    )
+    question = task.question
+    assert question.topic_id == "accounting-3"
+    assert question.assessment_objectives == {"AO1": 6}
+    assert "double entry" in question.prompt
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
+    assert "debit the receivable" in solution.answer
+    assert "Credit sales" in solution.answer
+    examples = []
+
+    class Client(OfflineAssessmentClient):
+        compact_local_ollama = True
+
+        def generate_json(self, prompt):
+            assert question.prompt in prompt and "Level 3 (3)" in prompt
+            examples.append(
+                prompt.split("Example:\n")[1].split("\n\nMarking rules:")[0]
+            )
+            return {
+                "benefit": "receivables" if len(examples) == 1 else second_benefit,
+                "issue": "",
+            }
+
+    review = _checkpointed_review(
+        task, question, Client(), "AQA A-level Accounting", solution, None
+    )
+    assert len(examples) == 2
+    assert examples[0].startswith("Receivables:") and "Revenue:" not in examples[0]
+    assert examples[1].startswith("Revenue:") and "Receivables:" not in examples[1]
+    assert review.approved is (second_benefit == "revenue")
+
+
 def test_trade_discount_reasoning_checks_the_printed_delivery_capacity():
     from Backend.Core.subjects.accounting import solve_accounting_explanation
 
     task = next(
         task
-        for task in accounting_tasks("paper_1", 26080100, live_choice_credit=True)
+        for task in accounting_tasks("paper_1", 26080100, live_choice_credit=False)
         if task.question.number == "11"
     )
     public = task.question.model_dump(
         exclude={"mark_scheme", "structured_mark_scheme", "authoring_context"}
     )
     result = solve_accounting_explanation(public)
+    assert result is not None
     assert "20 more cases" in result["answer"]
     assert "reducing delivery cost per case" in result["answer"]
     changed = public | {
@@ -929,14 +1102,16 @@ def test_trade_discount_example_editor_requires_two_distinct_benefits(second_ben
 
     task = next(
         task
-        for task in accounting_tasks("paper_1", 26080100, live_choice_credit=True)
+        for task in accounting_tasks("paper_1", 26080100, live_choice_credit=False)
         if task.question.number == "11"
     )
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
     prompts = []
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -1037,7 +1212,7 @@ def test_scoped_accounting_editors_verify_quoted_instructions():
         review_variance_scope,
     )
 
-    class Client:
+    class Client(RequestOnlyClient):
         def __init__(self, response):
             self.response = response
 
@@ -1110,6 +1285,7 @@ def test_linked_price_variance_solutions_use_the_prior_printed_invoices():
         parent = task.option.model_dump()
         verify_accounting_variance_dependency(item, parent)
         checked = solve_accounting_explanation(item)
+        assert checked is not None
         assert "£114" in checked["answer"]
         assert "£116" in checked["answer"]
         assert len(checked["steps"]) == expected_steps
@@ -1154,7 +1330,7 @@ def test_partnership_editor_rejects_a_list_of_items_as_the_required_deliverable(
     from Backend.Core.model_review import review_scoped_accounting_calculation
     from Backend.Core.subjects.accounting import ACCOUNTING_RETIREMENT_SCOPE
 
-    class Editor:
+    class Editor(RequestOnlyClient):
         def generate_request(self, request):
             assert "Alex and Morgan's capital accounts" in request.prompt
             return {"deliverable": "list of items"}
@@ -1195,7 +1371,7 @@ def test_open_assessment_keeps_distinct_workload_and_independent_trace_for_expor
         if task.question.number == number
     )
 
-    class Solver:
+    class Solver(RequestOnlyClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -1210,6 +1386,8 @@ def test_open_assessment_keeps_distinct_workload_and_independent_trace_for_expor
             if number == "16":
                 assert request.prompt.startswith("Choose one")
                 assert "the bookkeeper's salary" in request.prompt
+                assert "accountant fee is common to all options" in request.prompt
+                assert "Recovery of lost profit is uncertain" in request.prompt
                 assert "£" not in request.prompt
                 return {
                     "choice": "bookkeeper",
@@ -1222,7 +1400,7 @@ def test_open_assessment_keeps_distinct_workload_and_independent_trace_for_expor
                 "judgement": "The decision depends on both the benefit and the missing evidence.",
             }
 
-    class Reviewer:
+    class Reviewer(RequestOnlyClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -1264,3 +1442,35 @@ def test_open_assessment_keeps_distinct_workload_and_independent_trace_for_expor
             item_id=task.id,
             candidate=exported,
         )
+
+
+def test_live_labour_variances_reconcile_to_combined_costs():
+    from Backend.Core.subjects.accounting import solve_accounting_calculation
+
+    task = next(
+        task
+        for task in accounting_tasks("paper_2", 26080101, live_choice_credit=True)
+        if task.question.number == "14.2"
+    )
+    question = task.question
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
+    costs = solution.numeric_results
+    assert len(costs) == 8
+    assert (
+        costs["net_cost_variance"]
+        == costs["allowed_total_cost"] - costs["actual_total_cost"]
+    )
+    assert costs["net_cost_variance"] == (
+        costs["labour_rate_variance"]
+        + costs["labour_efficiency_variance"]
+        + costs["fixed_overhead_expenditure_variance"]
+    )
+    assert (
+        costs["labour_rate_variance"] < 0 < costs["fixed_overhead_expenditure_variance"]
+    )
+    item = question.model_dump(mode="json")
+    item["prompt"] = question.prompt.replace("30 minutes", "15 minutes")
+    with pytest.raises(ValueError, match="printed variance figures"):
+        solve_accounting_calculation(item)

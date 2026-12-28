@@ -7,6 +7,7 @@ import json
 import math
 import re
 from collections import Counter
+from collections.abc import Iterable
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from Backend.Core.assessment_quality import (
     validate_keyed_choice_not_disclosed,
 )
 from Backend.Core.candidate_identity import (
+    DifficultyCandidateProjection,
     difficulty_candidate_projection,
     edexcel_difficulty_candidate_projection,
     shared_difficulty_candidate_projection,
@@ -34,7 +36,7 @@ from Backend.Core.computer_science_authoring import (
 )
 from Backend.Core.exam_blueprints import GeneratedOption, GeneratedQuestion
 from Backend.Core.generator_registry import generator_capability
-from Backend.Core.json_io import read_json
+from Backend.Core.json_io import decode_evidence, same_json
 from Backend.Core.level_of_response import (
     BoardLevelPolicy,
     LevelOfResponseEngine,
@@ -101,12 +103,24 @@ class AssessmentPackageCompatibilityError(ValueError):
 
 
 def load_assessment_package(path: Path) -> dict[str, Any]:
-    document = read_json(path)
+    document = decode_evidence(path.read_text(encoding="utf-8"))
     if not isinstance(document, dict):
         raise AssessmentPackageCompatibilityError(
             "Assessment package must contain a JSON object."
         )
     version = document.get("schema_version", 0)
+    if type(version) is not int:
+        raise AssessmentPackageCompatibilityError(
+            "Assessment package schema version must be an integer."
+        )
+    if version in (0, 1):
+        if type(document.get("preview")) is not bool:
+            raise AssessmentPackageCompatibilityError(
+                "Assessment package preview must be boolean."
+            )
+        items = document.get("items")
+        if isinstance(items, list):
+            _check_item_marks(items)
     if version == 2:
         from Backend.Core.france.pipeline import validate_package
 
@@ -121,6 +135,14 @@ def load_assessment_package(path: Path) -> dict[str, Any]:
         f"Assessment package schema version {version} is not supported; "
         "update Keldin and try again."
     )
+
+
+def _check_item_marks(items: Iterable[object]) -> None:
+    for item in items:
+        if isinstance(item, dict) and (
+            type(item.get("marks")) is not int or item["marks"] <= 0
+        ):
+            raise ValueError(f"assessment item {item.get('id')} has invalid marks")
 
 
 def _migrate_schema_zero(document: dict[str, Any]) -> dict[str, Any]:
@@ -175,6 +197,8 @@ def write_assessment_package(
     whole_paper_review: ReviewedPaper | None = None,
 ) -> Path:
 
+    if type(preview) is not bool:
+        raise ValueError("Assessment package preview must be boolean.")
     payload = _serialise(paper)
     validate_aqa_cs_reviews(payload, required=not preview)
     objective_policy_for(subject).validate(payload)
@@ -183,6 +207,7 @@ def write_assessment_package(
         subject=subject,
         paper_number=paper_number,
     )
+    _check_item_marks(items)
     if not preview:
         _validate_published_choice_stems(items)
         assert_distinct_items(items)
@@ -225,7 +250,10 @@ def write_assessment_package(
         document["assessment_policy"] = audit_computer_science_blueprint(payload)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        json.dumps(
+            document, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False
+        )
+        + "\n",
         encoding="utf-8",
     )
     return path
@@ -241,6 +269,10 @@ def validate_assessment_package(
     model: str | None,
     require_whole_paper_review: bool = False,
 ) -> dict[str, Any]:
+    if type(preview) is not bool:
+        raise ValueError("Assessment package preview must be boolean.")
+    if type(require_whole_paper_review) is not bool:
+        raise ValueError("Whole-paper review requirement must be boolean.")
     document = load_assessment_package(path)
     validate_aqa_cs_reviews(document.get("blueprint", {}), required=not preview)
     objective_policy_for(subject).validate(document)
@@ -274,7 +306,7 @@ def validate_assessment_package(
         paper_number=paper_number,
         scoped_shared_sources=source_scope_version == 1,
     )
-    if items != expected_items:
+    if not same_json(items, expected_items):
         raise ValueError("assessment package exported items differ from the blueprint")
     review_receipt = document.get("whole_paper_review")
     if "whole_paper_review" in document:
@@ -315,7 +347,7 @@ def validate_assessment_package(
     mark_scheme_reports = []
     if objective_policy_for(subject).computational:
         audit = audit_computer_science_blueprint(document.get("blueprint", {}))
-        if document.get("assessment_policy") != audit:
+        if not same_json(document.get("assessment_policy"), audit):
             raise ValueError("CS assessment policy evidence is stale or inconsistent")
     response_simulation_reports = []
     for item in items:
@@ -326,8 +358,6 @@ def validate_assessment_package(
             raise ValueError(
                 f"assessment item {item.get('id')} has an invalid fingerprint"
             )
-        if not isinstance(item.get("marks"), int) or int(item["marks"]) <= 0:
-            raise ValueError(f"assessment item {item.get('id')} has invalid marks")
         scheme = item.get("mark_scheme")
         if not isinstance(scheme, list) or not any(
             str(point).strip() for point in scheme
@@ -348,7 +378,7 @@ def validate_assessment_package(
         blueprint=document["blueprint"],
     )
     if reference_demand is not None:
-        if document.get("reference_demand") != reference_demand:
+        if not same_json(document.get("reference_demand"), reference_demand):
             raise ValueError("assessment package reference-demand evidence is invalid")
         if not preview and not reference_demand.get(
             "build_eligible", reference_demand["passed"]
@@ -541,13 +571,7 @@ def _reference_demand_audit(
             and paths["evidence_validation_passed"]
         )
         paths["passed"] = report["passed"]
-        report["build_eligible"] = (
-            not preview
-            and not review_failed
-            and not structural_failures
-            and paths["evidence_validation_passed"]
-            and topic["passed"]
-        )
+        report["build_eligible"] = not preview and report["passed"]
         report["build_gate_basis"] = (
             "Reviewed generated-item source support plus structure/correctness/source-content identity/item review; not whole-topic or learner calibration."
         )
@@ -714,8 +738,10 @@ def _edexcel_paper_three_review_context(
     ):
         if name in extracts:
             content.append(f"{name}: {extracts[name]}")
-        elif name in figure_owners and section_questions[0].get("source_instance"):
-            raw = section_questions[figure_owners[name]]["source_instance"]
+        elif name in figure_owners:
+            raw = section_questions[figure_owners[name]].get("source_instance")
+            if raw is None:
+                continue
             source = EconomicsSource.model_validate(raw)
             content.append(case_figure_title(int(name[-1])))
             if source.rows:
@@ -990,8 +1016,10 @@ def whole_paper_review_items(
         elif policy == _EDEXCEL_PAPERS_ONE_TWO_REVIEW:
             case = _edexcel_section_b_review_context(blueprint, item_path)
             if case is None:
-                printed = _edexcel_section_a_review_context(blueprint, item_path)
-                context = tuple(dict.fromkeys((*context, *printed)))
+                printed_section = _edexcel_section_a_review_context(
+                    blueprint, item_path
+                )
+                context = tuple(dict.fromkeys((*context, *printed_section)))
             else:
                 context = case
         elif policy == _EDEXCEL_PAPER_THREE_REVIEW:
@@ -1159,16 +1187,11 @@ def _serialise(value: Any) -> dict[str, Any]:
     return raw
 
 
-def _extract_items(
-    blueprint: dict[str, Any],
-    *,
-    subject: str,
-    paper_number: str,
-    scoped_shared_sources: bool = True,
-) -> list[dict[str, Any]]:
-    discovered: list[
-        tuple[str, dict[str, Any], list[str], str, dict[str, Any] | None]
-    ] = []
+_DiscoveredItem = tuple[str, dict[str, Any], list[str], str, dict[str, Any] | None]
+
+
+def _discover_assessment_items(blueprint: dict[str, Any]) -> list[_DiscoveredItem]:
+    discovered: list[_DiscoveredItem] = []
 
     def walk(
         value: Any,
@@ -1303,6 +1326,17 @@ def _extract_items(
                 )
 
     walk(blueprint, [], [])
+    return discovered
+
+
+def _extract_items(
+    blueprint: dict[str, Any],
+    *,
+    subject: str,
+    paper_number: str,
+    scoped_shared_sources: bool = True,
+) -> list[dict[str, Any]]:
+    discovered = _discover_assessment_items(blueprint)
     items: list[dict[str, Any]] = []
     for index, (path, raw, stems, kind, candidate_parent) in enumerate(
         discovered, start=1
@@ -1474,7 +1508,7 @@ def _export_difficulty_candidate_projection(
     paper_number: str,
     path: str,
     scoped_task: AssessmentPromptTask | None = None,
-) -> object:
+) -> DifficultyCandidateProjection:
     if isinstance(parent, dict) and parent.get("style_id") and parent.get("parts"):
         return aqa_cs_difficulty_candidate(parent, raw)
     edexcel_parent = (
@@ -1565,7 +1599,13 @@ def _export_difficulty_candidate_projection(
         ):
             return with_task_review_source(
                 projection,
-                _shared_review_task(path, raw, parent, f"7132/{paper_number}"),
+                _shared_review_task(
+                    path,
+                    raw,
+                    parent,
+                    f"7132/{paper_number}",
+                    include_questions=paper_number == "2",
+                ),
             )
         return projection
     return difficulty_candidate_projection(
@@ -1580,7 +1620,11 @@ def _scheme_text(raw: dict[str, Any]) -> list[str]:
     for key in ("mark_scheme", "indicative_content"):
         value = raw.get(key)
         if isinstance(value, list):
-            result.extend(str(item).strip() for item in value if str(item).strip())
+            result.extend(
+                str(item).strip()
+                for item in value
+                if item is not None and str(item).strip()
+            )
     if result:
         return list(dict.fromkeys(result))
     marking = raw.get("marking")
@@ -1588,10 +1632,14 @@ def _scheme_text(raw: dict[str, Any]) -> list[str]:
         for key in ("points", "accept", "reject", "levels"):
             value = marking.get(key)
             if isinstance(value, list):
-                result.extend(str(item).strip() for item in value if str(item).strip())
+                result.extend(
+                    str(item).strip()
+                    for item in value
+                    if item is not None and str(item).strip()
+                )
         if result:
             return result
-    breakdown = str(raw.get("mark_breakdown", "")).strip()
+    breakdown = str(raw.get("mark_breakdown") or "").strip()
     return [breakdown] if breakdown else []
 
 

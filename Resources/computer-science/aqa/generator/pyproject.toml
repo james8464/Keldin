@@ -1,11 +1,13 @@
 [project]
 name = "cspapergen"
 version = "0.2.0"
-description = "Unofficial AQA A-Level Computer Science Paper 2 practice paper generator."
+description = "Unofficial AQA A-Level Computer Science practice papers and topic question banks."
 requires-python = ">=3.11"
 dependencies = [
   "pillow>=10.0",
-  "pymupdf>=1.24,<2",
+  "pypdf==7.4.2",
+  "pypdfium2==5.15.2",
+  "pdfplumber==0.11.11",
   "pydantic>=2.0",
   "reportlab>=4.0"
 ]

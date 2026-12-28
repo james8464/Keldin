@@ -99,6 +99,8 @@ def build_reference_profile(corpus_root: Path = CORPUS_ROOT) -> dict[str, Any]:
 def build_generated_profile(
     reference: dict[str, Any], seeds: range = range(100, 120)
 ) -> dict[str, Any]:
+    if not seeds:
+        raise ValueError("calibration requires at least one seed")
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     if str(GENERATOR_ROOT) not in sys.path:

@@ -422,7 +422,7 @@ def test_aqa_cs_bank_end_marker_respects_available_space_after_the_last_answer(
     render_question_paper(blueprint, path)
     with fitz.open(path) as paper:
         rules = []
-        markers = []
+        markers: list[tuple[int, fitz.Rect]] = []
         spare_pages = []
         for page in paper:
             for drawing in page.get_drawings():

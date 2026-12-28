@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from itertools import pairwise, permutations
+from typing import Any
 
 import pytest
 
@@ -125,7 +126,7 @@ def test_v30_pdf_binds_public_catalogue_and_construction(tmp_path, large_print):
 def test_route_selector_matches_independent_oracle_and_preserves_inputs():
     from Backend.Core.france.route_selection_authoring import HELPER_CODE, SELECTOR_CODE
 
-    namespace = {}
+    namespace: dict[str, Any] = {}
     exec(HELPER_CODE + "\n\n" + SELECTOR_CODE, namespace)
     routes = [["A", "B", "D"], ["A", "C", "D"], ["A", "D"]]
     for order in permutations(range(3)):

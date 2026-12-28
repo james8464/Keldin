@@ -73,10 +73,15 @@ def test_new_public_route_never_calls_the_catalogue(monkeypatch, provider):
     from Backend.Core.france import llm_runtime, runtime
 
     seen = []
+
+    def record_seen(args):
+        seen.append(args)
+        return 7
+
     monkeypatch.setattr(
         llm_runtime,
         "handle_generate_llm_assessment",
-        lambda args: seen.append(args) or 7,
+        record_seen,
     )
     monkeypatch.setattr(
         runtime, "generate_assessment", lambda **kwargs: pytest.fail("catalogue called")

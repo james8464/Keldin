@@ -14,6 +14,7 @@ def test_every_tracked_file_has_a_durable_classification() -> None:
 
     assert report["unclassified"] == []
     assert report["forbidden"] == []
+    assert isinstance(report["counts"], dict)
     assert sum(report["counts"].values()) == report["tracked_files"]
 
 
@@ -31,6 +32,8 @@ def test_committed_reviews_match_tracked_source_and_evidence() -> None:
 
 
 def test_generated_and_binary_outputs_are_rejected() -> None:
+    assert classify_path("output/summary.json").error == "generated output path"
+    assert classify_path("tests/../private").error == "invalid repository path"
     assert classify_path("tmp/paper.pdf").error == "generated output path"
     assert classify_path("macOS/build/Keldin.app/data").error == "build output path"
     assert classify_path("Backend/Core/__pycache__/module.pyc").error == "cache path"
@@ -46,6 +49,14 @@ def test_maintained_visual_assets_are_classified_without_allowing_arbitrary_pngs
             "macOS/Keldin/Assets.xcassets/AppIcon.appiconset/icon.png"
         ).category
         == "runtime-resource"
+    )
+    assert (
+        classify_path("tests/fakeAssets.xcassets/icon.png").error
+        == "unapproved binary artifact"
+    )
+    assert (
+        classify_path("docs/project-analysis/ui-audit-secret.png").error
+        == "unapproved binary artifact"
     )
     assert classify_path("screenshots/random.png").error == "unapproved binary artifact"
 

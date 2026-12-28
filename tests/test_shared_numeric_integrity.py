@@ -17,6 +17,7 @@ from Backend.Core.numeric_integrity import (
     CheckedNumericOutput,
     check_published_outputs,
 )
+from tests.support.fixtures import OfflineAssessmentClient, required
 
 
 @pytest.mark.parametrize("alternative", ["1,000", "1000"])
@@ -50,7 +51,7 @@ def test_wrong_comma_formatted_ratio_alternative_is_still_rejected(alternative):
     )
 
 
-class GivenRateClient:
+class GivenRateClient(OfflineAssessmentClient):
     def generate_json(self, prompt):
         return {
             "steps": ["Return the given standard hourly rate."],
@@ -556,6 +557,9 @@ def test_real_family_adapter_invalidates_pre_numeric_integrity_checkpoint(
     def must_not_resume(*args):
         raise AssertionError("stale checkpoint reached authoring")
 
+    client = GivenRateClient()
+    client.provider = identity.provider
+    client.model = identity.model
     with pytest.raises(CheckpointMismatch, match="prompt_version"):
         run_family_adapter(
             replace(ADAPTER, improve=must_not_resume),
@@ -565,7 +569,7 @@ def test_real_family_adapter_invalidates_pre_numeric_integrity_checkpoint(
             seed=26083122,
             model="test",
             dry_run=False,
-            client=GivenRateClient(),
+            client=client,
             checkpoint_path=checkpoint_path,
         )
 
@@ -1013,7 +1017,7 @@ def test_chart_percentage_shared_families_have_independent_typed_contracts(modul
     generator = importlib.import_module(f"{module}.generator")
     configs = importlib.import_module(f"{module}.configs")
     syllabus_module = importlib.import_module(f"{module}.syllabus")
-    path = Path(generator.__file__).parents[1] / "data/syllabus.json"
+    path = Path(required(generator.__file__)).parents[1] / "data/syllabus.json"
     syllabus = syllabus_module.load_syllabus(path)
     for rule in configs.RULES.values():
         paper = generator.build_paper(rule, syllabus, 26083122)

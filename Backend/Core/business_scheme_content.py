@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    import pymupdf as fitz
+    from Backend.Core import pdf as pdf_engine
 
 from Backend.Core.exam_blueprints import GeneratedPaper, GeneratedQuestion
 from Backend.Core.json_io import read_json
@@ -29,10 +29,17 @@ BUSINESS_PAPER_TWO_CASE_EXPLANATION = "business-paper2-case-explanation-v4"
 BUSINESS_PAPER_TWO_CASE_MARKING = "business-paper2-case-marking-v5"
 BUSINESS_PAPER_TWO_WRITTEN_CREDIT = "business-paper2-case-marking-v6"
 BUSINESS_PAPER_TWO_GRID = "business-paper2-case-marking-v7"
+BUSINESS_PAPER_TWO_DISTINCT_CASES = "business-paper2-case-marking-v8"
+BUSINESS_PAPER_TWO_MARKET_SERIES = "business-paper2-market-series-v9"
+BUSINESS_PAPER_TWO_APPLIED_REVISIONS = (
+    BUSINESS_PAPER_TWO_DISTINCT_CASES,
+    BUSINESS_PAPER_TWO_MARKET_SERIES,
+)
 BUSINESS_PAPER_TWO_FULL_MARKING = (
     BUSINESS_PAPER_TWO_CASE_MARKING,
     BUSINESS_PAPER_TWO_WRITTEN_CREDIT,
     BUSINESS_PAPER_TWO_GRID,
+    *BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
 )
 BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS = (
     BUSINESS_PAPER_TWO_CASE_EXPLANATION,
@@ -51,7 +58,11 @@ BUSINESS_PAPER_THREE_CASE_MARKING = "business-paper3-synoptic-marking-v2"
 BUSINESS_PAPER_THREE_REGISTERED_MARKING = "business-paper3-synoptic-marking-v3"
 BUSINESS_PAPER_THREE_WRITTEN_CREDIT = "business-paper3-synoptic-marking-v4"
 BUSINESS_PAPER_THREE_GRID = "business-paper3-synoptic-marking-v5"
-BUSINESS_GRID_REVISIONS = (BUSINESS_PAPER_TWO_GRID, BUSINESS_PAPER_THREE_GRID)
+BUSINESS_GRID_REVISIONS = (
+    BUSINESS_PAPER_TWO_GRID,
+    *BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
+    BUSINESS_PAPER_THREE_GRID,
+)
 BUSINESS_PAPER_THREE_FULL_MARKING = (
     BUSINESS_PAPER_THREE_CASE_MARKING,
     BUSINESS_PAPER_THREE_REGISTERED_MARKING,
@@ -80,6 +91,10 @@ def business_ao_summary(question: GeneratedQuestion) -> str:
         for objective, marks in question.assessment_objectives.items()
         if marks
     ]
+    if not parts:
+        raise ValueError(
+            "Business question requires an assessment objective allocation"
+        )
     if len(parts) > 1:
         allocation = ", ".join(parts[:-1]) + f" and {parts[-1]}"
     else:
@@ -222,7 +237,7 @@ def business_scheme_generation_series(paper: GeneratedPaper) -> str | None:
             "Business scheme generated-on dates are missing or inconsistent"
         )
     try:
-        value = date.fromisoformat(dates[0])
+        value = date.fromisoformat(str(dates[0]))
         if value.isoformat() != dates[0]:
             raise ValueError("noncanonical ISO date")
     except ValueError as error:
@@ -236,20 +251,20 @@ def _compact(value: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", html.unescape(value)))
 
 
-def _body(page: fitz.Page) -> fitz.Rect:
-    import pymupdf as fitz
+def _body(page: pdf_engine.Page) -> pdf_engine.Rect:
+    from Backend.Core import pdf as pdf_engine
 
     # Renderer-owned frame limits. Exclude only chrome above/below the body;
     # the cover and every guidance/appendix page still undergo comparison.
-    return fitz.Rect(
+    return pdf_engine.Rect(
         0, 25 * 72 / 25.4, page.rect.width, page.rect.height - 18 * 72 / 25.4
     )
 
 
 def _fingerprints(path: Path) -> list[tuple[float, float, bytes]]:
-    import pymupdf as fitz
+    from Backend.Core import pdf as pdf_engine
 
-    with fitz.open(path) as document:
+    with pdf_engine.open(path) as document:
         if not 1 <= len(document) <= _MAX_PAGES:
             raise LayoutConformanceError("Business scheme exceeds its render budget")
         result = []
@@ -264,8 +279,9 @@ def _fingerprints(path: Path) -> list[tuple[float, float, bytes]]:
                     "Business scheme contains a body-empty page"
                 )
             raster = page.get_pixmap(
-                clip=bounds, dpi=72, colorspace=fitz.csGRAY, alpha=False
+                clip=bounds, dpi=72, colorspace=pdf_engine.csGRAY, alpha=False
             )
+            page.release_layout()
             result.append(
                 (
                     page.rect.width,
@@ -280,14 +296,14 @@ def _printed_credit(
     pdf_path: Path, questions: list[GeneratedQuestion], *, number_pattern: str
 ) -> int:
     """Independently read table owners/credit, not the canonical PDF's text."""
-    import pymupdf as fitz
+    from Backend.Core import pdf as pdf_engine
 
     expected = {question.number: question for question in questions}
     by_question: dict[str, list[str]] = {number: [] for number in expected}
     owners: list[str] = []
     current = None
     appendix_started = False
-    with fitz.open(pdf_path) as document:
+    with pdf_engine.open(pdf_path) as document:
         for page in document:
             body = page.get_text(clip=_body(page))
             if (
@@ -298,8 +314,10 @@ def _printed_credit(
             ):
                 appendix_started = True
             if appendix_started:
+                page.release_layout()
                 continue  # Appendices may repeat prompts, never substitute credit.
             words = page.get_text("words", clip=_body(page), sort=False)
+            page.release_layout()
             anchors = sorted(
                 (
                     word
@@ -584,7 +602,11 @@ def _verify_business_scheme(
                 f"Business Paper {paper_number} requires its complete assessed question set"
             )
         public_text = [
-            (q.prompt, q.mark_scheme, q.authoring_context.get("task_context"))
+            (
+                q.prompt,
+                business_printed_credit_lines(q),
+                q.authoring_context.get("task_context"),
+            )
             for q in questions
         ]
         if len(json.dumps(public_text)) > _MAX_RENDERED_CHARACTERS:

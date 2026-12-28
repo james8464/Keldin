@@ -16,6 +16,7 @@ from Backend.Core.exam_blueprints import (
     GeneratedQuestion,
     MarkSchemePoint,
 )
+from tests.support.fixtures import OfflineAssessmentClient
 
 CHOICES = [
     "Income is recorded only when cash is received.",
@@ -66,7 +67,7 @@ def _response(prompt: str) -> dict[str, object]:
     }
 
 
-class Writer:
+class Writer(OfflineAssessmentClient):
     provider = "test"
     model = "fixture"
 

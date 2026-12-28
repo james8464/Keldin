@@ -140,7 +140,7 @@ def _addressed_payload(
     canonical: dict[tuple[str, str], str] = {}
     rows = []
     for number, item in enumerate(items, 1):
-        row = {"id": item.id, "marks": item.marks}
+        row: dict[str, object] = {"id": item.id, "marks": item.marks}
         for field, prefix, values in (
             ("prompt", "P", (item.prompt,)),
             ("mark_scheme", "K", (item.mark_scheme,)),
@@ -697,6 +697,19 @@ def _review_owner_aliases(items: tuple[ReviewItem, ...]) -> dict[str, str]:
     return aliases
 
 
+def _prioritise_leakage(findings: tuple[PaperFinding, ...]) -> tuple[PaperFinding, ...]:
+    """Suppress duplicate demand findings only when the same evidence proves leakage."""
+    leaks = [finding for finding in findings if finding.kind == "answer_leakage"]
+    return tuple(
+        finding
+        for finding in findings
+        if not (
+            finding.kind == "duplicate_demand"
+            and any(_same_leak_evidence(finding, leak) for leak in leaks)
+        )
+    )
+
+
 def _findings(
     items: tuple[ReviewItem, ...],
     client: JSONGenerationClient,
@@ -779,7 +792,11 @@ def _findings(
                         peer = presented[finding.peer_id]
                         if finding.kind == "answer_leakage":
                             checked_finding = _verify_printed_finding(
-                                finding, peer, client, window_checkpoint
+                                finding,
+                                peer,
+                                client,
+                                window_checkpoint,
+                                clue_source=target,
                             )
                             if checked_finding is not None:
                                 checked.append(checked_finding)
@@ -884,16 +901,7 @@ def _findings(
                 finding.peer_quote,
             )
             unique.setdefault(identity, finding)
-    findings = tuple(unique.values())
-    leaks = [finding for finding in findings if finding.kind == "answer_leakage"]
-    return tuple(
-        finding
-        for finding in findings
-        if not (
-            finding.kind == "duplicate_demand"
-            and any(_same_leak_evidence(finding, leak) for leak in leaks)
-        )
-    )
+    return _prioritise_leakage(tuple(unique.values()))
 
 
 def _review_staged(
@@ -973,14 +981,14 @@ def _review_staged(
     )
     response = request_json(client, request) if retained is None else retained
     model = _NumberedReferenceVerdict if reference_ids else ReferenceVerdict
-    can_retry = (
-        numbered_references and window_checkpoint is not None and retained is None
+    fresh_window = (
+        window_checkpoint is not None and retained is None and not french_transport
     )
     correction = None
     try:
         verdict = model.model_validate(response)
     except ValidationError:
-        if not can_retry:
+        if not (fresh_window and numbered_references):
             raise
         correction = "The last response did not match the required JSON schema. "
     else:
@@ -989,7 +997,7 @@ def _review_staged(
                 verdict, window, reference_ids, presented
             )
         except _ReviewOwnerMismatch:
-            if not can_retry:
+            if not fresh_window or len(verdict.findings) != 1:
                 raise
             correction = (
                 "The last response cited the wrong question relationship. "
@@ -1216,6 +1224,8 @@ def _verify_printed_finding(
     item: ReviewItem,
     client: JSONGenerationClient,
     checkpoint: AssessmentCheckpointStore | None,
+    *,
+    clue_source: ReviewItem | None = None,
 ) -> PaperFinding | None:
     printable = (item.prompt, *item.context)
     if finding.kind in {"self_answer_leakage", "answer_leakage"}:
@@ -1225,12 +1235,44 @@ def _verify_printed_finding(
             "yourself. If the clue just names a topic, supplies input data, or repeats "
             "part of the question without stating an answer, choose unsubstantiated."
         )
-        payload = _compact_json(
-            {
-                "task": item.prompt,
-                "cited printed clue": finding.target_quote,
-            }
-        )
+        evidence: dict[str, object] = {
+            "task": item.prompt,
+            "cited printed clue": finding.target_quote,
+        }
+        if clue_source and item.options:
+            evidence["task choices"] = item.options
+            criterion += (
+                " Compare the conditions in the two tasks. A possible outcome for "
+                "one scenario need not be the correct outcome for another."
+            )
+        if clue_source and (
+            passage := _passage_for_citation(clue_source, finding.target_quote)
+        ):
+            # Addressed packets can start mid-word. Restore surrounding text
+            # without granting it the status of a validated citation.
+            start = _citation_key(passage).index(_citation_key(finding.target_quote))
+            end = start + len(finding.target_quote)
+            evidence["source passage"] = normalize("NFC", passage)[
+                max(0, start - 200) : end + 200
+            ]
+            evidence["shared passage"] = passage in item.context
+            criterion += (
+                " Use the surrounding source passage to interpret the cited clue. "
+                "Shared data may be a premise the student must analyse. Confirm "
+                "any disclosure of the required result, reasoning or conclusion, "
+                "even in shared material. Quote only from the cited printed clue."
+            )
+        if clue_source and _cites_only_an_option(finding, clue_source):
+            # Without its stem a distractor can look like an asserted fact.
+            evidence["source task"] = clue_source.prompt
+            evidence["source choices"] = "\n".join(clue_source.options)
+            criterion += (
+                " The cited text is an unmarked alternative in the source task. "
+                "Check whether the source actually reveals an answer to the other task. "
+                "An alternative can itself disclose a fact, but identical wording "
+                "among possible answers alone does not establish which is correct."
+            )
+        payload = _compact_json(evidence)
         printable = (finding.target_quote,)
         instruction = (
             "Verify one proposed defect independently. "
@@ -1238,7 +1280,9 @@ def _verify_printed_finding(
             + " Return confirmed with a verbatim printed_quote, or unsubstantiated "
             "with an empty printed_quote if the defect is absent."
         )
-        schema = _SameItemFindingReview
+        schema: type[_SameItemFindingReview] | type[_CreditCoverageReview] = (
+            _SameItemFindingReview
+        )
     else:
         positive, exclusions = [], []
         for line in item.mark_scheme.splitlines():
@@ -1315,17 +1359,17 @@ def _resolve_staged_verdict(
 ) -> tuple[PaperFinding, ...]:
     if isinstance(verdict, _NumberedReferenceVerdict):
         findings = []
-        for draft in verdict.findings:
-            target = reference_ids.get(draft.target_ref)
-            peer = reference_ids.get(draft.peer_ref)
+        for numbered in verdict.findings:
+            target = reference_ids.get(numbered.target_ref)
+            peer = reference_ids.get(numbered.peer_ref)
             if target is None or peer is None:
                 raise ValueError("paper review referenced evidence outside its packet")
             findings.append(
                 ReferenceFinding(
-                    kind=draft.kind,
+                    kind=numbered.kind,
                     target_ref=target,
                     peer_ref=peer,
-                    reason=draft.reason,
+                    reason=numbered.reason,
                 )
             )
     else:

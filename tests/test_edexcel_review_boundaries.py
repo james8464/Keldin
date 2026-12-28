@@ -1,0 +1,233 @@
+"""Review the same printed quantities, tasks and credit across authoring and replay."""
+
+import json
+from pathlib import Path
+
+import pytest
+from pastpapergen import ollama_client as review
+from pastpapergen.generator import build_paper_blueprint
+from pastpapergen.models import GraphParams, QuestionBlueprint, QuestionPart
+from pastpapergen.paper_configs import load_builtin_paper_config
+from pastpapergen.syllabus import load_syllabus
+
+from Backend.Core.model_review import independent_review
+from tests.support.edexcel import economic_answer
+
+
+@pytest.fixture(scope="module")
+def syllabus():
+    return load_syllabus(
+        Path("Resources/economics/edexcel-a/generator/data/syllabus_seed.json")
+    )
+
+
+class Examiner:
+    compact_local_ollama = True
+
+    def __init__(self, *responses):
+        self.responses = iter(responses)
+        self.prompts = []
+
+    def generate_request(self, request):
+        self.prompts.append(request.prompt)
+        answer = next(self.responses)
+        return answer(request) if callable(answer) else answer
+
+
+def verdict(issues):
+    return dict(
+        approved=not issues,
+        factual_issues=[],
+        marking_issues=[],
+        source_issues=issues,
+        difficulty_issues=[],
+        ambiguity_issues=[],
+    )
+
+
+def test_fixed_question_preserves_printed_figures_and_negative_verdict(syllabus):
+    paper = build_paper_blueprint(
+        load_builtin_paper_config("paper_1"), syllabus, seed=26080118
+    )
+    q = paper.questions[1]
+    topic = next(t for t in syllabus.topics if t.id == q.topic_id)
+    client = Examiner(verdict(["Check the coefficient"]))
+    with pytest.raises(ValueError, match="Check the coefficient"):
+        review._review_immutable_question(client, paper, q, topic)
+    (prompt,) = client.prompts
+    data = json.loads(prompt.rsplit("\n", 1)[1])
+    assert data["candidate_is_blueprint"] is True and "candidate" not in data
+    assert data["blueprint"] == review._multipart_review_view(q).model_dump(mode="json")
+    rows = data["specification"]["rendered_stimulus"]["rows"]
+    assert rows[0] == ["Good", "PED", "YED"]
+    assert ["Cinema", "-1.4", "1.8"] in rows
+    assert "dimensionless" in prompt
+
+
+def test_different_numeric_types_are_never_collapsed():
+    client = Examiner(verdict([]))
+    independent_review(
+        client,
+        item_id="a",
+        subject="Edexcel A-level Economics A",
+        blueprint={"marks": 1},
+        candidate={"marks": True},
+        specification={},
+    )
+    data = json.loads(client.prompts[0].rsplit("\n", 1)[1])
+    assert data["candidate"]["marks"] is True
+    assert type(data["blueprint"]["marks"]) is int
+
+
+def shutdown(syllabus):
+    paper = build_paper_blueprint(
+        load_builtin_paper_config("paper_1"), syllabus, seed=2
+    )
+    return next(q for q in paper.questions if q.stimulus_kind == "shutdown_cost_table")
+
+
+@pytest.mark.parametrize("replacement", [" ", "repeat", "label", "key"])
+def test_invalid_choice_stops_before_review(syllabus, replacement):
+    q = shutdown(syllabus)
+    part = next(p for p in q.parts if p.options)
+    if replacement == "label":
+        part.options[0].label = "B"
+    elif replacement == "key":
+        part.correct_option = "E"
+    elif replacement == "repeat":
+        part.options[0].text = part.options[1].text.upper().replace(" ", "   ")
+    else:
+        part.options[0].text = replacement
+    with pytest.raises(ValueError, match="A-D"):
+        review._review_printed_source_parts(Examiner(), q)
+    with pytest.raises(ValueError, match="invalid multiple-choice"):
+        review._validate_question_credit(q)
+
+
+def test_cost_review_checks_each_column_against_source(syllabus):
+    q = shutdown(syllabus)
+    review._validate_question_credit(q)
+    _, price, avc, ac = review.candidate_stimulus_data(q)["rows"][1]
+    amounts = dict(price=int(price[1:]), avc=int(avc[1:]), ac=int(ac[1:]))
+    client = Examiner(economic_answer, economic_answer, amounts)
+    review._review_printed_source_parts(client, q)
+    assert len(client.prompts) == 3
+    for label, value in amounts.items():
+        assert (
+            f"{label.upper() if label != 'price' else 'Price'}: £{value}"
+            in client.prompts[-1]
+        )
+
+
+@pytest.fixture
+def question():
+    return QuestionBlueprint(
+        number="5",
+        section="B",
+        marks=1,
+        command_word="state",
+        topic_id="1.1",
+        prompt="State a factor affecting production costs.",
+        mark_scheme=["Wages"],
+        assessment_contract={"value": 1},
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"assessment_contract": {"value": True}},
+        {"assessment_contract": {"value": 1.0}},
+        {"provenance": "reviewed-deterministic-contract"},
+        {"expected_minutes": 8.0},
+        {"difficulty_evidence": {"reviewed": True}},
+        {"choice_selection_context": {"total": 2}},
+        {
+            "parts": [
+                QuestionPart(
+                    label="a", marks=1, prompt="State a factor.", command_word="state"
+                )
+            ]
+        },
+    ],
+)
+def test_stem_edit_cannot_change_hidden_evidence(question, change):
+    with pytest.raises(ValueError, match="verified assessment"):
+        review._validate_ai_question(question, question.model_copy(update=change))
+
+
+@pytest.mark.parametrize(
+    ("price", "quantity"), [(19, 40), (201, 45), (100, 29), (100, 301)]
+)
+def test_invalid_equilibrium_is_rejected(question, price, quantity):
+    question.stimulus_kind = "market"
+    question.graph_params = GraphParams(
+        kind="market", eq_price=price, eq_quantity=quantity
+    )
+    with pytest.raises(ValueError, match="out-of-range"):
+        review._validate_question_credit(question)
+
+
+def test_inflation_task_requires_effect_and_outcome(question):
+    question.topic_id = "2.6"
+    question.marks = 5
+    for text in (
+        "Explain one likely effect on wages.",
+        "Explain the impact on inflation.",
+    ):
+        with pytest.raises(ValueError, match="effect-on-inflation"):
+            review._validate_ai_question(
+                question, question.model_copy(update={"prompt": text})
+            )
+
+
+@pytest.mark.parametrize(
+    ("reference", "command", "marks", "verb"),
+    [
+        ("Source material", "discuss", 12, "discuss whether"),
+        ("Local survey", "assess", 10, "assess the"),
+        ("Table 3", "discuss", 15, "discuss"),
+    ],
+)
+def test_reference_must_belong_to_the_printed_source(
+    question, reference, command, marks, verb
+):
+    question.source_reference = reference
+    question.command_word = command
+    question.marks = marks
+    assert review._bound_source_stem(question) is None
+    assert review._matches_expected_question_style(
+        question, f"With reference to {reference}, {verb} costs increase."
+    )
+    assert not review._matches_expected_question_style(
+        question, f"With reference to Figure 9, {verb} costs increase."
+    )
+
+
+@pytest.mark.parametrize(
+    ("marks", "phrase"), [(10, "assess the"), (12, "discuss the extent")]
+)
+def test_alternative_command_forms_preserve_reference(question, marks, phrase):
+    question.marks = marks
+    question.source_reference = "Extract B"
+    assert review._matches_expected_question_style(
+        question, f"With reference to Extract B, {phrase} impact on the economy."
+    )
+
+
+def test_reworded_multipart_stem_keeps_each_part_and_its_credit(question):
+    question.prompt = "An industrial plant buys components for domestic manufacture."
+    question.parts = [
+        QuestionPart(
+            label="a",
+            marks=1,
+            command_word="state",
+            prompt="State one input.",
+            mark_scheme=["Raw materials"],
+            indicative_content=["Steel"],
+        )
+    ]
+    candidate = question.model_copy(
+        update={"prompt": "A factory purchases supplies to produce goods locally."}
+    )
+    review._validate_ai_question(question, candidate)

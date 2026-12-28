@@ -2,8 +2,11 @@
 
 from copy import deepcopy
 from decimal import Decimal
+from typing import Any
 
 import pytest
+
+from tests.support.fixtures import required
 
 
 def test_french_prose_spacing_escapes_markup_without_changing_newlines():
@@ -26,7 +29,7 @@ def test_rank_debugging_source_and_marking_agree_on_actual_trace():
     question = render_case(270100)["questions"][5]
     source = re.search(r"```python\n(.*?)\n```", question["prompt"], re.S)
     assert source, "The candidate must inspect the actual faulty program"
-    namespace = {}
+    namespace: dict[str, Any] = {}
     # Fixed app-owned teaching code only, never model output.
     exec(compile(source[1], "<app-owned-faulty-count>", "exec"), namespace)
     visited = []
@@ -82,7 +85,7 @@ def test_three_whole_cases_pass_originality_with_history_intact():
     from Backend.Core.france.pipeline import _originality, exercise_candidate_text
     from Backend.Core.france.tree_case_prose import render_case
 
-    history = []
+    history: list[str] = []
     for seed in range(270100, 270103):
         exercise = NSIExercise.model_validate(render_case(seed))
         _originality(exercise, [], history)
@@ -100,10 +103,10 @@ def test_printed_algorithm_solutions_execute_against_case_truth(seed):
     case, raw = build_case(seed), render_case(seed)
     nodes = {r[0]: tuple(r[1:]) for r in case["public"]["rows"]}
     before = deepcopy(nodes)
-    namespace = {}
+    namespace: dict[str, Any] = {}
     for index in (6, 8):
-        source = re.search(
-            r"```python\n(.*?)\n```", raw["questions"][index]["answer"], re.S
+        source = required(
+            re.search(r"```python\n(.*?)\n```", raw["questions"][index]["answer"], re.S)
         )[1]
         # Only fixed application-owned correction code, never model output.
         exec(compile(source, "<application-tree-solution>", "exec"), namespace)

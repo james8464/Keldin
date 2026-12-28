@@ -11,6 +11,8 @@ from cspapergen.models import PaperBlueprint, Syllabus
 
 
 def validate_blueprint(blueprint: PaperBlueprint, syllabus: Syllabus) -> None:
+    if blueprint.total_marks <= 0 or blueprint.duration_minutes <= 0:
+        raise ValueError("CS timing needs positive marks and duration")
     validate_aqa_cs_reviews(blueprint.model_dump(mode="json"))
     objective_policy_for("7517").validate(blueprint)
     if blueprint.assessment_kind not in {"full-paper", "question-bank"}:
@@ -36,7 +38,7 @@ def validate_blueprint(blueprint: PaperBlueprint, syllabus: Syllabus) -> None:
         raise ValueError("Question bank must contain 3 to 12 questions")
 
     total = 0
-    objective_totals = Counter()
+    objective_totals: Counter[str] = Counter()
     seen_numbers: set[int] = set()
     seen_prompts: set[str] = set()
     for question in blueprint.questions:
@@ -59,6 +61,11 @@ def validate_blueprint(blueprint: PaperBlueprint, syllabus: Syllabus) -> None:
             )
         _validate_verified_question_contract(question)
         total += question.total_marks
+        labels = [part.label.strip() for part in question.parts]
+        if "" in labels or len(set(labels)) != len(labels):
+            raise ValueError(
+                f"Question {question.number} has a blank or duplicate part label"
+            )
         for part in question.parts:
             if (
                 not part.assessment_objectives
@@ -93,7 +100,10 @@ def validate_blueprint(blueprint: PaperBlueprint, syllabus: Syllabus) -> None:
                     f"Question {question.number}.{part.label} duplicates another prompt"
                 )
             seen_prompts.add(prompt_key)
-            if not part.marking.points:
+            if (
+                not all(point.strip() for point in part.marking.points)
+                or not part.marking.points
+            ):
                 raise ValueError(
                     f"Question {question.number}.{part.label} has no marking guidance"
                 )
@@ -111,7 +121,7 @@ def validate_blueprint(blueprint: PaperBlueprint, syllabus: Syllabus) -> None:
                     f"Question {question.number}.{part.label} has insufficient "
                     "traceable marking points"
                 )
-            if not part.marking.ao:
+            if not part.marking.ao.strip():
                 raise ValueError(
                     f"Question {question.number}.{part.label} has no AO reference"
                 )
@@ -120,12 +130,18 @@ def validate_blueprint(blueprint: PaperBlueprint, syllabus: Syllabus) -> None:
                     f"Question {question.number}.{part.label} must have four options"
                 )
             if part.options:
-                labels = {option.label for option in part.options}
-                if labels != {"A", "B", "C", "D"}:
+                option_labels = {option.label for option in part.options}
+                if option_labels != {"A", "B", "C", "D"}:
                     raise ValueError(
                         f"Question {question.number}.{part.label} options must be A-D"
                     )
-                if part.correct_option not in labels:
+                texts = {option.text.strip() for option in part.options}
+                if "" in texts or len(texts) != len(part.options):
+                    raise ValueError(
+                        f"Question {question.number}.{part.label} needs distinct "
+                        "non-blank options"
+                    )
+                if part.correct_option not in option_labels:
                     raise ValueError(
                         f"Question {question.number}.{part.label} has no valid "
                         "correct option"
@@ -187,6 +203,8 @@ def _validate_verified_question_contract(question) -> None:
                 f"Database assessment is missing required SQL work: {sorted(missing)}"
             )
     if question.style_id == "stored_program":
+        if len(question.parts) < 2:
+            raise ValueError("Stored program question needs a cycle part")
         cycle = " ".join(question.parts[1].marking.points).casefold()
         if not all(
             name in cycle for name in ("address bus", "data bus", "control bus")

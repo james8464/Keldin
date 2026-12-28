@@ -36,6 +36,7 @@ from Backend.Core.exam_blueprints import (
 )
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.render_transaction import render_pdf_atomically
+from tests.generator_fixtures import OfflineClient, json_array
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
@@ -117,7 +118,7 @@ def test_micro_diagram_verifies_printed_cost_change_and_credit(
     assert f"{price} price and a {quantity} quantity" in workload.steps[2]
     if direction == "fall":
         answer = ai_assessment._independently_validate_candidate(
-            task, task.question, client=object()
+            task, task.question, client=OfflineClient()
         )
         assert workload.steps == answer.steps
         bad_credit = task.question.model_dump()
@@ -128,7 +129,7 @@ def test_micro_diagram_verifies_printed_cost_change_and_credit(
     else:
         with pytest.raises(ValueError, match="printed cost change"):
             ai_assessment._independently_validate_candidate(
-                task, task.question, client=object()
+                task, task.question, client=OfflineClient()
             )
     with pytest.raises(ValueError, match="fixed demand"):
         ocr_market_cost_diagram_work(
@@ -149,7 +150,7 @@ def test_micro_index_uses_the_printed_endpoints_of_the_two_mark_item():
         2
     ]
     solution = ai_assessment._independently_validate_candidate(
-        task, task.question, client=object()
+        task, task.question, client=OfflineClient()
     )
     assert solution.answer_slots == {"percentage_change": "25.8%"}
     workload = _verified_source_workload(
@@ -197,9 +198,18 @@ def test_synoptic_opportunity_cost_follows_the_authored_transfer(monkeypatch):
         "The road repairs those workers would otherwise have completed"
     ]
     solution = ai_assessment._independently_validate_candidate(
-        task, candidate, client=object()
+        task, candidate, client=OfflineClient()
     )
     assert solution.answer == candidate.mark_scheme[0]
+    from Backend.Core.assessment_prompts import review_prompt
+
+    review = review_prompt([task], [candidate], subject="OCR A-level Economics")
+    terms = json.loads(review.split("REVIEW_DATA=")[1])[0]["semantic_task_contract"][
+        "required_task_terms"
+    ]
+    assert {"road", "repairs", "flood", "protection"} <= set(terms)
+    assert "clinics" not in terms
+    assert "housebuilding" not in terms
     workload = _verified_source_workload(
         ai_assessment._difficulty_candidate(task, candidate)
     )
@@ -213,7 +223,9 @@ def test_synoptic_opportunity_cost_follows_the_authored_transfer(monkeypatch):
         }
     )
     with pytest.raises(ValueError, match="public activities and choices"):
-        ai_assessment._independently_validate_candidate(task, changed, client=object())
+        ai_assessment._independently_validate_candidate(
+            task, changed, client=OfflineClient()
+        )
 
 
 @pytest.mark.parametrize(
@@ -248,7 +260,7 @@ def test_source_bound_economics_answers_match_the_verified_workload(
         index
     ]
     answer = ai_assessment._independently_validate_candidate(
-        task, task.question, client=object()
+        task, task.question, client=OfflineClient()
     )
     assert answer.mark_points[-1] == expected
     workload = _verified_source_workload(
@@ -375,7 +387,7 @@ def test_micro_essays_verify_analysis_and_judgement_from_printed_conditions():
     assert len(essays) == 4
     for task in essays:
         answer = ai_assessment._independently_validate_candidate(
-            task, task.question, client=object()
+            task, task.question, client=OfflineClient()
         )
         workload = _verified_source_workload(
             ai_assessment._difficulty_candidate(task, task.question)
@@ -811,6 +823,13 @@ def test_relationship_questions_align_knowledge_and_application_marks() -> None:
     )
 
 
+def test_extract_keeps_only_the_authored_breaks() -> None:
+    from ocregen.render_pdf import _extract_paragraph
+
+    paragraph = _extract_paragraph("A & B<br/><br/><b>Literal</b>")
+    assert paragraph.text == "A &amp; B<br/><br/>&lt;b&gt;Literal&lt;/b&gt;"
+
+
 def test_all_packages_render_reference_page_geometry(tmp_path: Path) -> None:
     for paper, expected_pages in (("1", 20), ("2", 20), ("3", 28)):
         paths = generate_package(
@@ -881,7 +900,9 @@ def test_all_packages_render_reference_page_geometry(tmp_path: Path) -> None:
             page = document[2]
             lines = page.get_text(sort=False).splitlines()
             assert lines[0] == "3"
-            assert lines[-2:] == [f"H460/0{paper}", "Turn over"]
+            code = f"H460/0{paper}"
+            assert lines[-2:] == ["Turn over", code]
+            assert page.search_for("Turn over")[-1].y0 < page.search_for(code)[-1].y0
             if paper in {"1", "2"}:
                 leaf = document[17 if paper == "1" else 16]
                 folio = str(leaf.number + 1)
@@ -931,10 +952,11 @@ def test_paper_three_finishes_on_the_reference_page_roles(tmp_path: Path) -> Non
     assert "EXTRA ANSWER SPACE" not in (pages[26].extract_text() or "")
     assert "DO NOT WRITE ON THIS PAGE" in (pages[27].extract_text() or "")
 
-    rendered = fitz.open(paths["question_paper"])
-    assert all(
-        len(rendered[page_index].get_drawings()) >= 12 for page_index in (15, 19, 23)
-    )
+    with fitz.open(paths["question_paper"]) as rendered:
+        assert all(
+            len(rendered[page_index].get_drawings()) >= 12
+            for page_index in (15, 19, 23)
+        )
 
 
 def test_paper_three_numeric_mcq_reserves_a_clear_tariff_gutter(tmp_path: Path) -> None:
@@ -1130,12 +1152,15 @@ def test_paper_three_review_uses_only_bound_extract_and_complete_figure(
         i for i, question in enumerate(option.questions) if question.number == number
     )
     question = option.questions[index]
+    if number == "31":
+        assert "from 2019 to 2023" in question.prompt
+        assert "signed percentage" in question.prompt
     topic = next(topic for topic in SYLLABUS.topics if topic.id == question.topic_id)
     review_source = task_source(
         AssessmentPromptTask((1, 0, index), question, option, topic, paper.paper_code)
     )
 
-    evidence = {row["id"]: row["text"] for row in review_source["evidence"]}
+    evidence = {row["id"]: row["text"] for row in json_array(review_source["evidence"])}
     assert set(evidence) == {extract_id, figure_id}
     assert evidence[extract_id] == question.authoring_context["extract_text"]
     assert "chart_values" not in review_source
@@ -1320,28 +1345,29 @@ def test_mark_scheme_uses_dense_ocr_tables_and_guidance_pages(tmp_path: Path) ->
         heading in objectives_page for heading in ("AO1", "AO2", "AO3", "AO4", "TOTAL")
     )
 
-    rendered = fitz.open(paths["mark_scheme"])
-    assert any(
-        abs(drawing["rect"].width - 726.96) < 1
-        for drawing in rendered[10].get_drawings()
-    )
-    diagram = next(
-        page
-        for page in rendered
-        if "diagram guidance" in page.get_text() and "contestability" in page.get_text()
-    )
-    diagram_text = diagram.get_text().casefold()
-    assert "diagram guidance" in diagram_text
-    assert "contestability" in diagram_text
-    assert "labour" not in diagram_text
-    assert "entry increases competitive supply" in diagram_text
-    assert diagram_text.splitlines().count("d") == 2
-    assert diagram_text.splitlines().count("s") == 2
-    assert "s1" in diagram_text.splitlines()
-    # This is a two-panel appendix; it no longer shares the short item's table.
-    # The OCR header is text only. Count the thirteen graph lines separately.
-    assert "Mark Scheme" in diagram.get_text()
-    assert len(diagram.get_drawings()) >= 13
+    with fitz.open(paths["mark_scheme"]) as rendered:
+        assert any(
+            abs(drawing["rect"].width - 726.96) < 1
+            for drawing in rendered[10].get_drawings()
+        )
+        diagram = next(
+            page
+            for page in rendered.pages()
+            if "diagram guidance" in page.get_text()
+            and "contestability" in page.get_text()
+        )
+        diagram_text = diagram.get_text().casefold()
+        assert "diagram guidance" in diagram_text
+        assert "contestability" in diagram_text
+        assert "labour" not in diagram_text
+        assert "entry increases competitive supply" in diagram_text
+        assert diagram_text.splitlines().count("d") == 2
+        assert diagram_text.splitlines().count("s") == 2
+        assert "s1" in diagram_text.splitlines()
+        # This is a two-panel appendix; it no longer shares the short item's table.
+        # The OCR header is text only. Count the thirteen graph lines separately.
+        assert "Mark Scheme" in diagram.get_text()
+        assert len(diagram.get_drawings()) >= 13
 
 
 def test_business_objectives_use_cost_and_revenue_diagrams(tmp_path: Path) -> None:
@@ -1486,3 +1512,67 @@ def test_figure_two_uses_evaluation_readings_instead_of_annual_market_shares():
         _activity_chart(option)
     with pytest.raises(ValueError, match="cannot verify Extract 2"):
         ocr_economics_activity_work(question.prompt, option.stimulus[1:])
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("revenue", [False, True])
+def test_firm_quantity_guide_matches_marginal_curves(
+    compact: bool, revenue: bool
+) -> None:
+    from ocregen.render_pdf import _add_firm_objectives_diagram
+    from reportlab.graphics.shapes import Drawing, Line
+
+    drawing = Drawing(300, 180)
+    _add_firm_objectives_diagram(
+        drawing,
+        x0=10,
+        y0=20,
+        width=235 if compact else 250,
+        height=63 if compact else 145,
+        alternative_objective=revenue,
+        compact=compact,
+    )
+    _, _, ar, mr, mc, quantity, price = [
+        shape for shape in drawing.contents if isinstance(shape, Line)
+    ]
+
+    def at_quantity(line: Line) -> float:
+        return line.y1 + (quantity.x1 - line.x1) * (line.y2 - line.y1) / (
+            line.x2 - line.x1
+        )
+
+    assert at_quantity(mr) == pytest.approx(20 if revenue else at_quantity(mc))
+    assert at_quantity(ar) == pytest.approx(price.y1)
+
+
+def test_pollution_choice_requires_a_welfare_chain_and_matching_costs():
+    from Backend.Core.subjects.economics_contracts import (
+        OCR_POLLUTION_TYPES,
+        ocr_pollution_output_choice,
+        ocr_pollution_output_work,
+    )
+
+    for pollution in OCR_POLLUTION_TYPES:
+        prompt, choices = ocr_pollution_output_choice(pollution)
+        assert pollution in prompt and "why" in prompt
+        answer, steps = ocr_pollution_output_work(prompt, choices[::-1])
+        assert "too high" in answer and "costs society more" in answer
+        assert "reducing output improves welfare" in steps[-1]
+        assert ocr_pollution_output_work(prompt, [*choices[1:], choices[1]]) is None
+
+
+@pytest.mark.parametrize("focus", ["strong", "weak"])
+def test_trade_adjustment_review_requires_a_complete_verified_scenario(focus):
+    from Backend.Core import ai_assessment, assessment_prompts
+    from Backend.Core.subjects.economics_contracts import ocr_trade_adjustment_choice
+
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 26080117, live=True)
+    tasks = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(t for t in tasks if t.question.number == "23")
+    prompt, choices = ocr_trade_adjustment_choice(focus)
+    candidate = task.question.model_copy(update={"prompt": prompt, "choices": choices})
+    review = assessment_prompts._review_task_contract
+    terms = review(task, candidate)["required_task_terms"]
+    assert "depreciates" in terms and "gdp" not in terms
+    changed = candidate.model_copy(update={"choices": choices[:-1]})
+    assert review(task, changed) == assessment_prompts.semantic_task_contract(task)

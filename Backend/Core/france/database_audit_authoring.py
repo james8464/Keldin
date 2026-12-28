@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from copy import deepcopy
 from pathlib import Path
 
 from Backend.Core.france.database_audit_contract import DatabaseAuditContract
@@ -14,11 +13,8 @@ from Backend.Core.france.database_audit_prose import (
     render_database_audit_candidate,
     validate_database_audit_selection,
 )
-from Backend.Core.france.database_depth_authoring import (
-    _hash,
-    _save,
-    _validate_failures,
-)
+from Backend.Core.france.selection_evidence import SelectionSession
+from Backend.Core.france.selection_evidence import selection_hash as _hash
 
 
 def _identity(
@@ -28,7 +24,7 @@ def _identity(
     run_identity: dict,
 ) -> dict:
     if not isinstance(run_identity, dict) or any(
-        not isinstance(run_identity.get(field), str) or not run_identity[field]
+        not isinstance(run_identity.get(field), str) or not run_identity[field].strip()
         for field in ("provider", "model_digest", "implementation_sha256")
     ):
         raise ValueError("Incomplete incident-audit run identity")
@@ -65,6 +61,25 @@ def database_audit_selection_prompt(
     )
 
 
+def _session(
+    task: dict,
+    contract: DatabaseAuditContract,
+    references: list[dict],
+    *,
+    run_identity: dict,
+) -> SelectionSession:
+    identity = _identity(task, contract, references, run_identity)
+    prompt = database_audit_selection_prompt(task, contract, references)
+
+    def render(response: dict) -> dict:
+        validate_database_audit_selection(contract, response)
+        return render_database_audit_candidate(
+            contract, response, task["question_blueprint"]
+        )
+
+    return SelectionSession("Incident-audit", identity, prompt, render)
+
+
 def replay_database_audit_selection(
     task: dict,
     contract: DatabaseAuditContract,
@@ -73,29 +88,9 @@ def replay_database_audit_selection(
     *,
     run_identity: dict,
 ) -> dict:
-    identity = _identity(task, contract, references, run_identity)
-    if not isinstance(evidence, dict) or any(
-        evidence.get(key) != value for key, value in identity.items()
-    ):
-        raise ValueError("Incident-audit selection identity mismatch")
-    prompt_hash = _hash(database_audit_selection_prompt(task, contract, references))
-    _validate_failures(evidence.get("failed_attempts"), prompt_hash)
-    accepted = evidence.get("accepted")
-    if (
-        not isinstance(accepted, dict)
-        or set(accepted)
-        != {"response", "response_sha256", "prompt_sha256", "candidate_sha256"}
-        or accepted["prompt_sha256"] != prompt_hash
-        or accepted["response_sha256"] != _hash(accepted["response"])
-    ):
-        raise ValueError("Incident-audit accepted response hash mismatch")
-    validate_database_audit_selection(contract, accepted["response"])
-    raw = render_database_audit_candidate(
-        contract, accepted["response"], task["question_blueprint"]
+    return _session(task, contract, references, run_identity=run_identity).replay(
+        evidence
     )
-    if accepted["candidate_sha256"] != _hash(raw):
-        raise ValueError("Incident-audit candidate hash mismatch")
-    return raw
 
 
 def author_database_audit_selection(
@@ -107,51 +102,6 @@ def author_database_audit_selection(
     *,
     run_identity: dict,
 ) -> tuple[dict, dict]:
-    identity = _identity(task, contract, references, run_identity)
-    prompt = database_audit_selection_prompt(task, contract, references)
-    prompt_hash = _hash(prompt)
-    if path.exists():
-        state = json.loads(path.read_text(encoding="utf-8"))
-        if any(state.get(key) != value for key, value in identity.items()):
-            raise ValueError("Incident-audit selection identity changed")
-        if state.get("accepted") is not None:
-            return replay_database_audit_selection(
-                task, contract, references, state, run_identity=run_identity
-            ), deepcopy(state)
-    else:
-        state = {**identity, "failed_attempts": [], "accepted": None}
-    _validate_failures(state.get("failed_attempts"), prompt_hash)
-    for attempt in range(len(state["failed_attempts"]) + 1, 4):
-        response = None
-        try:
-            response = client.generate_json(prompt)
-            validate_database_audit_selection(contract, response)
-            raw = render_database_audit_candidate(
-                contract, response, task["question_blueprint"]
-            )
-        except (KeyboardInterrupt, InterruptedError):
-            _save(path, state)
-            raise
-        except (ValueError, TypeError, KeyError) as error:
-            failure = {
-                "attempt": attempt,
-                "error": str(error),
-                "prompt_sha256": prompt_hash,
-            }
-            if response is not None:
-                failure.update(response=response, response_sha256=_hash(response))
-            transport = getattr(client, "last_transport_attempts", None)
-            if transport:
-                failure["transport_attempts"] = deepcopy(transport)
-            state["failed_attempts"].append(failure)
-            _save(path, state)
-            continue
-        state["accepted"] = {
-            "response": deepcopy(response),
-            "response_sha256": _hash(response),
-            "prompt_sha256": prompt_hash,
-            "candidate_sha256": _hash(raw),
-        }
-        _save(path, state)
-        return raw, deepcopy(state)
-    raise ValueError("Incident-audit selection rejected after three attempts")
+    return _session(task, contract, references, run_identity=run_identity).author(
+        client, path
+    )

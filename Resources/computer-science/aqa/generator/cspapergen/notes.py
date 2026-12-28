@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +28,9 @@ class NotesManifest:
 def discover_note_pdfs(source_dir: Path = DEFAULT_NOTES_SOURCE) -> list[Path]:
     if not source_dir.exists():
         return []
-    return sorted(source_dir.glob("*.pdf"))
+    return sorted(
+        p for p in source_dir.glob("*.pdf") if p.is_file() and not p.is_symlink()
+    )
 
 
 def cache_notes(
@@ -43,11 +46,16 @@ def cache_notes(
     text_count = 0
     for pdf in pdfs:
         copied = raw_dir / pdf.name
-        changed = not copied.exists() or _content_hash(pdf) != _content_hash(copied)
+        changed = (
+            copied.is_symlink()
+            or not copied.is_file()
+            or _content_hash(pdf) != _content_hash(copied)
+        )
         text_path = text_dir / f"{pdf.stem}.txt"
         if (
             changed
-            or not text_path.exists()
+            or text_path.is_symlink()
+            or not text_path.is_file()
             or text_path.stat().st_size == 0
             or text_path.stat().st_mtime < copied.stat().st_mtime
         ):
@@ -89,20 +97,40 @@ def note_context_for_topic(
     text_dir = cache_dir / "text"
     if not text_dir.exists():
         return ""
+    if max_chars <= 0:
+        return ""
+    files = sorted(
+        p for p in text_dir.glob("*.txt") if p.is_file() and not p.is_symlink()
+    )
     prefixes = _topic_prefixes(topic_id)
     chunks: list[str] = []
-    for text_file in sorted(text_dir.glob("*.txt")):
-        if any(text_file.name.startswith(prefix) for prefix in prefixes):
-            chunks.append(
-                text_file.read_text(encoding="utf-8", errors="ignore")[:max_chars]
-            )
-    if not chunks:
-        for text_file in sorted(text_dir.glob("*.txt")):
-            content = text_file.read_text(encoding="utf-8", errors="ignore")
-            if title.lower().split()[0] in content.lower():
-                chunks.append(content[:max_chars])
+    remaining = max_chars
+    for path in files:
+        if path.name.startswith(prefixes):
+            with path.open(encoding="utf-8", errors="ignore") as stream:
+                chunk = stream.read(remaining)
+            chunks.append(chunk)
+            remaining -= len(chunk) + 2
+            if remaining <= 0:
                 break
-    return "\n\n".join(chunks)[:max_chars]
+    if chunks:
+        return "\n\n".join(chunks)[:max_chars]
+
+    # The fallback keyword can occur beyond the returned excerpt.
+    words = title.lower().split()
+    if not words:
+        return ""
+    keyword = words[0]
+    for path in files:
+        with path.open(encoding="utf-8", errors="ignore") as stream:
+            overlap = ""
+            while block := stream.read(8192):
+                content = overlap + block.lower()
+                if keyword in content:
+                    stream.seek(0)
+                    return stream.read(max_chars)
+                overlap = content[-len(keyword) :]
+    return ""
 
 
 def _topic_prefixes(topic_id: str) -> tuple[str, ...]:
@@ -120,34 +148,47 @@ def _topic_prefixes(topic_id: str) -> tuple[str, ...]:
 
 
 def _extract_text(pdf: Path, text_path: Path) -> None:
+    if getattr(sys, "frozen", False):
+        _extract_bundled_text(pdf, text_path)
+        return
     try:
         subprocess.run(
             ["pdftotext", "-layout", str(pdf), str(text_path)],
             check=True,
+            timeout=60,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
     except InterruptedError:
         raise
-    except (OSError, subprocess.CalledProcessError):
-        # Poppler is optional on end-user Macs; PyMuPDF ships with the app.
-        import pymupdf
+    except (OSError, subprocess.SubprocessError):
+        _extract_bundled_text(pdf, text_path)
 
-        try:
-            with (
-                pymupdf.open(pdf) as document,
-                text_path.open("w", encoding="utf-8") as output,
-            ):
-                for page in document:
-                    text = page.get_text(sort=True)
-                    if text.strip():
-                        output.write(text)
-                        output.write("\n")
-        except (pymupdf.FileDataError, pymupdf.EmptyFileError):
-            text_path.write_text("", encoding="utf-8")
+
+def _extract_bundled_text(pdf: Path, text_path: Path) -> None:
+    from Backend.Core import pdf as pdf_engine
+
+    try:
+        with (
+            pdf_engine.open(pdf) as document,
+            text_path.open("w", encoding="utf-8") as output,
+        ):
+            for page in document:
+                text = page.get_text(sort=True)
+                if text.strip():
+                    output.write(text)
+                    output.write("\n")
+                page.release_layout()
+    except pdf_engine.FileDataError:
+        text_path.write_text("", encoding="utf-8")
 
 
 def _migrate_cache(cache_dir: Path) -> None:
+    if any(
+        directory.is_symlink()
+        for directory in (cache_dir, cache_dir / "text", cache_dir / "raw")
+    ):
+        raise OSError("A notes cache directory cannot be a symbolic link.")
     if cache_dir == DEFAULT_NOTES_CACHE:
         legacy = cache_dir.parent.parent / LEGACY_APP_FOLDER / "cs-notes"
         copy_missing_tree(legacy, cache_dir)

@@ -92,6 +92,11 @@ def test_v18_candidate_has_twelve_connected_french_questions_and_exact_credit(to
         "message_cards",
         "threat_working",
     ]
+    from Backend.Core.france.nsi import NSITableMaterial
+
+    assert isinstance(exercise.materials[1], NSITableMaterial)
+    assert isinstance(exercise.materials[2], NSITableMaterial)
+    assert isinstance(exercise.materials[4], NSITableMaterial)
     assert [row[0] for row in exercise.materials[1].rows] == [
         "Central",
         "R1",
@@ -184,7 +189,7 @@ def test_v18_correction_keeps_answer_with_its_rubric(tmp_path, large_print):
             for i, page in enumerate(pages)
             if f"Barème indicatif — question {question.id}" in page
         ]
-        assert answer_pages == rubric_pages, question.id
+        assert answer_pages and answer_pages == rubric_pages, question.id
 
 
 @pytest.mark.parametrize("large_print", [False, True])

@@ -134,6 +134,7 @@ from Backend.Core.france.tree_construction_authoring import (  # noqa: E402
     graph_catalogue_identity,
 )
 from Backend.Core.paths import REPO_ROOT  # noqa: E402
+from tools.atomic_json import write_json_atomically  # noqa: E402
 from tools.live_process import BackendRun, run_backend  # noqa: E402
 
 ASSESSMENT = "fr-bac-general-nsi-written-2027"
@@ -830,13 +831,7 @@ def _slug(value: str) -> str:
 
 
 def _atomic_json(path: Path, value: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    os.replace(temporary, path)
+    write_json_atomically(path, value, sort_keys=True)
 
 
 def _command_output(command: list[str]) -> str | None:
@@ -853,12 +848,17 @@ def _command_output(command: list[str]) -> str | None:
 
 
 def hardware_record() -> dict[str, Any]:
+    # Full system_profiler reports contain serial numbers and hardware UUIDs.
+    memory = _command_output(["sysctl", "-n", "hw.memsize"])
     return {
         "captured_at": datetime.now(UTC).isoformat(),
         "platform": platform.platform(),
         "machine": platform.machine(),
         "macos": _command_output(["sw_vers"]),
-        "hardware": _command_output(["system_profiler", "SPHardwareDataType", "-json"]),
+        "hardware": {
+            "cpu_count": os.cpu_count(),
+            "memory_bytes": int(memory) if memory and memory.isdecimal() else None,
+        },
         "ollama_version": _command_output(["ollama", "--version"]),
         "python": sys.version,
     }
@@ -879,15 +879,16 @@ def _manifest_from_events(stdout: str) -> Path | None:
 def exclusive_runner_lock():
     lock = REPO_ROOT / "tmp" / "french-nsi-benchmark.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("a+", encoding="utf-8") as handle:
+    # Only the flock is needed. Leave any existing file contents untouched.
+    with open(
+        lock,
+        "ab",
+        opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW, 0o600),
+    ) as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise RuntimeError("Une qualification française est déjà active") from error
-        handle.seek(0)
-        handle.truncate()
-        handle.write(str(os.getpid()))
-        handle.flush()
         try:
             yield
         finally:
@@ -974,6 +975,8 @@ def run_plan(args: argparse.Namespace) -> int:
             identity,
             expected_prompt_version=CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
         ):
+            if previous is None:
+                raise ValueError("Résultat absent lors de la reprise")
             results.append(previous)
             continue
         if previous is not None and previous.get("status") == "passed":
@@ -1068,12 +1071,8 @@ def run_plan(args: argparse.Namespace) -> int:
         "identity": session_identity,
         "planned_papers": len(plan),
         "planned_exercises_per_model": args.papers_per_model * 3,
-        "passed": sum(
-            result and result.get("status") == "passed" for result in results
-        ),
-        "failed": sum(
-            result and result.get("status") != "passed" for result in results
-        ),
+        "passed": sum(result.get("status") == "passed" for result in results),
+        "failed": sum(result.get("status") != "passed" for result in results),
         "complete": complete,
         "results": results,
         "educational_qualification": "not_run",

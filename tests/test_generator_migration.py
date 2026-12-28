@@ -146,3 +146,20 @@ def test_scaffold_emits_complete_unadvertised_family_and_refuses_overwrite(
 
     with pytest.raises(FileExistsError, match="already exists"):
         scaffold_family(request)
+
+
+def test_migration_requires_one_target_and_confines_module_paths(tmp_path):
+    from tools.validate_generator_migration import build_parser
+
+    parser = build_parser()
+    for argv in ([], ["--all", "family"]):
+        with pytest.raises(SystemExit) as failure:
+            parser.parse_args(argv)
+        assert failure.value.code == 2
+    assert parser.parse_args(["--all"]).all
+    assert parser.parse_args(["family"]).family == Path("family")
+    validator = MigrationValidator(tmp_path)
+    with pytest.raises(ValueError, match="under Resources"):
+        validator.entry_point_source(
+            {"python_path": "../outside", "entry_point": "mod:run"}
+        )

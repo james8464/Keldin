@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Protocol, cast
 from unicodedata import normalize
 
 from Backend.Core.ai_assessment import (
     ASSESSMENT_REVIEW_VERSION,
+    AssessmentLLMClient,
     GenerationPolicy,
     generate_unique_paper,
     regenerate_generic_paper_item,
@@ -21,6 +24,7 @@ from Backend.Core.assessment_package import (
     write_assessment_package,
 )
 from Backend.Core.document_publication import publish_document_set
+from Backend.Core.exam_blueprints import GeneratedPaper, PaperRule
 from Backend.Core.family_contracts import ArtifactSpec as ArtifactSpec
 from Backend.Core.family_contracts import BuildResult as BuildResult
 from Backend.Core.family_contracts import FamilyAdapter as FamilyAdapter
@@ -31,15 +35,23 @@ from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.numeric_integrity import NUMERIC_INTEGRITY_VERSION
 from Backend.Core.preview_presentation import preview_presentation, validate_preview_pdf
 from Backend.Core.providers import HostedLLMClient
-from Backend.Core.reference_demand import profile_for
+from Backend.Core.reference_demand import ReferenceDemandProfile, profile_for
 from Backend.Core.render_transaction import render_pdf_atomically
 from Backend.Core.whole_paper_review import (
     PaperFinding,
     PaperRepairRejected,
+    ReviewedPaper,
     ReviewItem,
     multipart_review_owner,
     review_and_repair_paper,
 )
+
+
+class _TopicSyllabus(Protocol):
+    @property
+    def topics(self) -> Iterable[object]: ...
+    @property
+    def topic_ids(self) -> Iterable[str]: ...
 
 
 class _OutputNames:
@@ -147,6 +159,11 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
             else None
         )
         if adapter.improve is not None:
+            if adapter.calibrate_difficulty is None:
+                raise ValueError(
+                    f"{adapter.id} has a custom AI pipeline without a "
+                    "reference-demand reviewer"
+                )
             assessment = adapter.improve(
                 assessment,
                 syllabus,
@@ -155,11 +172,6 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
                 progress,
                 checkpoint_store,
             )
-            if adapter.calibrate_difficulty is None:
-                raise ValueError(
-                    f"{adapter.id} has a custom AI pipeline without a "
-                    "reference-demand reviewer"
-                )
             assessment = adapter.calibrate_difficulty(
                 assessment,
                 syllabus,
@@ -170,17 +182,20 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
             )
         else:
             demand_profile = profile_for(adapter.id, paper)
-            assessment = generate_unique_paper(
-                assessment,
-                rule=rule,
-                syllabus_topics=syllabus.topics,
-                syllabus_topic_ids=syllabus.topic_ids,
-                client=question_client,
-                subject=adapter.subject_label,
-                progress=progress,
-                checkpoint_store=checkpoint_store,
-                policy=generation_policy,
-                demand_profile=demand_profile,
+            assessment = cast(
+                Assessment,
+                generate_unique_paper(
+                    cast(GeneratedPaper, assessment),
+                    rule=cast(PaperRule, rule),
+                    syllabus_topics=cast(_TopicSyllabus, syllabus).topics,
+                    syllabus_topic_ids=cast(_TopicSyllabus, syllabus).topic_ids,
+                    client=cast(AssessmentLLMClient, question_client),
+                    subject=adapter.subject_label,
+                    progress=progress,
+                    checkpoint_store=checkpoint_store,
+                    policy=generation_policy,
+                    demand_profile=demand_profile,
+                ),
             )
 
     if adapter.validate is not None:
@@ -189,120 +204,181 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
 
     reviewed = None
     if not dry_run and question_client is not None:
-        emit("Reviewing the assembled question paper and mark scheme")
+        assessment, reviewed = _review_family_paper(
+            adapter,
+            paper=paper,
+            original=original,
+            assessment=assessment,
+            rule=rule,
+            syllabus=syllabus,
+            question_client=question_client,
+            progress=progress,
+            generation_policy=generation_policy,
+            demand_profile=demand_profile,
+            checkpoint_store=checkpoint_store,
+        )
 
-        def project(value: Assessment) -> tuple[ReviewItem, ...]:
-            return whole_paper_review_items(
-                value, subject=adapter.backend_subject, paper_number=paper
+    return _publish_family_paper(
+        adapter,
+        paper=paper,
+        rule=rule,
+        assessment=assessment,
+        context=context,
+        syllabus=syllabus,
+        output_dir=output_dir,
+        dry_run=dry_run,
+        emit=emit,
+        question_client=question_client,
+        model=model,
+        reviewed=reviewed,
+    )
+
+
+def _review_family_paper[Syllabus, Rule, Assessment, Context](
+    adapter: FamilyAdapter[Syllabus, Rule, Assessment, Context],
+    *,
+    paper: str,
+    original: Assessment,
+    assessment: Assessment,
+    rule: Rule,
+    syllabus: Syllabus,
+    question_client: JSONGenerationClient,
+    progress: ProgressCallback | None,
+    generation_policy: GenerationPolicy,
+    demand_profile: ReferenceDemandProfile | None,
+    checkpoint_store: AssessmentCheckpointStore | None,
+) -> tuple[Assessment, ReviewedPaper]:
+    emit = progress or (lambda _message: None)
+    emit("Reviewing the assembled question paper and mark scheme")
+
+    def project(value: Assessment) -> tuple[ReviewItem, ...]:
+        return whole_paper_review_items(
+            value, subject=adapter.backend_subject, paper_number=paper
+        )
+
+    repair_route = adapter.repair_whole_paper_item
+    check_route = adapter.check_whole_paper_finding
+    redundant_route = adapter.redundant_whole_paper_finding
+    owner = multipart_review_owner if repair_route is not None else None
+    repair_stages: list[str] = []
+
+    def check_finding(finding: PaperFinding) -> None:
+        if check_route is not None:
+            check_route(original, rule, finding)
+
+    def review_progress(round_number: int, completed: int, total: int) -> None:
+        phase = (
+            "Reviewing the paper" if round_number == 1 else "Checking the revised paper"
+        )
+        emit(f"{phase}: {completed} of {total} checks complete")
+
+    def redundant_finding(finding: PaperFinding) -> bool:
+        return redundant_route is not None and redundant_route(
+            assessment, rule, finding
+        )
+
+    def repair(
+        item: ReviewItem, findings: tuple[PaperFinding, ...]
+    ) -> tuple[ReviewItem, ...]:
+        nonlocal assessment
+        prior = project(assessment)
+        if repair_route is not None:
+            assessment = repair_route(
+                original,
+                assessment,
+                syllabus,
+                rule,
+                question_client,
+                progress,
+                item.id,
+                findings,
             )
-
-        repair_route = adapter.repair_whole_paper_item
-        check_route = adapter.check_whole_paper_finding
-        redundant_route = adapter.redundant_whole_paper_finding
-        owner = multipart_review_owner if repair_route is not None else None
-        repair_stages: list[str] = []
-
-        def check_finding(finding: PaperFinding) -> None:
-            if check_route is not None:
-                check_route(original, rule, finding)
-
-        def review_progress(round_number: int, completed: int, total: int) -> None:
-            phase = (
-                "Reviewing the paper"
-                if round_number == 1
-                else "Checking the revised paper"
+        elif adapter.improve is not None:
+            raise ValueError(
+                f"whole-paper review found an unresolved issue at {item.id}"
             )
-            emit(f"{phase}: {completed} of {total} checks complete")
-
-        def redundant_finding(finding: PaperFinding) -> bool:
-            return redundant_route is not None and redundant_route(
-                assessment, rule, finding
-            )
-
-        def repair(
-            item: ReviewItem, findings: tuple[PaperFinding, ...]
-        ) -> tuple[ReviewItem, ...]:
-            nonlocal assessment
-            prior = project(assessment)
-            if repair_route is not None:
-                assessment = repair_route(
-                    original,
-                    assessment,
-                    syllabus,
-                    rule,
-                    question_client,
-                    progress,
-                    item.id,
-                    findings,
-                )
-            elif adapter.improve is not None:
-                raise ValueError(
-                    f"whole-paper review found an unresolved issue at {item.id}"
-                )
-            else:
-                if checkpoint_store is not None:
-                    repair_stages.append(whole_paper_repair_stage(item.id))
-                assessment = regenerate_generic_paper_item(
-                    original,
-                    assessment,
+        else:
+            if checkpoint_store is not None:
+                repair_stages.append(whole_paper_repair_stage(item.id))
+            assessment = cast(
+                Assessment,
+                regenerate_generic_paper_item(
+                    cast(GeneratedPaper, original),
+                    cast(GeneratedPaper, assessment),
                     item_id=item.id,
                     findings=findings,
-                    rule=rule,
-                    syllabus_topics=syllabus.topics,
-                    syllabus_topic_ids=syllabus.topic_ids,
-                    client=question_client,
+                    rule=cast(PaperRule, rule),
+                    syllabus_topics=cast(_TopicSyllabus, syllabus).topics,
+                    syllabus_topic_ids=cast(_TopicSyllabus, syllabus).topic_ids,
+                    client=cast(AssessmentLLMClient, question_client),
                     subject=adapter.subject_label,
                     policy=generation_policy,
                     demand_profile=demand_profile,
                     progress=progress,
                     stage_store=checkpoint_store,
-                )
-            after = project(assessment)
-            owned_ids = {
-                view.id
-                for view in prior
-                if (
-                    owner(view.id) == owner(item.id)
-                    if owner is not None
-                    else view.id == item.id
-                )
-            }
-            if tuple(view for view in after if view.id not in owned_ids) != tuple(
-                view for view in prior if view.id not in owned_ids
-            ):
-                raise ValueError("whole-paper repair changed an unrelated item")
-            return tuple(view for view in after if view.id in owned_ids)
-
-        try:
-            reviewed = review_and_repair_paper(
-                project(assessment),
-                question_client,
-                repair=repair,
-                owner=owner,
-                staged_evidence=(
-                    adapter.staged_paper_review(rule)
-                    if adapter.staged_paper_review is not None
-                    else False
                 ),
-                window_checkpoint=checkpoint_store,
-                check_finding=check_finding if check_route is not None else None,
-                redundant_finding=redundant_finding if redundant_route else None,
-                review_progress=review_progress,
             )
-        except PaperRepairRejected:
-            # Preserve original items and verified review windows. Only the
-            # rejected repair transaction needs fresh model responses.
-            if checkpoint_store is not None:
-                for stage in repair_stages:
-                    discard_stages(checkpoint_store, stage)
-            raise
-        if project(assessment) != reviewed.items:
-            raise ValueError(
-                "whole-paper review does not match the rendered assessment"
+        after = project(assessment)
+        owned_ids = {
+            view.id
+            for view in prior
+            if (
+                owner(view.id) == owner(item.id)
+                if owner is not None
+                else view.id == item.id
             )
-        if reviewed.repaired_ids and adapter.validate is not None:
-            adapter.validate(assessment, rule, syllabus)
+        }
+        if tuple(view for view in after if view.id not in owned_ids) != tuple(
+            view for view in prior if view.id not in owned_ids
+        ):
+            raise ValueError("whole-paper repair changed an unrelated item")
+        return tuple(view for view in after if view.id in owned_ids)
 
+    try:
+        reviewed = review_and_repair_paper(
+            project(assessment),
+            question_client,
+            repair=repair,
+            owner=owner,
+            staged_evidence=(
+                adapter.staged_paper_review(rule)
+                if adapter.staged_paper_review is not None
+                else False
+            ),
+            window_checkpoint=checkpoint_store,
+            check_finding=check_finding if check_route is not None else None,
+            redundant_finding=redundant_finding if redundant_route else None,
+            review_progress=review_progress,
+        )
+    except PaperRepairRejected:
+        # Preserve original items and verified review windows. Only the
+        # rejected repair transaction needs fresh model responses.
+        if checkpoint_store is not None:
+            for stage in repair_stages:
+                discard_stages(checkpoint_store, stage)
+        raise
+    if project(assessment) != reviewed.items:
+        raise ValueError("whole-paper review does not match the rendered assessment")
+    if reviewed.repaired_ids and adapter.validate is not None:
+        adapter.validate(assessment, rule, syllabus)
+    return assessment, reviewed
+
+
+def _publish_family_paper[Syllabus, Rule, Assessment, Context](
+    adapter: FamilyAdapter[Syllabus, Rule, Assessment, Context],
+    *,
+    paper: str,
+    rule: Rule,
+    assessment: Assessment,
+    context: Context | None,
+    syllabus: Syllabus,
+    output_dir: Path,
+    dry_run: bool,
+    emit: ProgressCallback,
+    question_client: JSONGenerationClient | None,
+    model: str,
+    reviewed: ReviewedPaper | None,
+) -> dict[str, Path]:
     assessment_name = f"{adapter.stem(rule, paper)}-assessment.json"
     artifacts = tuple(adapter.artifacts(assessment, context, syllabus, paper))
     names = _OutputNames()

@@ -7,7 +7,6 @@ import json
 import os
 import shutil
 import subprocess
-import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
@@ -34,8 +33,11 @@ def api_models(
             content = response.read(4 * 1024 * 1024 + 1)
             if len(content) > 4 * 1024 * 1024:
                 return None
-            payload = json.loads(content.decode("utf-8"))
-    except (OSError, urllib.error.URLError, UnicodeDecodeError, json.JSONDecodeError):
+    except OSError:
+        return None
+    try:
+        payload = json.loads(content.decode("utf-8"))
+    except (ValueError, RecursionError):
         return None
     if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
         return None

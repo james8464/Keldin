@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 from reportlab.pdfgen import canvas
 
+from Backend.Core import pdf as runtime_pdf
 from Backend.Core.pdf_accessibility import add_page_structure_tree
 from Backend.Core.pdf_text import pdf_font_names
 from Backend.Core.pdf_validation import (
@@ -51,6 +52,7 @@ def test_measured_profile_accepts_genuine_open_sans_cover_faces():
     )
     # The stored dominant-eight profile contains Arial only. The two actual
     # generated families are Arial and Open Sans, not three weight aliases.
+    assert result is not None
     assert result["font_family_overlap"] == 0.5
     assert result["uses_standard_pdf_fallback"] is False
 
@@ -105,7 +107,7 @@ def test_text_inspection_never_materializes_image_payloads(tmp_path, monkeypatch
     pdf.drawInlineImage(image, 64, 64, width=72, height=72)
     pdf.save()
 
-    original = fitz.Page.get_text
+    original = runtime_pdf.Page.get_text
     kinds_seen = []
 
     def inspect_text(page, option="text", **kwargs):
@@ -116,7 +118,7 @@ def test_text_inspection_never_materializes_image_payloads(tmp_path, monkeypatch
             kinds_seen.extend(kinds)
         return result
 
-    monkeypatch.setattr(fitz.Page, "get_text", inspect_text)
+    monkeypatch.setattr(runtime_pdf.Page, "get_text", inspect_text)
     assert pdf_font_names(path) == {"Helvetica"}
     assert (
         validate_pdf_for_release(path, subject="business")["minimum_image_dpi"] == 200
@@ -268,22 +270,24 @@ def test_uniform_colour_and_a_single_different_pixel():
         assert _page_has_visible_marks(page)
 
 
-def test_visible_mark_raster_has_a_bounded_pixel_budget(monkeypatch):
+def test_visible_mark_raster_has_a_bounded_pixel_budget(monkeypatch, tmp_path):
     from Backend.Core.pdf_validation import _page_has_visible_marks
 
     rendered = []
-    get_pixmap = fitz.Page.get_pixmap
+    get_pixmap = runtime_pdf.Page.get_pixmap
 
     def capture(page, **kwargs):
         pixmap = get_pixmap(page, **kwargs)
         rendered.append((pixmap.width, pixmap.height, pixmap.n))
         return pixmap
 
-    monkeypatch.setattr(fitz.Page, "get_pixmap", capture)
+    monkeypatch.setattr(runtime_pdf.Page, "get_pixmap", capture)
     with fitz.open() as document:
         page = document.new_page(width=2000, height=4000)
         page.insert_text((200, 500), "Visible content", fontsize=100)
-        assert _page_has_visible_marks(page)
+        document.save(tmp_path / "raster.pdf")
+    with runtime_pdf.open(tmp_path / "raster.pdf") as document:
+        assert _page_has_visible_marks(document[0])
     width, height, channels = rendered[0]
     assert max(width, height) <= 1025
     assert channels == 3
@@ -524,3 +528,55 @@ def test_glyph_metric_contract_is_immutable() -> None:
 
     with pytest.raises(AttributeError):
         metric.baseline = 1.0  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("action", ["release", "evidence"])
+def test_pdf_inspection_releases_each_layout_before_loading_the_next(
+    tmp_path, monkeypatch, action
+):
+    path = tmp_path / "multipage.pdf"
+    pdf = canvas.Canvas(str(path))
+    pdf.setTitle("Layout lifetime")
+    for i in range(4):
+        pdf.drawString(60, 740, f"Evidence for page {i + 1}")
+        pdf.showPage()
+    pdf.save()
+
+    original = runtime_pdf.Page.get_text
+    seen = set()
+
+    def check(page, *args, **kwargs):
+        if page.number not in seen:
+            assert not any("layout" in vars(page.doc[index]) for index in seen)
+            seen.add(page.number)
+        return original(page, *args, **kwargs)
+
+    monkeypatch.setattr(runtime_pdf.Page, "get_text", check)
+    if action == "release":
+        assert validate_pdf_for_release(path, subject="economics")["pages"] == 4
+    else:
+        assert len(extract_pdf_evidence(path)["pages"]) == 4
+    assert seen == set(range(4))
+
+
+@pytest.mark.parametrize("field", ["size", "bbox"])
+def test_release_rejects_nonfinite_text_geometry(tmp_path, monkeypatch, field):
+    path = tmp_path / "geometry.pdf"
+    pdf = canvas.Canvas(str(path))
+    pdf.setTitle("Geometry")
+    pdf.drawString(60, 740, "Visible test text")
+    pdf.save()
+    original = runtime_pdf.Page.get_text
+
+    def corrupt(page, *args, **kwargs):
+        data = original(page, *args, **kwargs)
+        span = data["blocks"][0]["lines"][0]["spans"][0]
+        if field == "size":
+            span["size"] = float("nan")
+        else:
+            span["bbox"].x0 = float("nan")
+        return data
+
+    monkeypatch.setattr(runtime_pdf.Page, "get_text", corrupt)
+    with pytest.raises(ValueError, match="non-finite"):
+        validate_pdf_for_release(path, subject="economics")

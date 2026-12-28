@@ -227,7 +227,7 @@ def generate(*, index_path, seed, checkpoint, progress=None, previous_texts=None
         references=digest(references),
         history=digest(history),
     )
-    state = dict(request=request, package=None, failures=[])
+    state: dict = dict(request=request, package=None, failures=[])
     if checkpoint.exists():
         state = json.loads(checkpoint.read_text(encoding="utf-8"))
         if (

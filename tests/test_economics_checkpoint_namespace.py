@@ -23,6 +23,9 @@ from Backend.Core.legacy_migration import output_directory
     [
         "assessment-review-v13-typed-numeric-evidence",
         "assessment-review-v14-single-rubric",
+        "assessment-review-v32-printed-figures",
+        "assessment-review-v33-review-evidence",
+        "assessment-review-v34-printed-workload",
     ],
 )
 def test_editorial_rubric_revision_never_reuses_previous_accepted_items(
@@ -74,41 +77,56 @@ def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path):
     assert original.read_bytes() == b"old review evidence"
 
 
-def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path):
+@pytest.mark.parametrize(
+    "prior_version",
+    [None, "aqa-business-fiscal-review-v3", "aqa-business-case-credit-v4"],
+)
+def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
     args = request("business_aqa")
     args.paper = "1"
-    original = historical_path(args, tmp_path)
+    original = historical_path(args, tmp_path, prior_version)
+    if prior_version:
+        original = original.with_name(f"{prior_version}.{original.name}")
     original.parent.mkdir(parents=True)
     original.write_bytes(b"old review evidence")
 
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-business-fiscal-review-v3.")
+    assert current.name.startswith("aqa-business-market-series-v5.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 
 
-def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path):
+@pytest.mark.parametrize("prior_version", [None, "ocr-economics-extract-review-v5"])
+def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
     args = request("economics_ocr")
-    original = historical_path(args, tmp_path)
+    original = historical_path(args, tmp_path, prior_version)
+    if prior_version:
+        original = original.with_name(f"{prior_version}.{original.name}")
     original.parent.mkdir(parents=True)
     original.write_bytes(b"old review evidence")
     current = checkpoint_path_for_job(args, tmp_path)
     assert current != original and not current.exists()
-    assert current.name.startswith("ocr-economics-extract-review-v5.")
+    assert current.name.startswith("ocr-economics-percentage-review-v6.")
     assert original.read_bytes() == b"old review evidence"
 
 
-def test_aqa_accounting_review_upgrade_keeps_old_checkpoint(tmp_path):
+@pytest.mark.parametrize(
+    "prior_version",
+    [None, "aqa-accounting-verified-choice-v1", "aqa-accounting-distinct-choices-v2"],
+)
+def test_aqa_accounting_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
     args = request("accounting_aqa")
-    original = historical_path(args, tmp_path)
+    original = historical_path(args, tmp_path, prior_version)
+    if prior_version:
+        original = original.with_name(f"{prior_version}.{original.name}")
     original.parent.mkdir(parents=True)
     original.write_bytes(b"old review evidence")
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-accounting-verified-choice-v1.")
+    assert current.name.startswith("aqa-accounting-client-decisions-v3.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 
@@ -133,7 +151,11 @@ def historical_path(args, output, source_version=None):
         "model": args.model,
     }
     if source_version is not None:
-        identity["economics_source_binding_version"] = source_version
+        key = {
+            "accounting_aqa": "aqa_accounting_source_binding_version",
+            "business_aqa": "aqa_business_source_binding_version",
+        }.get(args.subject, "economics_source_binding_version")
+        identity[key] = source_version
     digest = hashlib.sha256(
         json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()[:20]
@@ -143,7 +165,16 @@ def historical_path(args, output, source_version=None):
     )
 
 
-@pytest.mark.parametrize("prior_version", [None, "edexcel-instance-v2"])
+@pytest.mark.parametrize(
+    "prior_version",
+    [
+        None,
+        "edexcel-instance-v2",
+        "edexcel-declared-inputs-v1",
+        "edexcel-contrast-order-v2",
+        "edexcel-case-figures-v3",
+    ],
+)
 def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
     tmp_path, prior_version
 ):
@@ -155,7 +186,7 @@ def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
     assert new_path != old_path
     if prior_version is not None:
         old_path = old_path.with_name(f"{prior_version}.{old_path.name}")
-    current_version = "edexcel-declared-inputs-v1"
+    current_version = "edexcel-source-retries-v4"
     marked = historical_path(args, tmp_path, source_version=current_version)
     assert new_path == marked.with_name(f"{current_version}.{marked.name}")
     options = {
@@ -243,7 +274,7 @@ def test_explicit_package_checkpoint_path_is_versioned_once(
 
     monkeypatch.setattr(implementation, "run_family_adapter", run)
     old_path = tmp_path / filename
-    current_path = tmp_path / ("edexcel-declared-inputs-v1." + filename)
+    current_path = tmp_path / ("edexcel-source-retries-v4." + filename)
     supplied = current_path if already_namespaced else old_path
     old_path.write_bytes(b"owned legacy recovery sentinel")
 
@@ -275,17 +306,19 @@ def test_cli_default_uses_no_checkpoint_file(module_name, tmp_path, monkeypatch)
     implementation = importlib.import_module("pastpapergen.cli")
     facade = importlib.import_module(module_name)
     received = []
+
+    def record_received(*_args, **kwargs):
+        received.append(kwargs)
+        return {
+            "question_paper": tmp_path / "qp.pdf",
+            "source_booklet": tmp_path / "source.pdf",
+            "mark_scheme": tmp_path / "ms.pdf",
+        }
+
     monkeypatch.setattr(
         implementation,
         "run_family_adapter",
-        lambda *_args, **kwargs: (
-            received.append(kwargs)
-            or {
-                "question_paper": tmp_path / "qp.pdf",
-                "source_booklet": tmp_path / "source.pdf",
-                "mark_scheme": tmp_path / "ms.pdf",
-            }
-        ),
+        record_received,
     )
     assert (
         facade.main(

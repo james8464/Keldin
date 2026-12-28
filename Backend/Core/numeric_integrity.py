@@ -41,25 +41,28 @@ AQA_BUSINESS_FINANCIAL_WORK = {
 }
 
 
+NumericUnit = Literal[
+    "GBP",
+    "GBPm",
+    "GBP/unit",
+    "GBP/kg",
+    "GBP/setup",
+    "GBP/order",
+    "GBP/scarce hour",
+    "%",
+    "1",
+    "bytes",
+    "kg",
+    "percentage points",
+    "index points",
+    "consumer units",
+]
+
+
 class NumericOutput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     role: str = Field(min_length=1)
-    unit: Literal[
-        "GBP",
-        "GBPm",
-        "GBP/unit",
-        "GBP/kg",
-        "GBP/setup",
-        "GBP/order",
-        "GBP/scarce hour",
-        "%",
-        "1",
-        "bytes",
-        "kg",
-        "percentage points",
-        "index points",
-        "consumer units",
-    ]
+    unit: NumericUnit
     decimal_places: int = Field(ge=0, le=12)
     scheme_pattern: str = Field(min_length=1)
     scheme_ending: str = r"(?:\(own figure\)[ \t]*)?[.,;]?"
@@ -182,7 +185,7 @@ def _published_unit_boundary(check: CheckedNumericOutput, suffix: str) -> bool:
         # row heading. An explicit contradictory denominator is never ignored.
     if check.unit == "1" and suffix.startswith("(accept "):
         alternative = re.match(rf"\(accept ({NUMBER}) without :1\)", suffix)
-        if not alternative or Decimal(alternative.group(1).replace(",", "")) != rounded(
+        if not alternative or _quantity_value(alternative.group(1)) != rounded(
             Decimal(check.value), check.decimal_places
         ):
             return False

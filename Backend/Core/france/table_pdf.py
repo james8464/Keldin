@@ -28,7 +28,7 @@ def _near(a, b):
 
 
 def _coordinates(values):
-    result = []
+    result: list[float] = []
     for value in sorted(values):
         if not result or not _near(value, result[-1]):
             result.append(value)
@@ -37,7 +37,7 @@ def _coordinates(values):
 
 def _merge_vertical(lines):
     """ReportLab splits column rules at a repeated header; join only touching ink."""
-    result = []
+    result: list[tuple[float, float, float]] = []
     for x in _coordinates(item[0] for item in lines):
         spans = sorted((start, end) for at, start, end in lines if _near(at, x))
         for start, end in spans:
@@ -153,7 +153,7 @@ def _grids(page, number, top=0, bottom_limit=float("inf")):
                 and not (_near(x0, bounds.x0) and _near(x1, bounds.x1))
             ):
                 raise ValueError("Séparation partielle de ligne dans le tableau")
-        cells = [[[] for _ in xs[1:]] for _ in ys[1:]]
+        cells: list[list[list[str]]] = [[[] for _ in xs[1:]] for _ in ys[1:]]
         for text, box in glyphs:
             centre = (box.tl + box.br) / 2
             if not bounds.contains(centre):
@@ -201,7 +201,8 @@ def page_lines(page, omitted_headers=()):
 
 def check_material_tables(pages, exercises, starts, material_tables):
     """Bind ordered material grids before question one; return header omissions."""
-    omissions, provenance = {}, []
+    omissions: dict[int, list[pymupdf.Rect]] = {}
+    provenance = []
     for index, exercise in enumerate(exercises):
         sources = material_tables[index]
         if not sources:

@@ -8,6 +8,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+_OBJECTIVE_LABEL = re.compile(r"\bAO\d+\b", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class ObjectivePolicy:
@@ -62,7 +64,16 @@ class ObjectivePolicy:
             return
         if hasattr(value, "model_dump"):
             value = value.model_dump(mode="json")
-        if isinstance(value, dict):
+        if isinstance(value, str):
+            # Most strings in a paper contain no objective labels.
+            labels = _OBJECTIVE_LABEL.findall(value)
+            if labels:
+                invalid = {label.upper() for label in labels} - self.meanings.keys()
+                if invalid:
+                    raise ValueError(
+                        f"unsupported assessment objective: {sorted(invalid)}"
+                    )
+        elif isinstance(value, dict):
             for key, child in value.items():
                 if key == "assessment_objectives" and isinstance(child, dict):
                     invalid = set(child) - self.meanings.keys()
@@ -74,11 +85,6 @@ class ObjectivePolicy:
         elif isinstance(value, (list, tuple)):
             for child in value:
                 self.validate(child)
-        elif isinstance(value, str):
-            invalid = set(re.findall(r"\bAO\d+\b", value, re.IGNORECASE))
-            invalid = {label.upper() for label in invalid} - self.meanings.keys()
-            if invalid:
-                raise ValueError(f"unsupported assessment objective: {sorted(invalid)}")
 
     def fingerprint(self, objectives: dict[str, int], command: str, kind: str) -> str:
         if not self.explicit_allocations:

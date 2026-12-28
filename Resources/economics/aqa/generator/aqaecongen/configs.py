@@ -2,7 +2,18 @@
 
 from __future__ import annotations
 
-from Backend.Core.exam_blueprints import PaperRule, QuestionRule, SectionRule
+from Backend.Core.exam_blueprints import (
+    PaperRule,
+    SectionRule,
+    TaskOperation,
+    load_paper_rule,
+)
+from Backend.Core.exam_blueprints import (
+    multiple_choice_rule as _mcq_rule,
+)
+from Backend.Core.exam_blueprints import (
+    question_rule as _q,
+)
 
 MICRO_TOPICS = {f"4.1.{index}" for index in range(1, 9)}
 MACRO_TOPICS = {f"4.2.{index}" for index in range(1, 7)}
@@ -35,35 +46,9 @@ PAPER3_MCQ_PAGE_COUNTS = (
 PAPER3_VISUAL_QUESTION_NUMBERS = frozenset({2, 4, 9, 10, 13, 14, 19, 20, 24, 25})
 
 
-def _q(
-    id: str,
-    marks: int,
-    kind: str,
-    command: str,
-    ao: dict[str, int],
-    operation: str,
-    source: str,
-) -> QuestionRule:
-    return QuestionRule(
-        id=id,
-        marks=marks,
-        kind=kind,
-        command_word=command,
-        assessment_objectives=ao,
-        task_operation=operation,
-        source_dependency=source,
-    )
-
-
-def _mcq_rule(ao: str, operation: str, source: str) -> QuestionRule:
-    return _q("mcq", 1, "multiple_choice", "Select", {ao: 1}, operation, source)
-
-
-_AQA_VISUAL = {2, 4, 9, 10, 13, 14, 19, 20, 24, 25}
 _AQA_VISUAL_ANALYSIS = {9, 14, 20, 25}
 _AQA_INDEX = {5, 15, 30}
-_AQA_APPLIED = {1, 3, 7, 11, 17}
-_AQA_APPLIED_OPERATIONS = {
+_AQA_APPLIED_OPERATIONS: dict[int, TaskOperation] = {
     1: "transform",
     3: "transform",
     7: "analyse",
@@ -78,11 +63,11 @@ _AQA_MCQ_OVERRIDES = {
             "figure",
         )
     ]
-    if number in _AQA_VISUAL
+    if number in PAPER3_VISUAL_QUESTION_NUMBERS
     else [_mcq_rule("AO2", "transform", "stem")]
     if number in _AQA_INDEX
     else [_mcq_rule("AO2", _AQA_APPLIED_OPERATIONS[number], "stem")]
-    if number in _AQA_APPLIED
+    if number in _AQA_APPLIED_OPERATIONS
     else [_mcq_rule("AO1", "retrieve", "none")]
     for number in range(1, 31)
 }
@@ -312,19 +297,4 @@ RULES = {
 
 
 def load_rule(value: str) -> PaperRule:
-    key = value.strip().lower().replace("-", "_").replace(" ", "")
-    aliases = {
-        "1": "paper_1",
-        "2": "paper_2",
-        "3": "paper_3",
-        "paper1": "paper_1",
-        "paper2": "paper_2",
-        "paper3": "paper_3",
-        "paper_1": "paper_1",
-        "paper_2": "paper_2",
-        "paper_3": "paper_3",
-    }
-    try:
-        return RULES[aliases[key]].model_copy(deep=True)
-    except KeyError as error:
-        raise ValueError("paper must be 1, 2 or 3") from error
+    return load_paper_rule(value, RULES)

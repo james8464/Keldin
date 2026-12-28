@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from Backend.Core.assessment_contracts import EvidenceRecord
@@ -65,6 +67,28 @@ def test_independent_solver_recomputes_arithmetic_without_the_draft_scheme() -> 
     assert any(issue.field == "answer" for issue in reconciliation.issues)
 
 
+@pytest.mark.parametrize(
+    "expression", ["True", "False + 1", "1e9999 ** 0", "1 / 1e9999"]
+)
+def test_solver_rejects_invalid_constants_before_arithmetic(expression: str) -> None:
+    item = _calculation_item()
+    item["authoring_context"]["calculation_expression"] = expression
+    with pytest.raises(ValueError, match="finite numeric constant"):
+        IndependentSolver().solve(item, [])
+
+
+def test_solver_keeps_signed_figures_in_review_evidence() -> None:
+    from Backend.Core.independent_solver import _numbers
+
+    assert _numbers("Change: −0.5%, −£1,250.75, £−30 and -£20, up £40.") == [
+        -0.5,
+        -1250.75,
+        -30,
+        -20,
+        40,
+    ]
+
+
 # Numeric workings support an MCQ key; they do not make it a free response.
 def test_numeric_selected_response_does_not_require_free_entry_output_slots() -> None:
 
@@ -94,10 +118,10 @@ def test_numeric_selected_response_does_not_require_free_entry_output_slots() ->
             "selected_response_contract": selected_response_contract(
                 "opportunity_cost_change",
                 inputs={
-                    "primary_before": 20,
-                    "secondary_before": 80,
-                    "primary_after": 30,
-                    "secondary_after": 68,
+                    "primary_before": Decimal(20),
+                    "secondary_before": Decimal(80),
+                    "primary_after": Decimal(30),
+                    "secondary_after": Decimal(68),
                 },
             )
         },

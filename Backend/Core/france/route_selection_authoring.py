@@ -74,7 +74,7 @@ def route_blueprint(blueprint):
 
 # Enumerate simple paths independently of the trusted selector.
 def route_selection_expected(data):
-    adjacency = {node: [] for node in data["graph"]["nodes"]}
+    adjacency: dict[str, list[str]] = {node: [] for node in data["graph"]["nodes"]}
     weights = {}
     for a, b, weight in data["graph"]["edges"]:
         adjacency[a].append(b)

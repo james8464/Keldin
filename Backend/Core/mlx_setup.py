@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from Backend.Core.events import emit, emit_progress
+from Backend.Core.json_io import decode_evidence
 from Backend.Core.ollama_admission import (
     ResourceAdmissionError,
     require_local_mlx_capacity,
@@ -30,9 +31,9 @@ from Backend.Core.ollama_admission import (
 from Backend.Core.paths import REPO_ROOT
 
 MLX_PACKAGE_SPECS = (
-    "mlx-lm==0.30.2",
-    "mlx==0.29.3",
-    "mlx-metal==0.29.3",
+    "mlx-lm==0.32.2",
+    "mlx==0.33.0",
+    "mlx-metal==0.33.0",
     "outlines==1.3.3",
     "llguidance==1.9.1",
 )
@@ -49,7 +50,7 @@ MLX_MODEL_PATTERNS = [
     "*.jinja",
 ]
 MINIMUM_MLX_FREE_BYTES = 8 * 1024**3
-SUPPORTED_PYTHON_MIN = (3, 10)
+SUPPORTED_PYTHON_MIN = (3, 11)
 SUPPORTED_PYTHON_MAX = (3, 13)
 MLX_RUNTIME_PROBE_COMMAND = "mlx-runtime-probe"
 _MLX_PROBE_TIMEOUT_SECONDS = 15
@@ -140,7 +141,7 @@ def validate_mlx_setup_environment(
         )
     if not SUPPORTED_PYTHON_MIN <= version <= SUPPORTED_PYTHON_MAX:
         raise MLXSetupError(
-            "Apple MLX setup requires Python 3.10 through 3.13 in Keldin's "
+            "Apple MLX setup requires Python 3.11 through 3.13 in Keldin's "
             "managed environment. Reinstall or update the app, then try again."
         )
     if not require_download_space:
@@ -196,7 +197,7 @@ def handle_mlx_runtime_probe(args: argparse.Namespace) -> int:
             return _MLX_PROBE_UNAVAILABLE
         value = mx.add(mx.array([1]), 1, stream=mx.Device(mx.gpu))
         mx.eval(value)
-        return 0 if int(value[0].item()) == 2 else _MLX_PROBE_UNAVAILABLE
+        return 0 if value[0].item() == 2 else _MLX_PROBE_UNAVAILABLE
     except Exception:
         # Native signal exits are classified by the parent instead.
         return _MLX_PROBE_UNAVAILABLE
@@ -237,7 +238,7 @@ def is_managed_development_environment() -> bool:
     executable = Path(sys.executable).absolute()
     return (
         sys.prefix != sys.base_prefix
-        and prefix.name == ".venv"
+        and prefix == REPO_ROOT / ".venv"
         and (prefix / "pyvenv.cfg").is_file()
         and executable.is_relative_to(prefix)
     )
@@ -323,11 +324,13 @@ def _approved_revision(model: str) -> str | None:
             raise ValueError("linked approval record")
         if not path.exists():
             return None
+        if not path.is_file():
+            raise ValueError("invalid approval location")
         with path.open("rb") as stream:
             data = stream.read(1025)
         if len(data) > 1024:
             raise ValueError("oversized approval record")
-        raw = json.loads(data)
+        raw = decode_evidence(data)
         if (
             not isinstance(raw, dict)
             or set(raw) != {"schema_version", "model", "revision"}
@@ -378,6 +381,12 @@ def _save_approved_revision(model: str, revision: str) -> None:
 
 # Resolve the selected model without allowing a network download. The caller
 # checks completeness and capacity before initializing the runtime.
+def _default_snapshot_resolver() -> Callable[..., str]:
+    from huggingface_hub import snapshot_download
+
+    return snapshot_download
+
+
 def resolve_local_mlx_model(
     model: str,
     *,
@@ -390,9 +399,7 @@ def resolve_local_mlx_model(
 
     try:
         if snapshot_resolver is None:
-            from huggingface_hub import snapshot_download
-
-            snapshot_resolver = snapshot_download
+            snapshot_resolver = _default_snapshot_resolver()
         approved = _approved_revision(model)
         binding = {"revision": approved} if approved is not None else {}
         return str(
@@ -464,13 +471,14 @@ def _local_mlx_weight_bytes(path: Path) -> int:
             raise ValueError("Invalid MLX weight index")
         with weight_index.open("rb") as stream:
             data = stream.read(_MLX_WEIGHT_INDEX_LIMIT + 1)
-        index_record = json.loads(data)
+        if len(data) > _MLX_WEIGHT_INDEX_LIMIT:
+            raise ValueError("Invalid MLX weight index")
+        index_record = decode_evidence(data)
         weight_map = (
             index_record.get("weight_map") if isinstance(index_record, dict) else None
         )
         if (
-            len(data) > _MLX_WEIGHT_INDEX_LIMIT
-            or not isinstance(weight_map, dict)
+            not isinstance(weight_map, dict)
             or not weight_map
             or any(
                 not isinstance(name, str) or name not in sizes
@@ -519,9 +527,7 @@ def load_mlx_model(
             )
         if not path.exists():
             if snapshot_resolver is None:
-                from huggingface_hub import snapshot_download
-
-                snapshot_resolver = snapshot_download
+                snapshot_resolver = _default_snapshot_resolver()
             if local_only and revision is None:
                 path = Path(
                     resolve_local_mlx_model(model, snapshot_resolver=snapshot_resolver)
@@ -551,12 +557,7 @@ def load_mlx_model(
         )
         if revision is not None:
             _save_approved_revision(model, revision)
-    except (
-        MLXModelSetupRequired,
-        MLXRuntimeError,
-        MLXSetupCancelled,
-        ResourceAdmissionError,
-    ):
+    except (MLXSetupError, ResourceAdmissionError):
         raise
     except Exception as error:
         if local_only:

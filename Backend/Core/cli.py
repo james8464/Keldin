@@ -49,6 +49,27 @@ def handle_generate(args: argparse.Namespace) -> int:
     return generate(args)
 
 
+def _credential_options(parser: argparse.ArgumentParser) -> None:
+    credentials = parser.add_mutually_exclusive_group()
+    credentials.add_argument(
+        "--api-key", default=environment_value("KELDIN_API_KEY", "")
+    )
+    credentials.add_argument(
+        "--api-key-stdin",
+        action="store_true",
+        help="Read one hosted provider key from standard input instead of the environment.",
+    )
+
+
+def _read_provider_key() -> str:
+    # The app closes its private pipe before launching this single-command helper.
+    # A CLI caller may also supply a single line ending, as with a password manager.
+    raw = sys.stdin.buffer.read(4099).removesuffix(b"\n").removesuffix(b"\r")
+    if not 1 <= len(raw) <= 4096 or not all(33 <= byte <= 126 for byte in raw):
+        raise ValueError("Invalid provider key")
+    return raw.decode("ascii")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="JSON-lines bridge for Keldin.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -140,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["ollama", "openai", "anthropic", "apple", "apple_intelligence"],
         default="ollama",
     )
-    generate.add_argument("--api-key", default=environment_value("KELDIN_API_KEY", ""))
+    _credential_options(generate)
     generate.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL)
     generate.add_argument("--dry-run", action="store_true")
     generate.add_argument("--notes", default="")
@@ -174,9 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
     assessment.add_argument(
         "--authoring-version", choices=["v36", "v32"], default="v36"
     )
-    assessment.add_argument(
-        "--api-key", default=environment_value("KELDIN_API_KEY", "")
-    )
+    _credential_options(assessment)
     assessment.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL)
     assessment.add_argument("--large-print", action="store_true")
     assessment.add_argument(
@@ -415,6 +434,27 @@ def main(argv: list[str] | None = None) -> int:
             check_command(args)
         except ValueError as error:
             emit("error", code="offline_mode", message=str(error))
+            return 1
+    if getattr(args, "api_key_stdin", False):
+        if (
+            offline_mode()
+            or getattr(args, "dry_run", False)
+            or args.provider not in {"openai", "anthropic", "deepseek"}
+        ):
+            emit(
+                "error",
+                code="invalid_credential_source",
+                message="A key is only needed for live hosted generation.",
+            )
+            return 1
+        try:
+            args.api_key = _read_provider_key()
+        except (AttributeError, OSError, ValueError):
+            emit(
+                "error",
+                code="invalid_provider_key",
+                message="Check the provider API key and try again.",
+            )
             return 1
     try:
         return handler(args)

@@ -642,6 +642,42 @@ final class KeldinTests: XCTestCase {
         )
     }
 
+    func testQualityEvidenceRejectsBooleanAndNumberSubstitution() throws {
+        let report = try loadQualityReport("""
+        {"request":{"preview_mode":0,"seed":true},"evidence":{
+            "qualification_levels":{"engineering_validated":1},
+            "assessment_validation":{"item_count":true,"fingerprints_verified":1,
+                "reference_demand":{"passed":1,"items_checked":true,"gated_distances":{"a":false},
+                    "item_review_evidence":{"coverage":true}},
+                "path_evidence":{"passed":1,"candidate_mark_range":[false,1]}},
+            "novelty_validation":{"passed":1}},"outputs":{}}
+        """)
+        XCTAssertEqual(report.savedMode, .unknown)
+        XCTAssertNil(report.identity.seed)
+        XCTAssertEqual(report.itemCount, 0)
+        XCTAssertFalse(report.fingerprintsVerified)
+        XCTAssertTrue(report.routeQualification.isEmpty)
+        XCTAssertNil(report.noveltyPassed)
+        XCTAssertNil(report.referenceDemandPassed)
+        XCTAssertEqual(report.referenceDemandItems, 0)
+        XCTAssertNil(report.referenceDemandMaxDistance)
+        XCTAssertNil(report.difficultyReviewCoverage)
+        XCTAssertNil(report.candidatePathEvidencePassed)
+        XCTAssertNil(report.candidateMarkRange)
+    }
+
+    func testPartiallyUnreviewedPackageCannotPassOriginality() throws {
+        let report = try loadQualityReport("""
+        {"request":{"preview_mode":false},"evidence":{
+            "assessment_validation":{"item_count":2,"authoring_provenance":{
+                "schema_version":1,"items":2,"reviewed_fixed_items":1,"ai_authored_items":0,
+                "ai_authored_stem_items":0,"unreviewed_or_builtin_items":1,"unknown_items":0}},
+            "novelty_validation":{"passed":true}},"outputs":{}}
+        """)
+        XCTAssertEqual(report.authoringProvenance.kind, .unreviewed)
+        XCTAssertEqual(GenerationQualityPolicy.presentation(for: report).originalityState, .unknown)
+    }
+
     func testMalformedSavedReviewCountsCannotProduceAPass() throws {
         let malformed = try loadQualityReport(
             #"{"request":{"subject":"economics_aqa","paper":"1","seed":7,"preview_mode":false},"evidence":{"assessment_validation":{"form_id":"bad-counts","item_count":4,"fingerprints_verified":true,"reference_demand":{"passed":true,"items_checked":4,"failed_checks":[],"item_review_evidence":{"reviewed_items":-1,"approved_items":4,"coverage":1.0,"reasoning_range_fit":4,"context_fit":4,"shortcut_resistant":4}}},"novelty_validation":{"passed":true,"historic_comparisons":10}},"outputs":{}}"#
@@ -923,6 +959,18 @@ final class KeldinTests: XCTestCase {
         }
         let warning = InterfaceText.resolve(guide.otherModelWarningResource, language: "fr")
         XCTAssertTrue(warning.contains("pas encore passé un contrôle de qualité complet"))
+    }
+
+    func testFrenchFolderAccessMessagesAreBundled() throws {
+        let url = try XCTUnwrap(Bundle.main.url(
+            forResource: "InfoPlist", withExtension: "strings", subdirectory: nil, localization: "fr"
+        ))
+        let messages = try PropertyListDecoder().decode([String: String].self, from: Data(contentsOf: url))
+        for key in ["NSDocumentsFolderUsageDescription", "NSDownloadsFolderUsageDescription"] {
+            let message = try XCTUnwrap(messages[key])
+            XCTAssertTrue(message.contains("PDF") && message.contains("dossier"), key)
+        }
+        XCTAssertTrue(try XCTUnwrap(messages["NSHumanReadableCopyright"]).contains("organisme d’examen"))
     }
 
     func testFrenchNSIWorkflowHasFrenchLocalisation() {

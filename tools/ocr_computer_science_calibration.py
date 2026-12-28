@@ -8,9 +8,9 @@ import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .atomic_json import write_json_atomically
     from .calibration_common import (
         CALIBRATION_CONTENT_POLICY,
@@ -86,6 +86,8 @@ def build_reference_profile(corpus_root: Path = CORPUS_ROOT) -> dict[str, Any]:
 def build_generated_profile(
     reference: dict[str, Any], seeds: range = range(100, 120)
 ) -> dict[str, Any]:
+    if not seeds:
+        raise ValueError("calibration requires at least one seed")
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     if str(GENERATOR_ROOT) not in sys.path:

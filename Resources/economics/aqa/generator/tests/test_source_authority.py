@@ -36,6 +36,7 @@ from Backend.Core.pdf_validation import _reading_order_score
 from Backend.Core.preview_presentation import preview_presentation
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.solver_prompts import build_solver_prompt
+from tests.generator_fixtures import OfflineClient
 
 SYLLABUS_PATH = Path(__file__).parents[1] / "data/syllabus.json"
 SYLLABUS = load_syllabus(SYLLABUS_PATH)
@@ -58,7 +59,7 @@ def test_opportunity_cost_review_binds_the_two_steps_to_printed_output():
     task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[0]
     question = task.question
 
-    class Reviewer:
+    class Reviewer(OfflineClient):
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -181,7 +182,7 @@ def test_discussion_solution_depends_on_the_printed_policy_proposal(
     tasks = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(item for item in tasks if item.key == (0, option, 3))
 
-    class CompactLocal:
+    class CompactLocal(OfflineClient):
         compact_local_ollama = True
 
     solution = _independently_validate_candidate(
@@ -210,7 +211,7 @@ def test_multiplier_investigation_uses_changes_in_both_printed_series():
     blueprint = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
     task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[30]
 
-    class CompactLocal:
+    class CompactLocal(OfflineClient):
         compact_local_ollama = True
 
     solution = _independently_validate_candidate(
@@ -227,7 +228,7 @@ def test_trade_investigation_uses_signed_changes_from_the_insert():
     blueprint = generator.build_paper(RULES["paper_3"], SYLLABUS, 26091804)
     tasks = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})
 
-    class CompactLocal:
+    class CompactLocal(OfflineClient):
         compact_local_ollama = True
 
     investigation, explanation, recommendation = [
@@ -256,7 +257,7 @@ def test_paper_three_multiplier_explanation_and_recommendation_keep_the_case():
     blueprint = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
     tasks = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})
 
-    class CompactLocal:
+    class CompactLocal(OfflineClient):
         compact_local_ollama = True
 
     explanation, recommendation = [
@@ -301,7 +302,7 @@ def test_theory_essay_has_verified_reasoning_without_a_case(
     task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[index]
     question = task.question
 
-    class Reviewer:
+    class Reviewer(OfflineClient):
         compact_local_ollama = True
         credit = "reasoning"
         quote = next(
@@ -330,7 +331,17 @@ def test_theory_essay_has_verified_reasoning_without_a_case(
                     if point.assessment_objective == "AO1"
                 )
                 return {"credit": self.credit}
-            return {"credit_quote": self.quote}
+            assert "criterion_number" in prompt
+            return {
+                "criterion_number": next(
+                    (
+                        int(line.split(".", 1)[0])
+                        for line in prompt.splitlines()
+                        if line.endswith(". " + self.quote)
+                    ),
+                    0,
+                )
+            }
 
     reviewer = Reviewer()
     solution = _independently_validate_candidate(task, question, client=reviewer)
@@ -378,7 +389,7 @@ def test_discussion_preserves_proposition_and_reviews_independent_case_reasoning
     task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[index]
     question = task.question
 
-    class Reviewer:
+    class Reviewer(OfflineClient):
         compact_local_ollama = True
         judgement = "open"
 
@@ -387,8 +398,9 @@ def test_discussion_preserves_proposition_and_reviews_independent_case_reasoning
                 assert question.prompt in prompt
                 assert "37.5 minutes" in prompt
                 return {"verdict": "pass", "failed_checks": []}
-            if "credit_quote" in prompt:
-                return {"credit_quote": question.mark_scheme[3]}
+            if "criterion_number" in prompt:
+                assert f"4. {question.mark_scheme[3]}" in prompt
+                return {"criterion_number": 4}
             return {"judging": self.judgement}
 
     reviewer = Reviewer()
@@ -446,7 +458,7 @@ def test_depreciation_explanation_derives_adjustment_timing_from_the_extract():
     blueprint = generator.build_paper(RULES["paper_2"], SYLLABUS, 26080104)
     task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[5]
 
-    class CompactLocal:
+    class CompactLocal(OfflineClient):
         compact_local_ollama = True
 
     solution = _independently_validate_candidate(
@@ -477,13 +489,13 @@ def test_diagram_review_derives_the_shift_from_the_printed_case(
     blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
     task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[2]
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(task, question, client=OfflineClient())
     assert solution.solution_source == "deterministic-candidate-inputs"
     assert solution.evidence_ids == ["Extract A"]
     assert direction in solution.answer
     assert assumption in solution.answer
 
-    class Reviewer:
+    class Reviewer(OfflineClient):
         compact_local_ollama = True
         outcome = "rise" if direction == "right" else "fall"
 
@@ -523,7 +535,7 @@ def test_diagram_review_derives_the_shift_from_the_printed_case(
 
     question.authoring_context["written_diagram_contract"]["direction"] = "outward"
     with pytest.raises(ValueError, match="diagram credit disagrees"):
-        _independently_validate_candidate(task, question, client=None)
+        _independently_validate_candidate(task, question, client=OfflineClient())
 
 
 @pytest.mark.parametrize(
@@ -685,6 +697,10 @@ def test_every_investigation_owns_its_printed_comparisons_and_credit(topic, seed
     assert next_number == 34
     assert len(set(expected.observations)) == 2
     assert expected.source_text in case.stimulus[1]
+    assert expected.evaluation not in " ".join(case.stimulus)
+    assert expected.evaluation in " ".join(case.questions[0].mark_scheme)
+    assert "Bank lending criteria and electricity tariffs changed" in case.stimulus[3]
+    assert "association does not by itself establish causation" not in case.stimulus[3]
     assert all(
         point in " ".join(case.questions[0].mark_scheme)
         for point in expected.marking_points
@@ -715,6 +731,7 @@ def test_income_inequality_comparisons_are_printed_in_insert_and_scheme(tmp_path
             text = " ".join(" ".join(page.get_text() for page in document).split())
             assert all(observation in text for observation in evidence.observations)
             assert evidence.limitation in text
+            assert (evidence.evaluation in text) == (role == "mark_scheme")
 
 
 @pytest.mark.parametrize("paper", ["1", "2"])
@@ -805,9 +822,9 @@ def test_offline_index_editor_checks_printed_endpoints_and_signed_credit(paper, 
     blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
     task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[0]
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(task, question, client=OfflineClient())
 
-    class Editor:
+    class Editor(OfflineClient):
         compact_local_ollama = True
         issue = ""
 
@@ -831,7 +848,7 @@ def test_offline_index_editor_checks_printed_endpoints_and_signed_credit(paper, 
     editor.issue = "The marking does not credit a valid method."
     assert review().issues == [editor.issue]
 
-    class DemandReviewer:
+    class DemandReviewer(OfflineClient):
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -856,6 +873,7 @@ def test_offline_index_editor_checks_printed_endpoints_and_signed_credit(paper, 
     )
     assert result.reasoning_steps == 2
     assert result.independent_solution_steps == 1
+    assert result.public_task_operation_evidence is not None
     assert result.public_task_operation_evidence.verified_operations == [
         "transform",
         "contextualise",
@@ -873,7 +891,7 @@ def test_offline_index_editor_checks_printed_endpoints_and_signed_credit(paper, 
         )
     task.option.chart_values[-1] += 1
     with pytest.raises(ValueError, match="differs from the printed index"):
-        _independently_validate_candidate(task, question, client=None)
+        _independently_validate_candidate(task, question, client=OfflineClient())
 
 
 def test_offline_economics_solver_sees_only_printed_case_facts():
@@ -885,7 +903,7 @@ def test_offline_economics_solver_sees_only_printed_case_facts():
     mechanism = "Aggregate output has grown faster than the number of people, so real output per person has risen."
     consequence = "This suggests higher average material living standards. Unpaid work and the distribution of income remain unmeasured."
 
-    class Solver:
+    class Solver(OfflineClient):
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -913,7 +931,7 @@ def test_offline_case_trace_is_independently_derived_from_extract_a(paper, seed)
     blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
     task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[1]
 
-    class NoModel:
+    class NoModel(OfflineClient):
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -924,7 +942,7 @@ def test_offline_case_trace_is_independently_derived_from_extract_a(paper, seed)
     assert solution.evidence_ids == ["Extract A"]
     assert len(solution.steps) == 3
 
-    class Editor:
+    class Editor(OfflineClient):
         compact_local_ollama = True
         outcome = ""
 
@@ -1088,3 +1106,215 @@ def test_other_economic_diagram_kinds_keep_their_curve_operations(
         for item in drawing.contents
     )
     assert contract == before
+
+
+@pytest.mark.parametrize(
+    ("paper", "seed"), [("paper_1", 26080102), ("paper_2", 26080103)]
+)
+def test_index_review_includes_the_printed_case_and_chart(paper, seed):
+    from Backend.Core.assessment_prompts import _editorial_review_inputs
+
+    blueprint = generator.build_paper(RULES[paper], SYLLABUS, seed)
+    tasks = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})
+    calculations = [task for task in tasks if task.question.rule_id == "calculation"]
+    assert len(calculations) == 2
+    for task in calculations:
+        source, _ = _editorial_review_inputs(task, task.question)
+        assert source["chart_values"] == task.option.chart_values
+        assert source["chart_labels"] == task.option.chart_labels
+        assert source["evidence"] == [
+            {"id": "Extract A", "text": task.option.stimulus[0]}
+        ]
+        task.option.chart_values[0] += 1
+        with pytest.raises(ValueError, match="differs from the printed index"):
+            _editorial_review_inputs(task, task.question)
+        task.option.chart_values[0] -= 1
+        task.option.stimulus.append(task.option.stimulus[0])
+        with pytest.raises(ValueError, match="one printed Extract A"):
+            _editorial_review_inputs(task, task.question)
+
+
+@pytest.mark.parametrize("paper", ["paper_1", "paper_2"])
+def test_evaluation_credit_separates_knowledge_application_analysis_and_judgement(
+    paper,
+):
+    blueprint = generator.build_paper(RULES[paper], SYLLABUS, 26080103)
+    evaluated = set()
+    for section in blueprint.sections:
+        for option in section.options:
+            for question in option.questions:
+                if question.marks != 25:
+                    continue
+                rows = {
+                    point.assessment_objective: point.text
+                    for point in question.structured_mark_scheme
+                    if point.marks
+                }
+                analysis, counterargument, judgement = PROFILES[
+                    question.topic_id
+                ].evaluation_points
+                assert rows["AO1"].startswith("Demonstrate accurate knowledge")
+                assert rows["AO2"].startswith("Apply ")
+                assert rows["AO3"] == analysis
+                assert counterargument in rows["AO4"] and judgement in rows["AO4"]
+                evaluated.add(
+                    "extracts" if "from the extracts" in rows["AO2"] else "example"
+                )
+    assert evaluated == {"extracts", "example"}
+
+
+@pytest.mark.parametrize("paper", ["paper_1", "paper_2", "paper_3"])
+def test_analysis_credit_requires_application_and_preserves_both_causal_steps(paper):
+    blueprint = generator.build_paper(RULES[paper], SYLLABUS, 26080104)
+    checked = set()
+    for section in blueprint.sections:
+        for option in section.options:
+            for question in option.questions:
+                rows = {
+                    point.assessment_objective: point.text
+                    for point in question.structured_mark_scheme
+                    if point.marks
+                }
+                if question.marks == 15:
+                    checked.add(15)
+                    knowledge, mechanism, result = PROFILES[
+                        question.topic_id
+                    ].analysis_points
+                    assert rows["AO1"] == knowledge
+                    assert (
+                        "source insert" if paper == "paper_3" else "example"
+                    ) in rows["AO2"]
+                    assert mechanism in rows["AO3"] and result in rows["AO3"]
+                if question.command_word == "Recommend":
+                    checked.add(25)
+                    assert "extracts" in rows["AO2"]
+                    assert PROFILES[question.topic_id].recommendation in rows["AO4"]
+    assert checked == ({15, 25} if paper == "paper_3" else {15})
+
+
+def test_living_standards_example_compares_one_economy_over_time():
+    blueprint = generator.build_paper(RULES["paper_2"], SYLLABUS, 26080103)
+    task = _tasks(blueprint, {topic.id: topic for topic in SYLLABUS.topics})[8]
+    assert "over time" in task.question.prompt
+    assert any(
+        point.assessment_objective == "AO2" and "over a decade" in point.text
+        for point in task.question.structured_mark_scheme
+    )
+
+
+def test_standalone_explanation_keeps_examples_optional_and_excludes_judgement():
+    from Backend.Core.assessment_prompts import generation_prompt
+
+    paper = generator.build_paper(RULES["paper_1"], SYLLABUS, 26080102)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    for task in tasks[-2:]:
+        question = task.question
+        prompt = generation_prompt(
+            [task], subject="Economics", seed=paper.seed, attempt=1, previous_failure=""
+        )
+        solver = build_solver_prompt(question.model_dump(mode="json"), [], [])
+        explain = question.marks == 15
+        assert ("standalone 15-mark explanation" in prompt) == explain
+        assert (
+            "Do not assume the command requires an evaluative judgement" in solver
+        ) == explain
+
+
+def test_redistribution_explanation_credits_a_chain_without_requiring_a_diagram():
+    paper = generator.build_paper(RULES["paper_1"], SYLLABUS, 26080102)
+    question = next(
+        task.question
+        for task in _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+        if task.question.number == "11"
+    )
+    from Backend.Core.subjects.economics_contracts import aqa_economics_theory_steps
+
+    assert question.prompt.startswith("Explain how income inequality")
+    steps = aqa_economics_theory_steps(question.prompt)
+    assert steps and any("cash transfers" in step for step in steps)
+    assert "progressive taxation" in question.prompt and "benefits" in question.prompt
+    assert "AO4" not in question.assessment_objectives
+    credit = " ".join(point.text for point in question.structured_mark_scheme)
+    assert "higher income share for poorer households" in credit
+    assert "may illustrate the change but is optional" in credit
+
+
+def test_data_response_does_not_reveal_diagram_outcomes_or_credit():
+    paper = generator.build_paper(RULES["paper_2"], SYLLABUS, 26080103)
+    first, second = paper.sections[0].options
+    assert "higher interest rates affect" in first.questions[1].prompt
+    case = second.questions[1]
+    assert case.number == "6"
+    assert "affects real output and cyclical unemployment" in case.prompt
+    assert (
+        "affects real output and cyclical unemployment"
+        in case.authoring_context["required_prompt_terms"]
+    )
+    printed = " ".join([case.prompt, *second.stimulus])
+    for conclusion in (
+        "reduces real output",
+        "raises cyclical unemployment",
+        "rising cyclical unemployment",
+        "unpaid work",
+    ):
+        assert conclusion not in printed
+    assert "raising demand-deficient unemployment" in " ".join(case.mark_scheme)
+    assert "reducing real output" in " ".join(second.questions[2].mark_scheme)
+    for option in (first, second):
+        public = option.questions[1].model_dump(
+            include={"number", "prompt", "kind", "marks"}
+        )
+        public["subject"] = "economics_aqa"
+        evidence = EvidenceRecord(id="Extract A", text=option.stimulus[0])
+        solution = IndependentSolver().solve_if_deterministic(public, [evidence])
+        assert solution is not None and solution.evidence_ids == ["Extract A"]
+        assert len(solution.steps) == 3
+    assert "raise cyclical unemployment" in solution.steps[-1]
+
+
+def test_authored_demand_explanation_leaves_both_outcomes_to_the_candidate():
+    from Backend.Core.ai_assessment import GenerationPolicy, _candidate_question
+
+    paper = generator.build_paper(RULES["paper_2"], SYLLABUS, 26080103)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    task = next(t for t in tasks if t.question.number == "6")
+
+    def candidate(phrase):
+        return _candidate_question(
+            task,
+            {
+                "prompt": f"Explain how weaker aggregate demand {phrase} in Freymark, using evidence from Extract A.",
+                "mark_scheme": [],
+            },
+            client=OfflineClient(),
+            policy=GenerationPolicy(),
+        )
+
+    with pytest.raises(ValueError, match="required"):
+        candidate("reduces real output and raises cyclical unemployment")
+    accepted = candidate("affects real output and cyclical unemployment")
+    assert accepted.structured_mark_scheme == task.question.structured_mark_scheme
+
+
+def test_inflation_policy_comparison_is_supported_by_the_printed_case():
+    paper = generator.build_paper(RULES["paper_2"], SYLLABUS, 26080103)
+    task = next(
+        t
+        for t in _tasks(paper, {t.id: t for t in SYLLABUS.topics})
+        if t.question.number == "4"
+    )
+    activity, prices, policy, borrowers = task.option.stimulus
+    assert "December 2028" in activity and "productive capacity" in activity
+    assert "4%" in prices and "2% target for nine months" in prices
+    assert "full order books" in prices and "freight charges" in prices
+    assert "in addition to the December rise" in policy
+    assert "within two years" in policy and "public purchases" in policy
+    assert "freight terminal" in policy and "variable-rate loans" in borrowers
+    assert "preceded the December decision" in borrowers
+    rows = {
+        p.assessment_objective: p.text
+        for p in task.question.structured_mark_scheme
+        if p.marks
+    }
+    assert "demand and cost pressures" in rows["AO2"]
+    assert "two-year inflation objective" in rows["AO4"]

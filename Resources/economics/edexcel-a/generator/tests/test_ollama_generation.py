@@ -18,6 +18,8 @@ from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     identity_for_blueprint,
 )
+from Backend.Core.events import GenerationUpdate
+from tests.generator_fixtures import json_array, json_object
 from tests.support.solver_responses import complete_solver_response
 
 GUIDANCE = [
@@ -324,7 +326,7 @@ def test_solver_view_includes_chart_values_and_all_choices_without_answer_key() 
 
     item = _question_solver_item(question, part)
     IndependentSolver(Client()).solve(item, [])
-    assert item["stimulus"]["values"]
+    assert json_object(item["stimulus"])["values"]
     assert all(option.text in captured[0] for option in part.options)
     assert "correct_option" not in captured[0]
     assert "mark_scheme" not in captured[0]
@@ -358,7 +360,7 @@ def test_review_stimulus_uses_rendered_defaults(kind) -> None:
         assert data["values"] == _bar_chart_data(kind)[2]
     else:
         assert data["values"] == line_chart_data(kind)[2]
-        assert len(data["point_labels"]) == len(data["values"])
+        assert len(json_array(data["point_labels"])) == len(json_array(data["values"]))
 
 
 class BlueprintAwareClient:
@@ -514,7 +516,7 @@ def _paper(seed: int = 5):
 
 def test_generation_reviews_fixed_stimuli_and_reauthors_extended_questions() -> None:
     syllabus, blueprint = _paper()
-    events: list[str] = []
+    events: list[str | GenerationUpdate] = []
 
     generated = generate_questions_with_ollama(
         BlueprintAwareClient(),
@@ -545,6 +547,7 @@ def test_generation_reviews_fixed_stimuli_and_reauthors_extended_questions() -> 
         assert [part.prompt for part in candidate.parts] == [
             part.prompt for part in original.parts
         ]
+    assert isinstance(events[0], str) and isinstance(events[-1], str)
     assert events[0].startswith("Generating question 1/12: 1 ")
     assert events[-1].startswith("Generated and reviewed question 12/12: 8 ")
 
@@ -983,3 +986,248 @@ def test_prompt_cleaning_removes_renderer_owned_marks_and_figure_labels() -> Non
     assert "Figure 1" not in cleaned
     assert "the diagram" in cleaned
     assert "positive and negative" not in cleaned
+
+
+def test_unreviewed_fixed_source_checkpoint_requires_fresh_review(
+    tmp_path: Path,
+) -> None:
+    syllabus, paper = _paper()
+    question = paper.questions[0]
+    assert question.section == "A" and question.stimulus_kind
+    blueprint = paper.model_copy(update={"questions": [question]})
+    identity = identity_for_blueprint(
+        blueprint.model_dump(mode="json"),
+        provider="ollama",
+        model="test",
+        prompt_version="test",
+    )
+    store = AssessmentCheckpointStore(tmp_path / "job.json", identity)
+    store.save_payload(f"question-{question.number}", question.model_dump(mode="json"))
+    with pytest.raises(ValueError, match="Unsupported causal claim"):
+        generate_questions_with_ollama(
+            RejectingReviewerClient(), blueprint, syllabus, checkpoint_store=store
+        )
+
+
+@pytest.mark.parametrize(
+    ("number", "source", "command"),
+    [
+        ("1(b)", "Figure 2 and Extract A", "examine"),
+        ("2(b)", "Extract E", "examine"),
+        ("2(e)", "Extract F", "evaluate"),
+    ],
+)
+def test_source_reference_can_precede_command(
+    number: str, source: str, command: str
+) -> None:
+    syllabus = load_syllabus(Path(__file__).parents[1] / "data" / "syllabus_seed.json")
+    paper = build_paper_blueprint(
+        load_builtin_paper_config("paper_3"), syllabus, seed=26094620
+    )
+    question = next(q for q in paper.questions if q.number == number)
+    text = f"With reference to {source}, {command} two effects of higher wages."
+    assert _merge_question_text(question, text) == text
+    assert (
+        _merge_question_text(question, text.replace(command, "list")) == question.prompt
+    )
+
+
+def test_intervention_stem_keeps_the_sector_and_policy_scope():
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_3"), syllabus, seed=26080120
+    )
+    question = next(item for item in blueprint.questions if item.number == "1(c)")
+    prefix = "With reference to Extract B, discuss whether "
+    for wording in (
+        "price controls improve incentives in tourism and hospitality.",
+        "government intervention affects incentives in manufacturing.",
+        "tourism and hospitality firms face different incentives following government intervention.",
+    ):
+        with pytest.raises(ValueError, match="required scope term"):
+            _validate_ai_question(
+                question, question.model_copy(update={"prompt": prefix + wording})
+            )
+    _validate_ai_question(
+        question,
+        question.model_copy(
+            update={
+                "prompt": prefix
+                + "incentives in tourism and hospitality could change following government intervention."
+            }
+        ),
+    )
+
+
+def test_hospitality_labour_task_keeps_two_factors_and_both_outcomes():
+    from pastpapergen.ollama_client import _review_specification, build_question_prompt
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_3"), syllabus, seed=26080120
+    )
+    food, question = blueprint.questions[:2]
+    topic = syllabus.get_topic(question.topic_id)
+    assert question.number == "1(b)"
+    assert "two factors in the labour market" in question.prompt
+    assert "two distinct labour-market factors" in question.mark_scheme[0]
+    assert "non-wage factors" in build_question_prompt(question, topic)
+    spec = _review_specification(topic, question, blueprint)
+    assert (
+        spec["printed_sources"]["Extract A"]
+        == f"{food.source_text} {question.source_text}"
+    )
+    assert "shared by several questions" in spec["rendered_stimulus"]["placement"]
+    prefix = "With reference to Figure 2 and Extract A, examine "
+    for altered in (
+        "how wage determination influences employment outcomes in tourism and hospitality.",
+        "two labour-market factors affecting staffing in tourism and hospitality.",
+    ):
+        with pytest.raises(ValueError, match=r"must examine two|required scope term"):
+            _validate_ai_question(
+                question, question.model_copy(update={"prompt": prefix + altered})
+            )
+    _validate_ai_question(
+        question,
+        question.model_copy(
+            update={
+                "prompt": prefix
+                + "two labour-market factors affecting tourism and hospitality firms' staffing and costs."
+            }
+        ),
+    )
+
+
+def test_trade_explanation_keeps_a_single_chain_across_the_three_groups():
+    from pastpapergen.ollama_client import build_question_prompt
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_2"), syllabus, seed=26080119
+    )
+    question = next(item for item in blueprint.questions if item.number == "6(a)")
+    prompt = build_question_prompt(question, syllabus.get_topic(question.topic_id))
+    assert "one connected sequence" in prompt and "not three separate answers" in prompt
+    prefix = "With reference to Extract A, explain "
+    groups = "firms, consumers and the wider economy"
+    cause = "a reduction in trade barriers"
+    ambiguous = f"{prefix}how one likely effect on {groups} responds to {cause}."
+    with pytest.raises(ValueError, match="one connected chain"):
+        _validate_ai_question(
+            question, question.model_copy(update={"prompt": ambiguous})
+        )
+    connected = (
+        f"{prefix}how {groups} may be affected in one causal chain following {cause}."
+    )
+    _validate_ai_question(question, question.model_copy(update={"prompt": connected}))
+
+
+def test_supply_discussion_reorders_groups_and_event_without_losing_scope():
+    from pastpapergen.ollama_client import build_question_prompt
+
+    syllabus = load_syllabus(Path("data/syllabus_seed.json"))
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config("paper_1"), syllabus, seed=26080118
+    )
+    question = next(item for item in blueprint.questions if item.number == "6(d)")
+    prompt = build_question_prompt(question, syllabus.get_topic(question.topic_id))
+    assert (
+        "Place 'consumers and producers' before 'a reduction in market supply'"
+        in prompt
+    )
+    stem = (
+        "With reference to Extract C, discuss whether consumers and producers "
+        "are likely to gain more than they lose from a reduction in market supply."
+    )
+    assert _merge_question_text(question, stem) == stem
+    _validate_ai_question(question, question.model_copy(update={"prompt": stem}))
+    with pytest.raises(ValueError, match="only a paraphrase"):
+        _validate_ai_question(question, question)
+    with pytest.raises(ValueError, match="required scope"):
+        _validate_ai_question(
+            question,
+            question.model_copy(update={"prompt": stem.replace(" and producers", "")}),
+        )
+
+
+@pytest.mark.parametrize(
+    "paper,seed,kind,arithmetic",
+    [
+        ("1", 26080100, "line_graph", True),
+        ("1", 26080104, "index_number_chart", True),
+        ("1", 26080110, "data_table", True),
+        ("1", 26080100, "concentration_ratio_table", True),
+        ("1", 26080101, "minimum_wage_context", True),
+        ("1", 26080102, "wage_rate_table", True),
+        ("1", 26080105, "pes_data_table", True),
+        ("1", 26080106, "opportunity_cost_ppc_table", True),
+        ("2", 26080100, "aggregate_demand_spending_table", True),
+        ("2", 26080103, "terms_of_trade_index_chart", True),
+        ("2", 26080105, "investment_line_chart", True),
+        ("2", 26080102, "inequality_line_chart", True),
+        ("2", 26080109, "household_savings_line_chart", False),
+        ("2", 26080102, "exchange_rate_index_chart", False),
+    ],
+)
+def test_choice_demand_distinguishes_calculation_from_chart_reading(
+    paper, seed, kind, arithmetic
+):
+    from pastpapergen.ollama_client import _question_demand_items
+
+    from Backend.Core.assessment_package import _extract_items
+    from Backend.Core.reference_demand import (
+        audit_form_demand,
+        build_item_demand_target,
+        profile_for,
+    )
+
+    syllabus = load_syllabus(Path(__file__).parents[1] / "data" / "syllabus_seed.json")
+    blueprint = build_paper_blueprint(
+        load_builtin_paper_config(f"paper_{paper}"), syllabus, seed=seed
+    )
+    profile = profile_for("pearson-edexcel/economics-a-2015", paper)
+    item = next(
+        item
+        for q in blueprint.questions
+        for item in _question_demand_items(q)
+        if item["kind"] == kind and item["command_word"].lower() == "mcq"
+    )
+    exported = _extract_items(
+        blueprint.model_dump(mode="json"), subject="economics", paper_number=paper
+    )
+    saved = next(row for row in exported if row["prompt"] == item["prompt"])
+    target = build_item_demand_target(item, profile)
+    assert target == build_item_demand_target(saved, profile)
+    assert target.response_mode == "selected-response"
+    assert target.requires_context
+    assert target.requires_data_transformation is arithmetic
+    assert set(target.required_cognitive_operations) == (
+        {"retrieve", "contextualise", "transform"}
+        if arithmetic
+        else {"retrieve", "contextualise"}
+    )
+    assert target.maximum_reasoning_steps == 2
+    summary = audit_form_demand([saved], profile, require_item_evidence=False)
+    primary = "transform" if arithmetic else "retrieve"
+    assert summary["observed"]["cognitive_operation_distribution"] == {primary: 1.0}
+
+
+def test_gini_distractors_use_printed_intervals_and_refuse_a_reversed_chart():
+    from decimal import Decimal
+
+    from pastpapergen.selection_contracts import _gini_change_options
+
+    from Backend.Core.subjects.economics_contracts import EconomicsSource
+
+    source = EconomicsSource(
+        source_id="test",
+        kind="inequality_line_chart",
+        labels=["Year 1", "Year 2", "Year 3"],
+        values=[Decimal("0.50"), Decimal("0.47"), Decimal("0.35")],
+    )
+    answers, reasons, working = _gini_change_options(source)
+    assert len(set(answers)) == 4 and len(reasons) == 3
+    assert "fell by 0.15" in answers[0] and "fell by 0.03" in answers[2]
+    assert "0.50 − 0.35 = 0.15" in working
+    with pytest.raises(ValueError, match="fall over both intervals"):
+        _gini_change_options(source.model_copy(update={"values": source.values[::-1]}))

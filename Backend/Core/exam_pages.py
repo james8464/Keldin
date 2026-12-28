@@ -76,8 +76,6 @@ def draw_ocr_footer(canvas: Canvas, doc, code: str, kind: str) -> None:
     width, _ = canvas._pagesize
     canvas.saveState()
     if kind == "Question paper":
-        canvas.setFont("AQAArial", 6)
-        canvas.drawString(21.5 * mm, 20.2 * mm, code)
         if code in {"H446/1", "H446/01"} and doc.page == 27:
             canvas.setFont("AQAArial-Bold", 9)
             canvas.drawCentredString(width / 2, 18 * mm, "END OF QUESTION PAPER")
@@ -86,6 +84,8 @@ def draw_ocr_footer(canvas: Canvas, doc, code: str, kind: str) -> None:
         ):
             canvas.setFont("AQAArial-Bold", 10)
             canvas.drawRightString(width - 23 * mm, 21.2 * mm, "Turn over")
+        canvas.setFont("AQAArial", 6)
+        canvas.drawString(21.5 * mm, 20.2 * mm, code)
     else:
         canvas.setFont("AQAArial", 11)
         canvas.drawCentredString(width / 2, 9.5 * mm, str(doc.page))
@@ -143,9 +143,9 @@ def draw_aqa_answer_footer(
         pdf.drawCentredString(290.73, 130, "END OF QUESTIONS")
     elif page % 2 and (last_question is None or page < last_question):
         pdf.drawRightString(538.6, 60, "Turn over >")
-    draw_barcode(pdf, x=50, y=18, caption=f"{page:02d}", style=ANSWER_PAGE_CODE)
     pdf.setFont("AQAArial", 7)
     pdf.drawRightString(538.6, 7 * mm, f"PRACTICE/{code}")
+    draw_barcode(pdf, x=50, y=18, caption=f"{page:02d}", style=ANSWER_PAGE_CODE)
     pdf.restoreState()
 
 

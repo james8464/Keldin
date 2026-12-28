@@ -186,9 +186,17 @@ PYINSTALLER_ARGS=(
   --specpath "$WORK_DIR"
   --paths "$ROOT_DIR"
   --hidden-import keldin_edexcel.cli
-  # MuPDF's shared libraries are needed at runtime. Its C headers and static
-  # build archive are only used to compile third-party extensions.
-  --collect-binaries pymupdf
+  # Test fixtures use a separate reference reader. Never freeze it.
+  --exclude-module PIL.ImageMath
+  --exclude-module PIL._imagingmath
+  --exclude-module pymupdf
+  --exclude-module fitz
+  --exclude-module pytest
+  --exclude-module _pytest
+  --exclude-module py
+  --collect-all pypdfium2_raw
+  --collect-data pypdfium2
+  --collect-data pdfminer
   --copy-metadata outlines_core
   # Pydantic's static type-checker plugins pull the mypy tools into PyInstaller.
   --exclude-module pydantic.mypy
@@ -292,7 +300,8 @@ HELPER_EXECUTABLE="$BACKEND_DIR/KeldinBackend"
 HELPER_ENTITLEMENTS="$ROOT_DIR/macOS/Keldin/KeldinBackend.entitlements"
 find "$BACKEND_DIR" -type f -print0 |
   while IFS= read -r -d '' file; do
-    if /usr/bin/file -b "$file" | grep -q 'Mach-O'; then
+    file_kind="$(/usr/bin/file -b "$file")"
+    if [[ "$file_kind" == *Mach-O* ]]; then
       codesign_args=(
         --force
         --sign "$SIGN_IDENTITY"

@@ -58,7 +58,7 @@ def _extracts(path):
     return {key: "\n".join(value) for key, value in result.items()}
 
 
-@pytest.fixture(params=[42, 123, 26083051])
+@pytest.fixture(params=[2, 5, 42, 123, 26083051])
 def paper_three(tmp_path, request):
     assert Path(renderer.__file__).resolve() == ROOT / "pastpapergen/render_pdf.py"
     paper = build_paper_blueprint(
@@ -117,6 +117,14 @@ def test_paper_three_booklet_contains_complete_canonical_extracts_and_figures(
         assert _compact(question.source_text) in _compact(
             _extracts(path)[(question.section, label)]
         )
+        if match := re.search(r"Figure [123]", question.source_reference):
+            figure = text.split(f"{match[0]}: illustrative case information")[1]
+            table, footer, _ = figure.partition("Illustrative assumptions")
+            assert footer and _compact(question.source_text) not in _compact(table)
+            rows = question.source_instance.printed_case_rows()
+            assert rows
+            for name, value in rows:
+                assert _compact(name + value) in _compact(table)
 
 
 def test_paper_one_two_booklet_extract_selection_remains_unchanged(tmp_path):

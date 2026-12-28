@@ -10,8 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-import pymupdf as fitz
-
+from Backend.Core import pdf as pdf_engine
 from Backend.Core.accounting_scheme_content import (
     ACCOUNTING_PAPER_TWO_SCHEME_PAGINATION,
     ACCOUNTING_SCHEME_PAGES,
@@ -33,7 +32,7 @@ from Backend.Core.computer_science_reference_solutions import (
     PAPER1_PROGRAM_CHECKS,
     paper1_reference_code,
 )
-from Backend.Core.json_io import read_json
+from Backend.Core.json_io import decode_evidence, read_json, same_json
 from Backend.Core.layout_master import (
     LayoutConformanceError,
     PageCountPolicy,
@@ -67,6 +66,85 @@ def runtime_page_count_policy(
 
 
 # Content-driven pagination must preserve every published marking statement.
+def _verify_program_appendix(
+    page: Any, words: list, blueprint: dict, appendix_questions: set[int]
+) -> None:
+    text = page.get_text(sort=True)
+    match = re.search(r"Question\s+(\d{2}):\s+Example Python 3 solution", text)
+    question = int(match[1]) if match else None
+    if (
+        question not in PAPER1_PROGRAM_CHECKS
+        or question in appendix_questions
+        or text.count("Example Python 3 solution") != 1
+        or len(text.splitlines()) < 10
+    ):
+        raise LayoutConformanceError(
+            "Content-driven CS scheme has blank or duplicate appendix padding"
+        )
+    # Read only the monospaced code, not a matching heading or prose.
+    # Preserve line order, operators and literal values; whitespace
+    # around a line is immaterial to this printed-content check.
+    code_lines = []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            spans = line.get("spans", [])
+            if spans and all("courier" in span["font"].casefold() for span in spans):
+                code_lines.append("".join(span["text"] for span in spans).strip())
+    try:
+        reference_code = paper1_reference_code(
+            question, record_name=blueprint.get("program_record_name", "")
+        )
+    except ValueError as error:
+        raise LayoutConformanceError(
+            "CS reference solution has no valid program context"
+        ) from error
+    expected_code = [
+        line.strip() for line in reference_code.splitlines() if line.strip()
+    ]
+    if [line for line in code_lines if line] != expected_code:
+        raise LayoutConformanceError(
+            "Content-driven CS scheme omits or changes a reference solution"
+        )
+    # Use drawing order here. Sorting would interleave the two columns.
+    cases = "".join(
+        "".join(cell.split()) for row in PAPER1_PROGRAM_CHECKS[question] for cell in row
+    )
+    if cases not in "".join(word[4] for word in words):
+        raise LayoutConformanceError(
+            "CS reference solution omits or changes its test data or expected results"
+        )
+    appendix_questions.add(question)
+
+
+_NUMERIC_CREDIT = re.compile(
+    r"[+\-−]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?(?:/[+\-]?\d+(?:\.\d*)?)?[;.]?"
+)
+
+
+def _normalise_credit(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+def _contains_credit(text: str, point: str) -> bool:
+    # Keep the extracted word boundaries: removing all whitespace lets
+    # "8;" match "18;". Optional internal spacing still accommodates line
+    # wrapping and separately drawn mathematical symbols in the PDF.
+    characters = _normalise_credit(point)
+    if not characters:
+        return False
+    if _NUMERIC_CREDIT.fullmatch(characters):
+        # A bare numerical answer is a whole printed statement, not a
+        # suffix of a signed value, decimal, fraction or expression. Keep
+        # physical lines so a preceding row heading does not become part
+        # of the number, while A./R. prefixes remain valid guidance.
+        return any(
+            _normalise_credit(re.sub(r"^[AR]\.\s*", "", line.strip())) == characters
+            for line in text.splitlines()
+        )
+    pattern = r"(?<!\w)" + r"\s*".join(map(re.escape, characters)) + r"(?!\w)"
+    return re.search(pattern, text) is not None
+
+
 def _aqa_cs_printed_credit(
     pdf_path: Path,
     assessment_path: Path | None,
@@ -81,7 +159,7 @@ def _aqa_cs_printed_credit(
         raise LayoutConformanceError(
             "Content-driven CS pagination requires its assessment package"
         )
-    package = read_json(assessment_path)
+    package = decode_evidence(assessment_path.read_bytes())
     if (
         package.get("subject") != "computer_science"
         or str(package.get("paper")) != paper
@@ -91,7 +169,7 @@ def _aqa_cs_printed_credit(
         )
     blueprint = package.get("blueprint") or {}
     items = _extract_items(blueprint, subject="computer_science", paper_number=paper)
-    if not items or package.get("items") != items:
+    if not items or not same_json(package.get("items"), items):
         raise LayoutConformanceError(
             "Content-driven CS pagination requires matching assessed items"
         )
@@ -114,38 +192,13 @@ def _aqa_cs_printed_credit(
     if len(expected) != len(items):
         raise LayoutConformanceError("Content-driven CS package omits assessed parts")
 
-    def normalise(text: str) -> str:
-        return re.sub(r"\s+", "", text)
-
-    def contains_credit(text: str, point: str) -> bool:
-        # Keep the extracted word boundaries: removing all whitespace lets
-        # "8;" match "18;". Optional internal spacing still accommodates line
-        # wrapping and separately drawn mathematical symbols in the PDF.
-        characters = normalise(point)
-        if not characters:
-            return False
-        if re.fullmatch(
-            r"[+\-−]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?(?:/[+\-]?\d+(?:\.\d*)?)?[;.]?",
-            characters,
-        ):
-            # A bare numerical answer is a whole printed statement, not a
-            # suffix of a signed value, decimal, fraction or expression. Keep
-            # physical lines so a preceding row heading does not become part
-            # of the number, while A./R. prefixes remain valid guidance.
-            return any(
-                normalise(re.sub(r"^[AR]\.\s*", "", line.strip())) == characters
-                for line in text.splitlines()
-            )
-        pattern = r"(?<!\w)" + r"\s*".join(map(re.escape, characters)) + r"(?!\w)"
-        return re.search(pattern, text) is not None
-
     printed_rows = {}
     continued_levels = {}
     previous = None
     previous_page = None
     appendix_questions: set[int] = set()
     appendix_started = False
-    with fitz.open(pdf_path) as document:
+    with pdf_engine.open(pdf_path) as document:
         actual_count = len(document)
         # The five front-matter pages are followed by the renderer's Qu / Pt /
         # guidance columns. Use those columns, not standalone digits in answers
@@ -167,59 +220,7 @@ def _aqa_cs_printed_credit(
                         "Content-driven CS scheme has blank or unassessed padding"
                     )
                 appendix_started = True
-                text = page.get_text(sort=True)
-                match = re.search(
-                    r"Question\s+(\d{2}):\s+Example Python 3 solution", text
-                )
-                question = int(match[1]) if match else None
-                if (
-                    question not in PAPER1_PROGRAM_CHECKS
-                    or question in appendix_questions
-                    or text.count("Example Python 3 solution") != 1
-                    or len(text.splitlines()) < 10
-                ):
-                    raise LayoutConformanceError(
-                        "Content-driven CS scheme has blank or duplicate appendix padding"
-                    )
-                # Read only the monospaced code, not a matching heading or prose.
-                # Preserve line order, operators and literal values; whitespace
-                # around a line is immaterial to this printed-content check.
-                code_lines = []
-                for block in page.get_text("dict")["blocks"]:
-                    for line in block.get("lines", []):
-                        spans = line.get("spans", [])
-                        if spans and all(
-                            "courier" in span["font"].casefold() for span in spans
-                        ):
-                            code_lines.append(
-                                "".join(span["text"] for span in spans).strip()
-                            )
-                try:
-                    reference_code = paper1_reference_code(
-                        question, record_name=blueprint.get("program_record_name", "")
-                    )
-                except ValueError as error:
-                    raise LayoutConformanceError(
-                        "CS reference solution has no valid program context"
-                    ) from error
-                expected_code = [
-                    line.strip() for line in reference_code.splitlines() if line.strip()
-                ]
-                if [line for line in code_lines if line] != expected_code:
-                    raise LayoutConformanceError(
-                        "Content-driven CS scheme omits or changes a reference solution"
-                    )
-                # Use drawing order here. Sorting would interleave the two columns.
-                cases = "".join(
-                    "".join(cell.split())
-                    for row in PAPER1_PROGRAM_CHECKS[question]
-                    for cell in row
-                )
-                if cases not in "".join(word[4] for word in words):
-                    raise LayoutConformanceError(
-                        "CS reference solution omits or changes its test data or expected results"
-                    )
-                appendix_questions.add(question)
+                _verify_program_appendix(page, words, blueprint, appendix_questions)
                 continue
             if appendix_started:
                 raise LayoutConformanceError(
@@ -236,7 +237,7 @@ def _aqa_cs_printed_credit(
                     for word in words
                     if 73 <= word[0] < 100 and abs(word[1] - anchor[1]) < 2
                 )
-                guidance_lines = {}
+                guidance_lines: dict[tuple[int, int], list[str]] = {}
                 for word in words:
                     if 100 <= word[0] < 511 and anchor[1] - 2 <= word[1] < bottom:
                         guidance_lines.setdefault(word[5:7], []).append(word[4])
@@ -269,7 +270,7 @@ def _aqa_cs_printed_credit(
                         )
                     printed_rows[identifier] = text
                     row_points = [*expected[identifier], *levels[identifier]]
-                if not any(contains_credit(text, point) for point in row_points):
+                if not any(_contains_credit(text, point) for point in row_points):
                     raise LayoutConformanceError(
                         "Content-driven CS scheme has blank or unassessed padding"
                     )
@@ -278,9 +279,9 @@ def _aqa_cs_printed_credit(
         printed = printed_rows.get(identifier, "")
         level_text = continued_levels.get(identifier, printed)
         if (
-            any(not contains_credit(printed, point) for point in points)
+            any(not _contains_credit(printed, point) for point in points)
             or any(
-                not contains_credit(level_text, point) for point in levels[identifier]
+                not _contains_credit(level_text, point) for point in levels[identifier]
             )
             or identifier not in printed_rows
         ):
@@ -288,7 +289,7 @@ def _aqa_cs_printed_credit(
                 f"Content-driven CS scheme omits or truncates marking guidance for {'.'.join(identifier)}"
             )
         if identifier in continued_levels and any(
-            contains_credit(printed, point) for point in levels[identifier]
+            _contains_credit(printed, point) for point in levels[identifier]
         ):
             raise LayoutConformanceError(
                 "Content-driven CS scheme has duplicate levels guidance"
@@ -312,13 +313,13 @@ def _aqa_cs_printed_credit(
     }
 
 
-def _edexcel_assessed_page_fingerprint(page: fitz.Page) -> tuple[int, int, bytes]:
+def _edexcel_assessed_page_fingerprint(page: pdf_engine.Page) -> tuple[int, int, bytes]:
     """Compare the known marking-grid body, including its ownership headings."""
     from pastpapergen.render_pdf import MS_CONTENT_BOTTOM, MS_CONTENT_TOP
 
     # These are row-box limits, not text baselines. The renderer keeps every
     # assessed row between them; page furniture lies outside this region.
-    body = fitz.Rect(
+    body = pdf_engine.Rect(
         page.rect.x0,
         page.rect.y0 + MS_CONTENT_TOP,
         page.rect.x1,
@@ -335,7 +336,7 @@ def _edexcel_printed_credit(
         raise LayoutConformanceError(
             "Content-driven Edexcel pagination requires its assessment package"
         )
-    package = read_json(assessment_path)
+    package = decode_evidence(assessment_path.read_bytes())
     if package.get("subject") != "economics" or str(package.get("paper")) != paper:
         raise LayoutConformanceError(
             "Content-driven pagination package identity differs"
@@ -345,7 +346,7 @@ def _edexcel_printed_credit(
 
     blueprint = package.get("blueprint") or {}
     extracted = _extract_items(blueprint, subject="economics", paper_number=paper)
-    if not extracted or package.get("items") != extracted:
+    if not extracted or not same_json(package.get("items"), extracted):
         raise LayoutConformanceError(
             "Content-driven pagination requires complete matching assessed items"
         )
@@ -379,8 +380,14 @@ def _edexcel_printed_credit(
     def normalise(text: str) -> str:
         return " ".join(text.split())
 
-    by_part = {identifier: [] for identifier in expected}
-    with fitz.open(pdf_path) as document:
+    def contains_point(text: str, normalised: str, point: str) -> bool:
+        # Numeric answers retain physical row boundaries. Other credit may wrap.
+        if _NUMERIC_CREDIT.fullmatch(_normalise_credit(point)):
+            return _contains_credit(text, point)
+        return bool(point.strip()) and normalise(point) in normalised
+
+    by_part: dict[str, list[str]] = {identifier: [] for identifier in expected}
+    with pdf_engine.open(pdf_path) as document:
         page_texts = [page.get_text(sort=False) for page in document]
         actual_count = document.page_count
         body_fingerprints = {
@@ -395,7 +402,8 @@ def _edexcel_printed_credit(
                 f"Content-driven scheme has blank padding on page {page_number}"
             )
         # The first three pages are the existing cover and general guidance.
-        colophon = normalise(text) in {
+        body = normalise(text)
+        colophon = body in {
             "Keldin. Independent practice material. Not produced, endorsed or approved by any examination board.",
             # Retained packages keep their original publisher label.
             f"{LEGACY_PUBLISHER}. Independent practice material. Not produced, endorsed or approved by any examination board.",
@@ -411,7 +419,7 @@ def _edexcel_printed_credit(
             page_number > 3
             and not (colophon and page_number == actual_count)
             and not any(
-                normalise(point) in normalise(text)
+                contains_point(text, body, point)
                 for points in expected.values()
                 for point in points[2:]
             )
@@ -428,9 +436,10 @@ def _edexcel_printed_credit(
             elif current is not None:
                 by_part[current].append(line)
     for identifier, points in expected.items():
-        printed = normalise(" ".join(by_part[identifier]))
+        printed = "\n".join(by_part[identifier])
+        body = normalise(printed)
         for point in points:
-            if normalise(point) not in printed:
+            if not contains_point(printed, body, point):
                 raise LayoutConformanceError(
                     f"Content-driven scheme omits or truncates credit for {identifier}: {point}"
                 )
@@ -456,7 +465,10 @@ class _RenderedDocument:
 
     @property
     def reference_count(self) -> int:
-        return int(self.master["page_count"])
+        count = self.master.get("page_count")
+        if type(count) is not int or count < 1:
+            raise LayoutConformanceError("Invalid reference page count")
+        return count
 
     def apply_boxes(self, *, strict: bool, page_count: int | None = None) -> None:
         conform_pdf_to_box_template(
@@ -526,7 +538,7 @@ def _check_ocr_scheme(document: _RenderedDocument) -> _ContentReport:
     # Overflow keeps the landscape grid; only the final page uses the colophon.
     measured = document.master["page_boxes"]
     landscape = next(box for box in measured if box["media"][2] > box["media"][3])
-    with fitz.open(document.path) as pdf:
+    with pdf_engine.open(document.path) as pdf:
         page_count = pdf.page_count
     boxes = [
         measured[index]
@@ -559,7 +571,7 @@ def _check_ocr_cs_scheme(document: _RenderedDocument) -> _ContentReport:
 
     if document.assessment_path is None:
         raise LayoutConformanceError("OCR CS marking requires its assessment package")
-    package = read_json(document.assessment_path)
+    package = decode_evidence(document.assessment_path.read_bytes())
     blueprint = package.get("blueprint") or {}
     items = _extract_items(
         blueprint, subject="computer_science_ocr", paper_number=document.paper
@@ -570,12 +582,12 @@ def _check_ocr_cs_scheme(document: _RenderedDocument) -> _ContentReport:
         or type(package.get("preview")) is not bool
         or blueprint.get("paper_id") != f"paper_{document.paper}"
         or not items
-        or package.get("items") != items
+        or not same_json(package.get("items"), items)
     ):
         raise LayoutConformanceError("OCR CS marking requires matching assessed items")
 
     def fingerprints(path: Path) -> list[bytes]:
-        with fitz.open(path) as pdf:
+        with pdf_engine.open(path) as pdf:
             if (
                 not document.reference_count
                 <= pdf.page_count
@@ -644,7 +656,7 @@ def _check_aqa_economics_scheme(document: _RenderedDocument) -> _ContentReport:
     ]
 
     def fingerprints(path: Path) -> list[bytes]:
-        with fitz.open(path) as pdf:
+        with pdf_engine.open(path) as pdf:
             if not minimum_pages <= pdf.page_count <= 64:
                 raise LayoutConformanceError(
                     "Unexpected Economics marking content page count"
@@ -658,7 +670,7 @@ def _check_aqa_economics_scheme(document: _RenderedDocument) -> _ContentReport:
         raise LayoutConformanceError(
             "Economics marking content requires its assessment package"
         )
-    package = read_json(document.assessment_path)
+    package = decode_evidence(document.assessment_path.read_bytes())
     blueprint = package.get("blueprint") or {}
     items = _extract_items(
         blueprint, subject="economics_aqa", paper_number=document.paper
@@ -669,7 +681,7 @@ def _check_aqa_economics_scheme(document: _RenderedDocument) -> _ContentReport:
         or type(package.get("preview")) is not bool
         or blueprint.get("paper_id") != f"paper_{document.paper}"
         or len(items) != item_count
-        or items != package.get("items")
+        or not same_json(package.get("items"), items)
     ):
         raise LayoutConformanceError(
             "Economics marking content requires matching assessed items"
@@ -791,14 +803,21 @@ _CONTENT_POLICIES: Mapping[str, _ContentPolicy] = {
 def _check_measured_pagination(
     document: _RenderedDocument, declared: Mapping[str, Any] | None
 ) -> None:
-    if declared and declared.get("kind") not in ("exact", "range"):
-        raise LayoutConformanceError("Unknown generated-document page-count policy")
-    policy = (
-        PageCountPolicy(int(declared["minimum"]), int(declared["maximum"]))
-        if declared
-        else PageCountPolicy.exact(document.reference_count)
-    )
-    with fitz.open(document.path) as pdf:
+    reference = document.reference_count
+    if declared is None:
+        policy = PageCountPolicy.exact(reference)
+    else:
+        if declared.get("kind") not in ("exact", "range"):
+            raise LayoutConformanceError("Unknown generated-document page-count policy")
+        try:
+            policy = PageCountPolicy(declared["minimum"], declared["maximum"])
+        except (KeyError, ValueError) as error:
+            raise LayoutConformanceError("Invalid page-count policy bounds") from error
+        if policy.kind != declared["kind"] or not policy.accepts(reference):
+            raise LayoutConformanceError(
+                "Page-count policy conflicts with layout master"
+            )
+    with pdf_engine.open(document.path) as pdf:
         page_count = pdf.page_count
     if not policy.accepts(page_count):
         expectation = (

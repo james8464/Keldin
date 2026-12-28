@@ -70,7 +70,7 @@ def _independent_route_working(links: list[list]) -> dict:
     trace = []
     for count, settled in enumerate(settled_order, start=1):
         visited = set(settled_order[:count])
-        tentative = {}
+        tentative: dict[str, int | None] = {}
         for node in nodes:
             if node == "Central":
                 tentative[node] = 0

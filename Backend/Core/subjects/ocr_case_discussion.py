@@ -57,10 +57,27 @@ def discussion_subject(prompt: str) -> tuple[str, str, str] | None:
     return None
 
 
+def discussion_fault_focus(prompt: str) -> str:
+    if match := _DISCUSSION_INSTRUCTION.fullmatch(prompt):
+        return f"Focus on {match[3]} records. Other faults in the case are background. "
+    return ""
+
+
 def discussion_instruction(topic: str, case: str, focus: str, issue: str) -> str:
     return (
         f"Discuss {topic} for {case} with {issue} records, assessing {focus}. "
         + _DISCUSSION_FOCUS
+    )
+
+
+def _matches_discussion_case(case: str, subject: str) -> bool:
+    return (
+        "when data is missing, duplicated or delayed." in case
+        and re.search(
+            r"\bdeveloping (?:an? )?" + re.escape(subject.removeprefix("the ")) + r"\.",
+            case,
+        )
+        is not None
     )
 
 
@@ -71,10 +88,7 @@ def printed_discussion_case(prompt: str, stimulus: list[str]) -> str | None:
         and stimulus[0] == OCR_CONTACT_RECORDS_CASE
     ):
         return stimulus[0]
-    if (
-        not stimulus
-        or "when data is missing, duplicated or delayed." not in stimulus[0]
-    ):
+    if not stimulus:
         return None
     match = _DISCUSSION_DRAFT.fullmatch(prompt) or _DISCUSSION_INSTRUCTION.fullmatch(
         prompt
@@ -89,9 +103,7 @@ def printed_discussion_case(prompt: str, stimulus: list[str]) -> str | None:
             "processor performance and parallel processing",
             "compression, encryption and hashing",
         }
-        and re.search(
-            r"\bdeveloping (?:an? )?" + re.escape(match[2][4:]) + r"\.", stimulus[0]
-        )
+        and _matches_discussion_case(stimulus[0], match[2])
     ):
         return stimulus[0]
     return None
@@ -120,7 +132,7 @@ def delayed_record_discussion_example(prompt: str, case: str) -> list[str] | Non
     if (
         instruction is None
         or instruction[3] != "delayed"
-        or printed_discussion_case(prompt, [case]) is None
+        or not _matches_discussion_case(case, instruction[2])
     ):
         return None
 

@@ -19,6 +19,7 @@ from Backend.Core.ai_assessment import (
     _tasks,
 )
 from Backend.Core.independent_solver import IndependentSolver
+from tests.support.fixtures import OfflineAssessmentClient
 from tests.support.solver_responses import complete_solver_response
 
 SYLLABUS = Path(__file__).resolve().parents[1] / (
@@ -151,7 +152,7 @@ def test_changed_candidate_case_is_rejected_before_independent_solving():
         "Unprinted replacement"
     )
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         def generate_json(self, _prompt):
             raise AssertionError("altered public case reached the independent solver")
 
@@ -268,7 +269,7 @@ def test_paper_two_printed_source_is_immutable_before_solver_calls():
         "Unprinted replacement"
     )
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         def generate_json(self, _prompt):
             raise AssertionError("altered public source reached the independent solver")
 

@@ -55,7 +55,9 @@ def classify_path(value: str) -> Classification:
     path = PurePosixPath(value)
     parts = path.parts
     lowered = {part.casefold() for part in parts}
-    if parts and parts[0] == "tmp":
+    if not parts or path.is_absolute() or ".." in parts or path.as_posix() != value:
+        return Classification(error="invalid repository path")
+    if parts[0] in {"tmp", "output"}:
         return Classification(error="generated output path")
     if lowered & {"build", "deriveddata", "dist"} or any(
         part.casefold().endswith(".app") for part in parts
@@ -67,10 +69,15 @@ def classify_path(value: str) -> Classification:
         return Classification(error="system metadata")
 
     suffix = path.suffix.casefold()
+    asset_catalogue = parts[:3] == ("macOS", "Keldin", "Assets.xcassets")
     approved_image = (
         parts[:2] == ("Design", "AppIcon")
-        or "Assets.xcassets" in value
-        or value.startswith("docs/project-analysis/ui-audit-")
+        or asset_catalogue
+        or (
+            len(parts) >= 4
+            and parts[:2] == ("docs", "project-analysis")
+            and parts[2].startswith("ui-audit-")
+        )
     )
     if suffix in BINARY_SUFFIXES or (
         suffix in {".png", ".jpg", ".jpeg"} and not approved_image
@@ -87,9 +94,7 @@ def classify_path(value: str) -> Classification:
     if value.startswith("macOS/Tests/"):
         return Classification(category="test")
     if value.startswith("macOS/Keldin/"):
-        category = (
-            "runtime-resource" if "Assets.xcassets" in value else "runtime-source"
-        )
+        category = "runtime-resource" if asset_catalogue else "runtime-source"
         return Classification(category=category)
     if value.startswith("macOS/"):
         return Classification(category="build-release-configuration")

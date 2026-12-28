@@ -285,6 +285,22 @@ def test_cpu_has_two_source_supported_printable_marks_not_a_shared_data_requirem
     assert question.parts[0].marks == 2
 
 
+@pytest.mark.parametrize(
+    "target,value", [("item", 2.0), ("criterion", True), ("criterion", 1.0)]
+)
+def test_cpu_credit_contract_requires_integer_marks(target, value):
+    from Backend.Core.open_credit import validate_open_credit_contract
+
+    _, _, item, _ = cpu_fixture()
+    if target == "item":
+        item["marks"] = value
+    else:
+        contract = item["authoring_context"]["open_credit_contract"]
+        contract["criteria"][0]["marks"] = value
+    with pytest.raises(ValueError, match="open credit contract"):
+        validate_open_credit_contract(item)
+
+
 def test_cpu_adjudication_is_separate_model_evidence_bound_to_the_actual_answer_and_scheme():
     from Backend.Core.open_credit import review_open_credit, validate_open_credit_review
 

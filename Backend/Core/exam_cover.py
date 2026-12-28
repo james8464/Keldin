@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Flowable
 
 from Backend.Core.branding import APP_NAME, PDF_WORDMARK, PDF_WORDMARK_DETAIL
@@ -84,7 +85,7 @@ class QuestionPaperCover(Flowable):
         else:
             self._draw_aqa()
 
-    def drawOn(self, canv: object, x: float, y: float, _sW: float = 0) -> None:
+    def drawOn(self, canv: Canvas, x: float, y: float, _sW: float = 0) -> None:
         # Board covers have a page grid, not a position relative to the body
         # frame (whose padding differs between the specialist renderers).
         page_width, page_height = canv._pagesize
@@ -146,9 +147,11 @@ class QuestionPaperCover(Flowable):
         pdf.drawCentredString((start + end) / 2, y, "Practice")
         pdf.drawRightString(self.width, y, duration)
         y -= 27.6
-        if self.profile.mark_rows:
+        if self.profile.mark_rows and not self.profile.examiner_questions:
             self._examiner_table(y)
         y = self._sections(y)
+        if self.profile.examiner_questions:
+            self._question_grid()
         # The cover's content origin is not the page's footer origin.
         frame_bottom = pdf._pagesize[1] - self.height - 54.0
         if booklet:
@@ -336,11 +339,39 @@ class QuestionPaperCover(Flowable):
             edge = x + index * cell
             self.canv.line(edge, y, edge, y + cell)
 
+    def _question_grid(self) -> None:
+        # Keep the long question list below the candidate instructions so
+        # reading across the page never inserts scores into the directions.
+        pdf = self.canv
+        labels = ("Question", *self.profile.examiner_questions, "TOTAL")
+        widths = [
+            max(31, pdfmetrics.stringWidth(label, self.bold_font, 9) + 10)
+            for label in labels
+        ]
+        extra = (self.width - sum(widths)) / len(widths)
+        top = self.height + 54 - 693
+        pdf.saveState()
+        pdf.setLineWidth(0.5)
+        pdf.setFillColor(colors.HexColor("#d9d9d9"))
+        pdf.rect(0, top - 18, self.width, 18, stroke=0, fill=1)
+        pdf.setFillColor(colors.black)
+        pdf.setFont(self.bold_font, 10)
+        pdf.drawString(0, top + 6, "For Examiner's Use")
+        pdf.rect(0, top - 46, self.width, 46)
+        pdf.line(0, top - 18, self.width, top - 18)
+        x = 0.0
+        pdf.setFont(self.bold_font, 9)
+        for label, width in zip(labels, widths, strict=True):
+            if x:
+                pdf.line(x, top, x, top - 46)
+            pdf.drawCentredString(x + (width + extra) / 2, top - 12, label)
+            x += width + extra
+        pdf.drawCentredString((widths[0] + extra) / 2, top - 35, "Mark")
+        pdf.restoreState()
+
     def _examiner_table(self, y: float) -> None:
         pdf = self.canv
-        labels = self.profile.examiner_questions or tuple(
-            label for label, _ in self.profile.mark_rows
-        )
+        labels = tuple(label for label, _ in self.profile.mark_rows)
         x = self.width - 100
         top = y + 10
         row = 17.04
@@ -357,8 +388,7 @@ class QuestionPaperCover(Flowable):
         pdf.line(x + 50, top - row, x + 50, bottom)
         pdf.setFont(self.font, 9)
         pdf.drawCentredString(x + 50, top - 12, "For Examiner's Use")
-        column = "Question" if self.profile.examiner_questions else "Section"
-        pdf.drawCentredString(x + 25, top - row - 12, column)
+        pdf.drawCentredString(x + 25, top - row - 12, "Section")
         pdf.drawCentredString(x + 75, top - row - 12, "Mark")
         for index, label in enumerate(labels, start=2):
             baseline = top - index * row
@@ -370,7 +400,7 @@ class QuestionPaperCover(Flowable):
         pdf.restoreState()
 
     def _sections(self, y: float) -> float:
-        section_data = (
+        section_data: tuple[tuple[str, tuple[str, ...]], ...] = (
             ("Materials", self.profile.materials),
             ("Instructions", self.profile.instructions),
             (
@@ -404,7 +434,7 @@ class QuestionPaperCover(Flowable):
             for line in lines:
                 available_width = (
                     self.width - 44 * mm
-                    if self.profile.mark_rows
+                    if self.profile.mark_rows and not self.profile.examiner_questions
                     else self.width - 5 * mm
                 )
                 text_x = 11.4 if self.profile.candidate_fields else 3 * mm
@@ -455,7 +485,7 @@ class MarkSchemeCover(Flowable):
 
     def drawOn(
         self,
-        canv: object,
+        canv: Canvas,
         x: float,
         y: float,
         _sW: float = 0,
@@ -477,7 +507,7 @@ class MarkSchemeCover(Flowable):
 
 
 def draw_mark_scheme_cover(
-    pdf: object,
+    pdf: Canvas,
     profile: CoverProfile,
     *,
     width: float,
@@ -509,7 +539,7 @@ def draw_mark_scheme_cover(
 
 
 def _draw_aqa_mark_scheme_cover(
-    pdf: object,
+    pdf: Canvas,
     profile: CoverProfile,
     *,
     height: float,
@@ -568,7 +598,7 @@ def _draw_aqa_mark_scheme_cover(
 
 
 def _draw_ocr_mark_scheme_cover(
-    pdf: object,
+    pdf: Canvas,
     profile: CoverProfile,
     *,
     height: float,
@@ -604,7 +634,7 @@ def _draw_ocr_mark_scheme_cover(
 
 # A light vector tint behind the OCR title. Decorative strokes keep the
 # pattern out of the extracted text and avoid embedding a full-page image.
-def _draw_ocr_heading_pattern(pdf: object, left: float, top: float) -> None:
+def _draw_ocr_heading_pattern(pdf: Canvas, left: float, top: float) -> None:
     pdf.saveState()
     pdf.setLineWidth(2.5)
     pdf.setDash(1.3, 0.8)
@@ -621,7 +651,7 @@ def _draw_ocr_heading_pattern(pdf: object, left: float, top: float) -> None:
 
 
 def _draw_cover_barcode(
-    pdf: object,
+    pdf: Canvas,
     value: str,
     *,
     x: float,

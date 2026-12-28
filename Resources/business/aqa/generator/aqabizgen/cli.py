@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 
 from aqabizgen.configs import load_rule
@@ -14,6 +13,7 @@ from aqabizgen.render_pdf import (
 )
 from aqabizgen.syllabus import load_syllabus
 from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_adapter
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.generator_entry_points import FamilyGenerationRequest
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
@@ -56,7 +56,7 @@ ADAPTER = FamilyAdapter(
     backend_subject="business_aqa",
     load_message="Loading AQA Business specification map",
     build_message="Building AQA 7132 paper blueprint",
-    prompt_version="aqa-business-fiscal-review-v3",
+    prompt_version="aqa-business-market-series-v5",
     load_syllabus=load_syllabus,
     load_rule=load_rule,
     build=lambda rule, syllabus, seed: build_paper(rule, syllabus, seed),
@@ -80,7 +80,7 @@ def generate_package(
     model: str = default_ollama_model(),
     ollama_url: str = "http://localhost:11434",
     dry_run: bool = True,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     client: JSONGenerationClient | None = None,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:

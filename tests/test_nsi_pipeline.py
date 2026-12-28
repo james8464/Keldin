@@ -37,7 +37,7 @@ def test_graph_tree_binding_prints_locked_materials_and_declared_node_api():
 
     contract = build_graph_tree_contract(270100, "1")
     expected = contract.to_dict()["expected"]
-    raw = {
+    raw: dict = {
         "context": "Une équipe étudie ses trajets et les demandes d'intervention.",
         "materials": [],
         "questions": [
@@ -531,7 +531,7 @@ class ClosedProseFrenchClient(FrenchClient):
     def generate_json(self, prompt):
         if prompt.startswith("Sélectionne la partie "):
             request = json.loads(prompt.split("\nDONNÉES_JSON\n", 1)[1])
-            result = {
+            result: dict = {
                 "questions": [
                     {
                         "contract_task_id": task_id,
@@ -2479,7 +2479,7 @@ def test_previous_generation_text_is_identity_bound_and_rejected_when_reused(tmp
 def test_only_explicit_material_ids_are_recovered_from_omitted_links():
     from Backend.Core.france.pipeline import bind_explicit_material_ids
 
-    raw = {
+    raw: dict = {
         "materials": [{"id": "map_ville"}, {"id": "road_network"}],
         "questions": [
             {"id": "1a", "prompt": "Analyser le graphe `map_ville`."},
@@ -2504,7 +2504,7 @@ def test_only_explicit_material_ids_are_recovered_from_omitted_links():
 def test_empty_material_links_recover_only_exact_declared_identifiers():
     from Backend.Core.france.pipeline import bind_explicit_material_ids
 
-    raw = {
+    raw: dict = {
         "materials": [{"id": "support_1"}, {"id": "support_2"}],
         "questions": [
             {"id": "1a", "prompt": "Lire `support_1`.", "material_ids": []},

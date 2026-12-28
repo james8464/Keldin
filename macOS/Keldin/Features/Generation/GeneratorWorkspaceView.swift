@@ -286,7 +286,7 @@ private struct QualityReviewView: View {
                 }
             }
 
-            Section("Catalogue qualification") {
+            Section("Earlier catalogue checks") {
                 ForEach(CatalogueQualificationLevel.allCases, id: \.self) { level in
                     LabeledContent {
                         Text(InterfaceText.localizedResource(CatalogueQualificationLevel.status(catalogueValue(for: level)), locale: locale))
@@ -545,6 +545,8 @@ private struct GenerationSettingsSection: View {
                         .labelStyle(.iconOnly)
                         .help("Open Output Folder")
                     Button("Choose…", action: application.chooseOutputFolder)
+                        .accessibilityLabel("Choose a folder")
+                        .accessibilityValue(Text(verbatim: application.outputFolderDisplayPath))
                 }
             }
         }

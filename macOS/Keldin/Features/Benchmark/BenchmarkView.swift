@@ -101,7 +101,15 @@ private struct BenchmarkIntroduction: View {
             Divider()
             Label("Processor speed, memory and thermal limits", systemImage: "cpu")
             Label("Disk performance and PDF rendering", systemImage: "doc.richtext")
-            Label("Network latency and Ollama availability", systemImage: "network")
+            if application.offlineMode {
+                Label("Local Ollama availability. Internet checks are off.", systemImage: "network.slash")
+            } else {
+                Label("Network latency and Ollama availability", systemImage: "network")
+                Text("This test contacts www.apple.com to measure connection speed. Turn on Offline Mode in Privacy settings to skip it.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Divider()
             Button(action: application.startBenchmark) {
                 Label("Run \(Int(AppDefaults.benchmarkDurationSeconds)) Second Test", systemImage: "play.fill")

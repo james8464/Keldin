@@ -5,6 +5,7 @@ from urllib.error import URLError
 
 import pytest
 
+from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.ollama_thinking import structured_thinking_policy
 from Backend.Core.providers import HostedLLMClient, urllib_request
 
@@ -116,6 +117,7 @@ def test_metadata_once_and_reasoning_not_retained():
     for _ in range(2):
         with pytest.raises(ValueError) as caught:
             client._ollama("owned", request_function=send)
+        assert isinstance(caught.value, GenerationEvidenceError)
         evidence = caught.value.details
         assert evidence["thinking_policy"]["requested"] is False
         assert evidence["thinking_present"] is True
@@ -167,7 +169,9 @@ def test_unavailable_metadata_cached_without_leaking_transport_error(failure):
     assert client._ollama("owned", request_function=send) == {}
     assert client._ollama("owned", request_function=send) == {}
     assert len(calls) == 3
-    assert client._ollama_policies["owned"]["metadata"] == "unavailable"
+    policy = client._ollama_policies["owned"]
+    assert isinstance(policy, dict)
+    assert policy["metadata"] == "unavailable"
 
 
 @pytest.mark.parametrize("phase", ["open", "read"])
@@ -246,12 +250,15 @@ def test_cyclic_metadata_failure_remains_bounded_and_unavailable():
     client = HostedLLMClient(provider="ollama", model="owned", api_key="")
     assert client._ollama("owned", request_function=send) == {}
     assert len(calls) == 2
-    assert client._ollama_policies["owned"]["metadata"] == "unavailable"
+    policy = client._ollama_policies["owned"]
+    assert isinstance(policy, dict)
+    assert policy["metadata"] == "unavailable"
 
 
 @pytest.mark.parametrize("direct", [False, True])
 def test_shared_transport_never_retries_wrapped_cancellation(monkeypatch, direct):
-    calls, progress, sleeps = [], [], []
+    calls, progress = [], []
+    sleeps: list[float] = []
     interruption = InterruptedError("owned cancellation")
 
     def open_request(*args, **kwargs):
@@ -283,7 +290,8 @@ def test_shared_transport_never_retries_wrapped_cancellation(monkeypatch, direct
 
 @pytest.mark.parametrize("direct", [False, True])
 def test_shared_transport_keeps_ordinary_network_retries(monkeypatch, direct):
-    calls, progress, sleeps = [], [], []
+    calls, progress = [], []
+    sleeps: list[float] = []
 
     def open_request(*args, **kwargs):
         calls.append(1)
@@ -525,3 +533,27 @@ def test_historical_adapter_rejects_invalid_timeout_before_transport(
             attempts=1,
             timeout_seconds=timeout,
         )
+
+
+def test_standard_context_uses_direct_transport_and_refuses_duplicate_fields(
+    monkeypatch,
+):
+    from Backend.Core.france import network
+
+    routes = []
+
+    def direct(request, *, timeout):
+        routes.append(request.full_url.rsplit("/", 1)[-1])
+        if routes[-1] == "show":
+            return io.BytesIO(b"{}")
+        return io.BytesIO(b'{"done":false,"done":true,"message":{"content":"{}"}}')
+
+    monkeypatch.setattr(network, "open_ollama_request", direct)
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *_a, **_kw: pytest.fail("unexpected proxy transport"),
+    )
+    client = HostedLLMClient(provider="ollama", model="owned", api_key="")
+    with pytest.raises(RuntimeError, match="invalid JSON response envelope"):
+        client._ollama("Local fixture")
+    assert routes == ["show", "chat"]

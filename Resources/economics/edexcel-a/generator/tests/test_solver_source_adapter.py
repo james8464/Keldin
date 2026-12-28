@@ -29,6 +29,12 @@ from Backend.Core.model_review import (
 )
 from Backend.Core.numeric_integrity import NUMERIC_INTEGRITY_VERSION
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from tests.generator_fixtures import (
+    DifficultyInputs,
+    json_array,
+    json_object,
+    required,
+)
 from tests.support.edexcel import forced_part
 from tests.support.solver_responses import complete_solver_response
 
@@ -45,6 +51,8 @@ def _paper(paper_id: str, seed: int):
 
 
 class Replay:
+    compact_local_ollama = False
+
     def __init__(self, response):
         self.response = response
         self.prompts = []
@@ -342,7 +350,7 @@ def test_blind_projection_uses_one_public_source_without_private_credit_or_key(r
     )
     projection = subject._question_solver_projection(question, part)
     private = "PRIVATE_F2_CREDIT"
-    projection.item["assessment_contract"]["credit"] = [private]
+    json_object(projection.item["assessment_contract"])["credit"] = [private]
     answer = projection.expected_choice or "A source-based explanation."
     response = complete_solver_response(
         {
@@ -440,11 +448,11 @@ def test_source_projection_rejects_foreign_stale_duplicate_or_private_evidence(
     item = copy.deepcopy(projection.item)
     evidence = list(projection.evidence)
     if mutation == "foreign-id":
-        item["stimulus"]["source_id"] = "26083049-A-2"
+        json_object(item["stimulus"])["source_id"] = "26083049-A-2"
     elif mutation == "changed-source":
-        item["stimulus"]["rows"][1][1] = "Low"
+        json_object(item["stimulus"])["rows"][1][1] = "Low"
     elif mutation == "stale-fingerprint":
-        item["stimulus"]["source_fingerprint"] = "0" * 64
+        json_object(item["stimulus"])["source_fingerprint"] = "0" * 64
     elif mutation == "duplicate-identity":
         evidence.append(evidence[0])
     else:
@@ -542,7 +550,7 @@ def test_investment_share_answer_uses_the_printed_quarters_and_survives_choice_s
 
     shuffled = {
         **projection.item,
-        "choices": list(reversed(projection.item["choices"])),
+        "choices": list(reversed(json_array(projection.item["choices"]))),
     }
     assert solver.solve(shuffled, projection.evidence).answer == solution.answer
     with pytest.raises(ValueError, match="disagrees"):
@@ -556,7 +564,7 @@ def test_investment_share_answer_uses_the_printed_quarters_and_survives_choice_s
     )
     client = Replay({"verdict": "pass", "failed_checks": []})
     client.compact_local_ollama = True
-    args = dict(
+    args: DifficultyInputs = dict(
         item_id="1(a)",
         subject="Edexcel A-level Economics A",
         target=target,
@@ -565,6 +573,7 @@ def test_investment_share_answer_uses_the_printed_quarters_and_survives_choice_s
     )
     receipt = require_difficulty_review(client, canonical_solution=solution, **args)
     assert receipt.reasoning_steps == 2 and "Quarter 7" in client.prompts[0]
+    assert receipt.public_task_operation_evidence is not None
     assert "contextualise" in receipt.public_task_operation_evidence.verified_operations
     with pytest.raises(ValueError, match="verified workload trace"):
         require_difficulty_review(
@@ -585,12 +594,15 @@ def test_quarter_comparison_declines_ambiguous_or_unrelated_sources_and_recomput
     for first, last in [(28.5, 23.3), (30.4, 17.1), (21.4, 21.3)]:
         item = copy.deepcopy(original)
         source = item["stimulus"]
+        assert isinstance(source, dict)
+        assert isinstance(item["choices"], list)
+        assert isinstance(item["prompt"], str)
         source["values"][3], source["values"][6] = first, last
         answer = f"{first - last:.1f} percentage points"
         assert printed_reasoning(item) is None
         index = item["choices"].index("3.4 percentage points")
         item["choices"][index] = answer
-        assert printed_reasoning(item).answer == answer
+        assert required(printed_reasoning(item)).answer == answer
         for changes in [
             {"values": [first] * 11},
             {"values": source["values"][:6]},
@@ -616,6 +628,17 @@ def test_investment_application_credit_uses_the_same_quarters_as_the_prompt():
     for index in (3, 6):
         assert source.labels[index] in part.prompt
         assert f"{source.labels[index]}: {source.values[index]} % GDP" in application
+    assert "GDP and other components remained unchanged" in part.prompt
+    assert "Withhold AO3 for the ratio change alone" in part.mark_scheme[-1]
+    assert "both observations" in application
+    assert "3.4 percentage points" in application
+    assert [line.split()[0] for line in part.mark_scheme] == [
+        "AO1",
+        "AO1",
+        "AO2",
+        "AO3",
+    ]
+    assert "spending on capital goods" in part.mark_scheme[1]
     assert "Quarter 1:" not in application and "Quarter 11:" not in application
     projection = subject._question_solver_projection(question, part)
     solution = IndependentSolver().solve(projection.item, projection.evidence)
@@ -625,6 +648,21 @@ def test_investment_application_credit_uses_the_same_quarters_as_the_prompt():
     changed = {
         **projection.item,
         "prompt": part.prompt.replace("Quarter 4", "Quarter 3"),
+    }
+    assert (
+        IndependentSolver().solve_if_deterministic(changed, projection.evidence) is None
+    )
+
+
+def test_shutdown_analysis_is_bound_to_the_output_in_the_table():
+    question = forced_part("shutdown_cost_table", "explain", 4, "3.3")
+    part = question.parts[0]
+    projection = subject._question_solver_projection(question, part)
+    solution = IndependentSolver().solve(projection.item, projection.evidence)
+    assert "£2,000" in solution.answer and "£4,000" in solution.answer
+    changed = {
+        **projection.item,
+        "prompt": part.prompt.replace("500 units", "600 units"),
     }
     assert (
         IndependentSolver().solve_if_deterministic(changed, projection.evidence) is None

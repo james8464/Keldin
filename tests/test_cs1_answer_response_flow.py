@@ -97,7 +97,7 @@ def test_full_prompt_continues_without_a_field_covering_text(tmp_path, minimum_l
     field_name = f"question_{blueprint.questions[0].number}_{first.label}"
     with fitz.open(path) as document:
         pages = []
-        prompt = []
+        prompt: list[str] = []
         first_complete = False
         for index, page in enumerate(document):
             widgets = list(page.widgets() or [])
@@ -213,3 +213,33 @@ def test_valid_continuation_replaces_existing_document_atomically(tmp_path):
     assert destination.read_bytes() != old_bytes
     assert_fields(PdfReader(destination), revised)
     assert not list(tmp_path.glob(".*.tmp"))
+
+
+@pytest.mark.parametrize("publish", [False, True])
+def test_every_default_appearance_resolves_its_font(tmp_path, publish):
+    blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=42)
+    path = tmp_path / "response.pdf"
+    if publish:
+        render_pdf_atomically(
+            path,
+            lambda output: assets.render_electronic_answer_document(blueprint, output),
+            role="electronic answer document",
+        )
+    else:
+        assets.render_electronic_answer_document(blueprint, path)
+
+    # Duplicate /Font keys can hide one of the fonts used when editing an answer.
+    form = PdfReader(path, strict=True).trailer["/Root"]["/AcroForm"]
+    resources = form["/DR"]
+    fonts = resources["/Font"]
+    assert resources["/Encoding"]["/RLAFencoding"]["/Type"] == "/Encoding"
+    assert form["/DA"].split()[0] in fonts
+    used = {}
+    for ref in form["/Fields"]:
+        field = ref.get_object()
+        tokens = field["/DA"].split()
+        font = fonts[tokens[tokens.index("Tf") - 2]]
+        used[field["/T"]] = font["/BaseFont"]
+    assert used["candidate_name"] == "/Helvetica"
+    assert used["question_12_1"] == "/Courier"
+    assert set(used.values()) == {"/Helvetica", "/Courier"}

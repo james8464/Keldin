@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from Backend.Core.assessment_contracts import EvidenceRecord
@@ -28,7 +29,10 @@ from Backend.Core.model_review import (
     chart_marking_digest,
     compact_review_credit,
 )
-from Backend.Core.numeric_integrity import AQA_BUSINESS_FINANCIAL_WORK
+from Backend.Core.numeric_integrity import (
+    AQA_BUSINESS_FINANCIAL_WORK,
+    aqa_economics_index_endpoints,
+)
 from Backend.Core.reference_demand import (
     ReferenceDemandProfile,
     build_item_demand_target,
@@ -41,15 +45,23 @@ from Backend.Core.shared_source_scope import (
     shared_source_requires_context,
     uses_shared_option_source,
 )
+from Backend.Core.subjects.accounting import (
+    accounting_asset_extract_source,
+    accounting_income_statement_source,
+    accounting_sales_ledger_source,
+)
 from Backend.Core.subjects.accounting_selected_response import (
     accounting_choice_requires_unit_cost_calculation,
 )
 from Backend.Core.subjects.economics_contracts import (
     OCR_ECONOMICS_EVALUATION_SOURCES,
+    ocr_resource_transfer_work,
+    ocr_trade_adjustment_work,
 )
 from Backend.Core.subjects.ocr_algorithm_tasks import (
     OCR_BOUNDARY_CODE_ID,
     OCR_BOUNDARY_PROMPT,
+    OCR_BOUNDARY_PROMPT_V1,
     boundary_credit,
 )
 from Backend.Core.subjects.ocr_analysis_tasks import (
@@ -61,7 +73,14 @@ from Backend.Core.subjects.ocr_case_discussion import (
     discussion_subject,
     printed_discussion_case,
 )
+from Backend.Core.subjects.ocr_programming_recall import (
+    RECALL_TERMS_BY_POINT,
+    construct_example_terms,
+    named_programming_constructs,
+)
 from Backend.Core.subjects.selected_response import (
+    SelectedResponseContract,
+    business_selected_response_printed_table,
     public_selected_response_stem_constraints,
 )
 
@@ -304,6 +323,89 @@ def _compact_authoring_prompt(
     return "\n".join(rules)
 
 
+def _authoring_task_data(
+    task: AssessmentPromptTask,
+    subject: str,
+    demand_profile: ReferenceDemandProfile | None,
+) -> dict[str, Any]:
+    scheme_locked = authoring_mark_scheme_locked(task.question)
+    protected_numbers = list(numeric_tokens(task.question.prompt))
+    source = task_source(task)
+    return {
+        "id": task.id,
+        "number": task.question.number,
+        "kind": task.question.kind,
+        "command_word": task.question.command_word,
+        "marks": task.question.marks,
+        "assessment_objectives": task.question.assessment_objectives,
+        "mark_scheme_locked": scheme_locked,
+        "minimum_substantive_mark_scheme_points": (
+            0 if scheme_locked else max(1, min(6, (task.question.marks + 2) // 3))
+        ),
+        "minimum_awarded_entries": (
+            0
+            if scheme_locked
+            else (
+                1
+                if task.question.kind == "multiple_choice"
+                else (
+                    len(task.question.assessment_objectives)
+                    if task.question.scheme_mode == "levels"
+                    else min(task.question.marks, 8)
+                )
+            )
+        ),
+        "required_awarded_entries": (
+            []
+            if scheme_locked
+            else required_awarded_entries(task.question, subject=subject)
+        ),
+        "intended_demand": task.question.intended_demand,
+        "expected_minutes": task.question.expected_minutes,
+        "scheme_mode": task.question.scheme_mode,
+        "maximum_prompt_words": task.question.authoring_context.get("max_prompt_words"),
+        "semantic_task_contract": semantic_task_contract(task),
+        **(
+            {"public_stem_constraints": public_shape}
+            if (
+                public_shape := public_selected_response_stem_constraints(
+                    task.question.authoring_context
+                )
+            )
+            is not None
+            else {}
+        ),
+        "topic": {
+            "id": str(task.topic.id),
+            "title": str(task.topic.title),
+            "specification_points": [
+                str(point) for point in getattr(task.topic, "points", [])
+            ],
+        },
+        "immutable_source": source,
+        "protected_numeric_tokens": protected_numbers,
+        "prompt_numeric_contract": {
+            "required_exact_tokens": protected_numbers,
+            "rule": (
+                "The prompt must contain exactly this numeric-token list, "
+                "including order and repetition. If the list is empty, the "
+                "prompt must contain no digits, dates, currency amounts, "
+                "percentages, ratios, or numbered labels. Source data not "
+                "listed here may be understood but must not be quoted in the "
+                "prompt."
+            ),
+        },
+        "demand_target": (
+            build_item_demand_target(
+                demand_item(task, source=source),
+                demand_profile,
+            ).model_dump(mode="json")
+            if demand_profile is not None
+            else None
+        ),
+    }
+
+
 def generation_prompt(
     tasks: list[AssessmentPromptTask],
     *,
@@ -314,90 +416,7 @@ def generation_prompt(
     demand_profile: ReferenceDemandProfile | None = None,
     compact: bool = False,
 ) -> str:
-    data = []
-    for task in tasks:
-        scheme_locked = authoring_mark_scheme_locked(task.question)
-        protected_numbers = list(numeric_tokens(task.question.prompt))
-        source = task_source(task)
-        data.append(
-            {
-                "id": task.id,
-                "number": task.question.number,
-                "kind": task.question.kind,
-                "command_word": task.question.command_word,
-                "marks": task.question.marks,
-                "assessment_objectives": task.question.assessment_objectives,
-                "mark_scheme_locked": scheme_locked,
-                "minimum_substantive_mark_scheme_points": (
-                    0
-                    if scheme_locked
-                    else max(1, min(6, (task.question.marks + 2) // 3))
-                ),
-                "minimum_awarded_entries": (
-                    0
-                    if scheme_locked
-                    else (
-                        1
-                        if task.question.kind == "multiple_choice"
-                        else (
-                            len(task.question.assessment_objectives)
-                            if task.question.scheme_mode == "levels"
-                            else min(task.question.marks, 8)
-                        )
-                    )
-                ),
-                "required_awarded_entries": (
-                    []
-                    if scheme_locked
-                    else required_awarded_entries(task.question, subject=subject)
-                ),
-                "intended_demand": task.question.intended_demand,
-                "expected_minutes": task.question.expected_minutes,
-                "scheme_mode": task.question.scheme_mode,
-                "maximum_prompt_words": task.question.authoring_context.get(
-                    "max_prompt_words"
-                ),
-                "semantic_task_contract": semantic_task_contract(task),
-                **(
-                    {"public_stem_constraints": public_shape}
-                    if (
-                        public_shape := public_selected_response_stem_constraints(
-                            task.question.authoring_context
-                        )
-                    )
-                    is not None
-                    else {}
-                ),
-                "topic": {
-                    "id": str(task.topic.id),
-                    "title": str(task.topic.title),
-                    "specification_points": [
-                        str(point) for point in getattr(task.topic, "points", [])
-                    ],
-                },
-                "immutable_source": source,
-                "protected_numeric_tokens": protected_numbers,
-                "prompt_numeric_contract": {
-                    "required_exact_tokens": protected_numbers,
-                    "rule": (
-                        "The prompt must contain exactly this numeric-token list, "
-                        "including order and repetition. If the list is empty, the "
-                        "prompt must contain no digits, dates, currency amounts, "
-                        "percentages, ratios, or numbered labels. Source data not "
-                        "listed here may be understood but must not be quoted in the "
-                        "prompt."
-                    ),
-                },
-                "demand_target": (
-                    build_item_demand_target(
-                        demand_item(task, source=source),
-                        demand_profile,
-                    ).model_dump(mode="json")
-                    if demand_profile is not None
-                    else None
-                ),
-            }
-        )
+    data = [_authoring_task_data(task, subject, demand_profile) for task in tasks]
     if compact and len(data) == 1:
         return _compact_authoring_prompt(
             data[0],
@@ -407,7 +426,7 @@ def generation_prompt(
             previous_failure=previous_failure,
         )
     retry = (
-        f"\nThe previous attempt failed validation: {previous_failure}\n"
+        f"\nThe previous attempt failed validation: {json.dumps(previous_failure)}\n"
         if previous_failure
         else ""
     )
@@ -418,6 +437,16 @@ def generation_prompt(
         if any("public_stem_constraints" in item for item in data)
         else ""
     )
+    if any(
+        task.paper_code in {"7136/1", "7136/2"} and task.question.rule_id == "analysis"
+        for task in tasks
+    ):
+        stem_instructions += (
+            "For a standalone 15-mark explanation, keep the scope general. "
+            "Do not import an illustrative marking example into the stem as a "
+            "new fact, case restriction or extra command. Credit relevant "
+            "applications and linked reasoning without requiring evaluation. "
+        )
     return (
         "You are the senior assessment writer for an unofficial UK A-level "
         f"{subject} paper. Generate genuinely new, independent questions; never "
@@ -539,8 +568,7 @@ def required_awarded_entries(
         eligible = [
             objective for objective, marks in objectives if slots[objective] < marks
         ]
-        if not eligible:
-            break
+        # The target is capped at the total marks, so at least one slot is open.
         objective = max(
             eligible,
             key=lambda item: (
@@ -683,6 +711,49 @@ def _editorial_solution_evidence(
     return evidence
 
 
+def _review_task_contract(
+    task: AssessmentPromptTask, candidate: GeneratedQuestion
+) -> dict[str, object]:
+    # These scenarios are selected at authoring time. Reconstruct the exact
+    # printed task and all choices before replacing the placeholder terms.
+    question = task.question
+    context = question.authoring_context
+    if task.paper_code == "H446/02" and question.kind == "short_answer":
+        point = context.get("authoring_syllabus_point")
+        allowed = (
+            RECALL_TERMS_BY_POINT.get((point, question.marks))
+            if isinstance(point, str)
+            else None
+        )
+        terms = named_programming_constructs(
+            candidate.prompt
+        ) or construct_example_terms(candidate.prompt)
+        if (
+            allowed
+            and terms
+            and len(terms) == question.marks
+            and set(terms).issubset(allowed)
+        ):
+            # Only exact, independently solvable stems replace the generic draft.
+            verified = question.model_copy(update={"prompt": candidate.prompt})
+            return semantic_task_contract(replace(task, question=verified))
+    if (
+        task.paper_code == "H460/03"
+        and question.kind == "multiple_choice"
+        and context.get("app_owned_choice_credit") is True
+    ):
+        if question.number == "1":
+            work = ocr_resource_transfer_work(candidate.prompt, candidate.choices)
+        elif question.number == "23" and context.get("trade_adjustment") is True:
+            work = ocr_trade_adjustment_work(candidate.prompt, candidate.choices)
+        else:
+            work = None
+        if work is not None:
+            verified = question.model_copy(update={"prompt": candidate.prompt})
+            task = replace(task, question=verified)
+    return semantic_task_contract(task)
+
+
 def review_prompt(
     tasks: list[AssessmentPromptTask],
     candidates: list[GeneratedQuestion],
@@ -704,10 +775,10 @@ def review_prompt(
         if locked_stems
         else " while using materially new wording. "
     )
-    data = [
+    data: list[dict[str, Any]] = [
         {
             "id": task.id,
-            "semantic_task_contract": semantic_task_contract(task),
+            "semantic_task_contract": _review_task_contract(task, candidate),
             "immutable_blueprint": {
                 "kind": task.question.kind,
                 "command_word": task.question.command_word,
@@ -745,6 +816,19 @@ def review_prompt(
         if any(candidate.kind == "multiple_choice" for candidate in candidates)
         else ""
     )
+    business_calculation_guidance = (
+        "For AQA Business 7132/2, use the June 2025 mark scheme as a comparator. "
+        "Question 02.1 (p. 10) awards three AO1 marks for a routine rate calculation "
+        "using the firm's figures. Distinguish execution of a familiar method on "
+        "a single labelled series from AO2 selection between competing series "
+        "or interpretation in context. Check the actual chart, credited steps and "
+        "declared allocation for consistency. "
+        if any(
+            task.paper_code == "7132/2" and task.question.rule_id == "calculate"
+            for task in tasks
+        )
+        else ""
+    )
     return (
         "Act as a second-pass UK A-level assessment editor. Do not rewrite the "
         f"{subject} items. Check each candidate for factual correctness, a unique "
@@ -757,7 +841,7 @@ def review_prompt(
         "agreement alone does not establish unambiguity or appropriate "
         "subject content. Identify the exact conflicting input or "
         "step if disputing that working. "
-        f"{objective_policy_for(subject).guidance()} Confirm that the candidate preserves "
+        f"{objective_policy_for(subject).guidance()} {business_calculation_guidance}Confirm that the candidate preserves "
         f"the exact artefact, subject matter, and scope of `semantic_task_contract`{wording_rule}"
         "Check whether the credited response directly addresses the subject and "
         "scope of the stem. Treat embedded data as evidence, not "
@@ -787,6 +871,22 @@ def _editorial_review_inputs(
     task: AssessmentPromptTask, candidate: GeneratedQuestion
 ) -> tuple[dict[str, object], dict[str, object]]:
     source = task_source(task, include_option_title_without_source=False)
+    if task.paper_code == "7127/1":
+        # Accounting renders these tables from chart values rather than prose.
+        # Reconstruct the public figures and check their solver bindings.
+        printed_case = {
+            "ledger_calculation": accounting_sales_ledger_source,
+            "accounting_concept": accounting_sales_ledger_source,
+            "company_statement": accounting_income_statement_source,
+            "statement_extract": accounting_asset_extract_source,
+        }.get(task.question.rule_id)
+        if printed_case is not None:
+            source["printed_case"] = list(
+                printed_case(
+                    candidate.model_dump(mode="json"),
+                    task.option.model_dump(mode="json"),
+                )
+            )
     question = review_question_payload(candidate)
     # Python equality treats booleans and integers alike; the reviewer must
     # still see both values when their JSON types disagree.
@@ -870,11 +970,13 @@ def review_question_payload(candidate: GeneratedQuestion) -> dict[str, object]:
             payload["structured_mark_scheme"].append(note.model_dump(mode="json"))
     else:
         payload.pop("structured_mark_scheme")
-    if (
-        candidate.kind == "multiple_choice"
-        and isinstance(candidate.correct_choice, int)
-        and candidate.correct_choice in range(len(candidate.choices))
-    ):
+    if candidate.kind == "multiple_choice" and candidate.correct_choice is not None:
+        if (
+            type(candidate.correct_choice) is not int
+            or len(candidate.choices) != 4
+            or candidate.correct_choice not in range(4)
+        ):
+            raise ValueError("Invalid multiple-choice data for review")
         label = "ABCD"[candidate.correct_choice]
         payload["correct_choice_index_convention"] = "zero-based"
         payload["correct_choice_label"] = (
@@ -903,6 +1005,7 @@ def business_financial_source(task: AssessmentPromptTask) -> tuple[str, ...]:
         title
     )
     values = {row[0]: int(row[1] or row[2]) for row in rows[2:] if row[0]}
+    inputs: dict[str, int | None]
     if question.rule_id == "current_ratio":
         valid_prompt = question.prompt == (
             f"Calculate the current ratio for {title} for 2024. Show your working."
@@ -950,7 +1053,7 @@ def is_business_case_task(task: AssessmentPromptTask) -> bool:
     is_paper_three = (
         task.paper_code == "7132/3"
         and revision in BUSINESS_PAPER_THREE_CASE_REVISIONS
-        and re.fullmatch(r"0[1-6]", question.number)
+        and re.fullmatch(r"0[1-6]", question.number) is not None
         and references == [f"Extract {question.number[1]}"]
     )
     return (is_paper_two or is_paper_three) and question.authoring_context.get(
@@ -958,40 +1061,38 @@ def is_business_case_task(task: AssessmentPromptTask) -> bool:
     ) is True
 
 
-def task_source(
-    task: AssessmentPromptTask, *, include_option_title_without_source: bool = True
-) -> dict[str, object]:
+def _subject_task_source(
+    task: AssessmentPromptTask,
+    source: dict[str, Any],
+    question: dict[str, Any],
+    option: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return a specialist evidence projection when the shared option is unsuitable."""
     context = task.question.authoring_context
-    # These adapters publish question-owned source contracts instead of the
-    # generic option extracts. Authoring metadata (word budgets, AO labels)
-    # must not hide a case that the question actually asks the candidate to use.
-    question = task.question.model_dump(mode="json")
-    scoped_option = "bound_extract_id" in context or any(
-        "bound_extract_id" in item.authoring_context for item in task.option.questions
-    )
-    option = task.option.model_dump(
-        mode="json", exclude=None if scoped_option else {"questions"}
-    )
-    owns_source = owns_shared_source(question, option=option)
-    source_title = task.option.title
-    owned_case = context.get("candidate_source")
-    has_owned_title = False
-    if owns_source and isinstance(owned_case, dict):
-        title = owned_case.get("business", owned_case.get("label"))
-        if isinstance(title, str) and title.strip():
-            source_title = title
-            has_owned_title = True
-    if context:
-        source: dict[str, object] = {
-            "title": source_title,
-            "question_context": context,
-            "source_references": task.question.source_references,
-        }
-    else:
-        source = {
-            "title": task.option.title,
-            "source_references": task.question.source_references,
-        }
+    if (
+        task.paper_code in {"7136/1", "7136/2"}
+        and task.question.rule_id == "calculation"
+    ):
+        # The authoring operands come from the printed chart. The editor also
+        # needs the case and its topic to assess the source independently.
+        if aqa_economics_index_endpoints(question, option) is None:
+            raise ValueError("Economics percentage change changed the printed request")
+        extracts = [
+            text for text in task.option.stimulus if text.startswith("Extract A:")
+        ]
+        if len(extracts) != 1:
+            raise ValueError(
+                "Economics percentage change requires one printed Extract A"
+            )
+        source.update(
+            chart_title=task.option.chart_title,
+            chart_labels=task.option.chart_labels,
+            chart_values=task.option.chart_values,
+            evidence=[
+                EvidenceRecord(id="Extract A", text=extracts[0]).model_dump(mode="json")
+            ],
+        )
+        return source
 
     if task.question.prompt in {OCR_PROCESSOR_TABLE_PROMPT, OCR_SOFTWARE_TABLE_PROMPT}:
         return source
@@ -1003,7 +1104,38 @@ def task_source(
         ]
         return source
 
-    if task.question.prompt == OCR_BOUNDARY_PROMPT:
+    if task.paper_code == "H446/01" and task.question.kind == "trace":
+        from Backend.Core.subjects.computer_science_contracts import SumTrace
+
+        trace = SumTrace.model_validate(context.get("cs_input_contract"))
+        if (
+            len(task.option.stimulus) < 2
+            or task.option.stimulus[1] != trace.code()
+            or task.option.chart_values != trace.values
+            or task.option.chart_labels
+            != [str(index) for index in range(len(trace.values))]
+            or task.question.prompt != trace.prompt()
+        ):
+            raise ValueError("OCR trace differs from its printed code or array")
+        source["evidence"] = [
+            EvidenceRecord(id="Pseudocode", text=task.option.stimulus[1]).model_dump(
+                mode="json"
+            ),
+            EvidenceRecord(
+                id="Array",
+                text=task.option.chart_title
+                + ": "
+                + ", ".join(
+                    f"values[{index}] = {value:.0f}"
+                    for index, value in zip(
+                        task.option.chart_labels, task.option.chart_values, strict=True
+                    )
+                ),
+            ).model_dump(mode="json"),
+        ]
+        return source
+
+    if task.question.prompt in (OCR_BOUNDARY_PROMPT, OCR_BOUNDARY_PROMPT_V1):
         if len(task.option.stimulus) < 2:
             raise ValueError(
                 "The OCR boundary task requires the printed strict-threshold code"
@@ -1033,7 +1165,6 @@ def task_source(
             ],
         }
 
-    explicit = task.question.contract
     if is_business_case_task(task):
         (reference,) = task.question.source_references
         matches = [
@@ -1054,7 +1185,10 @@ def task_source(
         ]
         return source
     if is_business_paper_one_analysis(task):
-        if task.question.rule_id == "analysis_1":
+        if task.question.rule_id in {"analysis_2", "analysis_3"}:
+            # These standalone tasks share a section with an unrelated case.
+            source.pop("title")
+        else:
             from aqabizgen.financials import restructuring_printed_rows
 
             source["evidence"] = [
@@ -1088,6 +1222,63 @@ def task_source(
             )
         source["evidence"] = records
         return source
+    return None
+
+
+def task_source(
+    task: AssessmentPromptTask, *, include_option_title_without_source: bool = True
+) -> dict[str, Any]:
+    context = task.question.authoring_context
+    # These adapters publish question-owned source contracts instead of the
+    # generic option extracts. Authoring metadata (word budgets, AO labels)
+    # must not hide a case that the question actually asks the candidate to use.
+    question = task.question.model_dump(mode="json")
+    scoped_option = "bound_extract_id" in context or any(
+        "bound_extract_id" in item.authoring_context for item in task.option.questions
+    )
+    option = task.option.model_dump(
+        mode="json", exclude=None if scoped_option else {"questions"}
+    )
+    owns_source = owns_shared_source(question, option=option)
+    source_title = task.option.title
+    owned_case = context.get("candidate_source")
+    has_owned_title = False
+    if owns_source and isinstance(owned_case, dict):
+        title = owned_case.get("business", owned_case.get("label"))
+        if isinstance(title, str) and title.strip():
+            source_title = title
+            has_owned_title = True
+    if context:
+        source: dict[str, Any] = {
+            "title": source_title,
+            "question_context": context,
+            "source_references": task.question.source_references,
+        }
+    else:
+        source = {
+            "title": task.option.title,
+            "source_references": task.question.source_references,
+        }
+
+    selected = context.get("selected_response_contract")
+    if task.paper_code == "7132/1" and isinstance(selected, dict):
+        # Match the candidate's table exactly, including units and column order.
+        number = int("".join(c for c in task.question.number if c.isdigit()))
+        contract = SelectedResponseContract.model_validate(selected)
+        if number == 6 and contract.operation == "break_even_change":
+            from aqabizgen.source_figures import BreakEvenFigure
+
+            source["printed_figure"] = list(
+                BreakEvenFigure.from_contract(contract).review_context()
+            )
+        rows = business_selected_response_printed_table(number, contract)
+        if rows:
+            source["printed_table"] = rows
+
+    projected = _subject_task_source(task, source, question, option)
+    if projected is not None:
+        return projected
+    explicit = task.question.contract
     raw_contract = context.get("assessment_contract")
     evidence = (
         list(explicit.evidence)
@@ -1173,18 +1364,16 @@ def task_source(
                     )
             else:
                 evidence.append(EvidenceRecord(id=identifier, text=chart_text))
-        identifier = declared_context_figure_id(
-            task.question.source_references, context
-        )
-        if identifier and identifier not in printed_ids:
+        figure_id = declared_context_figure_id(task.question.source_references, context)
+        if figure_id and figure_id not in printed_ids:
             figure_text = _printed_figure_text(context["figure"], task.option)
-            if identifier in known:
-                if known[identifier].text != figure_text:
+            if figure_id in known:
+                if known[figure_id].text != figure_text:
                     raise ValueError(
-                        f"Conflicting candidate-visible evidence: {identifier}"
+                        f"Conflicting candidate-visible evidence: {figure_id}"
                     )
             else:
-                evidence.append(EvidenceRecord(id=identifier, text=figure_text))
+                evidence.append(EvidenceRecord(id=figure_id, text=figure_text))
         table = context.get("table")
         if isinstance(table, dict) and type(table.get("number")) in (str, int):
             identifier = f"Table {table['number']}"
@@ -1230,10 +1419,17 @@ def _printed_figure_text(figure: dict[str, Any], option: GeneratedOption) -> str
     if not isinstance(labels, list) or not labels:
         raise ValueError("Missing printed figure labels")
     series = []
-    for index, row in enumerate(figure["series"][:2], start=1):
+    rows = figure.get("series")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 2:
+        raise ValueError("Expected one or two printed figure series")
+    for index, row in enumerate(rows, start=1):
         values = row.get("values") if isinstance(row, dict) else None
         if not isinstance(values, list) or len(values) != len(labels):
             raise ValueError("Printed figure values do not match its labels")
+        if not all(
+            type(value) in (int, float) and math.isfinite(value) for value in values
+        ):
+            raise ValueError("Expected finite numbers in the printed figure")
         series.append(
             {
                 "label": label(row.get("label", f"Series {index}")),

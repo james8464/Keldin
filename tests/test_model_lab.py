@@ -22,7 +22,7 @@ def test_verified_examples_disjoint_and_balanced(tmp_path, subject, families):
     saved, folds = lab.checked_examples(path)
     assert saved == manifest
     assert folds == lab.build_examples(subject, 24, 42)
-    seen = set()
+    seen: set[str] = set()
     for split, rows in folds.items():
         questions = Counter(e.question for e in rows)
         assert set(questions.values()) == {2}

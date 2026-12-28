@@ -24,15 +24,17 @@ level are defined by `Resources/qualification-policy.json`. A live matrix run
 writes one immutable manifest per paper and an aggregate manifest containing
 only relative evidence references and hashes.
 
-The current live baseline contains seven advertised generator families, 18
-full papers, and three AQA Computer Science topic-practice banks. The latest
-complete `gemma4:12b` Ollama run passed generation and release validation for
-all 18 full papers and has been backfilled into the qualification ledger.
-That baseline is engineering evidence. A subsequent fixed-seed, print-resolution
-qualification calibrated all 18 papers visually against the local multi-year
-reference corpus. Every current paper retains an uncalibrated empirical state
-because no qualifying external learner/marker dataset is linked to the generated
-form.
+The catalogue covers seven generator families, 18 full papers and three AQA
+Computer Science topic-practice banks. On 26 August 2026, all 18 full papers
+passed live generation and release validation with `gemma4:12b` on Ollama.
+A separate [fixed-seed comparison](qualification/2026-08-current-family-review.md)
+against the local reference corpus passed the visual checks then in use.
+
+Quality and History show historical results under **Earlier catalogue checks**.
+See **Saved artifact checks** for results specific to the saved files.
+The current build still needs a passing live run across all 21 routes and
+visual qualification at 600 DPI. No generated form has a qualifying external
+dataset of learner responses and marker assessments for empirical calibration.
 
 The normal generation path fails closed if it cannot satisfy the contract after
 bounded retries. It never silently substitutes the deterministic planning draft.

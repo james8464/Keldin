@@ -7,10 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+from Backend.Core.events import ProgressCallback as ProgressCallback
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.paper_review_contract import BoundedStagedReview, PaperFinding
-
-ProgressCallback = Callable[[str], None]
 
 
 @dataclass(frozen=True)

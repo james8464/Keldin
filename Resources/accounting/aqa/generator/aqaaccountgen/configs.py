@@ -7,6 +7,7 @@ from Backend.Core.exam_blueprints import (
     QuestionRule,
     SectionRule,
     SourceDependency,
+    load_paper_rule,
 )
 
 PAPER_1_TOPICS = {
@@ -233,7 +234,10 @@ RULES = {
                 answer_options=1,
                 option_marks=30,
                 questions=[
-                    *mcqs(recall_numbers=frozenset({1, 2, 3, 7, 8, 9, 10})),
+                    *mcqs(
+                        calculation_numbers=frozenset({4, 5}),
+                        recall_numbers=frozenset({1, 2, 3, 7, 8, 9, 10}),
+                    ),
                     q("frc", 3, "analysis", "Explain", source_dependency="none", AO1=3),
                     q("contribution", 6, "calculation", "Calculate", AO1=6),
                     q("limitation", 3, "analysis", "Explain", AO1=3),
@@ -274,16 +278,4 @@ RULES = {
 
 
 def load_rule(value: str) -> PaperRule:
-    key = value.strip().lower().replace("-", "_").replace(" ", "")
-    aliases = {
-        "1": "paper_1",
-        "2": "paper_2",
-        "paper1": "paper_1",
-        "paper2": "paper_2",
-        "paper_1": "paper_1",
-        "paper_2": "paper_2",
-    }
-    try:
-        return RULES[aliases[key]].model_copy(deep=True)
-    except KeyError as error:
-        raise ValueError("paper must be 1 or 2") from error
+    return load_paper_rule(value, RULES)

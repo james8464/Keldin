@@ -494,6 +494,51 @@ final class SecretStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testOnlyValidConfirmedKeyChangesReachKeychain() {
+        let secrets = FakeCredentialStore()
+        let account = SecretAccount.openAIAPIKey
+        secrets.values[account] = "original"
+        let app = application(secrets: secrets, backend: CredentialTestBackend())
+
+        for draft in ["", "  ", "two keys", "bad\nkey", String(repeating: "a", count: 4097)] {
+            XCTAssertFalse(app.updateHostedKey(draft, for: .openAI))
+        }
+        XCTAssertFalse(app.updateHostedKey("fixture", for: .ollama))
+        XCTAssertTrue(secrets.saveAttempts.isEmpty)
+        secrets.writeFailures.insert(account)
+        XCTAssertFalse(app.updateHostedKey("replacement", for: .openAI))
+        XCTAssertNotNil(app.providerKeyFailure(for: .openAI))
+        XCTAssertEqual(app.openAIAPIKey, "original")
+        XCTAssertEqual(secrets.values[account], "original")
+
+        secrets.writeFailures.remove(account)
+        XCTAssertTrue(app.updateHostedKey(" replacement\n", for: .openAI))
+        XCTAssertNil(app.providerKeyFailure(for: .openAI))
+        XCTAssertEqual(app.openAIAPIKey, "replacement")
+        XCTAssertEqual(secrets.values[account], "replacement")
+        XCTAssertEqual(secrets.saveAttempts, [account, account])
+    }
+
+    @MainActor
+    func testRemovalFailureStopsUseAndKeepsRetryAvailable() {
+        let secrets = FakeCredentialStore()
+        let account = SecretAccount.deepSeekAPIKey
+        secrets.values[account] = "legacy"
+        let app = application(secrets: secrets, backend: CredentialTestBackend())
+        XCTAssertTrue(app.canRemoveKey(for: .deepSeek))
+        secrets.writeFailures.insert(account)
+        XCTAssertFalse(app.updateHostedKey(nil, for: .deepSeek))
+        XCTAssertTrue(app.deepSeekAPIKey.isEmpty)
+        XCTAssertTrue(app.canRemoveKey(for: .deepSeek))
+
+        secrets.writeFailures.remove(account)
+        XCTAssertTrue(app.updateHostedKey(nil, for: .deepSeek))
+        XCTAssertFalse(app.canRemoveKey(for: .deepSeek))
+        XCTAssertEqual(secrets.values[account], "")
+        XCTAssertEqual(secrets.saveAttempts, [account, account])
+    }
+
+    @MainActor
     func testHostedGenerationDoesNotLaunchWhenItsChangedKeyCannotBeSaved() throws {
         let secrets = FakeCredentialStore()
         secrets.values[SecretAccount.openAIAPIKey] = "current-fixture"

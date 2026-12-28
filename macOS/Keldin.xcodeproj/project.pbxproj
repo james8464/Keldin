@@ -219,6 +219,7 @@
 				"$(SRCROOT)/../Backend/Core/providers.py",
 				"$(SRCROOT)/../Backend/Core/model_recommendations.py",
 				"$(SRCROOT)/../Backend/Core/mlx_setup.py",
+				"$(SRCROOT)/scripts/backend_notices.py",
 				"$(SRCROOT)/scripts/build_apple_intelligence.sh",
 				"$(SRCROOT)/AppleIntelligenceHelper/Package.swift",
 				"$(SRCROOT)/AppleIntelligenceHelper/CapabilityProbe.swift",
@@ -241,12 +242,13 @@
 			outputFileListPaths = (
 			);
 			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Backend Notices.txt",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/KeldinBackend/.built",
 				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/KeldinAppleIntelligence",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"$SRCROOT/scripts/build_backend.sh\"\n";
+			shellScript = "set -e\n\"$SRCROOT/scripts/build_backend.sh\"\n\"$SRCROOT/../.venv/bin/python\" \"$SRCROOT/scripts/backend_notices.py\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Backend Notices.txt\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

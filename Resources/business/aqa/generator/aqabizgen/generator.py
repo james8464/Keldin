@@ -13,6 +13,7 @@ from aqabizgen.paper_two_cases import (
     CASE_EVALUATIONS,
     CASE_EXPLANATIONS,
     CASE_MARKETS,
+    REGIONAL_DISTRIBUTION,
     CaseAnalysis,
     CaseEvaluation,
     apply_case_explanation,
@@ -24,10 +25,11 @@ from Backend.Core.business_scheme_content import (
     BUSINESS_PAPER_THREE_GRID,
     BUSINESS_PAPER_THREE_REGISTERED_MARKING,
     BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
+    BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
     BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
     BUSINESS_PAPER_TWO_CASE_REVISIONS,
-    BUSINESS_PAPER_TWO_GRID,
+    BUSINESS_PAPER_TWO_MARKET_SERIES,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_POLICIES,
@@ -59,7 +61,9 @@ from Backend.Core.subjects.business_analysis import (
 
 _PRINTED_LEVEL_POLICIES = {
     "paper_1": {
-        f"analysis_{index}": "aqa-business-9-mark-analysis" for index in (1, 2, 3)
+        "analysis_1": "aqa-business-9-mark-analysis",
+        "analysis_2": "aqa-business-9-mark-standalone",
+        "analysis_3": "aqa-business-9-mark-standalone",
     },
     "paper_2": {
         "analyse": "aqa-business-9-mark-analysis",
@@ -155,8 +159,8 @@ FACTS = {
         ["Organic growth", "Delegation", "Benchmarking"],
     ),
     "business-10": (
-        "Which concept describes a strategy becoming misaligned gradually?",
-        "Strategic drift",
+        "Which term describes the shared values and beliefs that shape how employees respond to change?",
+        "Organisational culture",
         ["Economies of scale", "Market mapping", "Job enrichment"],
     ),
 }
@@ -167,6 +171,84 @@ ALTERNATE_FACTS = {
         ["Democratic", "Laissez-faire", "Paternalistic only"],
     ),
 }
+
+
+def _apply_case_content(
+    question: GeneratedQuestion,
+    business: str,
+    case_revision: str | None,
+    case_details: dict[int, list[str]],
+    *,
+    with_case_analysis: bool,
+    with_synoptic_case: bool,
+) -> GeneratedQuestion:
+    """Bind the question to its versioned case and collect public extract facts."""
+    decision: CaseAnalysis | CaseEvaluation | None = (
+        CASE_ANALYSES.get(question.number) if with_case_analysis else None
+    )
+    if (
+        with_case_analysis
+        and question.number == "03.1"
+        and case_revision not in BUSINESS_PAPER_TWO_APPLIED_REVISIONS
+    ):
+        decision = REGIONAL_DISTRIBUTION
+    if case_revision in (
+        BUSINESS_PAPER_TWO_CASE_EVALUATION,
+        *BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
+    ):
+        decision = decision or CASE_EVALUATIONS.get(question.number)
+    if decision is not None:
+        question = decision.apply(
+            question,
+            business,
+            applied_credit=case_revision in BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
+        )
+        case_details.setdefault(decision.extract, []).append(decision.facts)
+        if case_revision in BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS:
+            question.authoring_context["preserve_mark_scheme"] = True
+    if (
+        case_revision in BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS
+        and question.number in CASE_EXPLANATIONS
+    ):
+        question = apply_case_explanation(
+            question,
+            business,
+            applied_credit=case_revision in BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
+        )
+    if with_synoptic_case:
+        marking_bands = [
+            line for line in question.mark_scheme if line.startswith("Level ")
+        ]
+        question = SYNOPTIC_QUESTIONS[question.number].apply(question, business)
+        question.authoring_context["preserve_mark_scheme"] = True
+        if marking_bands and case_revision in (
+            BUSINESS_PAPER_THREE_REGISTERED_MARKING,
+            BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
+            BUSINESS_PAPER_THREE_GRID,
+        ):
+            question.mark_scheme.extend(["Levels-based marking", *marking_bands])
+    return question
+
+
+def _choose_business(rng: random.Random, paper_id: str, case_names: set[str]) -> str:
+    business = rng.choice(BUSINESSES)
+    if paper_id == "paper_2":
+        if business in case_names:
+            # Keep the same RNG draw for the case and its numerical evidence.
+            start = BUSINESSES.index(business)
+            replacement = next(
+                (
+                    name
+                    for name in BUSINESSES[start:] + BUSINESSES[:start]
+                    if name not in case_names
+                ),
+                None,
+            )
+            if replacement is None:
+                raise ValueError("Not enough distinct businesses for Paper 2.")
+            business = replacement
+        case_names.add(business)
+    return business
 
 
 def build_paper(
@@ -181,17 +263,17 @@ def build_paper(
     run_seed = seed if seed is not None else secrets.randbits(64)
     with_case_analysis = rule.id == "paper_2" and not legacy_paper_two
     with_synoptic_case = rule.id == "paper_3" and not legacy_paper_three
-    if with_case_analysis:
-        # Materialise timing before enrichment so fresh builds and replay agree.
+    if rule.id == "paper_1" or with_case_analysis or with_synoptic_case:
+        # Validation fills in demand and timing. Enrich from a private rule so
+        # a first build and a repeat build have the same authoring context.
         rule = rule.model_copy(deep=True)
         validate_rule(rule, syllabus.topic_ids)
+    if with_case_analysis:
         if case_revision is None:
-            case_revision = BUSINESS_PAPER_TWO_GRID
+            case_revision = BUSINESS_PAPER_TWO_MARKET_SERIES
         if case_revision not in BUSINESS_PAPER_TWO_CASE_REVISIONS:
             raise ValueError("Unsupported Business Paper 2 case source revision.")
     elif with_synoptic_case:
-        rule = rule.model_copy(deep=True)
-        validate_rule(rule, syllabus.topic_ids)
         if case_revision is None:
             case_revision = BUSINESS_PAPER_THREE_GRID
         if case_revision not in BUSINESS_PAPER_THREE_CASE_REVISIONS:
@@ -212,23 +294,7 @@ def build_paper(
         options: list[GeneratedOption] = []
         for option_index in range(section_rule.option_count):
             question_rules = resolve_question_rules(section_rule, option_index + 1)
-            business = rng.choice(BUSINESSES)
-            if rule.id == "paper_2":
-                if business in case_names:
-                    # Keep the same RNG draw for the case and its numerical evidence.
-                    start = BUSINESSES.index(business)
-                    replacement = next(
-                        (
-                            name
-                            for name in BUSINESSES[start:] + BUSINESSES[:start]
-                            if name not in case_names
-                        ),
-                        None,
-                    )
-                    if replacement is None:
-                        raise ValueError("Not enough distinct businesses for Paper 2.")
-                    business = replacement
-                case_names.add(business)
+            business = _choose_business(rng, rule.id, case_names)
             market = rng.choice(MARKETS)
             if with_case_analysis:
                 market = CASE_MARKETS[business]
@@ -247,6 +313,16 @@ def build_paper(
                         )
                     question = _mcq(option_index + 1, topic, rng, question_rule)
                 else:
+                    # Fiscal policy is an external influence in the PEST analysis.
+                    if rule.id == "paper_1" and question_rule.id == "analysis_2":
+                        topic = next(item for item in topics if item.id == "business-7")
+                    if rule.id == "paper_1" and question_rule.id == "analysis_3":
+                        topic = next(item for item in topics if item.id == "business-6")
+                    if (
+                        case_revision in BUSINESS_PAPER_TWO_APPLIED_REVISIONS
+                        and question_rule.id == "calculate"
+                    ):
+                        topic = next(item for item in topics if item.id == "business-5")
                     question = _written_question(
                         question_rule,
                         _number(rule.id, section_rule.id, option_index, question_index),
@@ -255,47 +331,17 @@ def build_paper(
                         case_id,
                         values,
                         rng,
+                        distinct_index_credit=case_revision
+                        in BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
                     )
-                    decision: CaseAnalysis | CaseEvaluation | None = (
-                        CASE_ANALYSES.get(question.number)
-                        if with_case_analysis
-                        else None
+                    question = _apply_case_content(
+                        question,
+                        business,
+                        case_revision,
+                        case_details,
+                        with_case_analysis=with_case_analysis,
+                        with_synoptic_case=with_synoptic_case,
                     )
-                    if case_revision in (
-                        BUSINESS_PAPER_TWO_CASE_EVALUATION,
-                        *BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
-                    ):
-                        decision = decision or CASE_EVALUATIONS.get(question.number)
-                    if decision is not None:
-                        question = decision.apply(question, business)
-                        case_details.setdefault(decision.extract, []).append(
-                            decision.facts
-                        )
-                        if case_revision in BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS:
-                            question.authoring_context["preserve_mark_scheme"] = True
-                    if (
-                        case_revision in BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS
-                        and question.number in CASE_EXPLANATIONS
-                    ):
-                        question = apply_case_explanation(question, business)
-                    if with_synoptic_case:
-                        marking_bands = [
-                            line
-                            for line in question.mark_scheme
-                            if line.startswith("Level ")
-                        ]
-                        question = SYNOPTIC_QUESTIONS[question.number].apply(
-                            question, business
-                        )
-                        question.authoring_context["preserve_mark_scheme"] = True
-                        if marking_bands and case_revision in (
-                            BUSINESS_PAPER_THREE_REGISTERED_MARKING,
-                            BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
-                            BUSINESS_PAPER_THREE_GRID,
-                        ):
-                            question.mark_scheme.extend(
-                                ["Levels-based marking", *marking_bands]
-                            )
                 if scheme_policy:
                     question.authoring_context[BUSINESS_SCHEME_MARKER] = scheme_policy
                     question.authoring_context[BUSINESS_SCHEME_DATE] = scheme_date
@@ -327,6 +373,9 @@ def build_paper(
                     rng,
                     index + 1,
                     paper_two=with_case_analysis,
+                    case_number=len(sections) + 1
+                    if case_revision in BUSINESS_PAPER_TWO_APPLIED_REVISIONS
+                    else None,
                 )
                 for index in range(stimulus_count)
             ]
@@ -440,6 +489,61 @@ def _stimulus_count(paper_id: str, section_id: str) -> int:
     return 0
 
 
+def _performance_statements(
+    business: str,
+) -> tuple[str, str, list[str], dict[str, object]]:
+    correct = "Statement 1 is true, Statement 2 is false"
+    choices = [
+        correct,
+        "Statement 1 is false, Statement 2 is true",
+        "Both statements are true",
+        "Both statements are false",
+    ]
+    prompt = (
+        f"The performance table for {business} is shown below. Statement 1: labour "
+        "turnover is worse than target. Statement 2: capacity utilisation exceeded "
+        "target. Which option is correct?"
+    )
+    authoring_context: dict[str, object] = {
+        "preserve_prompt": True,
+        "preserve_mark_scheme": True,
+        "selected_response_contract": {
+            "version": "selected-response-v1",
+            "operation": "performance_statements",
+            "inputs": {},
+            "rows": [
+                {
+                    "label": "Capacity utilisation",
+                    "target": "90",
+                    "actual": "88",
+                    "better_when": "higher",
+                },
+                {
+                    "label": "Labour turnover",
+                    "target": "12",
+                    "actual": "17",
+                    "better_when": "lower",
+                },
+                {
+                    "label": "Market share",
+                    "target": "13",
+                    "actual": "15",
+                    "better_when": "higher",
+                },
+                {
+                    "label": "ROCE",
+                    "target": "16",
+                    "actual": "12",
+                    "better_when": "higher",
+                },
+            ],
+            "unit": "classification",
+            "decimal_places": 0,
+        },
+    }
+    return prompt, correct, choices, authoring_context
+
+
 def _mcq(
     number: int,
     topic: Topic,
@@ -545,55 +649,7 @@ def _mcq(
             },
         }
     elif number == 13:
-        correct = "Statement 1 is true, Statement 2 is false"
-        choices = [
-            correct,
-            "Statement 1 is false, Statement 2 is true",
-            "Both statements are true",
-            "Both statements are false",
-        ]
-        prompt = (
-            f"The performance table for {business} is shown below. Statement 1: labour "
-            "turnover is worse than target. Statement 2: capacity utilisation exceeded "
-            "target. Which option is correct?"
-        )
-        authoring_context = {
-            "preserve_prompt": True,
-            "preserve_mark_scheme": True,
-            "selected_response_contract": {
-                "version": "selected-response-v1",
-                "operation": "performance_statements",
-                "inputs": {},
-                "rows": [
-                    {
-                        "label": "Capacity utilisation",
-                        "target": "90",
-                        "actual": "88",
-                        "better_when": "higher",
-                    },
-                    {
-                        "label": "Labour turnover",
-                        "target": "12",
-                        "actual": "17",
-                        "better_when": "lower",
-                    },
-                    {
-                        "label": "Market share",
-                        "target": "13",
-                        "actual": "15",
-                        "better_when": "higher",
-                    },
-                    {
-                        "label": "ROCE",
-                        "target": "16",
-                        "actual": "12",
-                        "better_when": "higher",
-                    },
-                ],
-                "unit": "classification",
-                "decimal_places": 0,
-            },
-        }
+        prompt, correct, choices, authoring_context = _performance_statements(business)
     elif number == 5:
         revenue = rng.randint(14, 48)
         cost = rng.randint(4, revenue - 3)
@@ -649,25 +705,18 @@ def _mcq(
     )
 
 
-def _written_question(
-    rule: QuestionRule,
-    number: str,
-    topic: Topic,
-    business: str,
-    case_id: int,
-    values: list[float],
-    rng: random.Random,
-) -> GeneratedQuestion:
-    point = rng.choice(topic.points)
-    context = f"the extracts about {business}"
-    growth_context = percentage_change_context(values[0], values[-1])
+def _growth_from_index(values: list[float]) -> tuple[str, dict[str, object]]:
+    context = percentage_change_context(values[0], values[-1])
     start, end = Decimal(str(values[0])), Decimal(str(values[-1]))
     change = (end - start) / start * 100
-    visible_growth = display(
-        change, NumericOutput.model_validate(growth_context["calculation_output"])
-    )
-    structured_scheme: list[MarkSchemePoint] = []
-    authoring_context: dict[str, object] = {}
+    output = NumericOutput.model_validate(context["calculation_output"])
+    return display(change, output), context
+
+
+def _financial_calculation(
+    rule: QuestionRule, business: str, values: list[float]
+) -> tuple[str, list[str], list[MarkSchemePoint], dict[str, object]]:
+    authoring_context: dict[str, object]
     financials = FinancialPosition.from_chart_values(values)
     if rule.id == "current_ratio":
         ratio = format_number(financials.current_ratio)
@@ -684,30 +733,16 @@ def _written_question(
             (f"Substitution: {financials.current_assets} ÷ {financials.payables}."),
             f"Answer: {ratio}:1 (accept {ratio} without :1).",
         ]
-        structured_scheme = [
-            MarkSchemePoint(
-                text=scheme[0],
-                marks=1,
-                assessment_objective="AO1",
-            ),
-            *[
-                MarkSchemePoint(
-                    text=text,
-                    marks=1,
-                    assessment_objective="AO2",
-                )
-                for text in scheme[1:]
-            ],
-        ]
+        financial_inputs = {
+            "inventories": financials.inventories,
+            "receivables": financials.receivables,
+            "cash": financials.cash,
+            "current_liabilities": financials.payables,
+        }
         authoring_context = {
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
-            "source_data": {
-                "inventories": financials.inventories,
-                "receivables": financials.receivables,
-                "cash": financials.cash,
-                "current_liabilities": financials.payables,
-            },
+            "source_data": financial_inputs,
             "verified_answers": {"current_ratio": financials.current_ratio},
         }
     elif rule.id == "roce_calculation":
@@ -727,34 +762,211 @@ def _written_question(
             f"Substitution and rearrangement: 12 × {financials.capital_employed} ÷ 100.",
             f"Operating profit = £{operating_profit}m.",
         ]
-        structured_scheme = [
-            MarkSchemePoint(
-                text=scheme[0],
-                marks=1,
-                assessment_objective="AO1",
-            ),
-            *[
-                MarkSchemePoint(
-                    text=text,
-                    marks=1,
-                    assessment_objective="AO2",
-                )
-                for text in scheme[1:]
-            ],
-        ]
+        financial_inputs = {
+            "total_equity": financials.total_equity,
+            "non_current_liabilities": financials.non_current_liabilities,
+            "capital_employed": financials.capital_employed,
+            "roce_percent": 12,
+        }
         authoring_context = {
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
-            "source_data": {
-                "total_equity": financials.total_equity,
-                "non_current_liabilities": financials.non_current_liabilities,
-                "capital_employed": financials.capital_employed,
-                "roce_percent": 12,
-            },
+            "source_data": financial_inputs,
             "verified_answers": {
                 "operating_profit": financials.operating_profit_at_twelve_percent
             },
         }
+    else:
+        raise ValueError(f"Unsupported financial calculation {rule.id}")
+    structured_scheme = [
+        MarkSchemePoint(
+            text=scheme[0],
+            marks=1,
+            assessment_objective="AO1",
+        ),
+        *[
+            MarkSchemePoint(
+                text=text,
+                marks=1,
+                assessment_objective="AO2",
+            )
+            for text in scheme[1:]
+        ],
+    ]
+    from Backend.Core.numeric_integrity import (
+        AQA_BUSINESS_FINANCIAL_WORK,
+        MONEY,
+        NUMBER,
+    )
+
+    is_ratio = rule.id == "current_ratio"
+    expressions, _ = AQA_BUSINESS_FINANCIAL_WORK[rule.id]
+    source = {
+        key: value
+        for key, value in financial_inputs.items()
+        if key != "capital_employed"
+    }
+    outputs = (
+        [
+            NumericOutput(
+                role="current_assets",
+                unit="GBPm",
+                decimal_places=0,
+                scheme_pattern=rf"^Current assets =[^\n=]*=\s*{MONEY}m",
+            ),
+            NumericOutput(
+                role="current_ratio",
+                unit="1",
+                decimal_places=2,
+                scheme_pattern=rf"^Answer: (?P<value>{NUMBER}):1",
+            ),
+        ]
+        if is_ratio
+        else [
+            NumericOutput(
+                role="capital_employed",
+                unit="GBPm",
+                decimal_places=0,
+                scheme_pattern=rf"^Capital employed =[^\n=]*=\s*{MONEY}m",
+            ),
+            NumericOutput(
+                role="operating_profit",
+                unit="GBPm",
+                decimal_places=2,
+                scheme_pattern=rf"^Operating profit =\s*{MONEY}m",
+            ),
+        ]
+    )
+    authoring_context.update(
+        {
+            "calculation_variables": source,
+            "calculation_input_units": {
+                key: "%" if key == "roce_percent" else "GBPm" for key in source
+            },
+            "calculation_expressions": expressions,
+            "calculation_outputs": [output.model_dump() for output in outputs],
+            "item_specific_mark_scheme": True,
+        }
+    )
+    return prompt, scheme, structured_scheme, authoring_context
+
+
+def _essay_content(
+    rule: QuestionRule,
+    topic: Topic,
+    point: str,
+    values: list[float],
+    rng: random.Random,
+) -> tuple[str, list[str], dict[str, object]]:
+    visible_growth, _ = _growth_from_index(values)
+    market = rng.choice(MARKETS)
+    alternatives = [candidate for candidate in topic.points if candidate != point]
+    if not alternatives:
+        raise ValueError("A comparative essay requires two distinct syllabus points")
+    comparator = rng.choice(alternatives)
+    objective = rng.choice(
+        [
+            "operating profit",
+            "market share",
+            "long-term cash flow",
+            "customer retention",
+        ]
+    )
+    horizon = rng.randint(3, 6)
+    investment_budget = rng.randint(2, 15)
+    prompt = (
+        f"A business operating in {market} recorded revenue growth of "
+        f"{visible_growth} last year and has an investment budget of "
+        f"£{investment_budget}m. Evaluate whether prioritising {point} rather than "
+        f"{comparator} is likely to be the better way to improve {objective} over the next "
+        f"{horizon} years."
+    )
+    content = [
+        f"Accurate explanation of {point} and how it could affect {objective}.",
+        (
+            f"A developed route for {point}: identify an intermediate effect on "
+            f"revenue, cost, capability or risk in {market}, then link it to "
+            f"{objective}."
+        ),
+        (
+            f"Use the visible evidence of {visible_growth} revenue growth, the "
+            f"£{investment_budget}m budget and the {horizon}-year horizon to assess "
+            "scale, affordability and timing."
+        ),
+        (
+            f"A developed counter-route for {comparator}: explain an intermediate "
+            f"effect and why it could have a stronger impact on {objective}."
+        ),
+        (
+            f"Interaction and contingency: the effect of {point} may depend on "
+            f"{comparator}, competitor responses and implementation constraints in "
+            f"{market}."
+        ),
+        (
+            f"Comparative judgement: decide between {point} and {comparator} using "
+            f"relative magnitude, timing, likelihood and the stated objective of "
+            f"improving {objective}."
+        ),
+    ]
+    scheme = _levels(rule.marks, content)
+    authoring_context: dict[str, object] = {
+        "task_context": {
+            "driver": point,
+            "comparator": comparator,
+            "market": market,
+            "objective": objective,
+            "revenue_growth": visible_growth,
+            "investment_budget": f"£{investment_budget}m",
+            "horizon": f"{horizon} years",
+        },
+        "required_prompt_terms": [
+            point,
+            comparator,
+            market,
+            objective,
+            visible_growth,
+            f"£{investment_budget}m",
+            f"{horizon} years",
+        ],
+        "required_mark_scheme_terms": [
+            point,
+            comparator,
+            market,
+            objective,
+            visible_growth,
+            f"£{investment_budget}m",
+            f"{horizon}-year",
+        ],
+        "observable_mark_points": content,
+    }
+    if business_evaluation_work(prompt):
+        authoring_context["preserve_prompt"] = True
+    return prompt, scheme, authoring_context
+
+
+def _written_question(
+    rule: QuestionRule,
+    number: str,
+    topic: Topic,
+    business: str,
+    case_id: int,
+    values: list[float],
+    rng: random.Random,
+    *,
+    distinct_index_credit: bool = False,
+) -> GeneratedQuestion:
+    point = rng.choice(topic.points)
+    context = f"the extracts about {business}"
+    structured_scheme: list[MarkSchemePoint] = []
+    authoring_context: dict[str, object] = {}
+    if rule.id not in {"current_ratio", "roce_calculation"}:
+        FinancialPosition.validate_chart_values(values)
+    if values and values[0] == 0:
+        raise ValueError("The starting index must be positive.")
+    if rule.id in {"current_ratio", "roce_calculation"}:
+        prompt, scheme, structured_scheme, authoring_context = _financial_calculation(
+            rule, business, values
+        )
     elif rule.id == "analysis_1" and rule.marks == 9:
         authoring_context.update(preserve_prompt=True, item_specific_mark_scheme=True)
         prompt = (
@@ -780,12 +992,13 @@ def _written_question(
         authoring_context.update(preserve_prompt=True, item_specific_mark_scheme=True)
         prompt = INNOVATION_HR_PROMPT
         scheme = [
-            "A need for specialist skills could lead HR to recruit staff who can develop or test new processes.",
-            "Retraining current staff can improve adoption by helping them use new systems in their existing roles.",
-            "Recruitment and training increase short-term staff costs and may take staff away from routine work.",
-            "Credit other linked effects on HR that explain how the function would respond to innovation.",
+            "The factory needs specialist skills, so HR could recruit staff to program and test its new robots.",
+            "Retraining current staff to operate the robots safely could reduce errors when assembly starts.",
+            "Taking assemblers off the line for training reduces output unless HR arranges shift cover.",
+            "Credit other developed HR responses applied to the factory’s move to robotic assembly.",
         ]
     elif rule.kind == "calculation":
+        visible_growth, growth_context = _growth_from_index(values)
         authoring_context.update(growth_context)
         if "." in number:
             prompt = (
@@ -804,6 +1017,14 @@ def _written_question(
             f"Answer: {visible_growth}.",
             "Award method credit: 1 for formula, 1 for substitution; the correct answer alone earns 3.",
         ]
+        if distinct_index_credit:
+            # The first case requires selecting business sales from two series.
+            # The second supplies a single series and tests the calculation alone.
+            scheme[3] = (
+                "Award method credit for the formula (1) and selecting and substituting the business sales figures rather than market values (1). A correct final percentage earns 3."
+                if "AO2" in rule.assessment_objectives
+                else "Award method credit for the formula (1) and correct use of the initial value as the denominator in the substitution (1). A correct final percentage earns 3."
+            )
         # Only substitution assesses applying the source figures where AO2 is
         # allocated; formula knowledge and numerical execution remain AO1.
         structured_scheme = [
@@ -839,87 +1060,9 @@ def _written_question(
             "Credit a relevant calculation, model or counter-effect.",
         ]
     elif rule.kind == "essay":
-        market = rng.choice(MARKETS)
-        comparator = rng.choice(
-            [candidate for candidate in topic.points if candidate != point]
+        prompt, scheme, authoring_context = _essay_content(
+            rule, topic, point, values, rng
         )
-        objective = rng.choice(
-            [
-                "operating profit",
-                "market share",
-                "long-term cash flow",
-                "customer retention",
-            ]
-        )
-        horizon = rng.randint(3, 6)
-        investment_budget = rng.randint(2, 15)
-        prompt = (
-            f"A business operating in {market} recorded revenue growth of "
-            f"{visible_growth} last year and has an investment budget of "
-            f"£{investment_budget}m. Evaluate whether prioritising {point} rather than "
-            f"{comparator} is likely to be the better way to improve {objective} over the next "
-            f"{horizon} years."
-        )
-        content = [
-            f"Accurate explanation of {point} and how it could affect {objective}.",
-            (
-                f"A developed route for {point}: identify an intermediate effect on "
-                f"revenue, cost, capability or risk in {market}, then link it to "
-                f"{objective}."
-            ),
-            (
-                f"Use the visible evidence of {visible_growth} revenue growth, the "
-                f"£{investment_budget}m budget and the {horizon}-year horizon to assess "
-                "scale, affordability and timing."
-            ),
-            (
-                f"A developed counter-route for {comparator}: explain an intermediate "
-                f"effect and why it could have a stronger impact on {objective}."
-            ),
-            (
-                f"Interaction and contingency: the effect of {point} may depend on "
-                f"{comparator}, competitor responses and implementation constraints in "
-                f"{market}."
-            ),
-            (
-                f"Comparative judgement: decide between {point} and {comparator} using "
-                f"relative magnitude, timing, likelihood and the stated objective of "
-                f"improving {objective}."
-            ),
-        ]
-        scheme = _levels(rule.marks, content)
-        authoring_context = {
-            "task_context": {
-                "driver": point,
-                "comparator": comparator,
-                "market": market,
-                "objective": objective,
-                "revenue_growth": visible_growth,
-                "investment_budget": f"£{investment_budget}m",
-                "horizon": f"{horizon} years",
-            },
-            "required_prompt_terms": [
-                point,
-                comparator,
-                market,
-                objective,
-                visible_growth,
-                f"£{investment_budget}m",
-                f"{horizon} years",
-            ],
-            "required_mark_scheme_terms": [
-                point,
-                comparator,
-                market,
-                objective,
-                visible_growth,
-                f"£{investment_budget}m",
-                f"{horizon}-year",
-            ],
-            "observable_mark_points": content,
-        }
-        if business_evaluation_work(prompt):
-            authoring_context["preserve_prompt"] = True
     else:
         prompt = (
             f"Evaluate whether action on {point} is the best strategic response for "
@@ -937,61 +1080,6 @@ def _written_question(
             authoring_context["item_specific_mark_scheme"] = True
         else:
             scheme = _levels(rule.marks, _evaluation_content(topic, point))
-    if rule.id in {"current_ratio", "roce_calculation"}:
-        from Backend.Core.numeric_integrity import (
-            AQA_BUSINESS_FINANCIAL_WORK,
-            MONEY,
-            NUMBER,
-        )
-
-        source = authoring_context["source_data"]
-        is_ratio = rule.id == "current_ratio"
-        expressions, _ = AQA_BUSINESS_FINANCIAL_WORK[rule.id]
-        source = {
-            key: value for key, value in source.items() if key != "capital_employed"
-        }
-        outputs = (
-            [
-                NumericOutput(
-                    role="current_assets",
-                    unit="GBPm",
-                    decimal_places=0,
-                    scheme_pattern=rf"^Current assets =[^\n=]*=\s*{MONEY}m",
-                ),
-                NumericOutput(
-                    role="current_ratio",
-                    unit="1",
-                    decimal_places=2,
-                    scheme_pattern=rf"^Answer: (?P<value>{NUMBER}):1",
-                ),
-            ]
-            if is_ratio
-            else [
-                NumericOutput(
-                    role="capital_employed",
-                    unit="GBPm",
-                    decimal_places=0,
-                    scheme_pattern=rf"^Capital employed =[^\n=]*=\s*{MONEY}m",
-                ),
-                NumericOutput(
-                    role="operating_profit",
-                    unit="GBPm",
-                    decimal_places=2,
-                    scheme_pattern=rf"^Operating profit =\s*{MONEY}m",
-                ),
-            ]
-        )
-        authoring_context.update(
-            {
-                "calculation_variables": source,
-                "calculation_input_units": {
-                    key: "%" if key == "roce_percent" else "GBPm" for key in source
-                },
-                "calculation_expressions": expressions,
-                "calculation_outputs": [output.model_dump() for output in outputs],
-                "item_specific_mark_scheme": True,
-            }
-        )
     return GeneratedQuestion(
         rule_id=rule.id,
         number=number,
@@ -1057,6 +1145,7 @@ def _extract(
     index: int,
     *,
     paper_two: bool = False,
+    case_number: int | None = None,
 ) -> str:
     employee_count = rng.randint(80, 2400)
     share = rng.randint(9, 58)
@@ -1082,6 +1171,22 @@ def _extract(
             "competitor responses are uncertain."
         )
     if role == 1:
+        # Keep the staffing and supplier warnings specific to the first case.
+        if case_number == 2:
+            return (
+                f"Extract {index}. Operations at {business} are running at {capacity}% capacity. "
+                f"A proposed £{investment}m investment would connect orders to the "
+                "scheduling system. The operations director expects the redesign to improve consistency and reduce waste. Staff enter customer instructions twice, once "
+                "at booking and again when allocating work. The accounts team pays "
+                "a separate fee each time the software supplier updates the system."
+            )
+        if case_number == 3:
+            return (
+                f"Extract {index}. Operations at {business} are running at {capacity}% capacity. "
+                f"In a staff survey, {engagement}% said that they would like to learn "
+                "another role. Most orders arrive at the end of the working day. "
+                "Shift supervisors cannot approve overtime without a week's notice."
+            )
         forecast = (
             "expects the redesign to improve"
             if paper_two
@@ -1098,6 +1203,22 @@ def _extract(
             "also warned that energy and transport costs may remain volatile."
         )
     if role == 2:
+        regions = rng.randint(4, 14)
+        if case_number == 3:
+            return (
+                f"Extract {index}. The board of {business} must choose how to improve order handling across {regions} regions. "
+                f"The board has set a {time_horizon}-year sales growth target. "
+                "Customers have cancelled orders after long waits even though "
+                "the company has spare capacity. Organic expansion would be funded from retained profit. Management is reviewing "
+                "the reliability of its order fulfilment and its supply contracts."
+            )
+        if case_number == 1:
+            return (
+                f"Extract {index}. The board of {business} must choose a service policy following a survey in {regions} regions. "
+                "Many buyers rank delivery reliability above unit price. "
+                f"The directors plan to review the survey every {time_horizon} years. "
+                "Only customers who ordered more than once were invited to respond."
+            )
         review = "" if paper_two else f"{point}, "
         expansion = (
             "Organic expansion would be funded from retained profit."
@@ -1107,7 +1228,7 @@ def _extract(
         return (
             f"Extract {index}. The board of {business} must choose between organic expansion "
             f"and a partnership with a larger rival. The partnership could provide access to "
-            f"{rng.randint(4, 14)} new regional markets within {time_horizon} years, but it "
+            f"{regions} new regional markets within {time_horizon} years, but it "
             "would reduce management control and require shared investment decisions. "
             f"{expansion} Directors are assessing "
             f"{review}the effect on the brand and whether expected economies of scale would "

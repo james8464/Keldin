@@ -35,7 +35,7 @@ def test_micro_diagram_credits_distinct_features_of_a_determinate_market_shock()
         assert "demand remains unchanged" in option.stimulus[0]
         assert "equilibrium price and quantity" in question.prompt
         assert question.topic_id == "micro-2"
-        marks = Counter()
+        marks: Counter[str] = Counter()
         for criterion in question.structured_mark_scheme:
             marks[criterion.assessment_objective] += criterion.marks
         assert marks == {"AO1": 2, "AO2": 2}

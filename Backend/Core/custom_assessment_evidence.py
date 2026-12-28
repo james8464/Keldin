@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Literal, cast
 
-import pymupdf
+from Backend.Core import pdf as pdf_engine
 
 SourceRole = Literal["question-paper", "mark-scheme", "syllabus", "expected-content"]
 _ROLES = frozenset({"question-paper", "mark-scheme", "syllabus", "expected-content"})
@@ -95,18 +95,91 @@ def _open_source(filename: str, flags: int) -> int:
     return os.open(filename, flags | os.O_NONBLOCK | os.O_NOFOLLOW)
 
 
-def require_passive_pdf(document: pymupdf.Document) -> None:
-    """Only import page content, never embedded files or document actions."""
-    catalog = document.pdf_catalog()
-    if catalog <= 0:
-        raise ValueError("Source must be a readable PDF")
-    for key in ("Names/EmbeddedFiles", "Names/JavaScript", "AA"):
-        if document.xref_get_key(catalog, key)[0] != "null":
-            raise ValueError("Use a PDF without embedded files or automatic actions.")
-    # Initial page navigation is common in ordinary papers.
-    kind, action = document.xref_get_key(catalog, "OpenAction/S")
-    if kind != "null" and action != "/GoTo":
-        raise ValueError("Use a PDF without embedded files or automatic actions.")
+_MAX_ANNOTATIONS = 10_000
+_ACTIVE_PDF = "Use a PDF without embedded files or automatic actions."
+
+
+def _check_action(action: object, *, navigation_only: bool) -> None:
+    # A local navigation action may itself chain further actions through /Next.
+    if not isinstance(action, dict) or "/Next" in action:
+        raise ValueError(_ACTIVE_PDF)
+    kind = action.get("/S")
+    if kind == "/GoTo" or (not navigation_only and kind == "/URI"):
+        return
+    raise ValueError(_ACTIVE_PDF)
+
+
+def _check_annotations(entries: object) -> None:
+    """Inspect annotation and form-field dictionaries, including child widgets."""
+    if not isinstance(entries, list) or len(entries) > _MAX_ANNOTATIONS:
+        raise ValueError(_ACTIVE_PDF)
+    pending = list(entries)
+    count = len(entries)
+    seen: set[int] = set()
+    while pending:
+        obj = pending.pop().get_object()
+        if not isinstance(obj, dict):
+            raise ValueError(_ACTIVE_PDF)
+        if id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        if obj.get("/Subtype") in (
+            "/FileAttachment",
+            "/RichMedia",
+            "/Movie",
+            "/Sound",
+            "/3D",
+            "/Screen",
+        ) or any(key in obj for key in ("/AA", "/AF", "/FS", "/RichMediaContent")):
+            raise ValueError(_ACTIVE_PDF)
+        if "/A" in obj:
+            _check_action(obj["/A"], navigation_only=False)
+        if "/Kids" in obj:
+            children = obj["/Kids"]
+            if not isinstance(children, list):
+                raise ValueError(_ACTIVE_PDF)
+            count += len(children)
+            if count > _MAX_ANNOTATIONS:
+                raise ValueError("Too many annotation or form entries")
+            pending.extend(children)
+
+
+def require_passive_pdf(document: pdf_engine.Document) -> None:
+    """Admit ordinary page navigation and inert links, never automatic scripts."""
+    from pypdf.errors import PyPdfError
+
+    if document.reader is None:
+        raise ValueError("Each source must be a readable PDF")
+    try:
+        catalog = document.reader.root_object
+        if any(key in catalog for key in ("/AA", "/AF", "/Collection")):
+            raise ValueError(_ACTIVE_PDF)
+        if "/Names" in catalog:
+            names = catalog["/Names"]
+            if (
+                not isinstance(names, dict)
+                or "/EmbeddedFiles" in names
+                or "/JavaScript" in names
+            ):
+                raise ValueError(_ACTIVE_PDF)
+        if "/OpenAction" in catalog:
+            action = catalog["/OpenAction"]
+            # A destination array has no executable behavior.
+            if not isinstance(action, list):
+                _check_action(action, navigation_only=True)
+        if "/AcroForm" in catalog:
+            form = catalog["/AcroForm"]
+            if not isinstance(form, dict) or "/XFA" in form:
+                raise ValueError(_ACTIVE_PDF)
+            if "/Fields" in form:
+                _check_annotations(form["/Fields"])
+        for page in document:
+            if any(key in page.page for key in ("/AA", "/AF")):
+                raise ValueError(_ACTIVE_PDF)
+            if "/Annots" in page.page:
+                _check_annotations(page.page["/Annots"])
+    except (PyPdfError, AttributeError, IndexError, KeyError, TypeError) as error:
+        raise ValueError("Each source must be a readable PDF") from error
 
 
 def _extract_pages(
@@ -116,7 +189,7 @@ def _extract_pages(
     if not content.startswith(b"%PDF-"):
         raise ValueError("Each source must be a readable PDF")
     try:
-        with pymupdf.open(stream=content, filetype="pdf") as document:
+        with pdf_engine.open(stream=content, filetype="pdf") as document:
             if document.needs_pass:
                 raise ValueError("Password-protected PDFs are not supported")
             if document.is_repaired or not document.page_count:
@@ -136,6 +209,7 @@ def _extract_pages(
                     has_visual_content = bool(
                         page.get_image_info() or page.get_drawings()
                     )
+                page.release_layout()
             has_text = any(page.text for page in pages)
             if not has_visual_content and not has_text:
                 raise ValueError("A source has no extractable text or visual content")
@@ -145,21 +219,21 @@ def _extract_pages(
                 else None
             )
             return tuple(pages), scan_digest
-    except (pymupdf.FileDataError, RuntimeError) as error:
+    except (pdf_engine.FileDataError, RuntimeError) as error:
         raise ValueError("Each source must be a readable PDF") from error
 
 
-def _scan_fingerprint(document: pymupdf.Document) -> str:
+def _scan_fingerprint(document: pdf_engine.Document) -> str:
     """Compare bounded page rasters, ignoring metadata and PDF compression."""
     digest = sha256()
     for page in document:
-        edge = max(page.rect.width, page.rect.height)
-        if not 0 < edge < float("inf"):
+        dimensions = (page.rect.width, page.rect.height)
+        if not all(0 < value < float("inf") for value in dimensions):
             raise ValueError("Invalid source page dimensions")
-        scale = min(1.0, (_SCAN_FINGERPRINT_EDGE - 2) / edge)
+        scale = min(1.0, (_SCAN_FINGERPRINT_EDGE - 2) / max(dimensions))
         pixmap = page.get_pixmap(
-            matrix=pymupdf.Matrix(scale, scale),
-            colorspace=pymupdf.csRGB,
+            matrix=pdf_engine.Matrix(scale, scale),
+            colorspace=pdf_engine.csRGB,
             alpha=False,
             annots=False,
         )

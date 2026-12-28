@@ -13,7 +13,8 @@ from Backend.Core.candidate_paths import (
     enumerate_candidate_paths,
 )
 
-EXTRACTION_POLICY = "edition-leaf-path-features-v2"
+ExtractionPolicy = Literal["edition-leaf-path-features-v2"]
+EXTRACTION_POLICY: ExtractionPolicy = "edition-leaf-path-features-v2"
 TOPIC_POLICY = "aqa-topic-operation-records-v3"
 UNQUALIFIED_POLICY = "unqualified-reference-v1"
 COMPARABLE_METRICS = (
@@ -155,7 +156,7 @@ class QualitativeExaminerEvidence(StrictEvidence):
 
 class SourceForm(SourceIdentity):
     status: Literal["eligible"]
-    extraction_policy: Literal[EXTRACTION_POLICY]
+    extraction_policy: ExtractionPolicy
     feature_basis: Text
     objective_basis: Literal["unknown", "reconciled-published-aggregate"]
     weighting_basis: Literal["equal-path-within-year-equal-year-descriptive"]
@@ -332,7 +333,7 @@ def source_observations(items):
         total = sum(counts.values())
         result = {key: round(value / total, 6) for key, value in sorted(counts.items())}
         if result:
-            largest = max(result, key=result.get)
+            largest = max(result, key=result.__getitem__)
             result[largest] = round(
                 result[largest] + round(1.0 - sum(result.values()), 6), 6
             )
@@ -342,7 +343,7 @@ def source_observations(items):
         return normalised(Counter(values))
 
     def _weighted_distribution(values):
-        counts = Counter()
+        counts: Counter[str] = Counter()
         for key, weight in values:
             counts[key] += weight
         return normalised(counts)

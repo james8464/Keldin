@@ -44,6 +44,7 @@ def test_existing_band_and_sequence_inventory_semantics_are_preserved(name):
     inventory = getattr(
         module, "_inventory", getattr(module, "_sequence_inventory", None)
     )
+    assert callable(inventory)
     assert inventory([[3, 1], [], [2], [3, 1]]) == [
         {"sequence": [], "documents": 1},
         {"sequence": [2], "documents": 1},
@@ -306,6 +307,16 @@ def test_each_tool_rejects_seed_only_changes_as_content_variety(name, monkeypatc
         }
     }
     report = module.build_generated_profile(reference, seeds=range(100, 102))
+    demand_cases = {
+        "aqa_business_calibration": ("1", 3),
+        "difficulty_calibration": ("3", 6),
+        "ocr_economics_calibration": ("3", 6),
+    }
+    if name in demand_cases:
+        number, expected = demand_cases[name]
+        profile = report["papers"][number]
+        assert profile["mcq_demand"]["quantitative"] == expected
+        assert profile["checks"]["mcq_demand_mix"] is True
     for paper in report["papers"].values():
         assert paper["unique_candidate_content_fingerprints"] == 1
         assert paper["checks"]["unique_candidate_content_batch"] is False
@@ -333,3 +344,23 @@ def test_calibration_cli_help_supports_both_entry_modes_without_environment_path
     )
     assert result.returncode == 0, result.stderr
     assert "--check" in result.stdout
+
+
+@pytest.mark.parametrize("name", TOOLS)
+def test_empty_calibration_range_refuses_before_generation(name):
+    module = importlib.import_module(f"tools.{name}")
+    with pytest.raises(ValueError, match="at least one seed"):
+        module.build_generated_profile({}, range(5, 5))
+
+
+def test_aqa_economics_missing_inserts_is_reported(tmp_path, monkeypatch):
+    from tools import difficulty_calibration as calibration
+
+    papers = tmp_path / "question-papers"
+    papers.mkdir()
+    for number in (1, 2, 3):
+        (papers / f"AQA-7136{number}-QP-JUN25.PDF").touch()
+    monkeypatch.setattr(calibration, "_pdf_text", lambda _: "[1 mark]")
+    monkeypatch.setattr(calibration, "_page_count", lambda _: 1)
+    with pytest.raises(ValueError, match="Paper 3 inserts"):
+        calibration.build_reference_profile(tmp_path)

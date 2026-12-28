@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from Backend.Core.exam_blueprints import PaperRule, QuestionRule, SectionRule
+from Backend.Core.exam_blueprints import (
+    PaperRule,
+    QuestionRule,
+    SectionRule,
+    load_paper_rule,
+)
 
 PAPER_1_MARKS = [
     [4, 1, 3, 3, 4, 3, 2, 3],
@@ -257,16 +262,4 @@ RULES = {
 
 
 def load_rule(value: str) -> PaperRule:
-    key = value.strip().lower().replace("-", "_").replace(" ", "")
-    aliases = {
-        "1": "paper_1",
-        "2": "paper_2",
-        "paper1": "paper_1",
-        "paper2": "paper_2",
-        "paper_1": "paper_1",
-        "paper_2": "paper_2",
-    }
-    try:
-        return RULES[aliases[key]].model_copy(deep=True)
-    except KeyError as error:
-        raise ValueError("paper must be 1 or 2") from error
+    return load_paper_rule(value, RULES)

@@ -102,27 +102,27 @@ class AppliedMCQProjection(BaseModel):
 
 APPLIED_SOURCE_BY_NUMBER: dict[int, AppliedMCQSource] = {
     1: OpportunityCostSource(
-        primary_before=20,
-        secondary_before=80,
-        primary_after=30,
-        secondary_after=68,
+        primary_before=Decimal(20),
+        secondary_before=Decimal(80),
+        primary_after=Decimal(30),
+        secondary_after=Decimal(68),
     ),
     3: ElasticRevenueSource(
-        price_before=10,
-        quantity_before=100,
-        price_after=12,
-        quantity_after=88,
+        price_before=Decimal(10),
+        quantity_before=Decimal(100),
+        price_after=Decimal(12),
+        quantity_after=Decimal(88),
     ),
     7: IncomeDistributionSource(
-        poorest_share_before=20,
-        richest_share_before=45,
-        poorest_share_after=25,
-        richest_share_after=38,
+        poorest_share_before=Decimal(20),
+        richest_share_before=Decimal(45),
+        poorest_share_after=Decimal(25),
+        richest_share_after=Decimal(38),
     ),
     11: InterestRateSource(
-        interest_rate_before=4,
-        interest_rate_after=6,
-        credit_share_percent=60,
+        interest_rate_before=Decimal(4),
+        interest_rate_after=Decimal(6),
+        credit_share_percent=Decimal(60),
     ),
     17: TradeElasticitySource(
         export_elasticity=Decimal("0.9"), import_elasticity=Decimal("0.6")
@@ -364,6 +364,8 @@ PAPER3_TOPIC_BY_NUMBER = {
 def build_paper(
     rule: PaperRule, syllabus: Syllabus, seed: int | None = None
 ) -> GeneratedPaper:
+    if seed is not None and type(seed) is not int:
+        raise ValueError("Paper seed must be an integer")
     run_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(run_seed)
     topics = [topic for topic in syllabus.topics if topic.id in rule.allowed_topic_ids]
@@ -527,6 +529,142 @@ def _build_written_option(
     )
 
 
+# Knowledge needed to evaluate the proposition can differ from the
+# concept tested in the preceding explanation on the same topic.
+_EVALUATION_CONCEPTS = {
+    "4.1.1": "labour mobility and opportunity cost",
+    "4.1.2": "asymmetric information and bounded rationality",
+    "4.1.3": "competition and consumer surplus",
+    "4.1.4": "productivity and the distinction between profit and revenue",
+    "4.1.5": "barriers to entry and monopoly power",
+    "4.1.6": "a binding minimum wage and monopsony",
+    "4.1.7": "progressive taxation and disposable income",
+    "4.1.8": "external costs of production and indirect taxation",
+    "4.2.1": "real GDP per head and its distinction from nominal GDP",
+    "4.2.2": "public investment and the multiplier",
+    "4.2.3": "inflation and unemployment",
+    "4.2.4": "the policy interest rate and the distinction between demand-pull and cost-push inflation",
+    "4.2.5": "interventionist and free-market supply-side policies",
+    "4.2.6": "currency depreciation and the current account balance",
+}
+
+
+# Illustrations for theory essays, where the paper provides no case data.
+_ANALYSIS_EXAMPLES = {
+    "4.1.1": "workers reassigned from assembling bicycles to making machine tools at full employment",
+    "4.1.2": "a consumer comparing insurance premiums while overlooking excess charges",
+    "4.1.3": "a rail operator raising fares when commuters have few alternatives",
+    "4.1.4": "a bakery producing more loaves per paid hour after staff training",
+    "4.1.5": "a courier able to rent vans and return them on leaving the market",
+    "4.1.6": "a restaurant comparing an extra server's wage with the revenue from additional meals",
+    "4.1.7": "a household receiving a means-tested benefit financed by a higher top tax rate",
+    "4.1.8": "a dye works whose discharge imposes water treatment costs downstream",
+    "4.2.1": "an economy where real GDP per head rises over a decade but the gains go to the richest households",
+    "4.2.2": "a new factory order generating wages that workers spend in local shops",
+    "4.2.3": "a fall in tourist spending leaving hotel rooms empty and staff shifts unfilled",
+    "4.2.4": "a household cutting discretionary spending after its variable mortgage rate rises",
+    "4.2.5": "publicly funded apprenticeships addressing a shortage of electricians",
+    "4.2.6": "an economy exporting machinery but relying on imported fuel under fixed contracts",
+}
+
+
+def _written_focus_terms(
+    rule: QuestionRule, task_profile: WrittenTaskProfile, prompt: str
+) -> list[str]:
+    matched_focus_terms = [
+        term
+        for term in task_profile.focus_terms
+        if term.casefold() in prompt.casefold()
+    ]
+    if not matched_focus_terms and rule.kind == "diagram_analysis":
+        matched_focus_terms = [task_profile.diagram_contract["cause"]]
+    if not matched_focus_terms and rule.kind in {
+        "data_response",
+        "data_interpretation",
+    }:
+        matched_focus_terms = [task_profile.data_mechanism]
+    if not matched_focus_terms:
+        stopwords = {
+            "considering",
+            "economic",
+            "economy",
+            "explain",
+            "evaluate",
+            "discuss",
+            "recommend",
+            "relevant",
+        }
+        matched_focus_terms = [
+            word
+            for word in re.findall(r"[A-Za-z][A-Za-z-]{6,}", prompt)
+            if word.casefold() not in stopwords
+        ][:1]
+    return matched_focus_terms
+
+
+def _written_marking_context(
+    rule: QuestionRule,
+    topic: Topic,
+    context_name: str,
+    values: list[float],
+    task_profile: WrittenTaskProfile,
+    prompt: str,
+    scheme: list[str],
+    explanation_points: list[MarkSchemePoint],
+):
+    matched_focus_terms = _written_focus_terms(rule, task_profile, prompt)
+    authoring_context = {
+        **(
+            percentage_change_context(values[0], values[-1])
+            if rule.kind == "calculation"
+            else {}
+        ),
+        **(
+            {"level_policy_id": f"aqa-economics-{rule.marks}-mark"}
+            if rule.marks in {9, 10, 15, 25}
+            else {}
+        ),
+    }
+    if rule.marks >= 4:
+        authoring_context.update(
+            {
+                "item_specific_mark_scheme": True,
+                "task_focus_terms": matched_focus_terms,
+                "required_prompt_terms": matched_focus_terms,
+                "observable_mark_points": list(scheme),
+            }
+        )
+    if explanation_points:
+        if topic.id == "4.2.3":
+            authoring_context["required_prompt_terms"].append(
+                "affects real output and cyclical unemployment"
+            )
+        authoring_context["required_prompt_terms"].extend(
+            [DATA_EXPLANATION_EXTRACT, context_name]
+        )
+    if rule.kind == "diagram_analysis":
+        authoring_context.update(
+            {
+                "written_diagram_contract": dict(task_profile.diagram_contract),
+                "preserve_prompt": True,
+                "preserve_mark_scheme": True,
+                "required_prompt_terms": [
+                    task_profile.diagram_contract["cause"],
+                    task_profile.diagram_contract["outcomes"],
+                    "diagram",
+                ],
+            }
+        )
+    structured_mark_scheme = explanation_points or (
+        _item_specific_scheme(scheme, rule) if rule.marks >= 4 else []
+    )
+    if structured_mark_scheme:
+        authoring_context["observable_mark_points"] = [
+            point.text for point in structured_mark_scheme if point.marks > 0
+        ]
+    return authoring_context, structured_mark_scheme
+
+
 def _written_question(
     rule: QuestionRule,
     number: str,
@@ -575,9 +713,12 @@ def _written_question(
             "presented final answer for method credit or add partial credit to full credit.",
         ]
     elif rule.kind == "data_interpretation":
+        # Paper 3 tests a stated claim. Short explanations on other papers
+        # must leave the direction of the effect for the candidate to infer.
+        claim = task_profile.investigation_claim or task_profile.data_mechanism
         prompt = (
             "Assess the extent to which the data in the source insert support the "
-            f"claim that {task_profile.data_mechanism} in {context_name}."
+            f"claim that {claim} in {context_name}."
         )
         first, second, limitation = (
             investigation or investigation_for(topic.id, identifier)
@@ -585,10 +726,9 @@ def _written_question(
         scheme = [
             f"Define the relevant concept: {task_profile.focus_terms[0]}.",
             f"{first} {second}",
-            f"Explain the economic mechanism: {task_profile.data_mechanism}. "
+            f"Explain the economic mechanism: {claim}. "
             "Link the changes in the indicators to that mechanism.",
-            f"Reach a supported judgement about whether {task_profile.data_mechanism}. "
-            f"{limitation}",
+            f"Reach a supported judgement about whether {claim}. {limitation}",
         ]
     elif rule.kind == "data_response":
         prompt = (
@@ -628,26 +768,51 @@ def _written_question(
         prompt = task_profile.analysis_prompt
         if paper_id == "paper_3":
             prompt += " Use evidence from the source insert to apply your explanation."
-        scheme = [
-            *task_profile.analysis_points,
-            "Credit a relevant diagram or numerical example only when it advances the analytical chain.",
-        ]
-    elif rule.command_word == "Recommend":
-        prompt = (
-            f"After considering Extract D and the evidence in Extracts A, B and C, would you "
-            f"recommend {task_profile.recommendation} for {context_name}? "
-            "Justify your recommendation."
+        knowledge, mechanism, result = task_profile.analysis_points
+        application = (
+            f"Apply the explanation to a specific observation in the source insert about {context_name}."
+            if paper_id == "paper_3"
+            else f"Apply the theory to an example such as {_ANALYSIS_EXAMPLES[topic.id]}."
         )
         scheme = [
-            *task_profile.evaluation_points,
-            f"A justified recommendation on {task_profile.recommendation} that follows from the preceding analysis.",
+            knowledge,
+            application,
+            f"{mechanism} {result}",
+            "Credit a relevant diagram or numerical example only when it advances the analytical chain.",
         ]
     else:
-        proposition = task_profile.evaluation_view.split(" ", 1)[1]
-        prompt = f"{rule.command_word} {proposition} Use {context} and your economic knowledge."
+        if rule.command_word == "Recommend":
+            prompt = (
+                f"After considering Extract D and the evidence in Extracts A, B and C, would you "
+                f"recommend {task_profile.recommendation} for {context_name}? "
+                "Justify your recommendation."
+            )
+        else:
+            proposition = task_profile.evaluation_view.split(" ", 1)[1]
+            prompt = f"{rule.command_word} {proposition} Use {context} and your economic knowledge."
+        concepts = _EVALUATION_CONCEPTS[topic.id]
+        analysis, counterargument, judgement = task_profile.evaluation_points
+        application = (
+            f"Apply {concepts} to a specific fact or figure from the extracts about {context_name}."
+            if is_data
+            else f"Apply {concepts} to a relevant economic example, identifying the circumstances that matter."
+        )
+        if is_data and topic.id == "4.2.4" and paper_id == "paper_2":
+            application = f"Apply the distinction between demand and cost pressures to specific evidence from the extracts about {context_name}, such as unfilled orders or freight charges. A definition alone earns no application credit."
+            judgement += (
+                " Assess the options against the two-year inflation objective and the risks to output and borrowers. "
+                "Support the comparison with case evidence. The activity index alone cannot establish spare capacity."
+            )
+        conclusion = (
+            f"A justified recommendation on {task_profile.recommendation} must follow from the analysis and evidence."
+            if rule.command_word == "Recommend"
+            else "Support the final judgement with the preceding analysis."
+        )
         scheme = [
-            *task_profile.evaluation_points,
-            "A supported final judgement that answers the precise proposition in the question.",
+            f"Demonstrate accurate knowledge of {concepts}.",
+            application,
+            analysis,
+            f"{conclusion} {counterargument} {judgement}",
         ]
     if rule.marks in {9, 10, 15, 25}:
         scheme.extend(level_guidance(rule.marks))
@@ -663,79 +828,16 @@ def _written_question(
                 include_activity_context=rule.kind == "data_interpretation",
             )
         )
-    matched_focus_terms = [
-        term
-        for term in task_profile.focus_terms
-        if term.casefold() in prompt.casefold()
-    ]
-    if not matched_focus_terms and rule.kind == "diagram_analysis":
-        matched_focus_terms = [task_profile.diagram_contract["cause"]]
-    if not matched_focus_terms and rule.kind in {
-        "data_response",
-        "data_interpretation",
-    }:
-        matched_focus_terms = [task_profile.data_mechanism]
-    if not matched_focus_terms:
-        stopwords = {
-            "considering",
-            "economic",
-            "economy",
-            "explain",
-            "evaluate",
-            "discuss",
-            "recommend",
-            "relevant",
-        }
-        matched_focus_terms = [
-            word
-            for word in re.findall(r"[A-Za-z][A-Za-z-]{6,}", prompt)
-            if word.casefold() not in stopwords
-        ][:1]
-    authoring_context = {
-        **(
-            percentage_change_context(values[0], values[-1])
-            if rule.kind == "calculation"
-            else {}
-        ),
-        **(
-            {"level_policy_id": f"aqa-economics-{rule.marks}-mark"}
-            if rule.marks in {9, 10, 15, 25}
-            else {}
-        ),
-    }
-    if rule.marks >= 4:
-        authoring_context.update(
-            {
-                "item_specific_mark_scheme": True,
-                "task_focus_terms": matched_focus_terms,
-                "required_prompt_terms": matched_focus_terms,
-                "observable_mark_points": list(scheme),
-            }
-        )
-    if explanation_points:
-        authoring_context["required_prompt_terms"].extend(
-            [DATA_EXPLANATION_EXTRACT, context_name]
-        )
-    if rule.kind == "diagram_analysis":
-        authoring_context.update(
-            {
-                "written_diagram_contract": dict(task_profile.diagram_contract),
-                "preserve_prompt": True,
-                "preserve_mark_scheme": True,
-                "required_prompt_terms": [
-                    task_profile.diagram_contract["cause"],
-                    task_profile.diagram_contract["outcomes"],
-                    "diagram",
-                ],
-            }
-        )
-    structured_mark_scheme = explanation_points or (
-        _item_specific_scheme(scheme, rule) if rule.marks >= 4 else []
+    authoring_context, structured_mark_scheme = _written_marking_context(
+        rule,
+        topic,
+        context_name,
+        values,
+        task_profile,
+        prompt,
+        scheme,
+        explanation_points,
     )
-    if structured_mark_scheme:
-        authoring_context["observable_mark_points"] = [
-            point.text for point in structured_mark_scheme if point.marks > 0
-        ]
     return GeneratedQuestion(
         rule_id=rule.id,
         number=number,
@@ -811,7 +913,7 @@ def _item_specific_scheme(
         for index, text in enumerate(scheme)
         if not text.casefold().startswith(guidance_prefixes)
     ]
-    objectives = list(rule.assessment_objectives.items())
+    objectives = sorted(rule.assessment_objectives.items())
     if len(content_indices) < len(objectives):
         raise ValueError(
             f"{rule.id} has fewer item-specific marking routes than objectives"
@@ -823,6 +925,7 @@ def _item_specific_scheme(
     points: list[MarkSchemePoint] = []
     for index, text in enumerate(scheme):
         lowered = text.casefold()
+        credit_type: Literal["level", "guidance", "point"]
         if lowered.startswith(("level ", "levels-based")):
             credit_type = "level"
         elif lowered.startswith(guidance_prefixes):
@@ -988,22 +1091,9 @@ def _build_mcq_option(
             )
             inputs = {"initial": str(base_value), "final": str(final)}
             unit = "percent"
-        values = [correct]
-        for raw_candidate in (
-            correct + Decimal("5.0"),
-            correct - Decimal("5.0"),
-            correct + Decimal("10.0"),
-            correct - Decimal("10.0"),
-        ):
-            candidate = raw_candidate.quantize(quantum, rounding=ROUND_HALF_UP)
-            if candidate not in values:
-                values.append(candidate)
-            if len(values) == 4:
-                break
-        while len(values) < 4:
-            candidate = correct + Decimal(len(values) * 3)
-            if candidate not in values:
-                values.append(candidate)
+        # The answer already has one decimal place. Distinct offsets retain
+        # the printed precision and the original order before shuffling.
+        values = [correct + offset for offset in (0, 5, -5, 10)]
         suffix = "%" if operation == "index_percentage_change" else ""
         raw_choices = [f"{value:.1f}{suffix}" for value in values]
         correct_text = f"{correct:.1f}{suffix}"
@@ -1155,9 +1245,6 @@ def _applied_mcq(
 
 # Project one typed source into candidate text, options and checked key.
 def project_applied_mcq(source: AppliedMCQSource) -> AppliedMCQProjection:
-    values = source.model_dump(mode="json", exclude={"operation"})
-    contract = selected_response_contract(source.operation, inputs=values)
-
     if isinstance(source, OpportunityCostSource):
         gain = source.primary_after - source.primary_before
         loss = source.secondary_before - source.secondary_after
@@ -1228,29 +1315,31 @@ def project_applied_mcq(source: AppliedMCQSource) -> AppliedMCQProjection:
             "The trade balance is unlikely to change from the elasticity condition alone",
             "Domestic output must become zero",
         ]
-    else:  # pragma: no cover - the union is closed above
+    else:
         raise TypeError("unsupported applied candidate source")
 
     if len(set(choices)) != 4:
         raise ValueError("applied source projection produced duplicate choices")
+    values = source.model_dump(mode="json", exclude={"operation"})
+    contract = selected_response_contract(source.operation, inputs=values)
+
+    context: dict[str, object] = {"selected_response_contract": contract}
     item = {
         "id": f"applied-{source.operation}",
         "marks": 1,
         "kind": "multiple_choice",
         "prompt": prompt,
         "choices": choices,
-        "authoring_context": {"selected_response_contract": contract},
+        "authoring_context": context,
     }
     if isinstance(source, OpportunityCostSource):
         # The model can reword the task, but these names also identify the
         # immutable choices. Renaming only the stem makes them ambiguous.
-        item["authoring_context"]["required_prompt_terms"] = ["product X", "product Y"]
+        context["required_prompt_terms"] = ["product X", "product Y"]
     else:
         # These operations solve the source, not a paraphrase that may
         # swap its roles or reverse the requested direction.
-        item["authoring_context"].update(
-            preserve_prompt=True, preserve_mark_scheme=True
-        )
+        context.update(preserve_prompt=True, preserve_mark_scheme=True)
     solution = solve_selected_response(item)
     if solution is None or solution["answer"] not in choices:
         raise ValueError("applied source projection could not derive one checked key")
@@ -1258,7 +1347,7 @@ def project_applied_mcq(source: AppliedMCQSource) -> AppliedMCQProjection:
         prompt=prompt,
         choices=choices,
         correct_choice=choices.index(solution["answer"]),
-        authoring_context=item["authoring_context"],
+        authoring_context=context,
     )
 
 
@@ -1291,23 +1380,56 @@ def _stimulus(
         )
         for focus in (
             task_profile.focus_terms[0],
-            task_profile.data_mechanism,
+            topic.title.lower(),
             task_profile.recommendation,
             "the reliability of the evidence",
         )
     ]
+    if topic.id == "4.2.4" and investigation is None and not expanded:
+        # Keep the common random draws above so later questions remain seed-stable.
+        return [
+            (
+                f"Extract A: Evidence for case {identifier}. The activity index for {context_name} "
+                f"changed from {values[0]:.1f} in 2024 to {values[-1]:.1f} in 2028. It reached "
+                f"{max(values):.1f} at its highest point and {min(values):.1f} at its lowest. "
+                f"The case concerns {topic.title.lower()}. {task_profile.source_evidence} "
+                "The index records relative activity each December against a base year, not productive capacity. "
+                "The bank raised its rate in December 2028."
+            ),
+            (
+                f"Extract B: Prices and orders. Annual consumer price inflation in {context_name} "
+                "was 4% in December 2028 and had exceeded the 2% target for nine months. "
+                "Retail orders grew faster than deliveries, with some firms reporting full order books "
+                "and longer waiting lists. A port closure also raised freight charges for imported materials. "
+                "Emergency shipping contracts expire next summer. Firms disagree about whether "
+                "the recent rise in orders will last."
+            ),
+            (
+                f"Extract C: Policy proposal. Policymakers are considering {task_profile.recommendation} "
+                "in addition to the December rise. Their objective is to return inflation to target "
+                "within two years while limiting losses of output and employment. The finance ministry "
+                "could instead postpone planned public purchases for a year. The transport ministry has "
+                "proposed opening another freight terminal, but construction would take at least eighteen months."
+            ),
+            (
+                f"Extract D: Borrowers. Researchers are investigating how {task_profile.data_mechanism} "
+                f"in {context_name}. A November survey of {sample_size:,} borrowers found that {support}% "
+                "had variable-rate loans. Many of the remaining borrowers had fixed rates for at least two years. "
+                "Small businesses reported that new equipment orders often required bank finance. "
+                "The survey preceded the December decision and did not measure subsequent spending."
+            ),
+        ]
     extract_b = (
         f"Extract B: Evidence and indicators. {investigation.source_text} "
         f"The investigation considers whether {task_profile.data_mechanism}. "
-        "Compare the direction and scale of the indicators before drawing a conclusion."
+        "The figures cover the same reporting period for both indicators."
         if investigation is not None
         else (
-            f"Extract B: Economic mechanism. Economists investigating {context_name} propose "
-            f"the following chain: {task_profile.data_mechanism}. This claim must be supported "
-            "by the direction and scale of the data, not by correlation alone. Its strength "
-            "depends on the responses of the relevant households, firms, workers or government, "
-            "and on whether the adjustment occurs in the short run or the long run. "
-            + depth[1]
+            f"Extract B: Local conditions. Researchers in {context_name} are testing "
+            f"the hypothesis that {task_profile.data_mechanism}. Interviews ran from March "
+            "to October. The published results give equal weight to each district, although "
+            "the largest district has three times as many residents as the smallest. "
+            "Some employers submitted one return for all their sites. " + depth[1]
         )
     )
     return [
@@ -1316,8 +1438,8 @@ def _stimulus(
             f"changed from {values[0]:.1f} in 2024 to {values[-1]:.1f} in 2028. It reached "
             f"{max(values):.1f} at its highest point and {min(values):.1f} at its lowest. "
             f"The case concerns {topic.title.lower()}. {task_profile.source_evidence} "
-            "The index records relative activity rather than welfare and does not show how "
-            "the change is distributed between groups. " + depth[0]
+            "The index records relative activity each December. The final observation "
+            "is provisional pending returns from two districts. " + depth[0]
         ),
         extract_b,
         (
@@ -1325,18 +1447,19 @@ def _stimulus(
             f"A survey of {sample_size:,} affected people and organisations found that {support}% "
             f"supported the proposal, although respondents expected implementation costs to rise "
             f"by {expected_cost}%. One forecast assumed adjustment over {adjustment_years} years; "
-            "another assumed an immediate response and estimated a larger effect. The proposal "
-            "uses finance and administrative capacity that cannot be used for other priorities. "
+            "another assumed an immediate response and estimated a larger effect. The budget "
+            "is fixed for two years. Staff would transfer from existing projects. "
             + depth[2]
         ),
         (
             f"Extract D: Reasons for caution. The evidence for {context_name} is incomplete. "
-            "The headline index is a base-year measure, not an absolute level, and may conceal "
-            "differences between nominal and real changes or between totals and per-person values. "
-            "The sample may omit informal activity and under-represent some affected groups. "
-            "Other economic changes occurred at the same time, so the observed association does "
-            "not by itself establish causation. A judgement should compare realistic alternatives, "
-            "opportunity costs, time periods and distributional effects. " + depth[3]
+            "The first survey used postal questionnaires. Later rounds used online "
+            "forms and sent reminders by email. Respondents could skip questions, and "
+            "the published tables combine complete and partial returns. Researchers "
+            "revisited the same districts each year, but the households taking part "
+            "changed as residents moved. The research team plans to repeat the survey "
+            "using both methods in a small number of districts. Bank lending criteria and "
+            "electricity tariffs changed during the survey period. " + depth[3]
         ),
     ]
 
@@ -1359,46 +1482,46 @@ def _evidence_depth(
             f"A survey of {sample_size:,} households found that {household_share}% had noticed "
             f"a change connected with {focus}, although reported experiences varied considerably."
         ),
-        f"Evidence from the {region} differed from the national average, which may limit generalisation.",
+        f"The {region} accounted for half of the interviews but a quarter of the population.",
         (
             f"One forecast assumed an adjustment period of {lag} years, but a second forecast "
             "used faster behavioural responses and produced a substantially different result."
         ),
         (
-            f"The headline average for {context_name} combines groups with different incomes, "
-            "costs and access to substitutes, so it may not describe any individual group well."
+            f"The published average for {context_name} includes households in the highest "
+            "and lowest income groups. Separate results are available only for rural districts."
         ),
         (
-            f"Economists also disagreed about whether {focus} was a cause of the outcome or a "
-            "response to other changes taking place at the same time."
+            "The first round of interviews took place before a change in bus fares. "
+            "The second round began six weeks after the new fares came into force."
         ),
         (
-            "Some relevant benefits or costs are not recorded in market transactions and are "
-            "therefore omitted from the headline data."
+            "The team collected monthly returns from businesses with more than 20 employees "
+            "and annual returns from smaller businesses."
         ),
         (
-            "The estimates are sensitive to the chosen base year, the treatment of inflation "
-            "and whether outcomes are measured in total or on a per-person basis."
+            "A second research team used quarterly interviews and reported a smaller "
+            "change than the team using annual returns over the same period."
         ),
         (
-            f"A small pilot linked to {focus} produced an early change, but its participants "
-            "were not randomly selected and may not be representative."
+            f"A pilot covering {focus} recruited volunteers through a local newspaper. "
+            "Half the applicants came from households with two earners."
         ),
         (
-            "Expectations may change before a policy is introduced, making it difficult to separate "
-            "announcement effects from the effect of the measure once it is operating."
+            "Officials published the implementation timetable in January. Several firms "
+            "revised their spending plans in March, three months before the first payment."
         ),
         (
-            "International comparisons should be treated cautiously because institutions, tax "
-            "systems, industrial structures and the quality of recorded data are not identical."
+            "A neighbouring country surveyed employers with at least fifty staff. "
+            "Its results include public agencies but exclude the self-employed."
         ),
         (
-            "A distributional breakdown suggests that a rise in the overall average can occur even "
-            "when a sizeable minority experiences no improvement or becomes worse off."
+            "The survey recorded an increase in real income for six households in ten. "
+            "One in ten reported no change and the remaining households recorded a fall."
         ),
         (
-            "Opportunity cost remains important: labour, finance and administrative capacity used "
-            "here cannot simultaneously be used for other public or private priorities."
+            "The finance department has declined requests for extra staff. "
+            "Applications are processed by the same team that handles local grants."
         ),
     ]
     return " ".join(rng.sample(sentences, sentence_count))

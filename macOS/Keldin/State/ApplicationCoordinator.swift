@@ -133,6 +133,7 @@ final class ApplicationCoordinator: ObservableObject {
     private var pendingMLXSetupRetryTarget: GenerationRetryTarget?
     private var mlxRecoveryState = MLXRecoveryState()
     private var securityScopedOutputFolder: URL?
+    private var restoredOutputMove: OutputFolderMove?
     // Finished artifacts outlive their process so Documents can keep showing
     // the last result. During a run, its collection is the only mutable owner.
     private var completedDocuments = RunDocuments()
@@ -168,6 +169,10 @@ final class ApplicationCoordinator: ObservableObject {
 
     private var presentationLanguage: String {
         defaults.string(forKey: "interfaceLanguage") ?? "system"
+    }
+
+    private var unverifiedHistoryMessage: String {
+        InterfaceText.resolve("The paper was created, but its history could not be saved or verified.", language: presentationLanguage)
     }
 
     var currentGenerationFiles: [GeneratedFile] {
@@ -469,7 +474,7 @@ final class ApplicationCoordinator: ObservableObject {
             recordRemover: historyRecordRemover
         )
         settingsStore = settings
-        catalogStore = CatalogStore(subjects: ExamCatalog.subjects, defaults: defaults)
+        catalogStore = CatalogStore(subjects: ExamCatalog.subjects, defaults: defaults, distributionMode: distributionMode)
         modelCoordinator = ModelCoordinator()
         benchmarkCoordinator = BenchmarkCoordinator(backend: backend)
         recentDocumentStore = recents
@@ -570,7 +575,8 @@ final class ApplicationCoordinator: ObservableObject {
         guard canUseLocalModelGuide else { return nil }
         let revision = localGuideRevision
         let events = try await backend.collect(arguments: ["local-model-guidance"])
-        guard revision == localGuideRevision, !Task.isCancelled else { return nil }
+        guard revision == localGuideRevision, !Task.isCancelled,
+              !events.contains(where: isOllamaRefreshError) else { return nil }
         for event in events {
             if case let .localModelGuidance(result) = event {
                 localGuideEstimate = (result, Date().addingTimeInterval(60))
@@ -592,16 +598,14 @@ final class ApplicationCoordinator: ObservableObject {
         }
         guard !isRunning, !benchmarkCoordinator.isRunning, !isRefreshingOllama, !isImportingPreviousData else { return }
         isRefreshingOllama = true
-        if background {
-            // A preview or another provider can supersede this request.
-            // Do not carry old readiness across an unfinished check.
-            var state = ollamaState
-            if state.running { state.message = "Not checked" }
-            state.running = false
-            ollamaState = state
-            availableModels = []
-            hasLoadedOllamaModels = false
-        }
+        // A preview or another provider can supersede either kind of refresh.
+        // Do not carry old readiness across an unfinished check.
+        var state = ollamaState
+        if state.running { state.message = "Not checked" }
+        state.running = false
+        ollamaState = state
+        availableModels = []
+        hasLoadedOllamaModels = false
         status = "Checking Ollama"
         let revision = ollamaRefreshRevision
         let endpoint = ollamaURL
@@ -610,46 +614,39 @@ final class ApplicationCoordinator: ObservableObject {
                 isRefreshingOllama = false
             }
             guard ollamaRefreshRevision == revision else { return }
-            var backgroundStatus: BackendEvent?
+            var observedStatus: BackendEvent?
             do {
                 let statusEvents = try await backend.collect(arguments: ["ollama-status", "--ollama-url", endpoint])
                 guard ollamaRefreshRevision == revision else { return }
-                if background {
-                    guard !statusEvents.contains(where: isOllamaRefreshError),
-                          let report = statusEvents.last(where: {
-                              if case .ollamaStatus = $0 { return true }
-                              return false
-                          }) else {
-                        recordBackgroundOllamaFailure()
-                        return
-                    }
-                    backgroundStatus = report
-                } else {
-                    statusEvents.forEach { apply($0, errorPresentation: presentation) }
+                if let failure = statusEvents.first(where: isOllamaRefreshError) {
+                    recordOllamaFailure()
+                    if !background { apply(failure, errorPresentation: presentation) }
+                    return
+                }
+                observedStatus = statusEvents.last { if case .ollamaStatus = $0 { true } else { false } }
+                if background && observedStatus == nil {
+                    recordOllamaFailure()
+                    return
                 }
                 let modelEvents = try await backend.collect(arguments: ["list-models", "--ollama-url", endpoint])
                 guard ollamaRefreshRevision == revision else { return }
-                if let backgroundStatus {
-                    guard !modelEvents.contains(where: isOllamaRefreshError),
-                          let models = modelEvents.last(where: {
-                              if case .models = $0 { return true }
-                              return false
-                          }) else {
-                        recordBackgroundOllamaFailure(observedStatus: backgroundStatus)
-                        return
+                let failure = modelEvents.first(where: isOllamaRefreshError)
+                guard failure == nil, let models = modelEvents.last(where: {
+                    if case .models = $0 { return true }
+                    return false
+                }) else {
+                    recordOllamaFailure(observedStatus: observedStatus)
+                    if !background {
+                        apply(failure ?? .error(message: "Backend returned unreadable output."), errorPresentation: presentation)
                     }
-                    apply(backgroundStatus)
-                    apply(models)
-                } else {
-                    modelEvents.forEach { apply($0, errorPresentation: presentation) }
+                    return
                 }
+                if let observedStatus { apply(observedStatus) }
+                apply(models)
             } catch {
                 guard ollamaRefreshRevision == revision else { return }
-                if background {
-                    recordBackgroundOllamaFailure(observedStatus: backgroundStatus)
-                } else {
-                    setError(error.localizedDescription, presentation: presentation)
-                }
+                recordOllamaFailure(observedStatus: observedStatus)
+                if !background { setError(error.localizedDescription, presentation: presentation) }
             }
         }
     }
@@ -664,7 +661,7 @@ final class ApplicationCoordinator: ObservableObject {
         }
     }
 
-    private func recordBackgroundOllamaFailure(observedStatus: BackendEvent? = nil) {
+    private func recordOllamaFailure(observedStatus: BackendEvent? = nil) {
         var state = ollamaState
         if case let .ollamaStatus(installed, _, command, message)? = observedStatus {
             state.installed = installed
@@ -677,13 +674,20 @@ final class ApplicationCoordinator: ObservableObject {
         status = state.message == "Not checked" ? "Check Ollama before generating." : state.message
     }
 
+    var importFolderMessage: String {
+        InterfaceText.resolve(
+            "Choose the previous app's Application Support folder. Existing PDFs will not be replaced. The history limit still applies.",
+            language: presentationLanguage
+        )
+    }
+
     func importPreviousAppData(presentation: SettingsActionPresentation? = nil) {
         guard canImportPreviousData else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.message = String(localized: "Choose the previous app's Application Support folder. Existing PDFs will not be replaced. The history limit still applies.")
+        panel.message = importFolderMessage
         guard panel.runModal() == .OK, let source = panel.url else { return }
         beginPreviousAppDataImport(from: source, presentation: presentation)
     }
@@ -711,7 +715,7 @@ final class ApplicationCoordinator: ObservableObject {
             }
             KeldinMigration.completeImport(from: source, destination: destination, defaults: defaults, distributionMode: distributionMode)
             guard restoreRecentDocuments(presentation: presentation) else { return }
-            status = String(localized: "Previous app data imported. Restart Keldin to load imported settings.")
+            status = InterfaceText.resolve("Previous app data imported. Restart Keldin to load imported settings.", language: presentationLanguage)
         }
     }
 
@@ -750,13 +754,13 @@ final class ApplicationCoordinator: ObservableObject {
     func prepareFrenchReferences() {
         guard canRunArchivedFrenchFixture else { return }
         guard !offlineMode else {
-            setError("Turn off offline mode to download references.")
+            setError(InterfaceText.resolve("Turn off offline mode to download references.", language: presentationLanguage))
             return
         }
         startFrenchOperation(
             arguments: ["prepare-french-references", "--output", frenchReferencesFolder.path],
             seed: nil,
-            statusMessage: String(localized: "Preparing French references")
+            statusMessage: "Preparing French references"
         )
     }
 
@@ -766,7 +770,7 @@ final class ApplicationCoordinator: ObservableObject {
             if FileManager.default.fileExists(atPath: frenchReferencesFolder.path) {
                 try FileManager.default.removeItem(at: frenchReferencesFolder)
             }
-            status = String(localized: "French references deleted")
+            status = InterfaceText.resolve("French references deleted", language: presentationLanguage)
         } catch {
             setError(error.localizedDescription)
         }
@@ -899,10 +903,10 @@ final class ApplicationCoordinator: ObservableObject {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.json]
-        panel.message = String(localized: "Choose the manifest.json file from the reviewed assessment bundle.")
+        panel.message = InterfaceText.resolve("Choose the manifest.json file from the reviewed assessment bundle.", language: presentationLanguage)
         guard panel.runModal() == .OK, let manifest = panel.url else { return .cancelled }
         guard manifest.lastPathComponent == "manifest.json" else {
-            setError(String(localized: "Choose the bundle's manifest.json file."))
+            setError(InterfaceText.resolve("Choose the bundle's manifest.json file.", language: presentationLanguage))
             return .rejected
         }
         let request = FrenchReviewRequest(
@@ -918,18 +922,18 @@ final class ApplicationCoordinator: ObservableObject {
     func submitFrenchReview(_ request: FrenchReviewRequest) -> FrenchReviewSubmissionOutcome {
         guard !isRunning, !benchmarkCoordinator.isRunning, !isImportingPreviousData else { return .cancelled }
         guard request.manifest.lastPathComponent == "manifest.json" else {
-            setError(String(localized: "Choose the bundle's manifest.json file."))
+            setError(InterfaceText.resolve("Choose the bundle's manifest.json file.", language: presentationLanguage))
             return .rejected
         }
         guard request.isComplete else {
-            setError(String(localized: "Complete every review score and add review notes."))
+            setError(InterfaceText.resolve("Complete every review score and add review notes.", language: presentationLanguage))
             return .rejected
         }
         startFrenchOperation(
             arguments: request.arguments,
             seed: nil,
             intent: .reviewRecord,
-            statusMessage: String(localized: "Recording teacher review")
+            statusMessage: "Recording teacher review"
         )
         return isRunning ? .submitted : .rejected
     }
@@ -939,13 +943,13 @@ final class ApplicationCoordinator: ObservableObject {
         seed: Int?,
         workingFolder: URL? = nil,
         intent: BackendRunIntent = .referencePreparation,
-        statusMessage: String = String(localized: "Preparing French assessment")
+        statusMessage: LocalizedStringResource = "Preparing French assessment"
     ) {
         guard !isRunning, !benchmarkCoordinator.isRunning, !isImportingPreviousData else { return }
         progressEntries.removeAll()
         lastQualityReport = nil
         lastFrenchDraftQualityReport = nil
-        status = statusMessage
+        status = InterfaceText.resolve(statusMessage, language: presentationLanguage)
         generationProgress = nil
         let session = beginRunSession(
             intent: seed == nil ? intent : .paper,
@@ -1020,7 +1024,7 @@ final class ApplicationCoordinator: ObservableObject {
         // Native lists can clear their selection while filtering or collapsing a group.
         guard let destination else { return }
         if let id = destination.boardID {
-            guard let board = ExamCatalog.board(id: id) else { return }
+            guard let board = catalogStore.visibleBoard(id: id) else { return }
             catalogStore.show(destination)
             selectBoard(board)
         } else {
@@ -1255,7 +1259,7 @@ final class ApplicationCoordinator: ObservableObject {
             do {
                 try recentDocumentStore.save(job)
             } catch {
-                setError(InterfaceText.resolve("The paper was created, but its history could not be saved or verified.", language: presentationLanguage))
+                setError(unverifiedHistoryMessage)
             }
             if sidebarSelection == .admissionsTests, let first = published.first {
                 previewGeneratedFile(first)
@@ -1762,24 +1766,8 @@ final class ApplicationCoordinator: ObservableObject {
         NSWorkspace.shared.open(AppLinks.ollamaDownload)
     }
 
-    func openGeneratedFile(_ file: GeneratedFile) {
-        guard FileManager.default.fileExists(atPath: file.url.path) else {
-            setError("This file no longer exists.")
-            return
-        }
-        NSWorkspace.shared.open(file.url)
-    }
-
     func hasGeneratedFile(role: String) -> Bool {
         generatedFile(role: role) != nil
-    }
-
-    func openGeneratedFile(role: String) {
-        guard let file = generatedFile(role: role) else {
-            setError("Generate a paper first.")
-            return
-        }
-        openGeneratedFile(file)
     }
 
     func revealGeneratedFile(_ file: GeneratedFile) {
@@ -1985,13 +1973,50 @@ final class ApplicationCoordinator: ObservableObject {
         return saved || !includeCredentials
     }
 
-    private var activeSecretAccount: String? {
-        switch aiProvider {
-        case .openAI: SecretAccount.openAIAPIKey
-        case .anthropic: SecretAccount.anthropicAPIKey
-        case .deepSeek: SecretAccount.deepSeekAPIKey
-        case .ollama, .apple, .appleIntelligence: nil
+    private var activeSecretAccount: String? { aiProvider.secretAccount }
+
+    func providerKeyFailure(for provider: AIProvider) -> String? {
+        guard let account = provider.secretAccount else { return nil }
+        return settingsStore.credentialFailure(for: account)?.message(language: presentationLanguage)
+    }
+
+    func canRemoveKey(for provider: AIProvider) -> Bool {
+        guard let account = provider.secretAccount else { return false }
+        return !hostedAPIKey(for: provider).isEmpty || settingsStore.credentialFailure(for: account) != nil
+    }
+
+    /// Only confirmed removal passes nil. An empty draft must never delete a key.
+    func updateHostedKey(_ draft: String?, for provider: AIProvider) -> Bool {
+        guard !isRunning, !isImportingPreviousData, let account = provider.secretAccount else { return false }
+        let value = draft?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if draft != nil && !ProviderKey.isValid(value) {
+            setError(BackendClientError.invalidProviderKey.localizedDescription, presentation: settingsPresentation)
+            return false
         }
+
+        settingsStore.writeCredential(value, account: account)
+        let failure = settingsStore.credentialFailure(for: account)
+        // Clearing may already have written a tombstone. Stop using the key even
+        // if Keychain still needs to finish deleting the legacy copy.
+        if failure == nil || draft == nil {
+            switch provider {
+            case .openAI:
+                openAIAPIKey = value
+                settingsStore.openAIAPIKey = value
+            case .anthropic:
+                anthropicAPIKey = value
+                settingsStore.anthropicAPIKey = value
+            case .deepSeek:
+                deepSeekAPIKey = value
+                settingsStore.deepSeekAPIKey = value
+            case .ollama, .apple, .appleIntelligence: return false
+            }
+        }
+        if let failure {
+            setError(failure.message(language: presentationLanguage), presentation: settingsPresentation)
+            return false
+        }
+        return true
     }
 
     private static let generationDateFormatter: DateFormatter = {
@@ -2015,6 +2040,7 @@ final class ApplicationCoordinator: ObservableObject {
     }
 
     func setOutputFolder(_ url: URL, presentation: SettingsActionPresentation? = nil) {
+        restoredOutputMove = nil
         securityScopedOutputFolder?.stopAccessingSecurityScopedResource()
         securityScopedOutputFolder = url.startAccessingSecurityScopedResource() ? url : nil
         outputFolder = url
@@ -2048,9 +2074,15 @@ final class ApplicationCoordinator: ObservableObject {
             }
             securityScopedOutputFolder = url
             outputFolder = url
-            defaults.set(url.path, forKey: AppStorageKey.outputFolderPath)
-            if isStale {
-                setOutputFolder(url)
+            if let previous = defaults.string(forKey: AppStorageKey.outputFolderPath),
+               previous.hasPrefix("/"), previous != url.path {
+                restoredOutputMove = OutputFolderMove(previous: URL(fileURLWithPath: previous), restored: url)
+            } else {
+                defaults.set(url.path, forKey: AppStorageKey.outputFolderPath)
+            }
+            // Refresh in place so the restored grant stays active during history verification.
+            if isStale, let refreshed = try? outputFolderBookmark(url) {
+                defaults.set(refreshed, forKey: AppStorageKey.outputFolderBookmark)
             }
         } catch {
             defaults.removeObject(forKey: AppStorageKey.outputFolderBookmark)
@@ -2084,7 +2116,8 @@ final class ApplicationCoordinator: ObservableObject {
             retainCancelledFrenchPDFs(bundle: bundle, jobID: cancelled.jobID, root: cancelled.root)
             return
         }
-        guard activeRun?.id == session, activeRun?.phase == .running else { return }
+        guard activeRun?.id == session, activeRun?.phase == .running,
+              activeRun?.backendErrorMessage == nil else { return }
         switch event {
         case .done:
             if var run = activeRun, run.intent == .paper,
@@ -2133,7 +2166,8 @@ final class ApplicationCoordinator: ObservableObject {
         switch event {
         case let .hello(protocolVersion, _, _):
             if protocolVersion != Self.backendProtocolVersion {
-                setError("The generation service uses an unsupported protocol version.", presentation: activeRun?.errorPresentation ?? errorPresentation)
+                apply(.error(message: "The generation service uses an unsupported protocol version."), errorPresentation: errorPresentation)
+                if let process = activeRun?.process { backend.cancel(process) }
             }
         case let .progress(stage, message, progress):
             status = GenerationPresentation.progress(message, language: presentationLanguage)
@@ -2195,8 +2229,9 @@ final class ApplicationCoordinator: ObservableObject {
                 setError(InterfaceText.resolve("Keldin couldn't check this model's download size. Check your connection and model ID, then try again. No model download has started.", language: presentationLanguage))
                 return
             }
-            if code == "mlx_setup_required", activeRun?.intent == .paper {
-                let model = activeRun?.model ?? ""
+            if code == "mlx_setup_required", activeRun?.intent == .paper,
+               generationCoordinator.activeJob?.configuration.provider == AIProvider.apple.backendID {
+                let model = activeRun?.model.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 preparedMLXModels.remove(model)
                 defaults.set(preparedMLXModels.sorted(), forKey: AppStorageKey.preparedMLXModels)
                 mlxRecoveryState.requestSetup()
@@ -2204,7 +2239,7 @@ final class ApplicationCoordinator: ObservableObject {
                 return
             }
             setError(message, code: code, presentation: activeRun?.errorPresentation ?? errorPresentation)
-            notifyFailure(for: activeOperation, message: GenerationPresentation.error(message, code: code, language: presentationLanguage))
+            notifyFailure(for: activeOperation)
         case let .models(models, message):
             modelCoordinator.receiveModels(models)
             if let message {
@@ -2269,7 +2304,7 @@ final class ApplicationCoordinator: ObservableObject {
         activeRun = run
         localPaperMemoryMonitor.stop()
         setError(message)
-        notifyFailure(for: .generation, message: message)
+        notifyFailure(for: .generation)
         backend.cancel(process)
     }
 
@@ -2338,6 +2373,16 @@ final class ApplicationCoordinator: ObservableObject {
     private func finishGeneration(_ result: Result<Int32, Error>, run: BackendRun) {
         let operation = run.intent.operation
         if mlxRecoveryState.consumeSetupRequest() {
+            guard let jobID = run.ownedJobID else { return }
+            do {
+                try generationCoordinator.fail(
+                    message: run.backendErrorMessage ?? "Apple MLX setup required",
+                    failureKind: .modelSetupRequired, expectedJobID: jobID
+                )
+            } catch {
+                setError(InterfaceText.resolve("The paper could not be saved or its history could not be verified. Check storage and folder access before trying again.", language: presentationLanguage))
+                return
+            }
             generationProgress = nil
             generationEstimate = nil
             status = "Apple MLX setup required"
@@ -2358,7 +2403,7 @@ final class ApplicationCoordinator: ObservableObject {
             if code == 0 && run.backendErrorMessage == nil {
                 guard let jobID = run.ownedJobID else { return }
                 guard generationCoordinator.activeJob?.id == jobID else {
-                    setError(String(localized: "The paper was created, but its history could not be saved or verified."))
+                    setError(unverifiedHistoryMessage)
                     pendingGenerationSeed = nil
                     return
                 }
@@ -2367,7 +2412,7 @@ final class ApplicationCoordinator: ObservableObject {
                           UKArtifactPublisher.hasCompletePaper(run.stagedFiles, generatorRoles: roles, workingFolder: working) else {
                         let message = InterfaceText.resolve("The paper is incomplete. No documents were saved.", language: presentationLanguage)
                         setError(message)
-                        notifyFailure(for: operation, message: message)
+                        notifyFailure(for: operation)
                         try? generationCoordinator.fail(message: message, failureKind: .publicationFailed, expectedJobID: jobID)
                         pendingGenerationSeed = nil
                         return
@@ -2383,7 +2428,7 @@ final class ApplicationCoordinator: ObservableObject {
                 } catch {
                     let message = "The paper was created, but it could not be saved to the selected folder: \(error.localizedDescription)"
                     setError(message)
-                    notifyFailure(for: operation, message: message)
+                    notifyFailure(for: operation)
                     try? generationCoordinator.fail(message: message, failureKind: .publicationFailed, expectedJobID: jobID)
                     pendingGenerationSeed = nil
                     return
@@ -2398,9 +2443,9 @@ final class ApplicationCoordinator: ObservableObject {
                         _ = try savedFrenchFamilies()
                     }
                 } catch {
-                    let message = String(localized: "The paper was created, but its history could not be saved or verified.")
+                    let message = unverifiedHistoryMessage
                     setError(message)
-                    notifyFailure(for: operation, message: message)
+                    notifyFailure(for: operation)
                     try? generationCoordinator.fail(message: message, failureKind: .publicationFailed, expectedJobID: jobID)
                     pendingGenerationSeed = nil
                     return
@@ -2422,14 +2467,14 @@ final class ApplicationCoordinator: ObservableObject {
                     sidebarSelection = .documents
                 }
                 pendingGenerationSeed = nil
-                notifySuccess(for: operation)
+                sendNotification(.paperReady)
             } else {
                 let message = run.backendErrorMessage.map {
                     GenerationPresentation.error($0, language: presentationLanguage)
                 } ?? "Generation failed without a backend error message. Refresh Ollama, check the selected model, then try again. Backend exited with code \(code)."
                 if run.backendErrorMessage == nil {
                     setError(message)
-                    notifyFailure(for: operation, message: message)
+                    notifyFailure(for: operation)
                 }
                 if let jobID = run.ownedJobID {
                     try? generationCoordinator.fail(message: message, failureKind: run.failureKind, expectedJobID: jobID)
@@ -2438,7 +2483,7 @@ final class ApplicationCoordinator: ObservableObject {
             }
         case let .failure(error):
             setError(error.localizedDescription)
-            notifyFailure(for: operation, message: error.localizedDescription)
+            notifyFailure(for: operation)
             if let jobID = run.ownedJobID {
                 try? generationCoordinator.fail(message: error.localizedDescription, expectedJobID: jobID)
             }
@@ -2467,17 +2512,17 @@ final class ApplicationCoordinator: ObservableObject {
             }
             status = InterfaceText.resolve("Done", language: presentationLanguage)
             generationProgress = 1
-            notifySuccess(for: .modelPull)
+            sendNotification(.modelReady(model: model))
             refreshOllama(presentation: run.errorPresentation)
         case let .success(code):
             if run.backendErrorMessage == nil {
                 let message = InterfaceText.resolve("Ollama stopped the model download (exit code \(String(code))). Check Ollama, then try again.", language: presentationLanguage)
                 setError(message, presentation: run.errorPresentation)
-                notifyFailure(for: .modelPull, message: message)
+                notifyFailure(for: .modelPull)
             }
         case let .failure(error):
             setError(error.localizedDescription, presentation: run.errorPresentation)
-            notifyFailure(for: .modelPull, message: error.localizedDescription)
+            notifyFailure(for: .modelPull)
         }
     }
 
@@ -2498,7 +2543,7 @@ final class ApplicationCoordinator: ObservableObject {
             preparedMLXModels.insert(model)
             defaults.set(preparedMLXModels.sorted(), forKey: AppStorageKey.preparedMLXModels)
             status = "Apple MLX is ready"
-            notifySuccess(for: .mlxSetup)
+            sendNotification(.mlxReady)
             // Never turn a finished setup into a request for a different target.
             // A later selection stays intact and can be generated explicitly.
             if let target = run.retryTarget, target == generationRetryTarget {
@@ -2509,11 +2554,11 @@ final class ApplicationCoordinator: ObservableObject {
             if run.backendErrorMessage == nil {
                 let message = "Apple MLX setup could not finish (code \(code)). Check your connection and storage, then try Setup Again."
                 setError(message)
-                notifyFailure(for: .mlxSetup, message: message)
+                notifyFailure(for: .mlxSetup)
             }
         case let .failure(error):
             setError(error.localizedDescription)
-            notifyFailure(for: .mlxSetup, message: error.localizedDescription)
+            notifyFailure(for: .mlxSetup)
         }
     }
 
@@ -2580,7 +2625,11 @@ final class ApplicationCoordinator: ObservableObject {
     @discardableResult
     private func restoreRecentDocuments(presentation: SettingsActionPresentation? = nil) -> Bool {
         do {
-            try recentDocumentStore.load()
+            try recentDocumentStore.load(outputMove: restoredOutputMove)
+            if let move = restoredOutputMove {
+                defaults.set(move.restored.path, forKey: AppStorageKey.outputFolderPath)
+                restoredOutputMove = nil
+            }
         } catch {
             setError(InterfaceText.resolve("Couldn't load generation history. \(error.localizedDescription)", language: presentationLanguage), presentation: presentation)
             return false
@@ -2688,19 +2737,6 @@ final class ApplicationCoordinator: ObservableObject {
         generationEstimate = GenerationEstimator.update(estimate: estimate, progress: generationProgress)
     }
 
-    private func notifySuccess(for operation: RunningOperation) {
-        switch operation {
-        case .generation:
-            sendNotification(.paperReady(folder: outputFolder.lastPathComponent))
-        case .modelPull:
-            sendNotification(.modelReady(model: selectedModel))
-        case .mlxSetup:
-            sendNotification(.mlxReady)
-        case .none:
-            break
-        }
-    }
-
     private func notifyStarted(for operation: RunningOperation, model: String? = nil) {
         switch operation {
         case .generation:
@@ -2714,14 +2750,14 @@ final class ApplicationCoordinator: ObservableObject {
         }
     }
 
-    private func notifyFailure(for operation: RunningOperation, message: String) {
+    private func notifyFailure(for operation: RunningOperation) {
         switch operation {
         case .generation:
-            sendNotification(.paperFailed(detail: message))
+            sendNotification(.paperFailed)
         case .modelPull:
-            sendNotification(.modelFailed(detail: message))
+            sendNotification(.modelFailed)
         case .mlxSetup:
-            sendNotification(.mlxFailed(detail: message))
+            sendNotification(.mlxFailed)
         case .none:
             break
         }

@@ -47,14 +47,18 @@ class FinancialPosition:
         if self.total_assets != self.total_liabilities_and_equity:
             raise ValueError("statement of financial position must balance")
 
-    @classmethod
-    def from_chart_values(cls, chart_values: list[float]) -> FinancialPosition:
+    @staticmethod
+    def validate_chart_values(chart_values: list[float]) -> None:
         if len(chart_values) < 5:
             raise ValueError("financial-position data requires five chart values")
         if any(not isfinite(value) for value in chart_values):
             raise ValueError("financial-position source values must be finite")
         if any(value < 0 for value in chart_values):
             raise ValueError("financial-position source values must be non-negative")
+
+    @classmethod
+    def from_chart_values(cls, chart_values: list[float]) -> FinancialPosition:
+        cls.validate_chart_values(chart_values)
         values = [round(value) for value in chart_values]
         inventories = values[0]
         receivables = int(values[1] * 0.42)
@@ -147,8 +151,11 @@ def restructuring_facts(table: str) -> list[str]:
     ]:
         raise ValueError("Business restructuring table is missing its column headings")
     figures = {label: (int(before), int(after)) for label, before, after in rows[1:]}
+    required = ("Levels of hierarchy", "Average span of control")
+    if len(figures) != len(rows) - 1 or not all(label in figures for label in required):
+        raise ValueError("Business restructuring table has missing or duplicate rows")
     facts = []
-    for label in ("Levels of hierarchy", "Average span of control"):
+    for label in required:
         before, after = figures[label]
         if before == after:
             facts.append(f"{label} stays at {before}.")

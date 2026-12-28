@@ -297,7 +297,10 @@ def algorithm_recall_options(
 ) -> dict[str, tuple[str, str]]:
     for (topic, instruction), options in _ALGORITHM_FACTS.items():
         if topic == point and original_prompt.startswith(
-            f"State one {instruction} associated with "
+            (
+                f"State one {instruction} associated with ",
+                f"State one technical {instruction} associated with ",
+            )
         ):
             return options
     return {}

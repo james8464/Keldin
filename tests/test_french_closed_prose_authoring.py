@@ -32,7 +32,7 @@ def _identity(model="model-a"):
 
 
 def _response(request):
-    response = {
+    response: dict = {
         "questions": [
             {
                 "contract_task_id": task_id,

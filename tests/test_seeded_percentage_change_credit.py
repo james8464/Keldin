@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pymupdf
 import pytest
@@ -29,6 +30,7 @@ from Backend.Core.model_review import (
     validate_saved_difficulty_evidence,
 )
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from tests.support.fixtures import OfflineAssessmentClient, RequestOnlyClient
 
 BUSINESS = load_business_syllabus(
     Path("Resources/business/aqa/generator/data/syllabus.json")
@@ -37,7 +39,7 @@ OCR = load_ocr_syllabus(Path("Resources/economics/ocr/generator/data/syllabus.js
 
 
 def _award_rows(question):
-    payload = review_question_payload(question)
+    payload: dict[str, Any] = review_question_payload(question)
     return [row for row in payload["structured_mark_scheme"] if row["marks"]]
 
 
@@ -49,9 +51,11 @@ def test_business_sales_index_editor_reviews_the_printed_rounding_instruction():
         if candidate.question.number == "01.1"
     )
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
 
-    class Editor:
+    class Editor(OfflineAssessmentClient):
         compact_local_ollama = True
         decimal_places = 1
 
@@ -75,12 +79,14 @@ def test_business_sales_index_difficulty_counts_chart_selection_calculation_and_
     paper = build_business(BUSINESS_RULES["paper_2"], BUSINESS, 26094606)
     task = _tasks(paper, {topic.id: topic for topic in BUSINESS.topics})[0]
     candidate = _difficulty_candidate(task, task.question)
-    solution = _independently_validate_candidate(task, task.question, client=None)
+    solution = _independently_validate_candidate(
+        task, task.question, client=OfflineAssessmentClient()
+    )
     target = build_item_demand_target(
         _demand_item(task), profile_for("aqa/business", "2")
     ).model_copy(update={"minimum_reasoning_steps": 3, "maximum_reasoning_steps": 4})
 
-    class Reviewer:
+    class Reviewer(RequestOnlyClient):
         compact_local_ollama = True
 
         def __init__(self):
@@ -243,7 +249,7 @@ def test_locked_calculation_passes_release_gates_before_model_review(
     class ReachedReview(RuntimeError):
         pass
 
-    class OfflineClient:
+    class OfflineClient(OfflineAssessmentClient):
         def generate_request(self, request):
             raise ReachedReview(request.operation)
 

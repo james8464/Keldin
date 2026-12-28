@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
@@ -23,6 +24,7 @@ from Backend.Core.reference_demand import (
     build_item_demand_target,
 )
 from Backend.Core.subjects.selected_response import solve_selected_response
+from tests.support.fixtures import required
 
 
 def _complete_solver_response(**updates: object) -> dict[str, object]:
@@ -273,7 +275,7 @@ SELECTED_OPERATION_EXAMPLES = {
 }
 
 
-def _selected_operation_item(operation: str) -> dict[str, object]:
+def _selected_operation_item(operation: str) -> dict[str, Any]:
     example = deepcopy(SELECTED_OPERATION_EXAMPLES[operation])
     choices = example.pop("choices")
     prompt = example.pop("prompt", "Select the correct answer.")
@@ -507,7 +509,7 @@ def test_selected_response_index_is_derived_from_public_inputs_not_key() -> None
     assert result["mark_points"] == ["108.0"]
     mutated = deepcopy(item)
     mutated["correct_choice"] = 0
-    assert solve_selected_response(mutated)["answer"] == "108.0"
+    assert required(solve_selected_response(mutated))["answer"] == "108.0"
 
 
 @pytest.mark.parametrize("operation", sorted(SELECTED_OPERATION_EXAMPLES))
@@ -552,7 +554,7 @@ def test_numeric_selected_responses_require_exact_displayed_precision(
     operation: str, bad_choice: str
 ) -> None:
     item = _selected_operation_item(operation)
-    expected = solve_selected_response(item)["answer"]
+    expected = required(solve_selected_response(item))["answer"]
     item["choices"][item["choices"].index(expected)] = bad_choice
 
     with pytest.raises(ValueError, match=r"precision|units|semantic option"):
@@ -730,7 +732,7 @@ def test_open_solver_rejects_non_string_array_members_at_raw_boundary(
 
 
 def test_provider_solver_schema_requires_string_array_members() -> None:
-    schema = _ollama_json_schema(
+    schema: dict[str, Any] = _ollama_json_schema(
         "Independently solve this item without seeing its draft mark scheme.\n{}"
     )
 

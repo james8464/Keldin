@@ -6,6 +6,7 @@ import hashlib
 import re
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 from cspapergen import ollama_client as subject
@@ -146,7 +147,7 @@ class Client:
                 if self.admitted is not None:
                     assert self.admitted.wait(5)
                 raise self.failure
-            response = {
+            response: dict[str, Any] = {
                 "stem": STEM,
                 "parts": [{"label": "1", "prompt": self.prompts.get(number, COMMON)}],
             }
@@ -189,7 +190,7 @@ def test_colliding_questions_are_not_both_durable_or_reported_accepted(
     client = Client(mode, prompts={SECOND: variant})
     store = store_for(tmp_path / "job.json", paper, client)
     store.save_payload("unrelated", {"retained": True})
-    events = []
+    events: list[dict[str, Any]] = []
     with pytest.raises(ValueError, match="duplicates another prompt"):
         subject.improve_questions_with_ollama(
             client, paper, syllabus, checkpoint_store=store, progress=events.append

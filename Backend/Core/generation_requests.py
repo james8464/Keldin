@@ -55,19 +55,34 @@ def _batch_schema_object(schema: dict[str, Any], *path: str) -> dict[str, Any]:
     return value
 
 
-def _batch_schema_identifiers(array: dict[str, Any]) -> object:
+def _required_identifiers(item: dict[str, Any]) -> list[str]:
+    required = item.get("required")
+    if (
+        item.get("type") != "object"
+        or not isinstance(required, list)
+        or "id" not in required
+    ):
+        raise ValueError("batch schema must require an identifier on each object")
+    field = _batch_schema_object(item, "properties", "id")
+    identifiers = field.get("enum")
+    if field.get("type") != "string" or not isinstance(identifiers, list):
+        raise ValueError("batch schema requires an enumerated string identifier")
+    return identifiers
+
+
+def _batch_schema_identifiers(array: dict[str, Any]) -> list[str]:
     item = _batch_schema_object(array, "items")
     if "anyOf" not in item:
-        return _batch_schema_object(item, "properties", "id").get("enum")
-    variants = item.get("anyOf")
+        return _required_identifiers(item)
+    variants = item["anyOf"]
     if not isinstance(variants, list) or not variants:
         raise ValueError("batch schema must match its owned identifiers")
     identifiers = []
     for variant in variants:
-        if not isinstance(variant, dict) or variant.get("type") != "object":
+        if not isinstance(variant, dict):
             raise ValueError("batch schema must match its owned identifiers")
-        values = _batch_schema_object(variant, "properties", "id").get("enum")
-        if not isinstance(values, list) or len(values) != 1:
+        values = _required_identifiers(variant)
+        if len(values) != 1:
             raise ValueError("batch schema must match its owned identifiers")
         identifiers.extend(values)
     return identifiers
@@ -227,8 +242,8 @@ class GenerationRequest:
         _integer(output_budget, "output_budget", minimum=1)
         if (
             type(temperature) not in {int, float}
-            or not math.isfinite(temperature)
             or not 0 <= temperature <= 2
+            or not math.isfinite(temperature)
         ):
             raise ValueError("temperature must be finite and between zero and two")
         _strings(expected_ids, "expected_ids")
@@ -238,6 +253,13 @@ class GenerationRequest:
             OutputContract(operation, identifiers=expected_ids)
             field_name = "questions" if operation == "authoring" else "reviews"
             array = _batch_schema_object(schema, "properties", field_name)
+            required = schema.get("required")
+            if (
+                array.get("type") != "array"
+                or not isinstance(required, list)
+                or field_name not in required
+            ):
+                raise ValueError("batch schema must require the owned array")
             identifiers = _batch_schema_identifiers(array)
             _integer(array.get("minItems"), "batch minItems", minimum=1)
             _integer(array.get("maxItems"), "batch maxItems", minimum=1)

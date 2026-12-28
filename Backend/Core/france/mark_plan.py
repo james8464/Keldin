@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 from hashlib import sha256
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, TypeGuard
 
 from pydantic import (
     BaseModel,
@@ -44,7 +44,7 @@ def _amount(value):
     if (
         not amount.is_finite()
         or not Decimal(0) < amount <= Decimal("999999.9999")
-        or amount.as_tuple().exponent < -4
+        or int(amount.as_tuple().exponent) < -4
     ):
         raise ValueError("Allocation positive bornée requise")
     return amount
@@ -91,10 +91,17 @@ class QuestionMarkPlan(CriterionAllocation):
         return self
 
 
+ExerciseID = Literal["1", "2", "3"]
+
+
+def _valid_exercise_id(value: str) -> TypeGuard[ExerciseID]:
+    return value in ("1", "2", "3")
+
+
 class ExerciseMarkPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     policy: Literal["fr-nsi-product-mark-plan-v1"] = MARK_PLAN_POLICY
-    exercise_id: Literal["1", "2", "3"]
+    exercise_id: ExerciseID
     profile_index: int = Field(strict=True, ge=0, le=2)
     questions: tuple[QuestionMarkPlan, ...] = Field(min_length=4, max_length=6)
 
@@ -112,7 +119,7 @@ class ExerciseMarkPlan(BaseModel):
 
 
 def build_mark_plan(seed: int, exercise_id: str) -> ExerciseMarkPlan:
-    if type(seed) is not int or exercise_id not in {"1", "2", "3"}:
+    if type(seed) is not int or not _valid_exercise_id(exercise_id):
         raise ValueError("Graine et exercice du plan invalides")
     index = int.from_bytes(
         sha256(f"{MARK_PLAN_POLICY}:{seed}:{exercise_id}".encode()).digest(), "big"

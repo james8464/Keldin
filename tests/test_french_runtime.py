@@ -349,6 +349,9 @@ def test_v21_pdf_rejects_mutated_incident_and_working_tables(tmp_path):
         materials = []
         for material in exercises[1].materials:
             if material.id == material_id:
+                from Backend.Core.france.nsi import NSITableMaterial
+
+                assert isinstance(material, NSITableMaterial)
                 rows = [list(row) for row in material.rows]
                 rows[0][0] = changed_cell
                 material = material.model_copy(

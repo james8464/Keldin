@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 from reportlab.graphics.shapes import Drawing, Line, String
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
@@ -171,8 +172,8 @@ def render_mark_scheme(
                             ]
                         )
                     table = _scheme_grid(
-                        [escape(heading), escape(award_label)],
-                        [[escape(cell) for cell in row] for row in content],
+                        [heading, award_label],
+                        content,
                         [151 * mm, 16 * mm],
                         paragraph_style=STYLES["body"],
                         row_padding=6 if content is levels else 4,
@@ -244,6 +245,189 @@ def _paper_one_mark_scheme_pages(paper: GeneratedPaper) -> list[list[Flowable]]:
         _extended_indicative_content_page(questions["17"], "Question 17"),
     ]
     return pages
+
+
+def _question_marking_guidance() -> list[list[Flowable]]:
+    return [
+        [
+            Paragraph("Question-specific marking", STYLES["kicker"]),
+            _scheme_grid(
+                ["Type of mark", "Application"],
+                [
+                    [
+                        "Knowledge",
+                        "Credit accurate accounting principles, definitions and treatments.",
+                    ],
+                    [
+                        "Application",
+                        "Credit use of figures, business circumstances and named stakeholders.",
+                    ],
+                    [
+                        "Analysis",
+                        "Credit developed cause-and-effect links and supported calculations.",
+                    ],
+                    [
+                        "Evaluation",
+                        "Credit balanced comparison and a judgement supported by the evidence.",
+                    ],
+                    [
+                        "Calculation",
+                        "Award method marks where a valid approach is shown, even if an earlier figure is wrong.",
+                    ],
+                    [
+                        "Narrative",
+                        "Do not reward repetition of the stem unless it is used to develop an accounting point.",
+                    ],
+                ],
+                [38 * mm, 129 * mm],
+            ),
+            Spacer(1, 5 * mm),
+            Paragraph("Questions 14.2 and 15.3", STYLES["heading"]),
+            Paragraph(
+                "Award marks by level. A list of undeveloped points cannot reach the top "
+                "level. The strongest responses use the case information to develop both "
+                "benefits and limitations before reaching a supported conclusion.",
+                STYLES["small"],
+            ),
+            Spacer(1, 4 * mm),
+            Paragraph("Questions 16 and 17", STYLES["heading"]),
+            Paragraph(
+                "The 25-mark questions assess AO2: 5 marks and AO3: 20 marks. Calculation or ratio "
+                "evidence should be interpreted, not merely stated. A decision must follow "
+                "from the student's analysis of the alternatives.",
+                STYLES["small"],
+            ),
+        ],
+        [
+            Paragraph("Marking conventions", STYLES["kicker"]),
+            _scheme_grid(
+                ["Abbreviation", "Meaning"],
+                [
+                    ["AO1", "Knowledge and understanding"],
+                    ["AO2", "Application"],
+                    ["AO3", "Analysis and evaluation"],
+                    ["OF", "Own figure"],
+                    ["W", "Working mark"],
+                    ["CAO", "Correct answer only"],
+                    ["FT", "Follow through"],
+                    ["NE", "No evaluation"],
+                    ["NAQ", "Not answering the question"],
+                    [
+                        "Max",
+                        "Maximum mark available after a specified error or omission",
+                    ],
+                ],
+                [35 * mm, 132 * mm],
+            ),
+            Spacer(1, 5 * mm),
+            Paragraph("Presentation of accounts", STYLES["heading"]),
+            Paragraph(
+                "Accept conventional account layouts and clearly labelled alternatives. "
+                "Do not penalise the omission of currency signs where the unit is stated. "
+                "Figures shown in brackets may be accepted as negatives.",
+                STYLES["small"],
+            ),
+        ],
+    ]
+
+
+def _assessment_and_working_guidance() -> list[list[Flowable]]:
+    return [
+        [
+            Paragraph("Assessment objectives", STYLES["kicker"]),
+            _scheme_grid(
+                ["Objective", "What is assessed"],
+                [
+                    [
+                        "AO1",
+                        "Demonstrate knowledge and understanding of accounting principles, concepts and techniques.",
+                    ],
+                    [
+                        "AO2",
+                        "Apply knowledge and understanding to familiar and unfamiliar accounting situations.",
+                    ],
+                    [
+                        "AO3",
+                        "Analyse and evaluate accounting data to present information and support judgements, decisions and conclusions.",
+                    ],
+                ],
+                [28 * mm, 139 * mm],
+            ),
+            Spacer(1, 5 * mm),
+            _scheme_grid(
+                ["Response", "Principal objective emphasis"],
+                [
+                    ["Section A, including calculations", "AO1: 30 marks"],
+                    ["Section B preparation and calculation", "AO2"],
+                    ["Six-mark assessment", "AO2 and AO3"],
+                    ["Twenty-five-mark advice", "AO2: 5 marks; AO3: 20 marks"],
+                ],
+                [54 * mm, 113 * mm],
+            ),
+            Spacer(1, 5 * mm),
+            Paragraph(
+                "The assessment-objective labels guide the examiner; they do not replace "
+                "the question-specific mark instructions.",
+                STYLES["small"],
+            ),
+        ],
+        [
+            Paragraph("Workings and own figures", STYLES["kicker"]),
+            _guidance_table(
+                [
+                    (
+                        "OF",
+                        "Follow through a student's own figure when it results from a "
+                        "previously identifiable accounting error and is used consistently.",
+                    ),
+                    (
+                        "W",
+                        "Award a working mark when the correct accounting process is shown, "
+                        "even if the final figure is arithmetically incorrect.",
+                    ),
+                    (
+                        "Rounding",
+                        "Accept sensible rounding unless the question specifies a required "
+                        "degree of accuracy.",
+                    ),
+                    (
+                        "Labels",
+                        "A figure with no label may be credited where its purpose is clear "
+                        "from its position in a conventional statement or account.",
+                    ),
+                    (
+                        "Balances",
+                        "Accept balance c/d and balance b/d in the conventional positions. "
+                        "Do not award a separate mark twice for the same balance.",
+                    ),
+                    (
+                        "Narrative",
+                        "Where a calculation supports a narrative response, reward the "
+                        "interpretation of the figure as well as the method.",
+                    ),
+                ]
+            ),
+            Spacer(1, 5 * mm),
+            _scheme_grid(
+                ["Example", "Marking treatment"],
+                [
+                    [
+                        "Correct method, one arithmetic slip",
+                        "Award method marks and follow through the result.",
+                    ],
+                    [
+                        "Correct answer without workings",
+                        "Award full marks unless workings are explicitly required.",
+                    ],
+                    [
+                        "Two alternative answers",
+                        "Credit only where the final intended answer is clear.",
+                    ],
+                ],
+                [60 * mm, 107 * mm],
+            ),
+        ],
+    ]
 
 
 def _accounting_marking_guidance_pages() -> list[list[Flowable]]:
@@ -352,179 +536,8 @@ def _accounting_marking_guidance_pages() -> list[list[Flowable]]:
                 STYLES["small"],
             ),
         ],
-        [
-            Paragraph("Question-specific marking", STYLES["kicker"]),
-            _scheme_grid(
-                ["Type of mark", "Application"],
-                [
-                    [
-                        "Knowledge",
-                        "Credit accurate accounting principles, definitions and treatments.",
-                    ],
-                    [
-                        "Application",
-                        "Credit use of figures, business circumstances and named stakeholders.",
-                    ],
-                    [
-                        "Analysis",
-                        "Credit developed cause-and-effect links and supported calculations.",
-                    ],
-                    [
-                        "Evaluation",
-                        "Credit balanced comparison and a judgement supported by the evidence.",
-                    ],
-                    [
-                        "Calculation",
-                        "Award method marks where a valid approach is shown, even if an earlier figure is wrong.",
-                    ],
-                    [
-                        "Narrative",
-                        "Do not reward repetition of the stem unless it is used to develop an accounting point.",
-                    ],
-                ],
-                [38 * mm, 129 * mm],
-            ),
-            Spacer(1, 5 * mm),
-            Paragraph("Questions 14.2 and 15.3", STYLES["heading"]),
-            Paragraph(
-                "Award marks by level. A list of undeveloped points cannot reach the top "
-                "level. The strongest responses use the case information to develop both "
-                "benefits and limitations before reaching a supported conclusion.",
-                STYLES["small"],
-            ),
-            Spacer(1, 4 * mm),
-            Paragraph("Questions 16 and 17", STYLES["heading"]),
-            Paragraph(
-                "The 25-mark questions assess AO2: 5 marks and AO3: 20 marks. Calculation or ratio "
-                "evidence should be interpreted, not merely stated. A decision must follow "
-                "from the student's analysis of the alternatives.",
-                STYLES["small"],
-            ),
-        ],
-        [
-            Paragraph("Marking conventions", STYLES["kicker"]),
-            _scheme_grid(
-                ["Abbreviation", "Meaning"],
-                [
-                    ["AO1", "Knowledge and understanding"],
-                    ["AO2", "Application"],
-                    ["AO3", "Analysis and evaluation"],
-                    ["OF", "Own figure"],
-                    ["W", "Working mark"],
-                    ["CAO", "Correct answer only"],
-                    ["FT", "Follow through"],
-                    ["NE", "No evaluation"],
-                    ["NAQ", "Not answering the question"],
-                    [
-                        "Max",
-                        "Maximum mark available after a specified error or omission",
-                    ],
-                ],
-                [35 * mm, 132 * mm],
-            ),
-            Spacer(1, 5 * mm),
-            Paragraph("Presentation of accounts", STYLES["heading"]),
-            Paragraph(
-                "Accept conventional account layouts and clearly labelled alternatives. "
-                "Do not penalise the omission of currency signs where the unit is stated. "
-                "Figures shown in brackets may be accepted as negatives.",
-                STYLES["small"],
-            ),
-        ],
-        [
-            Paragraph("Assessment objectives", STYLES["kicker"]),
-            _scheme_grid(
-                ["Objective", "What is assessed"],
-                [
-                    [
-                        "AO1",
-                        "Demonstrate knowledge and understanding of accounting principles, concepts and techniques.",
-                    ],
-                    [
-                        "AO2",
-                        "Apply knowledge and understanding to familiar and unfamiliar accounting situations.",
-                    ],
-                    [
-                        "AO3",
-                        "Analyse and evaluate accounting data to present information and support judgements, decisions and conclusions.",
-                    ],
-                ],
-                [28 * mm, 139 * mm],
-            ),
-            Spacer(1, 5 * mm),
-            _scheme_grid(
-                ["Response", "Principal objective emphasis"],
-                [
-                    ["Section A, including calculations", "AO1: 30 marks"],
-                    ["Section B preparation and calculation", "AO2"],
-                    ["Six-mark assessment", "AO2 and AO3"],
-                    ["Twenty-five-mark advice", "AO2: 5 marks; AO3: 20 marks"],
-                ],
-                [54 * mm, 113 * mm],
-            ),
-            Spacer(1, 5 * mm),
-            Paragraph(
-                "The assessment-objective labels guide the examiner; they do not replace "
-                "the question-specific mark instructions.",
-                STYLES["small"],
-            ),
-        ],
-        [
-            Paragraph("Workings and own figures", STYLES["kicker"]),
-            _guidance_table(
-                [
-                    (
-                        "OF",
-                        "Follow through a student's own figure when it results from a "
-                        "previously identifiable accounting error and is used consistently.",
-                    ),
-                    (
-                        "W",
-                        "Award a working mark when the correct accounting process is shown, "
-                        "even if the final figure is arithmetically incorrect.",
-                    ),
-                    (
-                        "Rounding",
-                        "Accept sensible rounding unless the question specifies a required "
-                        "degree of accuracy.",
-                    ),
-                    (
-                        "Labels",
-                        "A figure with no label may be credited where its purpose is clear "
-                        "from its position in a conventional statement or account.",
-                    ),
-                    (
-                        "Balances",
-                        "Accept balance c/d and balance b/d in the conventional positions. "
-                        "Do not award a separate mark twice for the same balance.",
-                    ),
-                    (
-                        "Narrative",
-                        "Where a calculation supports a narrative response, reward the "
-                        "interpretation of the figure as well as the method.",
-                    ),
-                ]
-            ),
-            Spacer(1, 5 * mm),
-            _scheme_grid(
-                ["Example", "Marking treatment"],
-                [
-                    [
-                        "Correct method, one arithmetic slip",
-                        "Award method marks and follow through the result.",
-                    ],
-                    [
-                        "Correct answer without workings",
-                        "Award full marks unless workings are explicitly required.",
-                    ],
-                    [
-                        "Two alternative answers",
-                        "Credit only where the final intended answer is clear.",
-                    ],
-                ],
-                [60 * mm, 107 * mm],
-            ),
-        ],
+        *_question_marking_guidance(),
+        *_assessment_and_working_guidance(),
     ]
     narrative = [
         (
@@ -604,7 +617,7 @@ def _short_answer_scheme_page(question: GeneratedQuestion) -> list[Flowable]:
         ),
         Spacer(1, 5 * mm),
         Paragraph("Answers may include:", STYLES["body"]),
-        *[Paragraph(f"• {example}", STYLES["small"]) for example in examples],
+        *[Paragraph(f"• {escape(example)}", STYLES["small"]) for example in examples],
         Spacer(1, 3 * mm),
         Paragraph("Reward other valid answers.", STYLES["small"]),
     ]
@@ -649,7 +662,7 @@ def _statement_of_financial_position_scheme(
     return [
         _scheme_question_heading(question),
         Paragraph(
-            f"<b>{option.title}</b><br/>Statement of financial position (extract)",
+            f"<b>{escape(option.title)}</b><br/>Statement of financial position (extract)",
             STYLES["centre_bold"],
         ),
         Spacer(1, 3 * mm),
@@ -734,7 +747,7 @@ def _completed_ledger_scheme(
     return [
         _scheme_question_heading(question),
         Paragraph(
-            f"<b>{option.title}</b> — Sales Ledger Control Account",
+            f"<b>{escape(option.title)}</b> — Sales Ledger Control Account",
             STYLES["centre_bold"],
         ),
         Spacer(1, 3 * mm),
@@ -773,7 +786,9 @@ def _completed_sales_account_scheme(
     ]
     return [
         _scheme_question_heading(question),
-        Paragraph(f"<b>{option.title}</b> — Sales Account", STYLES["centre_bold"]),
+        Paragraph(
+            f"<b>{escape(option.title)}</b> — Sales Account", STYLES["centre_bold"]
+        ),
         Spacer(1, 3 * mm),
         _scheme_grid(
             ["Date", "Details", "£", "Date", "Details", "£"],
@@ -819,7 +834,7 @@ def _completed_income_statement_scheme(
             [
                 _scheme_question_heading(question),
                 Paragraph(
-                    f"<b>{option.title}</b><br/>Income statement for the year ended {case.YEAR_END}",
+                    f"<b>{escape(option.title)}</b><br/>Income statement for the year ended {case.YEAR_END}",
                     STYLES["centre_bold"],
                 ),
                 Spacer(1, 3 * mm),
@@ -839,7 +854,7 @@ def _income_statement_workings_scheme(
 ) -> list[Flowable]:
     case = IncomeStatementCase.from_chart_values(option.title, option.chart_values)
     return [
-        Paragraph(f"Question {question.number} continued", STYLES["kicker"]),
+        Paragraph(f"Question {escape(question.number)} continued", STYLES["kicker"]),
         Paragraph("Workings and adjustments", STYLES["heading"]),
         Spacer(1, 3 * mm),
         _scheme_grid(
@@ -888,7 +903,7 @@ def _income_statement_finishing_scheme(
 ) -> list[Flowable]:
     case = IncomeStatementCase.from_chart_values(option.title, option.chart_values)
     return [
-        Paragraph(f"Question {question.number} continued", STYLES["kicker"]),
+        Paragraph(f"Question {escape(question.number)} continued", STYLES["kicker"]),
         Paragraph("Further workings", STYLES["heading"]),
         Spacer(1, 3 * mm),
         _scheme_grid(
@@ -1000,7 +1015,7 @@ def _indicative_content_page(
     title: str,
 ) -> list[Flowable]:
     rows = [
-        [Paragraph(point, STYLES["scheme_small"]), _indicative_objective(point)]
+        [Paragraph(escape(point), STYLES["scheme_small"]), _indicative_objective(point)]
         for point in indicative_content(question)
     ]
     return [
@@ -1022,7 +1037,7 @@ def _extended_indicative_content_page(
     points = indicative_content(question)
     rows = [
         [
-            Paragraph(point, STYLES["scheme_small"]),
+            Paragraph(escape(point), STYLES["scheme_small"]),
             _indicative_objective(point),
         ]
         for point in points
@@ -1251,9 +1266,9 @@ def _scheme_question_heading(question: GeneratedQuestion) -> Table:
                 Paragraph("Total<br/>marks", STYLES["scheme_small"]),
             ],
             [
-                Paragraph(number.lstrip("0") or "0", STYLES["scheme_small"]),
-                Paragraph(part, STYLES["scheme_small"]),
-                Paragraph(question.prompt, STYLES["scheme_small"]),
+                Paragraph(escape(number.lstrip("0") or "0"), STYLES["scheme_small"]),
+                Paragraph(escape(part), STYLES["scheme_small"]),
+                Paragraph(escape(question.prompt), STYLES["scheme_small"]),
                 Paragraph(f"<b>{question.marks}</b>", STYLES["answer"]),
             ],
         ],
@@ -1278,18 +1293,20 @@ def _guidance_table(rows: list[tuple[str, str]]) -> Table:
 
 def _scheme_grid(
     headings: list[str],
-    rows: list[list[object]],
+    rows: Sequence[Sequence[object]],
     widths: list[float],
     *,
     paragraph_style: ParagraphStyle | None = None,
     row_padding: float = 4,
 ) -> Table:
     style = paragraph_style or STYLES["scheme_small"]
-    data = [[Paragraph(f"<b>{heading}</b>", style) for heading in headings]]
+    data = [[Paragraph(f"<b>{escape(heading)}</b>", style) for heading in headings]]
     for row in rows:
         data.append(
             [
-                cell if isinstance(cell, Flowable) else Paragraph(str(cell), style)
+                cell
+                if isinstance(cell, Flowable)
+                else Paragraph(escape(str(cell)), style)
                 for cell in row
             ]
         )
@@ -1418,7 +1435,7 @@ def _candidate_verification_rows(question: GeneratedQuestion) -> list[list[str]]
             ("topic", question.topic_id),
             ("printed mark total", str(question.marks)),
         ]
-    return [[escape(label), escape(value[:180])] for label, value in rows]
+    return [[label, value[:180]] for label, value in rows]
 
 
 def _assessment_objectives_page(
@@ -1478,8 +1495,8 @@ def _paper_pages(paper: GeneratedPaper) -> list[list[Flowable]]:
             if index == 0:
                 content.extend(
                     [
-                        Paragraph(a_option.title, STYLES["option"]),
-                        Paragraph(a_option.stimulus[0], STYLES["extract"]),
+                        Paragraph(escape(a_option.title), STYLES["option"]),
+                        Paragraph(escape(a_option.stimulus[0]), STYLES["extract"]),
                         Spacer(1, 4 * mm),
                     ]
                 )
@@ -1516,8 +1533,8 @@ def _paper_pages(paper: GeneratedPaper) -> list[list[Flowable]]:
             if index == 0:
                 content.extend(
                     [
-                        Paragraph(b_option.title, STYLES["option"]),
-                        Paragraph(b_option.stimulus[0], STYLES["extract"]),
+                        Paragraph(escape(b_option.title), STYLES["option"]),
+                        Paragraph(escape(b_option.stimulus[0]), STYLES["extract"]),
                         Spacer(1, 3 * mm),
                     ]
                 )
@@ -1631,23 +1648,24 @@ def _accounting_system_case(question: GeneratedQuestion) -> Table:
             f"{escape(_source_text(source, 'business_form'))}. "
             f"{escape(_source_text(source, 'recordkeeping'))}"
         ),
-        " ".join(current_system),
+        " ".join(map(escape, current_system)),
         (
             f"The external accountant charges £{case.annual_accountant_fee:,} each year "
             "to correct the records and prepare the financial statements. Inaccurate "
             f"cost information caused an estimated £{case.estimated_lost_profit:,} of "
-            "profit to be lost during the last year."
+            "profit to be lost during the last year. "
+            f"{escape(_source_text(source, 'cost_basis'))}"
         ),
         (
             f"A qualified bookkeeper would cost £{case.annual_bookkeeper_salary:,} each "
-            f"year. {' '.join(bookkeeper_option)}"
+            f"year. {' '.join(map(escape, bookkeeper_option))}"
         ),
         (
             f"Alternatively, cloud accounting software would cost "
             f"£{case.annual_software_cost:,} each year, with initial staff training of "
-            f"£{case.initial_training_cost:,}. {' '.join(software_option)}"
+            f"£{case.initial_training_cost:,}. {' '.join(map(escape, software_option))}"
         ),
-        " ".join(implementation),
+        " ".join(map(escape, implementation)),
         escape(_source_text(source, "decision")),
     ]
     content: list[Flowable] = []
@@ -1689,8 +1707,12 @@ def _shareholder_case(question: GeneratedQuestion) -> Table:
         opening_basis = f" ({shareholder.OPENING_PRICE_BASIS})"
         closing_basis = f" ({shareholder.CLOSING_PRICE_BASIS})"
     qualitative_evidence = source.get("qualitative_evidence")
-    if not isinstance(qualitative_evidence, list) or not all(
-        isinstance(item, str) for item in qualitative_evidence
+    if (
+        not isinstance(qualitative_evidence, list)
+        or not qualitative_evidence
+        or not all(
+            isinstance(item, str) and item.strip() for item in qualitative_evidence
+        )
     ):
         raise ValueError("shareholder source requires published qualitative evidence")
     statement = Table(
@@ -1776,7 +1798,7 @@ def _shareholder_case(question: GeneratedQuestion) -> Table:
         ),
         Spacer(1, 4 * mm),
         Paragraph(
-            f"<b>{shareholder.business}</b><br/>"
+            f"<b>{escape(shareholder.business)}</b><br/>"
             "<b>Statement of changes in equity for the year (extract)</b>",
             STYLES["centre_bold"],
         ),
@@ -1792,7 +1814,7 @@ def _shareholder_case(question: GeneratedQuestion) -> Table:
         ),
         Spacer(1, 4 * mm),
         Paragraph(
-            f"<b>Comparable company: {shareholder.comparator_name}</b> (pence per ordinary "
+            f"<b>Comparable company: {escape(shareholder.comparator_name)}</b> (pence per ordinary "
             "share unless stated)<br/>"
             f"Share price: {shareholder.comparator_share_price_pence}p; earnings per share: "
             f"{shareholder.comparator_earnings_per_share_pence:.1f}p; dividend per share: "
@@ -1803,7 +1825,7 @@ def _shareholder_case(question: GeneratedQuestion) -> Table:
         ),
         Spacer(1, 4 * mm),
         Paragraph(
-            "<br/>".join(qualitative_evidence),
+            "<br/>".join(map(escape, qualitative_evidence)),
             STYLES["body"],
         ),
     ]
@@ -1887,7 +1909,7 @@ def _paper_one_section_b_pages(
             _question_table(question_14_1),
             Spacer(1, 3 * mm),
             Paragraph(
-                f"<b>{option.title}</b><br/>Income statement for the year ended {IncomeStatementCase.YEAR_END}",
+                f"<b>{escape(option.title)}</b><br/>Income statement for the year ended {IncomeStatementCase.YEAR_END}",
                 STYLES["centre_bold"],
             ),
             AnswerLines(),
@@ -1953,7 +1975,7 @@ def _company_statement_case(option: GeneratedOption) -> Table:
         [
             [
                 Paragraph(
-                    f"The accountant for {option.title} has provided information for "
+                    f"The accountant for {escape(option.title)} has provided information for "
                     f"the preparation of the income statement for the year ended {case.YEAR_END}.",
                     STYLES["body"],
                 )
@@ -2058,16 +2080,17 @@ def _partners_capital_table() -> Table:
                 ("ALIGN", (2, 0), (3, -1), "CENTER"),
                 ("ALIGN", (6, 0), (7, -1), "CENTER"),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("PADDING", (0, 0), (-1, -1), 2),
+                ("VALIGN", (0, 0), (-1, 0), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, 0), 5),
             ]
         )
     )
     return Table(
         [
             [
-                Paragraph("<b>Dr</b>", STYLES["small"]),
+                Paragraph("Dr", STYLES["debit"]),
                 Paragraph("<b>Capital Accounts</b>", STYLES["centre_bold"]),
-                Paragraph("<b>Cr</b>", STYLES["marks"]),
+                Paragraph("Cr", STYLES["credit"]),
             ],
             [table, "", ""],
         ],
@@ -2076,7 +2099,8 @@ def _partners_capital_table() -> Table:
             [
                 ("SPAN", (0, 1), (-1, 1)),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("PADDING", (0, 0), (-1, -1), 0),
+                ("LEFTPADDING", (0, 0), (-1, 0), 3),
+                ("RIGHTPADDING", (0, 0), (-1, 0), 3),
             ]
         ),
     )
@@ -2163,7 +2187,8 @@ def _appropriation_answer_table() -> Table:
         TableStyle(
             [
                 ("GRID", (0, 0), (-1, -1), 0.45, INK),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("VALIGN", (0, 0), (-1, 0), "TOP"),
+                ("TOPPADDING", (0, 0), (0, 0), 4),
                 ("PADDING", (0, 0), (-1, -1), 3),
             ]
         )
@@ -2183,7 +2208,7 @@ def _paper_one_section_a_case_pages(
             _question_table(question_12),
             Spacer(1, 4 * mm),
             Paragraph(
-                f"<b>{option.title}</b><br/>Statement of financial position "
+                f"<b>{escape(option.title)}</b><br/>Statement of financial position "
                 "(extract) at the year end",
                 STYLES["centre_bold"],
             ),
@@ -2249,7 +2274,7 @@ def _non_current_asset_case(option: GeneratedOption) -> Table:
     case_rows: list[list[object]] = [
         [
             Paragraph(
-                f"<b>{option.title}</b>, a sole trader, provided the following information.",
+                f"<b>{escape(option.title)}</b>, a sole trader, provided the following information.",
                 STYLES["body"],
             ),
             "",
@@ -2258,8 +2283,9 @@ def _non_current_asset_case(option: GeneratedOption) -> Table:
             Paragraph("<b>Non-current assets</b>", STYLES["small"]),
             Paragraph("<b>At the start of the year<br/>£</b>", STYLES["marks"]),
         ],
-        *[[label, f"{value:,}"] for label, value in case.candidate_opening_balances()],
     ]
+    for label, value in case.candidate_opening_balances():
+        case_rows.append([label, f"{value:,}"])
     case_rows.append(
         [
             Paragraph(
@@ -2329,7 +2355,7 @@ def _sales_ledger_case(option: GeneratedOption) -> Table:
         [
             [
                 Paragraph(
-                    f"<b>{option.title}</b>, a sole trader, provided the following extracts "
+                    f"<b>{escape(option.title)}</b>, a sole trader, provided the following extracts "
                     "from the books of prime entry for the year.",
                     STYLES["body"],
                 )
@@ -2422,14 +2448,17 @@ def _response_line_count(question: GeneratedQuestion) -> int:
 def _scheme_block(question: GeneratedQuestion) -> list[Flowable]:
     rows = [
         [
-            Paragraph(f"<b>{question.number}</b> {question.prompt}", STYLES["body"]),
+            Paragraph(
+                f"<b>{escape(question.number)}</b> {escape(question.prompt)}",
+                STYLES["body"],
+            ),
             str(question.marks),
         ]
     ]
     rows.extend(
         [
             [
-                Paragraph(f"• {point}", STYLES["small"]),
+                Paragraph(f"• {escape(point)}", STYLES["small"]),
                 str(marks) if marks or point.casefold().startswith("level 0 ") else "—",
             ]
             for point, marks in _item_specific_mark_scheme_rows(question)
@@ -2646,6 +2675,12 @@ STYLES = {
         alignment=TA_CENTER,
     ),
 }
+STYLES["debit"] = ParagraphStyle(
+    "debit", parent=STYLES["centre_bold"], alignment=TA_LEFT
+)
+STYLES["credit"] = ParagraphStyle(
+    "credit", parent=STYLES["centre_bold"], alignment=TA_RIGHT
+)
 _question_headers = AQAQuestionHeaderFactory(
     body_style=STYLES["body"],
     marks_style=STYLES["marks"],

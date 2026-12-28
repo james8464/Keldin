@@ -23,7 +23,7 @@ def test_successful_hardware_summary_does_not_claim_model_performance(monkeypatc
         lambda kind, **values: events.append({"type": kind, **values}),
     )
     monkeypatch.setattr(benchmark, "power_status", lambda: ("AC Power", None, 1.0))
-    sample = {
+    sample: dict[str, float | None] = {
         "cpu_mb_s": 650,
         "cpu_load": 0,
         "memory_available_gb": 8,

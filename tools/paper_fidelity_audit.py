@@ -660,7 +660,17 @@ def _visible_text_blocks(
             if spans:
                 lines.append({"spans": spans})
         if lines:
-            blocks.append({"bbox": tuple(block_bounds), "lines": lines})
+            blocks.append(
+                {
+                    "bbox": (
+                        block_bounds.x0,
+                        block_bounds.y0,
+                        block_bounds.x1,
+                        block_bounds.y1,
+                    ),
+                    "lines": lines,
+                }
+            )
     return blocks
 
 
@@ -745,7 +755,8 @@ def profile(
     images: list[int] = []
     geometry: list[dict[str, Any]] = []
     font_counts: Counter[tuple[str, float]] = Counter()
-    for page in document:
+    for page_index in range(len(document)):
+        page = document[page_index]
         drawings_on_page = page.get_drawings(extended=True)
         covers = _opaque_rectangles(drawings_on_page)
         blocks = _visible_text_blocks(page, covers)
@@ -2485,7 +2496,7 @@ def write_contact_sheets(
                 row = Image.new(
                     "RGB",
                     (
-                        sum(panel.width for panel in panels) + gap * 2,
+                        sum(panel.width for panel in panels) + gap * (len(panels) - 1),
                         max(panel.height for panel in panels),
                     ),
                     (235, 235, 235),
@@ -2607,7 +2618,7 @@ def write_overview_sheets(
             row = Image.new(
                 "RGB",
                 (
-                    sum(panel.width for panel in panels) + gap * 2,
+                    sum(panel.width for panel in panels) + gap * (len(panels) - 1),
                     max(panel.height for panel in panels),
                 ),
                 (235, 235, 235),
@@ -2693,7 +2704,7 @@ def write_worst_page_sheets(
             row = Image.new(
                 "RGB",
                 (
-                    sum(panel.width for panel in panels) + gap * 2,
+                    sum(panel.width for panel in panels) + gap * (len(panels) - 1),
                     max(panel.height for panel in panels),
                 ),
                 (235, 235, 235),
@@ -2827,6 +2838,8 @@ def main() -> int:
             matrix_report=matrix_report,
         )
         if release_matrix_digest is not None and print_profile is not None:
+            if matrix_report is None:
+                raise ValueError("Missing release matrix")
             if report["matrix_input"]["sha256"] != release_matrix_digest:
                 raise ValueError("matrix report changed during qualification")
             supplementary = _supplementary_print_evidence(
@@ -2850,7 +2863,9 @@ def main() -> int:
             incompatible = [f"thresholds/configuration: {error}"]
         else:
             incompatible = _threshold_compatibility_errors(report, thresholds)
-        failures = incompatible or _threshold_score_errors(report, thresholds)
+        failures = incompatible
+        if not failures and isinstance(thresholds, dict):
+            failures = _threshold_score_errors(report, thresholds)
         report["comparison_gate"] = {
             "status": (
                 "not_assessed"

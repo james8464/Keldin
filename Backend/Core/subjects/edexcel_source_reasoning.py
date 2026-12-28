@@ -1,7 +1,7 @@
 """Worked reasoning for tightly specified Edexcel tasks, using printed evidence only."""
 
-import math
 import re
+import sys
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -174,14 +174,35 @@ def _source_choice(item: dict, source: dict, source_id: str) -> PrintedReasoning
 
 
 def printed_reasoning(item: dict) -> PrintedReasoning | None:
-    source = item.get("stimulus") or {}
+    source = item.get("stimulus")
+    if not isinstance(source, dict):
+        return None
     stem = item.get("prompt", "")
     rows = source.get("rows", [])
     source_id = source.get("source_id")
-    if not source_id:
+    choices = item.get("choices", [])
+    if (
+        not isinstance(source_id, str)
+        or not source_id.strip()
+        or not isinstance(stem, str)
+        or type(item.get("marks")) is not int
+        or not isinstance(source.get("kind", ""), str)
+        or not isinstance(source.get("source_text", ""), str)
+        or not isinstance(rows, list)
+        or not all(
+            isinstance(row, list) and all(isinstance(cell, str) for cell in row)
+            for row in rows
+        )
+        or not isinstance(choices, list)
+        or not all(isinstance(option, str) for option in choices)
+    ):
         return None
     if choice := _source_choice(item, source, source_id):
         return choice
+    if source.get("kind") in {"investment_line_chart", "exchange_rate_index_chart"}:
+        return _chart_reasoning(item, source, source_id)
+    if item["marks"] >= 5:
+        return _extract_reasoning(item, source, source_id)
     if (
         source.get("kind") == "ped_data_table"
         and len(rows) == 3
@@ -254,7 +275,7 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
             if (
                 item.get("marks") == 4
                 and stem
-                == "With reference to the data above, explain whether the firm should continue producing in the short run."
+                == f"Using the table, explain why producing {output:g} units reduces the firm's short-run loss compared with shutting down."
             ):
                 loss = output * (ac - price)
                 fixed_cost = output * (ac - avc)
@@ -263,7 +284,7 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
                     [
                         comparison,
                         f"Production contributes £{price - avc:g} per unit towards fixed costs. At output {output:g}, the operating loss is £{loss:,} compared with fixed costs of £{fixed_cost:,} if the firm shuts down.",
-                        "The firm should continue producing in the short run because this covers variable costs and reduces its loss. The firm still needs to cover costs in the longer run.",
+                        "Fixed costs remain payable on shutdown, so covering part of them through production reduces the short-run loss.",
                     ],
                     source_id,
                 )
@@ -287,6 +308,13 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
             ],
             source_id,
         )
+    return None
+
+
+def _chart_reasoning(
+    item: dict, source: dict, source_id: str
+) -> PrintedReasoning | None:
+    stem = item.get("prompt", "")
     values = source.get("values", [])
     if (
         source.get("kind") == "investment_line_chart"
@@ -312,15 +340,15 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
             and item.get("kind") == "investment_line_chart"
             and stem
             == (
-                "Using Quarter 4 and Quarter 7, explain one likely effect of the "
-                "fall in investment on aggregate demand."
+                "Using Quarter 4 and Quarter 7, explain how the fall in investment as a share of "
+                "GDP would affect aggregate demand if GDP and other components remained unchanged."
             )
         ):
             return PrintedReasoning(
                 INVESTMENT_DEMAND_SCOPE,
                 [
                     reading,
-                    "Investment is a component of aggregate demand. If investment spending falls, firms order fewer capital goods.",
+                    "At unchanged GDP the lower investment share means less spending on capital goods, a component of aggregate demand.",
                     "Other components unchanged, planned expenditure falls at each price level, shifting aggregate demand to the left.",
                 ],
                 source_id,
@@ -355,17 +383,23 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
                 answer,
             )
     if (
+        source.get("kind") != "exchange_rate_index_chart"
+        or source.get("point_labels") != [f"Year {i}" for i in range(1, 8)]
+        or not isinstance(values, list)
+        or len(values) != 7
+        or not all(
+            type(v) in (int, float) and v > 0 and v <= sys.float_info.max
+            for v in values
+        )
+        or values[-1] <= values[0]
+    ):
+        return None
+    if (
         item.get("marks") == 2
         and stem
         == "Explain one likely effect of the change in the exchange rate index on exporters."
-        and source.get("kind") == "exchange_rate_index_chart"
         and source.get("source_text")
         == "The chart tracks sterling's exchange rate against a basket of currencies. A higher index means a stronger pound."
-        and source.get("point_labels") == [f"Year {i}" for i in range(1, 8)]
-        and isinstance(values, list)
-        and len(values) == 7
-        and all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in values)
-        and values[-1] > values[0]
         and not item.get("choices")
     ):
         return PrintedReasoning(
@@ -379,13 +413,8 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
     if (
         stem == STERLING_STEM
         and item.get("marks") == 1
-        and source.get("kind") == "exchange_rate_index_chart"
-        and len(source.get("values", [])) == 7
-        and len(source.get("point_labels", [])) == 7
-        and source["point_labels"][::6] == ["Year 1", "Year 7"]
         and len(item.get("choices", [])) == 4
         and set(item["choices"]) == {STERLING_EXPORT_PRICE, *STERLING_DISTRACTORS}
-        and source["values"][-1] > source["values"][0] > 0
     ):
         start, end = source["values"][::6]
         return PrintedReasoning(
@@ -396,6 +425,14 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
             source_id,
             STERLING_EXPORT_PRICE,
         )
+    return None
+
+
+def _extract_reasoning(
+    item: dict, source: dict, source_id: str
+) -> PrintedReasoning | None:
+    rows = source.get("rows", [])
+    stem = item.get("prompt", "")
     if (
         item.get("marks") == 5
         and re.fullmatch(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import pytest
 
@@ -228,7 +229,7 @@ def test_production_hosted_chat_preserves_closed_answer_objects(monkeypatch):
             metadata_calls.append(url)
             return BytesIO(b"{}")
         assert url == "http://localhost:11434/api/chat"
-        assert attempts == 2 and timeout_seconds == 180 and direct_ollama is False
+        assert attempts == 2 and timeout_seconds == 180 and direct_ollama is True
         calls.append((url, json.loads(data)))
         return BytesIO(
             json.dumps(
@@ -407,7 +408,7 @@ def test_closed_slot_schema_survives_provider_json_repair_instruction():
         {"answer": {"1": "a", "2": "b"}, "mark_points": {"1": "a", "2": "b"}}
     )
     IndependentSolver(client).solve(closed_item(), [])
-    schema = _ollama_json_schema(
+    schema: dict[str, Any] = _ollama_json_schema(
         client.prompt + "\n\nREPAIR INSTRUCTION: Return valid JSON."
     )
     assert schema["properties"]["answer"]["required"] == ["1", "2"]
@@ -461,3 +462,24 @@ def test_live_app_probe_malformed_or_contradictory_answers_remain_rejected(respo
         IndependentSolver(ResponseClient(response)).solve(
             closed_item(tuple(response["answer"])), []
         )
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"])
+def test_provider_rejects_nonfinite_envelopes_and_model_output(number):
+    from io import BytesIO
+
+    from Backend.Core.providers import _read_json_response, parse_json_object
+
+    raw = '{"score":' + number + "}"
+    with pytest.raises(RuntimeError, match="envelope"):
+        _read_json_response(BytesIO(raw.encode()))
+    for response in (raw, f"Here is the result: {raw}", f"```json\n{raw}\n```"):
+        with pytest.raises(ValueError, match="finite"):
+            parse_json_object(response)
+
+
+def test_excessive_provider_json_nesting_is_a_validation_failure():
+    from Backend.Core.providers import parse_json_object
+
+    with pytest.raises(ValueError, match="nesting"):
+        parse_json_object('{"value":' + "[" * 10000 + "]" * 10000 + "}")

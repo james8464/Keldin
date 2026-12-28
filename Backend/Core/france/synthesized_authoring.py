@@ -9,6 +9,7 @@ from pathlib import Path
 from Backend.Core.france import expression_exercise, postfix_exercise
 from Backend.Core.france.database_depth_authoring import _hash
 from Backend.Core.france.expression_synthesis import build_case
+from Backend.Core.france.source_identity import catalogue_identity
 
 VERSION = "fr-nsi-synthesized-authoring-v2"
 FAMILIES = {"recursive": expression_exercise, "postfix": postfix_exercise}
@@ -16,7 +17,7 @@ FAMILIES = {"recursive": expression_exercise, "postfix": postfix_exercise}
 
 def catalogue_digest():
     root = Path(__file__).parent
-    return _hash(
+    identity = _hash(
         {
             name: sha256((root / name).read_bytes()).hexdigest()
             for name in (
@@ -32,6 +33,7 @@ def catalogue_digest():
             )
         }
     )
+    return catalogue_identity(identity)
 
 
 def blueprint(family, seed, *, total="6"):

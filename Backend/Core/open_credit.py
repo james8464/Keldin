@@ -87,7 +87,14 @@ def validate_open_credit_contract(item: dict[str, Any]) -> dict[str, Any]:
     contract = item.get("authoring_context", {}).get(
         "open_credit_contract"
     ) or item.get("open_credit_contract")
-    if contract != cpu_credit_contract() or item.get("marks") != 2:
+    # Dictionary equality alone treats True and 1.0 as a one-mark award.
+    marks = item.get("marks")
+    if (
+        type(marks) is not int
+        or marks != 2
+        or contract != cpu_credit_contract()
+        or any(type(row["marks"]) is not int for row in contract["criteria"])
+    ):
         raise ValueError("unknown or changed open credit contract")
     marking = item.get("marking", {})
     allocations = marking.get("credit_allocations", [])
@@ -181,7 +188,7 @@ def _normalise_cpu_clauses(value: str) -> tuple[str, ...]:
     text = unicodedata.normalize("NFKC", value).casefold()
     text = re.sub(r"[\u2010-\u2015\u2212-]+", " ", text)
     text = text.replace("’", "").replace("'", "")
-    clauses = []
+    clauses: list[str] = []
     for fragment in re.split(r"[.;:!?]+", text):
         clause = " ".join(re.sub(r"[^a-z0-9]+", " ", fragment).split())
         if clause:

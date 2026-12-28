@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import time
 import pytest
 
 from Backend.Core import events
+from tests.support.fixtures import required
 
 
 class FakeChild:
@@ -18,6 +20,7 @@ class FakeChild:
         self.calls = []
         self.returncode = None
         self.ignore_term = ignore_term
+        self.stdout: io.StringIO
         if stream_error:
 
             class BrokenStream(io.StringIO):
@@ -99,7 +102,9 @@ def test_term_during_spawn_is_not_lost_and_handler_is_restored(monkeypatch):
     child = FakeChild(ignore_term=True)
 
     def spawn(*args, **kwargs):
-        signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        handler = signal.getsignal(signal.SIGTERM)
+        assert callable(handler)
+        handler(signal.SIGTERM, None)
         return child
 
     monkeypatch.setattr(events.subprocess, "Popen", spawn)
@@ -131,10 +136,12 @@ def test_repeated_term_during_cleanup_cannot_abandon_the_child(monkeypatch):
     original_wait = child.wait
 
     def wait(timeout=None):
-        signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        handler = signal.getsignal(signal.SIGTERM)
+        assert callable(handler)
+        handler(signal.SIGTERM, None)
         return original_wait(timeout)
 
-    child.wait = wait
+    monkeypatch.setattr(child, "wait", wait)
     monkeypatch.setattr(events.subprocess, "Popen", lambda *a, **k: child)
     previous = signal.getsignal(signal.SIGTERM)
     with pytest.raises(RuntimeError, match="stream failed"):
@@ -155,7 +162,10 @@ def test_real_sigterm_reaps_owned_term_ignoring_child_within_two_seconds():
     )
     child_pid = None
     try:
-        child_pid = int(json.loads(parent.stdout.readline())["message"])
+        output = required(parent.stdout)
+        readable, _, _ = select.select([output], [], [], 10)
+        assert readable, "Test child failed to report its PID within ten seconds"
+        child_pid = int(json.loads(output.readline())["message"])
         started = time.monotonic()
         parent.terminate()
         parent.communicate(timeout=2)

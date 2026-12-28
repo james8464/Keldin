@@ -973,6 +973,10 @@
           "title": "Id",
           "type": "string"
         },
+        "content_focus": {
+          "title": "Content Focus",
+          "type": "string"
+        },
         "year": {
           "maximum": 2100,
           "minimum": 2000,
@@ -1062,6 +1066,7 @@
         },
         "operation": {
           "enum": [
+            "judge",
             "explain",
             "describe",
             "analyse",
@@ -1087,6 +1092,7 @@
             "selected",
             "relations",
             "multi-selected",
+            "sequence",
             "unknown"
           ],
           "title": "Mode",
@@ -1147,6 +1153,7 @@
         "observed_minutes",
         "reasoning_steps",
         "id",
+        "content_focus",
         "year",
         "paper",
         "item",

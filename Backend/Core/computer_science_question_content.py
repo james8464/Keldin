@@ -7,14 +7,17 @@ import json
 import re
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-import pymupdf
-
+from Backend.Core import pdf as pdf_engine
 from Backend.Core.json_io import read_json
 from Backend.Core.layout_master import LayoutConformanceError
 from Backend.Core.paths import CS_ROOT
+
+if TYPE_CHECKING:
+    from cspapergen.models import PaperBlueprint
 
 AQA_CS_PAPER1_QUESTION_PAGINATION = "generated-aqa-cs-paper1-question-content-v1"
 # Same resource ceilings as the existing bounded Business content verifier.
@@ -36,14 +39,14 @@ def _markers(
     for word in words:
         if not (52 <= word[0] < 69 and 70 <= word[1] < 770):
             continue
-        if not re.fullmatch(r"\d", word[4]):
+        if not re.fullmatch(r"[0-9]", word[4]):
             continue
         same_row = [w for w in words if abs(w[1] - word[1]) < 1]
         ones = [w[4] for w in same_row if 69 <= w[0] < 86]
         parts = [w[4] for w in same_row if 96 <= w[0] < 113]
-        if len(ones) != 1 or not ones[0].isdigit() or len(parts) > 1:
+        if len(ones) != 1 or not re.fullmatch(r"[0-9]", ones[0]) or len(parts) > 1:
             raise LayoutConformanceError("CS1 has a malformed printed question owner")
-        if parts and not parts[0].isdigit():
+        if parts and not re.fullmatch(r"[0-9]", parts[0]):
             raise LayoutConformanceError("CS1 has a malformed printed part owner")
         # The box digits sit 12pt below the associated prompt baseline.
         result.append(
@@ -52,11 +55,11 @@ def _markers(
     return sorted(result)
 
 
-def verify_cs_paper1_questions(
-    pdf_path: Path, assessment_path: Path | None, reference_count: int
-) -> dict[str, object]:
+def _checked_blueprint(
+    pdf_path: Path, assessment_path: Path | None
+) -> tuple[PaperBlueprint, int]:
     from cspapergen.models import PaperBlueprint
-    from cspapergen.render_pdf import PAPER1_SECTIONS, candidate_stimulus_data
+    from cspapergen.render_pdf import candidate_stimulus_data
     from cspapergen.syllabus import load_syllabus
     from cspapergen.validation import validate_blueprint
 
@@ -108,48 +111,35 @@ def verify_cs_paper1_questions(
             for q in blueprint.questions
             if q.stimulus and q.stimulus.kind == "external-skeleton"
         ]
-        if supplements and (
-            [number for number, _ in supplements] != [11, 12]
-            or supplements[0][1] != supplements[1][1]
-        ):
+        if [number for number, _ in supplements] != [11, 12] or supplements[0][
+            1
+        ] != supplements[1][1]:
             raise ValueError(
                 "CS1 requires a common external Skeleton Program for questions 11 and 12"
             )
+        return blueprint, len(items)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise LayoutConformanceError(str(error)) from error
 
-    owners = {q.number: q for q in blueprint.questions}
-    expected_prompts = {
-        question.number: [
-            question.stem,
-            *(
-                value
-                for part in question.parts
-                for value in (
-                    part.prompt.replace("{q}", f"{question.number:02d}"),
-                    *(f"{option.label} {option.text}" for option in part.options),
-                )
-            ),
-        ]
-        for question in blueprint.questions
-    }
-    source_text = {}
-    for question in blueprint.questions:
-        components = list(expected_prompts[question.number])
-        if question.stimulus and question.stimulus.kind != "external-skeleton":
-            declared = question.stimulus
-            components.extend(
-                [
-                    declared.title,
-                    declared.code,
-                    *declared.lines,
-                    " ".join(declared.headers),
-                    *(" ".join(row) for row in declared.rows),
-                ]
-            )
-        source_text[question.number] = [
-            _normalise(value) for value in components if value.strip()
-        ]
+
+@dataclass(frozen=True, slots=True)
+class _PrintedPaper:
+    page_count: int
+    printed: dict[int, list[str]]
+    code: dict[int, list[str]]
+    circles: dict[int, list[tuple[float, float]]]
+    starts: list[int]
+    parts: list[tuple[int, str]]
+    marks: list[int]
+    body_text: list[str]
+
+
+def _read_printed_paper(
+    pdf_path: Path, blueprint: PaperBlueprint, source_text: dict[int, list[str]]
+) -> _PrintedPaper:
+    from cspapergen.render_pdf import PAPER1_SECTIONS
+
+    owners = source_text.keys()
     printed: dict[int, list[str]] = {number: [] for number in owners}
     code: dict[int, list[str]] = {number: [] for number in owners}
     circles: dict[int, list[tuple[float, float]]] = {number: [] for number in owners}
@@ -159,7 +149,7 @@ def verify_cs_paper1_questions(
     bodies: set[bytes] = set()
     current = None
     body_text = []
-    with pymupdf.open(pdf_path) as document:  # type: ignore[no-untyped-call]
+    with pdf_engine.open(pdf_path) as document:  # type: ignore[no-untyped-call]
         actual_count = len(document)
         if not 2 <= actual_count <= _MAX_PAGES:
             raise LayoutConformanceError(
@@ -172,10 +162,8 @@ def verify_cs_paper1_questions(
                 or abs(page.rect.height - 841.92) > 1
             ):
                 raise LayoutConformanceError("CS1 requires unrotated A4 pages")
-            # Reuse the parsed page for full-page reads. Clipped reads below
-            # require their own extraction because textpage overrides clip.
-            textpage = page.get_textpage(flags=pymupdf.TEXTFLAGS_WORDS)
-            text = page.get_text(textpage=textpage)
+
+            text = page.get_text()
             if (
                 not text.strip()
                 or "There are no questions printed on this page" in text
@@ -197,9 +185,9 @@ def verify_cs_paper1_questions(
                         "CS1 cover identity differs from its source"
                     )
                 continue  # Identified, nonempty cover; no assessed rows live here.
-            words = page.get_text("words", textpage=textpage)
+            words = page.get_text("words")
             anchors = _markers(words)
-            body = _normalise(page.get_text(clip=pymupdf.Rect(40, 70, 550, 770)))  # type: ignore[no-untyped-call]
+            body = _normalise(page.get_text(clip=pdf_engine.Rect(40, 70, 550, 770)))  # type: ignore[no-untyped-call]
             for position, (_y, number, label) in enumerate(anchors):
                 if number not in owners:
                     raise LayoutConformanceError("CS1 has an unassessed printed owner")
@@ -226,7 +214,7 @@ def verify_cs_paper1_questions(
                     for component in components
                 )
                 for line in page.get_text(
-                    clip=pymupdf.Rect(118, 70, 550, 770)  # type: ignore[no-untyped-call]
+                    clip=pdf_engine.Rect(118, 70, 550, 770)  # type: ignore[no-untyped-call]
                 ).splitlines()
             ):
                 raise LayoutConformanceError(
@@ -234,7 +222,7 @@ def verify_cs_paper1_questions(
                 )
             spans = [
                 s
-                for b in page.get_text("dict", textpage=textpage)["blocks"]
+                for b in page.get_text("dict")["blocks"]
                 for line in b.get("lines", [])
                 for s in line["spans"]
             ]
@@ -291,7 +279,52 @@ def verify_cs_paper1_questions(
                         "CS1 candidate content escapes its body bounds"
                     )
             marks.extend(int(value) for value in re.findall(r"\[(\d+) marks?\]", body))
-    if starts != list(owners) or parts != [
+    return _PrintedPaper(
+        actual_count, printed, code, circles, starts, parts, marks, body_text
+    )
+
+
+def verify_cs_paper1_questions(
+    pdf_path: Path, assessment_path: Path | None, reference_count: int
+) -> dict[str, object]:
+    from cspapergen.render_pdf import PAPER1_SECTIONS, candidate_stimulus_data
+
+    blueprint, item_count = _checked_blueprint(pdf_path, assessment_path)
+    owners = {q.number: q for q in blueprint.questions}
+    expected_prompts = {
+        question.number: [
+            question.stem,
+            *(
+                value
+                for part in question.parts
+                for value in (
+                    part.prompt.replace("{q}", f"{question.number:02d}"),
+                    *(f"{option.label} {option.text}" for option in part.options),
+                )
+            ),
+        ]
+        for question in blueprint.questions
+    }
+    source_text = {}
+    for question in blueprint.questions:
+        components = list(expected_prompts[question.number])
+        if question.stimulus and question.stimulus.kind != "external-skeleton":
+            declared = question.stimulus
+            components.extend(
+                [
+                    declared.title,
+                    declared.code,
+                    *declared.lines,
+                    " ".join(declared.headers),
+                    *(" ".join(row) for row in declared.rows),
+                ]
+            )
+        source_text[question.number] = [
+            _normalise(value) for value in components if value.strip()
+        ]
+    paper = _read_printed_paper(pdf_path, blueprint, source_text)
+    body_text = paper.body_text
+    if paper.starts != list(owners) or paper.parts != [
         (q.number, p.label)
         for q in blueprint.questions
         if len(q.parts) != 1
@@ -301,7 +334,7 @@ def verify_cs_paper1_questions(
             "CS1 printed question/part owners are missing or duplicated"
         )
     expected_marks = [p.marks for q in blueprint.questions for p in q.parts]
-    if marks != expected_marks or sum(marks) != 100:
+    if paper.marks != expected_marks or sum(paper.marks) != 100:
         raise LayoutConformanceError("CS1 printed mark allocations differ from source")
     whole = " ".join(body_text)
     if whole.count("END OF QUESTIONS") != 1 or "END OF QUESTIONS" not in body_text[-1]:
@@ -319,7 +352,7 @@ def verify_cs_paper1_questions(
         if value.strip()
     }
     for question in blueprint.questions:
-        text = _normalise(" ".join(printed[question.number]))
+        text = _normalise(" ".join(paper.printed[question.number]))
         # A copied prompt cannot be hidden under another valid question owner.
         for value in prompt_texts:
             expected_count = sum(
@@ -342,7 +375,7 @@ def verify_cs_paper1_questions(
             position = found + len(value)
         stimulus = question.stimulus
         if stimulus is None or stimulus.kind == "external-skeleton":
-            if code[question.number] or circles[question.number]:
+            if paper.code[question.number] or paper.circles[question.number]:
                 raise LayoutConformanceError(
                     "CS1 has undeclared code or diagram material"
                 )
@@ -350,7 +383,7 @@ def verify_cs_paper1_questions(
         if stimulus.title.strip() and _normalise(stimulus.title) not in text:
             raise LayoutConformanceError("CS1 declared material title is missing")
         if stimulus.kind == "code":
-            if code[question.number] != [
+            if paper.code[question.number] != [
                 line.rstrip() for line in stimulus.code.splitlines() if line.strip()
             ]:
                 raise LayoutConformanceError(
@@ -378,11 +411,11 @@ def verify_cs_paper1_questions(
             }
             outer = sum(
                 abs(w - 44) < 0.1 and abs(h - 44) < 0.1
-                for w, h in circles[question.number]
+                for w, h in paper.circles[question.number]
             )
             inner = sum(
                 abs(w - 36) < 0.1 and abs(h - 36) < 0.1
-                for w, h in circles[question.number]
+                for w, h in paper.circles[question.number]
             )
             if outer != len(states) or inner != len(
                 cast(list[str], source["accepting_states"])
@@ -393,10 +426,10 @@ def verify_cs_paper1_questions(
     return {
         "policy": AQA_CS_PAPER1_QUESTION_PAGINATION,
         "reference_page_count": reference_count,
-        "actual_page_count": actual_count,
+        "actual_page_count": paper.page_count,
         "checked_questions": len(owners),
-        "checked_parts": len(items),
-        "checked_marks": sum(marks),
+        "checked_parts": item_count,
+        "checked_marks": sum(paper.marks),
         "blank_padding_pages": 0,
         "independent_source_projection": True,
     }

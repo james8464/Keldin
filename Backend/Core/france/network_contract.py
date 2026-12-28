@@ -31,6 +31,10 @@ _SECURITY = {
 }
 
 
+def _canonical(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
 def _facts(seed: int) -> tuple[list[list], dict]:
     values = random.Random(f"french-nsi-network-v1:{seed}").choice(_PROFILES)
     links = [
@@ -111,17 +115,17 @@ class NetworkContract:
             or data["exercise_id"] != "3"
             or data["task_ids"] != _TASK_IDS
             or data["processes"] != _PROCESSES
-            or data["security"] != _SECURITY
+            or _canonical(data["security"]) != _canonical(_SECURITY)
         ):
             raise ValueError("Invalid network contract identity or premises")
         links, change = _facts(seed)
-        if data["links"] != links or data["change"] != change:
+        if _canonical(data["links"]) != _canonical(links) or _canonical(
+            data["change"]
+        ) != _canonical(change):
             raise ValueError("Network facts differ from seeded application contract")
-        if data["expected"] != _expected(links, change):
+        if _canonical(data["expected"]) != _canonical(_expected(links, change)):
             raise ValueError("Network route result mismatch")
-        return cls(
-            json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        )
+        return cls(_canonical(data))
 
 
 def build_network_contract(seed: int, exercise_id: str = "3") -> NetworkContract:

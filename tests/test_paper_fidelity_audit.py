@@ -5,8 +5,10 @@ from unittest.mock import patch
 
 import pymupdf as fitz
 import pytest
+from PIL import Image
 
 from tools.paper_fidelity_audit import (
+    CONTACT_PAGE_WIDTH,
     KNOWN_REFERENCE_MUPDF_DIAGNOSTICS,
     ROLE_WEIGHTS,
     PageEvidence,
@@ -1091,6 +1093,8 @@ def test_contact_sheets_make_visual_review_artifacts(tmp_path: Path) -> None:
     assert len(outputs) == 1
     assert outputs[0].suffix == ".png"
     assert outputs[0].stat().st_size > 0
+    with Image.open(outputs[0]) as sheet:
+        assert sheet.width == 4 * CONTACT_PAGE_WIDTH + 3 * 8
 
 
 def test_worst_page_sheets_select_reported_page(tmp_path: Path) -> None:

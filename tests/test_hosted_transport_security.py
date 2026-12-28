@@ -2,6 +2,7 @@
 
 import io
 import json
+from email.message import Message
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler
 
@@ -39,7 +40,11 @@ def test_vendor_redirects_never_forward_credentials(monkeypatch, provider, desti
         redirect = handler.redirect_request(request, None, 302, "Found", {}, target)
         if redirect is None:
             raise HTTPError(
-                request.full_url, 302, "Found", {}, io.BytesIO(b"redirect refused")
+                request.full_url,
+                302,
+                "Found",
+                Message(),
+                io.BytesIO(b"redirect refused"),
             )
         # The unprotected standard-library handler forwards these headers.
         assert any(KEY in value for _, value in redirect.header_items())
@@ -74,7 +79,7 @@ def test_arbitrary_vendor_key_echo_is_redacted(monkeypatch, provider):
             request.full_url,
             401,
             "Denied",
-            {},
+            Message(),
             io.BytesIO(f"rejected credential {KEY}".encode()),
         )
 

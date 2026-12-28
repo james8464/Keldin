@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import partial
 from html import escape
 from itertools import zip_longest
@@ -163,7 +164,7 @@ def render_mark_scheme(
                         [
                             PageBreak(),
                             Paragraph(
-                                f"Section {section.id} · Question {question.number}",
+                                f"Section {section.id} · Question {escape(question.number)}",
                                 STYLES["heading"],
                             ),
                             Spacer(1, 8),
@@ -573,7 +574,7 @@ def _limited_levels_descriptor_page() -> list[Flowable]:
     ]
 
 
-def _levels_descriptor_table(rows: list[tuple[str, ...]]) -> list[Flowable]:
+def _levels_descriptor_table(rows: Sequence[tuple[str, ...]]) -> list[Flowable]:
     return [
         Paragraph("LEVELS OF RESPONSE", STYLES["centre_bold"]),
         Spacer(1, 4 * mm),
@@ -593,7 +594,7 @@ def _levels_descriptor_table(rows: list[tuple[str, ...]]) -> list[Flowable]:
 
 def _guidance_table(
     headers: list[str],
-    rows: list[tuple[str, ...]],
+    rows: Sequence[tuple[str, ...]],
     widths: list[float],
 ) -> Table:
     data: list[list[object]] = [
@@ -711,6 +712,52 @@ def _compact_economics_diagram_pair(
     return drawing
 
 
+def _market_axis_labels(focus: str) -> tuple[str, str, str, str]:
+    if "labour" in focus:
+        return "Wage", "Employment", "DL", "SL"
+    elif "aggregate" in focus or "macroeconomic" in focus or "policy" in focus:
+        return (
+            "Price level",
+            "Real output",
+            "AD",
+            "SRAS",
+        )
+    elif "exchange" in focus or "international" in focus:
+        return "Exchange rate", "Currency", "D", "S"
+    elif "financial" in focus or "credit" in focus:
+        return "Interest rate", "Credit", "D", "S"
+    elif "market failure" in focus:
+        return (
+            "Price / cost",
+            "Quantity",
+            "MPB",
+            "MPC",
+        )
+    else:
+        return "Price", "Quantity", "D", "S"
+
+
+def _shift_title(focus: str, marginal_cost_change: MarginalCostChange | None) -> str:
+    shift_titles = [
+        ("market structures", "Entry increases competitive supply"),
+        ("labour", "Change in labour supply"),
+        ("market failure", "Social cost changes equilibrium"),
+        ("aggregate", "Aggregate supply shifts"),
+        ("macroeconomic", "Aggregate supply shifts"),
+        ("policy", "Policy changes aggregate supply"),
+        ("financial", "Credit supply changes"),
+        ("international", "Currency supply changes"),
+    ]
+    return (
+        f"Marginal costs {marginal_cost_change.value}"
+        if marginal_cost_change is not None
+        else next(
+            (label for token, label in shift_titles if token in focus),
+            "Change in market supply",
+        )
+    )
+
+
 def _add_economics_diagram(
     drawing: Drawing,
     question: GeneratedQuestion,
@@ -750,49 +797,8 @@ def _add_economics_diagram(
         )
         return
 
-    if "labour" in focus:
-        y_label, x_label, down_label, up_label = "Wage", "Employment", "DL", "SL"
-    elif "aggregate" in focus or "macroeconomic" in focus or "policy" in focus:
-        y_label, x_label, down_label, up_label = (
-            "Price level",
-            "Real output",
-            "AD",
-            "SRAS",
-        )
-    elif "exchange" in focus or "international" in focus:
-        y_label, x_label, down_label, up_label = "Exchange rate", "Currency", "D", "S"
-    elif "financial" in focus or "credit" in focus:
-        y_label, x_label, down_label, up_label = "Interest rate", "Credit", "D", "S"
-    elif "market failure" in focus:
-        y_label, x_label, down_label, up_label = (
-            "Price / cost",
-            "Quantity",
-            "MPB",
-            "MPC",
-        )
-    else:
-        y_label, x_label, down_label, up_label = "Price", "Quantity", "D", "S"
-
-    shift_titles = [
-        ("market structures", "Entry increases competitive supply"),
-        ("labour", "Change in labour supply"),
-        ("market failure", "Social cost changes equilibrium"),
-        ("aggregate", "Aggregate supply shifts"),
-        ("macroeconomic", "Aggregate supply shifts"),
-        ("policy", "Policy changes aggregate supply"),
-        ("financial", "Credit supply changes"),
-        ("international", "Currency supply changes"),
-    ]
-    title = focus.capitalize()
-    if shifted:
-        title = (
-            f"Marginal costs {marginal_cost_change.value}"
-            if marginal_cost_change is not None
-            else next(
-                (label for token, label in shift_titles if token in focus),
-                "Change in market supply",
-            )
-        )
+    y_label, x_label, down_label, up_label = _market_axis_labels(focus)
+    title = _shift_title(focus, marginal_cost_change) if shifted else focus.capitalize()
     title_size = 6 if compact else 9
     label_size = 5 if compact else 7
     inset = 10 if compact else 18
@@ -905,7 +911,7 @@ def _add_economics_diagram(
     if shifted:
         text_width = pdfmetrics.stringWidth(equilibrium_label, FONT_BOLD, label_size)
         _, text_descent = pdfmetrics.getAscentDescent(FONT_BOLD, label_size)
-        local_curve_heights = []
+        local_curve_heights: list[float] = []
         for curve in curves:
             left = max(equilibrium_label_x, curve.x1)
             right = min(equilibrium_label_x + text_width, curve.x2)
@@ -974,19 +980,22 @@ def _add_firm_objectives_diagram(
         String(x0 + width - 15, y0 - 9, "Output", fontName=FONT, fontSize=label_size)
     )
 
+    # For linear demand MR shares the AR intercept and has twice its slope.
+    slope = (top - bottom) / (right - left)
+    intercept = top + slope * inset
+    mr_end_x = x0 + (intercept - y0) / (2 * slope)
     drawing.add(Line(left, top, right, bottom))
-    mr_end_x = x0 + width * 0.62
-    drawing.add(Line(left, top, mr_end_x, y0))
+    drawing.add(Line(x0, intercept, mr_end_x, y0))
     drawing.add(Line(left, bottom, right, top))
     drawing.add(String(right + 1, bottom - 2, "AR", fontName=FONT, fontSize=label_size))
-    drawing.add(String(mr_end_x - 18, y0 + 6, "MR", fontName=FONT, fontSize=label_size))
+    drawing.add(String(mr_end_x - 5, y0 - 9, "MR", fontName=FONT, fontSize=label_size))
     drawing.add(String(right + 1, top - 2, "MC", fontName=FONT, fontSize=label_size))
 
-    plot_width = right - left
-    plot_height = top - bottom
-    quantity_fraction = 0.62 if alternative_objective else 0.375
-    quantity_x = left + plot_width * quantity_fraction
-    price_y = top - plot_height * quantity_fraction
+    # Solve MR = MC for profit, or MR = 0 for revenue. Read price from AR.
+    mc_intercept = bottom - slope * inset
+    profit_x = x0 + (intercept - mc_intercept) / (3 * slope)
+    quantity_x = mr_end_x if alternative_objective else profit_x
+    price_y = intercept - slope * (quantity_x - x0)
     dash = [2, 2] if compact else [3, 2]
     drawing.add(Line(quantity_x, y0, quantity_x, price_y, strokeDashArray=dash))
     drawing.add(Line(x0, price_y, quantity_x, price_y, strokeDashArray=dash))
@@ -1090,9 +1099,11 @@ def _extended_diagram_page(
     question: GeneratedQuestion,
 ) -> list[Flowable]:
     return [
-        Paragraph(f"Question {question.number} diagram guidance", STYLES["heading"]),
+        Paragraph(
+            f"Question {escape(question.number)} diagram guidance", STYLES["heading"]
+        ),
         Spacer(1, 3 * mm),
-        Paragraph(question.prompt, STYLES["body"]),
+        Paragraph(escape(question.prompt), STYLES["body"]),
         Spacer(1, 3 * mm),
         _economics_diagram_pair([question, question]),
     ]
@@ -1231,6 +1242,12 @@ def _assessment_allocation(question: GeneratedQuestion) -> tuple[int, int, int, 
     return allocation[0], allocation[1], allocation[2], allocation[3]
 
 
+def _extract_paragraph(text: str) -> Paragraph:
+    """Preserve the authored paragraph breaks and render all other text literally."""
+    body = "<br/><br/>".join(escape(part) for part in text.split("<br/><br/>"))
+    return Paragraph(body, STYLES["extract"])
+
+
 def _paper_one_two_pages(paper: GeneratedPaper) -> list[Flowable]:
     section_a, section_b, section_c = paper.sections
     data = section_a.options[0]
@@ -1244,7 +1261,7 @@ def _paper_one_two_pages(paper: GeneratedPaper) -> list[Flowable]:
             _figure_data_table(figure),
         ]
         second_visuals = [
-            Paragraph(table["title"], STYLES["body"]),
+            Paragraph(escape(table["title"]), STYLES["body"]),
             Spacer(1, 2 * mm),
             _macro_relationship_table(table),
         ]
@@ -1254,16 +1271,16 @@ def _paper_one_two_pages(paper: GeneratedPaper) -> list[Flowable]:
     pages: list[list[Flowable]] = [
         [
             *_intro(section_a),
-            Paragraph(data.title, STYLES["option"]),
-            Paragraph(data.stimulus[0], STYLES["extract"]),
+            Paragraph(escape(data.title), STYLES["option"]),
+            _extract_paragraph(data.stimulus[0]),
             Spacer(1, 3 * mm),
             *first_visuals,
         ],
         [
-            Paragraph(data.title, STYLES["option"]),
-            Paragraph(data.stimulus[1], STYLES["extract"]),
+            Paragraph(escape(data.title), STYLES["option"]),
+            _extract_paragraph(data.stimulus[1]),
             Spacer(1, 3 * mm),
-            Paragraph(data.stimulus[2], STYLES["extract"]),
+            _extract_paragraph(data.stimulus[2]),
             Spacer(1, 4 * mm),
             *second_visuals,
         ],
@@ -1483,7 +1500,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
         [
             [
                 *_intro(data_section),
-                Paragraph(data.stimulus[0], STYLES["extract"]),
+                _extract_paragraph(data.stimulus[0]),
                 Spacer(1, 3 * mm),
                 *_paper_three_figure_with_readings(data, 1),
             ],
@@ -1507,7 +1524,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
             [
                 _banner("Extract 2"),
                 Spacer(1, 3 * mm),
-                Paragraph(data.stimulus[1], STYLES["extract"]),
+                _extract_paragraph(data.stimulus[1]),
                 Spacer(1, 3 * mm),
                 *_paper_three_figure_with_readings(data, 2),
             ],
@@ -1533,7 +1550,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
             [
                 _banner("Extract 3"),
                 Spacer(1, 3 * mm),
-                Paragraph(data.stimulus[2], STYLES["extract"]),
+                _extract_paragraph(data.stimulus[2]),
                 Spacer(1, 3 * mm),
                 *_paper_three_figure_with_readings(data, 3),
                 *_question_with_answer_lines(
@@ -1682,7 +1699,7 @@ def _intro(section) -> list[Flowable]:
     return [
         _banner(f"Section {section.id}: {section.title}"),
         Spacer(1, 3 * mm),
-        Paragraph(section.instructions, STYLES["instruction"]),
+        Paragraph(escape(section.instructions), STYLES["instruction"]),
         Spacer(1, 4 * mm),
     ]
 
@@ -1825,7 +1842,7 @@ def _mcq_stem(question: GeneratedQuestion) -> list[Flowable]:
             ),
         )
     return [
-        Paragraph(intro, body),
+        Paragraph(escape(intro), body),
         Spacer(1, 6),
         source,
         Spacer(1, 10),
@@ -1838,7 +1855,7 @@ def _mcq_table(question: GeneratedQuestion, gap: float) -> Table:
     body = STYLES["body"]
     rows = [
         [
-            Paragraph(f"<b>{question.number}</b>", body),
+            Paragraph(f"<b>{escape(question.number)}</b>", body),
             _mcq_stem(question),
             "",
             "",
@@ -1988,13 +2005,13 @@ def _scheme_block(
     if allocation:
         guidance.append(allocation)
     case_evaluation = question.authoring_context.get("case_specific_evaluation") is True
-    for point in question.mark_scheme:
-        if point in seen:
+    for line in question.mark_scheme:
+        if line in seen:
             continue
-        seen.add(point)
+        seen.add(line)
         target = (
             guidance
-            if point.casefold().startswith(
+            if line.casefold().startswith(
                 (
                     "level ",
                     "levels-based",
@@ -2005,11 +2022,11 @@ def _scheme_block(
             )
             or (
                 not case_evaluation
-                and point.casefold().startswith(("ao1", "ao2", "ao3", "ao4"))
+                and line.casefold().startswith(("ao1", "ao2", "ao3", "ao4"))
             )
             else answers
         )
-        target.append(point)
+        target.append(line)
     for point in question.structured_mark_scheme:
         if not is_level_budget(point) and point.text not in seen:
             answers.append(point.text)
@@ -2055,7 +2072,7 @@ def _scheme_block(
             _credit_table([header, opening, *analysis_rows]),
             PageBreak(),
             Paragraph(
-                f"Question {question.number} · Marking guidance continued",
+                f"Question {escape(question.number)} · Marking guidance continued",
                 STYLES["heading"],
             ),
             Spacer(1, 8),

@@ -6,6 +6,7 @@ import pytest
 from jsonschema.exceptions import ValidationError as SchemaValidationError
 
 from Backend.Core.france import llm_pipeline as subject
+from tests.support.fixtures import RequestOnlyClient
 from tests.test_nsi_pipeline import make_index
 
 
@@ -303,7 +304,7 @@ def test_same_instruction_can_address_different_materials():
     subject._require_distinct_questions(exercise)
 
 
-class Client:
+class Client(RequestOnlyClient):
     provider = "ollama"
     model = "mock-model"
 
@@ -750,7 +751,7 @@ def test_final_deepseek_review_capacity_failure_preserves_prior_work_without_ret
     fixture.model = model
     index = tmp_path / "index.sqlite"
     make_index(index)
-    saved = []
+    saved: list[dict] = []
     with pytest.raises(subject.GenerationEvidenceError) as caught:
         subject.generate(
             index_path=index, client=fixture, seed=42, record_round=saved.append

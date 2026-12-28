@@ -53,6 +53,8 @@ def solve_floating_task(item: dict[str, Any]) -> dict[str, Any] | None:
     ):
         return None
     source = item.get("stimulus") or {}
+    if not isinstance(source, dict):
+        raise ValueError("the floating-point task requires the printed bit fields")
     rows = source.get("rows")
     if (
         source.get("kind") != "bitgrid"
@@ -62,8 +64,10 @@ def solve_floating_task(item: dict[str, Any]) -> dict[str, Any] | None:
         or len(rows) != 1
         or not isinstance(rows[0], list)
         or len(rows[0]) != 2
-        or not re.fullmatch(r"[01]{6}", str(rows[0][0]))
-        or not re.fullmatch(r"[01]{4}", str(rows[0][1]))
+        or not isinstance(rows[0][0], str)
+        or not isinstance(rows[0][1], str)
+        or not re.fullmatch(r"[01]{6}", rows[0][0])
+        or not re.fullmatch(r"[01]{4}", rows[0][1])
     ):
         raise ValueError("the floating-point task requires the printed bit fields")
     mantissa, exponent = rows[0]

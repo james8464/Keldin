@@ -34,3 +34,13 @@ Provider-internal retries count within a single adapter call. Validation failure
 ## Offline verification
 
 Run `python -m pytest -q tests/test_compact_generation_efficiency.py` to compare full and compact blueprints, exercise a paper through a scripted client, and check replay, concurrency, failures and numeric choice integrity. These tests measure prompt sizes and validate request handling. A live model run is still needed to evaluate answer quality and wall-clock generation time.
+
+## Small local models
+
+For a serial compact Ollama request, the initial context is at most 4,096 tokens. Keldin estimates space using the prompt byte count, 512 tokens for chat formatting and the full requested output budget. The estimate only selects a window. The provider still disables truncation and shifting, checks the actual token counts and refuses an output that does not fit. A larger request raises the session limit to 8,192 tokens, subject to the model's lower limit. Following requests retain that size to avoid switching repeatedly. A model running at a different context gets no memory credit. Both pressure readings and the headroom check remain mandatory.
+
+On macOS each pressure reading now requests physical memory and pressure together. Missing, malformed or extra readings block admission. Settings suggests the smallest fitting guide option if the selection cannot load. Checking the Mac does not change the selected model, authorise a download or establish paper quality. The guide fallback uses the 2B choice.
+
+The focused checks cover full request transmission, growth after a longer multibyte prompt, lower model limits, a change in memory pressure between readings, and keeping an explicitly selected option that fits. The upstream practice review changes were checked alongside the local history and import tests. They retain flags and filters within the current attempt.
+
+A local review trial accepted an Accounting item containing its answer. A separate disclosure classifier also missed answer text in Computing items. These trials are excluded from the application. The existing reviewer retains its veto, including where individual checks contradict a positive verdict.

@@ -6,17 +6,16 @@ import math
 import re
 import statistics
 from collections import Counter
-from dataclasses import asdict, dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-import pymupdf as fitz
-
+from Backend.Core import pdf as pdf_engine
 from Backend.Core.json_io import read_json
 from Backend.Core.paths import REPO_ROOT
-from Backend.Core.pdf_text import TEXT_DICT_WITHOUT_IMAGES
 
 PDF_EVIDENCE_SCHEMA_VERSION = 2
 PDF_READING_ORDER_BASIS = "content_block_geometry_v1"
@@ -101,25 +100,40 @@ def extract_pdf_evidence(
 ) -> dict[str, Any]:
 
     margin_points = non_printable_margin_mm * 72 / 25.4
-    with fitz.open(path) as document:
-        fonts = _font_evidence(document)
-        font_files = {
-            _normalise_font(str(item["embedded_name"])): item.get("font_file")
-            for item in fonts
-        }
+    with pdf_engine.open(path) as document:
         catalog = document.pdf_catalog()
         tagged = catalog > 0 and document.xref_get_key(catalog, "StructTreeRoot")[
             0
         ] not in {"null", "none"}
-        pages = [
-            _page_print_evidence(
-                page,
-                font_files=font_files,
-                margin_points=margin_points,
-                maximum_glyphs=maximum_glyphs_per_page,
+        records: dict[tuple[int, str], dict[str, Any]] = {}
+        pages = []
+        for page in document:
+            _record_page_fonts(document, page, records)
+            pages.append(
+                _page_print_evidence(
+                    page,
+                    margin_points=margin_points,
+                    maximum_glyphs=maximum_glyphs_per_page,
+                )
             )
-            for page in document
-        ]
+            page.release_layout()
+
+    # A font may be defined on a later page. Keep the same document-wide
+    # resolution order without retaining every page's parser and glyph tree.
+    fonts = sorted(
+        records.values(), key=lambda item: (item["embedded_name"], item["xref"])
+    )
+    font_files = {
+        _normalise_font(str(item["embedded_name"])): item.get("font_file")
+        for item in fonts
+    }
+    for metrics in pages:
+        files = {
+            name: font_files.get(_normalise_font(name))
+            for name in metrics["font_names"]
+        }
+        for glyph in metrics["glyphs"]:
+            glyph["font_file"] = files[glyph["embedded_name"]]
     return {
         "schema_version": PDF_EVIDENCE_SCHEMA_VERSION,
         "reading_order_basis": PDF_READING_ORDER_BASIS,
@@ -188,41 +202,38 @@ def compare_page_evidence(
     }
 
 
-def _font_evidence(document: fitz.Document) -> list[dict[str, Any]]:
-    records: dict[tuple[int, str], dict[str, Any]] = {}
-    for page in document:
-        used_fonts = {
-            _normalise_font(str(span.get("font", "")))
-            for block in page.get_text("dict", flags=TEXT_DICT_WITHOUT_IMAGES).get(
-                "blocks", []
-            )
-            if block.get("type") == 0
-            for line in block.get("lines", [])
-            for span in line.get("spans", [])
-            if str(span.get("text", "")).strip()
+def _record_page_fonts(
+    document: pdf_engine.Document,
+    page: pdf_engine.Page,
+    records: dict[tuple[int, str], dict[str, Any]],
+) -> None:
+    used_fonts = {
+        _normalise_font(str(span.get("font", "")))
+        for block in page.get_text("dict").get("blocks", [])
+        if block.get("type") == 0
+        for line in block.get("lines", [])
+        for span in line.get("spans", [])
+        if str(span.get("text", "")).strip()
+    }
+    for font in page.get_fonts(full=True):
+        xref, extension, font_type, base_name, resource_name, encoding, *_ = font
+        if _normalise_font(str(base_name)) not in used_fonts:
+            continue
+        embedded, font_file = _font_embedding(document, int(xref), str(extension))
+        key = (int(xref), str(base_name))
+        records[key] = {
+            "xref": int(xref),
+            "embedded_name": str(base_name),
+            "resource_name": str(resource_name),
+            "type": str(font_type),
+            "encoding": str(encoding),
+            "embedded": embedded,
+            "font_file": font_file,
         }
-        for font in page.get_fonts(full=True):
-            xref, extension, font_type, base_name, resource_name, encoding, *_ = font
-            if _normalise_font(str(base_name)) not in used_fonts:
-                continue
-            embedded, font_file = _font_embedding(document, int(xref), str(extension))
-            key = (int(xref), str(base_name))
-            records[key] = {
-                "xref": int(xref),
-                "embedded_name": str(base_name),
-                "resource_name": str(resource_name),
-                "type": str(font_type),
-                "encoding": str(encoding),
-                "embedded": embedded,
-                "font_file": font_file,
-            }
-    return sorted(
-        records.values(), key=lambda item: (item["embedded_name"], item["xref"])
-    )
 
 
 def _font_embedding(
-    document: fitz.Document,
+    document: pdf_engine.Document,
     xref: int,
     extension: str,
 ) -> tuple[bool, str | None]:
@@ -240,16 +251,15 @@ def _font_embedding(
     return False, None
 
 
-def _unrotated_page_box(page: fitz.Page) -> fitz.Rect:
-    # PyMuPDF extraction coordinates are relative to the unrotated CropBox;
+def _unrotated_page_box(page: pdf_engine.Page) -> pdf_engine.Rect:
+    # Text extraction coordinates are relative to the unrotated CropBox;
     # only page.rect reflects /Rotate. CropBox offsets are already accounted for.
-    return page.rect * page.derotation_matrix
+    return pdf_engine.Rect(0, 0, page.cropbox.width, page.cropbox.height)
 
 
 def _page_print_evidence(
-    page: fitz.Page,
+    page: pdf_engine.Page,
     *,
-    font_files: dict[str, str | None],
     margin_points: float,
     maximum_glyphs: int,
 ) -> dict[str, Any]:
@@ -261,14 +271,14 @@ def _page_print_evidence(
     glyph_heights: list[float] = []
     font_names: set[str] = set()
     line_origins: list[float] = []
-    content_rects: list[fitz.Rect] = []
+    content_rects: list[pdf_engine.Rect] = []
     contrasts = _page_text_contrasts(page, drawings)
     mark_positions: list[tuple[float, float]] = []
     glyph_count = 0
     for block in raw.get("blocks", []):
         if block.get("type") != 0:
             if "bbox" in block:
-                bounds = fitz.Rect(block["bbox"])
+                bounds = pdf_engine.Rect(block["bbox"])
                 if not _is_decorative_bleed(bounds, page_bounds):
                     content_rects.append(bounds)
             continue
@@ -281,7 +291,7 @@ def _page_print_evidence(
                 font_names.add(font)
                 baseline = float(span.get("origin", (0, 0))[1])
                 baselines.append(round(baseline, 3))
-                span_bbox = fitz.Rect(span.get("bbox", (0, 0, 0, 0)))
+                span_bbox = pdf_engine.Rect(span.get("bbox", (0, 0, 0, 0)))
                 chars = span.get("chars", [])
                 span_text = "".join(str(char.get("c", "")) for char in chars)
                 if not _is_margin_furniture(span_text, span_bbox, page_bounds):
@@ -294,7 +304,7 @@ def _page_print_evidence(
                         )
                     )
                 for char_index, char in enumerate(chars):
-                    bbox = fitz.Rect(char.get("bbox", (0, 0, 0, 0)))
+                    bbox = pdf_engine.Rect(char.get("bbox", (0, 0, 0, 0)))
                     glyph_count += 1
                     glyph_heights.append(round(bbox.height, 3))
                     if len(glyphs) >= maximum_glyphs:
@@ -307,10 +317,15 @@ def _page_print_evidence(
                     )
                     glyphs.append(
                         GlyphMetric(
-                            font_file=font_files.get(_normalise_font(font)),
+                            font_file=None,
                             embedded_name=font,
                             baseline=round(float(origin[1]), 3),
-                            bbox=tuple(round(float(value), 3) for value in bbox),
+                            bbox=(
+                                round(bbox.x0, 3),
+                                round(bbox.y0, 3),
+                                round(bbox.x1, 3),
+                                round(bbox.y1, 3),
+                            ),
                             advance=round(float(next_origin[0]) - float(origin[0]), 3),
                             line_height=round(span_bbox.height, 3),
                         )
@@ -345,16 +360,21 @@ def _page_print_evidence(
         for left, right in pairwise(horizontal_lines)
         if right - left > 2
     ]
+    # The runtime text extractor reports images separately from text blocks.
+    images = []
+    for image in page.get_image_info(hashes=False):
+        bounds = pdf_engine.Rect(image["bbox"])
+        if not _is_decorative_bleed(bounds, page_bounds):
+            content_rects.append(bounds)
+        images.append(
+            {
+                "bbox": tuple(round(value, 3) for value in bounds),
+                "pixel_width": int(image["width"]),
+                "pixel_height": int(image["height"]),
+            }
+        )
     content_rect = _union_rects(content_rects)
-    images = [
-        {
-            "bbox": tuple(round(float(value), 3) for value in image["bbox"]),
-            "pixel_width": int(image["width"]),
-            "pixel_height": int(image["height"]),
-        }
-        for image in page.get_image_info(hashes=False)
-    ]
-    safe_box = fitz.Rect(
+    safe_box = pdf_engine.Rect(
         page_bounds.x0 + margin_points,
         page_bounds.y0 + margin_points,
         page_bounds.x1 - margin_points,
@@ -370,7 +390,7 @@ def _page_print_evidence(
         ),
         "font_names": sorted(font_names),
         "glyph_count": glyph_count,
-        "glyphs": [asdict(item) for item in glyphs],
+        "glyphs": [vars(item).copy() for item in glyphs],
         "baselines": _representative_values(baselines),
         "glyph_box_heights": _representative_values(glyph_heights),
         "line_leading": _leading(line_origins),
@@ -388,18 +408,18 @@ def _page_print_evidence(
     }
 
 
-def _union_rects(rects: list[fitz.Rect]) -> fitz.Rect | None:
+def _union_rects(rects: list[pdf_engine.Rect]) -> pdf_engine.Rect | None:
     valid = [rect for rect in rects if not rect.is_empty and not rect.is_infinite]
     if not valid:
         return None
-    result = fitz.Rect(valid[0])
+    result = pdf_engine.Rect(valid[0])
     for rect in valid[1:]:
         result.include_rect(rect)
     return result
 
 
 # Return whether an image is a full-bleed background rather than content.
-def _is_decorative_bleed(bounds: fitz.Rect, page_bounds: fitz.Rect) -> bool:
+def _is_decorative_bleed(bounds: pdf_engine.Rect, page_bounds: pdf_engine.Rect) -> bool:
     if bounds.is_empty or page_bounds.is_empty:
         return False
     coverage = bounds.get_area() / page_bounds.get_area()
@@ -415,8 +435,8 @@ def _is_decorative_bleed(bounds: fitz.Rect, page_bounds: fitz.Rect) -> bool:
 # Exclude repeated non-answerable printer furniture from the safety box.
 def _is_margin_furniture(
     text: str,
-    bounds: fitz.Rect,
-    page_bounds: fitz.Rect,
+    bounds: pdf_engine.Rect,
+    page_bounds: pdf_engine.Rect,
 ) -> bool:
     near_vertical_edge = (
         bounds.x0 <= page_bounds.x0 + 18 or bounds.x1 >= page_bounds.x1 - 18
@@ -451,7 +471,27 @@ def _table_geometry(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _reading_order_score(page: fitz.Page) -> float:
+def _block_inversions(visual_order: list[int]) -> int:
+    """Count out-of-order pairs in a permutation of stream indices in O(n log n)."""
+    # A Fenwick tree holds counts by stream position. Walking backwards in
+    # visual order, count blocks already seen that occur earlier in the stream.
+    tree = [0] * (len(visual_order) + 1)
+    inversions = 0
+    for index in reversed(visual_order):
+        if not 0 <= index < len(visual_order):
+            raise ValueError("block index outside the stream")
+        prefix = index
+        while prefix:
+            inversions += tree[prefix]
+            prefix -= prefix & -prefix
+        position = index + 1  # Tree positions are one-based.
+        while position < len(tree):
+            tree[position] += 1
+            position += position & -position
+    return inversions
+
+
+def _reading_order_score(page: pdf_engine.Page) -> float:
     # Stream/geometric block agreement only: tags and semantic roles are not
     # inspected. A perfect score is not an accessibility-conformance claim.
     origins = [
@@ -462,12 +502,9 @@ def _reading_order_score(page: fitz.Page) -> float:
     if len(origins) < 2:
         return 1.0
     visual_order = sorted(range(len(origins)), key=lambda index: origins[index])
-    position = {item: index for index, item in enumerate(visual_order)}
-    inversions = sum(
-        position[left] > position[right]
-        for left in range(len(origins))
-        for right in range(left + 1, len(origins))
-    )
+    # A permutation and its inverse have the same inversion count. Stable
+    # sorting preserves stream order for coincident origins.
+    inversions = _block_inversions(visual_order)
     maximum = len(origins) * (len(origins) - 1) / 2
     return round(1.0 - inversions / maximum, 4)
 
@@ -481,19 +518,19 @@ def text_trace_is_occluded(
     trace: dict[str, Any], drawings: list[dict[str, Any]]
 ) -> bool:
     """Reuse draw-order evidence for text covered by a later opaque fill."""
-    bounds = fitz.Rect(trace.get("bbox", (0, 0, 0, 0)))
+    bounds = pdf_engine.Rect(trace.get("bbox", (0, 0, 0, 0)))
     sequence = int(trace.get("seqno", -1))
     return any(
         int(drawing.get("seqno", -1)) > sequence
         and float(drawing.get("fill_opacity") or 0) >= 0.99
         and drawing.get("fill") is not None
-        and fitz.Rect(drawing.get("rect", (0, 0, 0, 0))).contains(bounds)
+        and pdf_engine.Rect(drawing.get("rect", (0, 0, 0, 0))).contains(bounds)
         for drawing in drawings
     )
 
 
 def _page_text_contrasts(
-    page: fitz.Page,
+    page: pdf_engine.Page,
     drawings: list[dict[str, Any]],
 ) -> list[float]:
     contrasts: list[float] = []
@@ -501,14 +538,14 @@ def _page_text_contrasts(
     for trace in page.get_texttrace():
         if trace.get("type") != 0:
             continue
-        bounds = fitz.Rect(trace.get("bbox", (0, 0, 0, 0)))
+        bounds = pdf_engine.Rect(trace.get("bbox", (0, 0, 0, 0)))
         text = "".join(chr(int(char[0])) for char in trace.get("chars", []))
         if not text.strip() or _is_margin_furniture(text, bounds, page_bounds):
             continue
         sequence = int(trace.get("seqno", -1))
         if text_trace_is_occluded(trace, drawings):
             continue
-        centre = fitz.Point(
+        centre = pdf_engine.Point(
             (bounds.x0 + bounds.x1) / 2,
             (bounds.y0 + bounds.y1) / 2,
         )
@@ -517,7 +554,7 @@ def _page_text_contrasts(
             for drawing in drawings
             if drawing.get("fill") is not None
             and int(drawing.get("seqno", -1)) < sequence
-            and fitz.Rect(drawing.get("rect", (0, 0, 0, 0))).contains(centre)
+            and pdf_engine.Rect(drawing.get("rect", (0, 0, 0, 0))).contains(centre)
         ]
         background = (255, 255, 255)
         if covering_fills:
@@ -525,12 +562,13 @@ def _page_text_contrasts(
                 covering_fills,
                 key=lambda drawing: int(drawing.get("seqno", -1)),
             )
-            background = tuple(
+            r, g, b = tuple(
                 round(float(channel) * 255) for channel in nearest["fill"][:3]
             )
+            background = (r, g, b)
         color = trace.get("color", (0.0, 0.0, 0.0))
-        foreground = tuple(round(float(channel) * 255) for channel in color[:3])
-        contrasts.append(_contrast_ratio(foreground, background))
+        r, g, b = tuple(round(float(channel) * 255) for channel in color[:3])
+        contrasts.append(_contrast_ratio((r, g, b), background))
     return contrasts
 
 
@@ -619,21 +657,20 @@ def _count_score(first: int, second: int) -> float:
     return round(min(first, second) / max(first, second), 4)
 
 
-def _page_has_visible_marks(page: fitz.Page) -> bool:
+def _page_has_visible_marks(page: pdf_engine.Page) -> bool:
     # Bound raster memory while retaining native resolution on ordinary A4 pages.
     # Any colour variation counts; this is not a contrast or content-quality gate.
     scale = min(1.0, 1024 / max(page.rect.width, page.rect.height))
     pixmap = page.get_pixmap(
-        matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False
+        matrix=pdf_engine.Matrix(scale, scale), colorspace=pdf_engine.csRGB, alpha=False
     )
-    # PyMuPDF's is_unicolor walks channels in Python. Comparing the packed
-    # bytes preserves every RGB channel and runs in C even on blank leaves.
+    # Compare packed pixels in C while preserving every RGB channel.
     pixels = pixmap.samples
     return pixels != pixels[: pixmap.n] * (pixmap.width * pixmap.height)
 
 
 def _validate_answer_field_clearance(
-    page: fitz.Page,
+    page: pdf_engine.Page,
     *,
     filename: str,
     page_index: int,
@@ -643,14 +680,12 @@ def _validate_answer_field_clearance(
     widgets = list(page.widgets() or ())
     if not widgets:
         return
-    # Exclude widget appearances, including a candidate's entered answer. A
-    # display list uses rotated coordinates, unlike ordinary page extraction.
-    display_list = page.get_displaylist(annots=False)
-    printed = fitz.TextPage(display_list.get_textpage()).extractDICT()
+    # Only page content is extracted, never a candidate's widget appearance.
+    printed = page.get_text("dict")
     text_spans = [
         (
             str(span.get("text", "")).strip(),
-            fitz.Rect(span["bbox"]) * page.derotation_matrix,
+            pdf_engine.Rect(span["bbox"]),
         )
         for block in printed.get("blocks", [])
         for line in block.get("lines", [])
@@ -658,7 +693,7 @@ def _validate_answer_field_clearance(
         if str(span.get("text", "")).strip()
     ]
     page_bounds = _unrotated_page_box(page)
-    tolerance_box = fitz.Rect(
+    tolerance_box = pdf_engine.Rect(
         page_bounds.x0 - 0.01,
         page_bounds.y0 - 0.01,
         page_bounds.x1 + 0.01,
@@ -688,6 +723,99 @@ def _validate_answer_field_clearance(
 
 
 # Fail closed on malformed, substituted, annotated, or low-resolution PDFs.
+def _is_visible_padding(page: pdf_engine.Page, bounds: pdf_engine.Rect) -> bool:
+    if page.get_text().strip() != "BLANK PAGE":
+        return False
+    drawings = page.get_drawings()
+    return any(
+        trace["type"] == 0
+        and trace["opacity"] >= 0.8
+        and not all(value > 0.95 for value in trace["color"])
+        and "".join(chr(char[0]) for char in trace["chars"]).strip() == "BLANK PAGE"
+        and not text_trace_is_occluded(trace, drawings)
+        for trace in page.get_texttrace()
+    ) and not any(
+        drawing["rect"].x1 > 50
+        and drawing["rect"].x0 < bounds.width - 50
+        and drawing["rect"].y1 > 56
+        and drawing["rect"].y0 < bounds.height - 56
+        for drawing in drawings
+    )
+
+
+def _release_text_spans(
+    page: pdf_engine.Page,
+    page_bounds: pdf_engine.Rect,
+    location: str,
+    font_characters: Counter[str],
+    font_sizes: Counter[float],
+) -> list[tuple[str, pdf_engine.Rect]]:
+    """Check printed spans and accumulate document-wide typography statistics."""
+    text_spans = []
+    for block in page.get_text("dict").get("blocks", []):
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                text = str(span.get("text", ""))
+                stripped = text.strip()
+                if not stripped:
+                    continue
+                if "\ufffd" in text:
+                    raise ValueError(
+                        f"{location} contains a missing-glyph replacement character"
+                    )
+                font = str(span.get("font", ""))
+                size = round(float(span.get("size", 0)), 1)
+                font_characters[font] += len(text)
+                font_sizes[size] += len(text)
+                if not math.isfinite(size):
+                    raise ValueError(f"{location} has a non-finite font size")
+                if size < 5.0:
+                    raise ValueError(
+                        f"{location} uses illegibly small {size:g} pt text"
+                    )
+                bbox = pdf_engine.Rect(span.get("bbox", (0, 0, 0, 0)))
+                if bbox.is_infinite:
+                    raise ValueError(f"{location} has non-finite text coordinates")
+                text_spans.append((stripped, bbox))
+                if (
+                    bbox.x0 < page_bounds.x0 - 2
+                    or bbox.y0 < page_bounds.y0 - 2
+                    or bbox.x1 > page_bounds.x1 + 2
+                    or bbox.y1 > page_bounds.y1 + 2
+                ):
+                    raise ValueError(f"{location} contains text outside the page box")
+    return text_spans
+
+
+def _release_image_dpi(
+    image: dict[str, Any], page_bounds: pdf_engine.Rect, location: str
+) -> float:
+    bbox = pdf_engine.Rect(image["bbox"])
+    if (
+        not all(math.isfinite(value) for value in (bbox.x0, bbox.y0, bbox.x1, bbox.y1))
+        or bbox.is_empty
+        or bbox.is_infinite
+        or any(
+            type(image[key]) is not int or image[key] <= 0
+            for key in ("width", "height")
+        )
+    ):
+        raise ValueError(f"{location} has invalid image geometry")
+    # Preserve the existing full-page background heuristic. It does
+    # not establish that an image is decorative or semantically complete.
+    tolerance_box = pdf_engine.Rect(
+        page_bounds.x0 - 0.01,
+        page_bounds.y0 - 0.01,
+        page_bounds.x1 + 0.01,
+        page_bounds.y1 + 0.01,
+    )
+    if not _is_decorative_bleed(bbox, page_bounds) and not tolerance_box.contains(bbox):
+        raise ValueError(f"{location} contains an image outside the page box")
+    horizontal = image["width"] / (bbox.width / 72)
+    vertical = image["height"] / (bbox.height / 72)
+    return min(horizontal, vertical)
+
+
 def validate_pdf_for_release(
     path: Path,
     *,
@@ -696,30 +824,35 @@ def validate_pdf_for_release(
     role: str | None = None,
 ) -> dict[str, Any]:
 
-    document = fitz.open(path)
-    try:
+    with pdf_engine.open(path) as document:
         if document.page_count < 1:
             raise ValueError(f"{path.name} contains no pages")
         metadata = document.metadata or {}
-        if not metadata.get("title"):
+        title = (metadata.get("title") or "").strip()
+        if not title:
             raise ValueError(f"{path.name} has no PDF title metadata")
         if role and (
-            metadata.get("title", "").casefold() in {"untitled", "unspecified"}
-            or metadata.get("author", "").casefold() in {"", "anonymous", "unspecified"}
-            or metadata.get("subject", "").casefold() in {"", "unspecified"}
+            title.casefold() in {"untitled", "unspecified"}
+            or (metadata.get("author") or "").strip().casefold()
+            in {"", "anonymous", "unspecified"}
+            or (metadata.get("subject") or "").strip().casefold() in {"", "unspecified"}
         ):
             raise ValueError(f"{path.name} has placeholder or missing release metadata")
 
-        fonts: set[str] = set()
         font_characters: Counter[str] = Counter()
         font_sizes: Counter[float] = Counter()
-        image_dpi: list[float] = []
+        minimum_dpi: float | None = None
         page_layout_metrics: list[dict[str, Any]] = []
-        total_overlapping_pairs = 0
         intentional_blank_pages = INTENTIONAL_BLANK_PAGE_CONTRACTS.get(
-            (subject, str(paper_number), role),
+            (subject, str(paper_number), role or ""),
             frozenset(),
         )
+        check_padding = (
+            subject == "economics"
+            and role == "source_booklet"
+            and paper_number in {"1", "2", "3"}
+        )
+        labelled: list[int] = []
         for page_index, page in enumerate(document, start=1):
             width, height = page.rect.width, page.rect.height
             if not all(math.isfinite(value) and value > 0 for value in (width, height)):
@@ -731,90 +864,27 @@ def validate_pdf_for_release(
                 raise ValueError(
                     f"{path.name} page {page_index} contains an annotation"
                 )
-            page_has_text = False
-            page_characters = 0
-            text_spans: list[tuple[str, fitz.Rect]] = []
-            # Image geometry and DPI are checked separately, without image bytes.
-            for block in page.get_text("dict", flags=TEXT_DICT_WITHOUT_IMAGES).get(
-                "blocks", []
-            ):
-                for line in block.get("lines", []):
-                    for span in line.get("spans", []):
-                        text = str(span.get("text", ""))
-                        if text.strip():
-                            page_has_text = True
-                            page_characters += len(text.strip())
-                            if "\ufffd" in text:
-                                raise ValueError(
-                                    f"{path.name} page {page_index} contains "
-                                    "a missing-glyph replacement character"
-                                )
-                            font = str(span.get("font", ""))
-                            size = round(float(span.get("size", 0)), 1)
-                            fonts.add(font)
-                            font_characters[font] += len(text)
-                            font_sizes[size] += len(text)
-                            if size < 5.0:
-                                raise ValueError(
-                                    f"{path.name} page {page_index} uses "
-                                    f"illegibly small {size:g} pt text"
-                                )
-                            bbox = fitz.Rect(span.get("bbox", (0, 0, 0, 0)))
-                            text_spans.append((text.strip(), bbox))
-                            if (
-                                bbox.x0 < page_bounds.x0 - 2
-                                or bbox.y0 < page_bounds.y0 - 2
-                                or bbox.x1 > page_bounds.x1 + 2
-                                or bbox.y1 > page_bounds.y1 + 2
-                            ):
-                                raise ValueError(
-                                    f"{path.name} page {page_index} contains "
-                                    "text outside the page box"
-                                )
+            location = f"{path.name} page {page_index}"
+            text_spans = _release_text_spans(
+                page, page_bounds, location, font_characters, font_sizes
+            )
+            page_characters = sum(len(text) for text, _ in text_spans)
             _validate_answer_field_clearance(
                 page, filename=path.name, page_index=page_index
             )
             image_info = page.get_image_info(hashes=False)
             for image in image_info:
-                bbox = fitz.Rect(image["bbox"])
-                if (
-                    not all(
-                        math.isfinite(value)
-                        for value in (bbox.x0, bbox.y0, bbox.x1, bbox.y1)
-                    )
-                    or bbox.is_empty
-                    or bbox.is_infinite
-                    or any(
-                        type(image[key]) is not int or image[key] <= 0
-                        for key in ("width", "height")
-                    )
-                ):
-                    raise ValueError(
-                        f"{path.name} page {page_index} has invalid image geometry"
-                    )
-                # Preserve the existing full-page background heuristic. It does
-                # not establish that an image is decorative or semantically complete.
-                tolerance_box = fitz.Rect(
-                    page_bounds.x0 - 0.01,
-                    page_bounds.y0 - 0.01,
-                    page_bounds.x1 + 0.01,
-                    page_bounds.y1 + 0.01,
-                )
-                if not _is_decorative_bleed(
-                    bbox, page_bounds
-                ) and not tolerance_box.contains(bbox):
-                    raise ValueError(
-                        f"{path.name} page {page_index} contains an image outside the page box"
-                    )
-                horizontal = image["width"] / (bbox.width / 72)
-                vertical = image["height"] / (bbox.height / 72)
-                image_dpi.append(min(horizontal, vertical))
+                dpi = _release_image_dpi(image, page_bounds, location)
+                if minimum_dpi is None or dpi < minimum_dpi:
+                    minimum_dpi = dpi
             vector_objects = sum(
                 1
                 for operation, _bounds in page.get_bboxlog()
                 if operation in {"stroke-path", "fill-path", "fill-stroke-path"}
             )
-            page_has_content = page_has_text or bool(image_info) or vector_objects > 0
+            page_has_content = (
+                bool(text_spans) or bool(image_info) or vector_objects > 0
+            )
             intentional_blank = (
                 page_index in intentional_blank_pages
                 and page_index == document.page_count
@@ -833,14 +903,14 @@ def validate_pdf_for_release(
                 )
             if not intentional_blank and not _page_has_visible_marks(page):
                 raise ValueError(f"{path.name} page {page_index} is visually empty")
-            overlapping_pairs = _overlapping_text_pairs(text_spans)
-            if overlapping_pairs:
+            overlaps = _overlapping_text_pairs(text_spans)
+            first_pair = next(overlaps, None)
+            if first_pair is not None:
+                count = 1 + sum(1 for _ in overlaps)
                 raise ValueError(
                     f"{path.name} contains overlapping text on page {page_index} "
-                    f"({len(overlapping_pairs)} pair(s)); first pair: "
-                    f"{overlapping_pairs[0]}"
+                    f"({count} pair(s)); first pair: {first_pair}"
                 )
-            total_overlapping_pairs += len(overlapping_pairs)
             page_layout_metrics.append(
                 {
                     "page": page_index,
@@ -851,53 +921,32 @@ def validate_pdf_for_release(
                     "vector_objects": vector_objects,
                     "images": len(image_info),
                     "intentional_blank": intentional_blank,
-                    "overlapping_text_pairs": len(overlapping_pairs),
+                    "overlapping_text_pairs": 0,
                 }
             )
 
-        # Visible source-booklet padding receives evidence only after every page
-        # has passed the ordinary checks above. This is never an empty-page bypass.
-        if (
-            subject == "economics"
-            and role == "source_booklet"
-            and paper_number in {"1", "2", "3"}
-        ):
-            labelled = [
-                offset + 1
-                for offset in range(document.page_count)
-                for page in [document[offset]]
-                if page.get_text().strip() == "BLANK PAGE"
-                and not page.get_image_info()
-                and any(
-                    trace["type"] == 0
-                    and trace["opacity"] >= 0.8
-                    and not all(value > 0.95 for value in trace["color"])
-                    and "".join(chr(char[0]) for char in trace["chars"]).strip()
-                    == "BLANK PAGE"
-                    and not text_trace_is_occluded(trace, page.get_drawings())
-                    for trace in page.get_texttrace()
-                )
-                and not any(
-                    drawing["rect"].x1 > 50
-                    and drawing["rect"].x0 < _unrotated_page_box(page).width - 50
-                    and drawing["rect"].y1 > 56
-                    and drawing["rect"].y0 < _unrotated_page_box(page).height - 56
-                    for drawing in page.get_drawings()
-                )
-            ]
-            if labelled and (
-                labelled[0] == 1
-                or labelled != list(range(labelled[0], document.page_count + 1))
+            if (
+                check_padding
+                and not image_info
+                and _is_visible_padding(page, page_bounds)
             ):
-                raise ValueError(f"{path.name} source-booklet padding must be trailing")
-            for index in labelled:
-                page_layout_metrics[index - 1]["intentional_blank"] = True
+                labelled.append(page_index)
+            page.release_layout()
+
+        # Only recognise trailing padding after every page passes ordinary checks.
+        if labelled and (
+            labelled[0] == 1
+            or labelled != list(range(labelled[0], document.page_count + 1))
+        ):
+            raise ValueError(f"{path.name} source-booklet padding must be trailing")
+        for index in labelled:
+            page_layout_metrics[index - 1]["intentional_blank"] = True
 
         allowed = CONTROLLED_FONT_PREFIXES[
             "economics" if subject == "economics" else "default"
         ]
         unexpected_fonts = sorted(
-            font for font in fonts if font and not font.startswith(allowed)
+            font for font in font_characters if font and not font.startswith(allowed)
         )
         if unexpected_fonts:
             raise ValueError(
@@ -911,16 +960,16 @@ def validate_pdf_for_release(
             font_sizes=font_sizes,
             filename=path.name,
         )
-        low_resolution = [dpi for dpi in image_dpi if dpi < 150]
-        if low_resolution:
+        if minimum_dpi is not None and minimum_dpi < 150:
             raise ValueError(
-                f"{path.name} contains an image below 150 DPI "
-                f"({min(low_resolution):.0f} DPI)"
+                f"{path.name} contains an image below 150 DPI ({minimum_dpi:.0f} DPI)"
             )
         return {
             "pages": document.page_count,
-            "fonts": sorted(fonts),
-            "minimum_image_dpi": (round(min(image_dpi), 1) if image_dpi else None),
+            "fonts": sorted(font_characters),
+            "minimum_image_dpi": (
+                round(minimum_dpi, 1) if minimum_dpi is not None else None
+            ),
             "annotations": 0,
             "metadata_title": metadata["title"],
             "metadata_author": metadata.get("author"),
@@ -934,11 +983,9 @@ def validate_pdf_for_release(
                     ),
                     4,
                 ),
-                "overlapping_text_pairs": total_overlapping_pairs,
+                "overlapping_text_pairs": 0,
             },
         }
-    finally:
-        document.close()
 
 
 def _validate_typography_profile(
@@ -1049,13 +1096,13 @@ def _normalise_font(value: str) -> str:
     return name
 
 
-def _overlapping_text_pairs(spans: list[tuple[str, fitz.Rect]]) -> list[str]:
+def _overlapping_text_pairs(spans: list[tuple[str, pdf_engine.Rect]]) -> Iterator[str]:
     ordered = sorted(spans, key=lambda item: (item[1].y0, item[1].x0))
-    pairs: list[str] = []
     for index, (text, bounds) in enumerate(ordered):
         if bounds.is_empty or len(text) < 2:
             continue
-        for other_text, other_bounds in ordered[index + 1 :]:
+        for other_index in range(index + 1, len(ordered)):
+            other_text, other_bounds = ordered[other_index]
             if other_bounds.y0 >= bounds.y1 - 0.5:
                 break
             if other_bounds.is_empty or len(other_text) < 2:
@@ -1065,13 +1112,12 @@ def _overlapping_text_pairs(spans: list[tuple[str, fitz.Rect]]) -> list[str]:
                 continue
             smaller_area = min(bounds.get_area(), other_bounds.get_area())
             if smaller_area and intersection.get_area() / smaller_area >= 0.65:
-                pairs.append(f"{text!r} over {other_text!r}")
-    return pairs
+                yield f"{text!r} over {other_text!r}"
 
 
 def _text_occupancy(
-    spans: list[tuple[str, fitz.Rect]],
-    page_bounds: fitz.Rect,
+    spans: list[tuple[str, pdf_engine.Rect]],
+    page_bounds: pdf_engine.Rect,
 ) -> float:
     if page_bounds.is_empty:
         return 0.0

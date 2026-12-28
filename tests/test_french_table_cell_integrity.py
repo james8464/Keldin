@@ -251,7 +251,7 @@ def test_missing_partial_ambiguous_or_corrupt_material_grid_refuses(
                         header.x0 + header.width / 2 - 2,
                         header.x0 + header.width / 2 + 2,
                     )
-                    chars[0]["bbox"] = tuple(box)
+                    chars[0]["bbox"] = (box.x0, box.y0, box.x1, box.y1)
             return result
 
     changed_pages = list(pages)

@@ -2,6 +2,7 @@ import json
 import random
 import re
 import threading
+from itertools import pairwise
 
 import pytest
 from cspapergen.generator import (
@@ -29,7 +30,16 @@ from Backend.Core.assessment_checkpoints import (
 from Backend.Core.assessment_package import whole_paper_review_items
 from Backend.Core.computer_science_authoring import authoring_route
 from Backend.Core.independent_solver import IndependentSolver
+from Backend.Core.paper_review_contract import BoundedStagedReview
 from Backend.Core.subjects.computer_science import truth_table
+from Backend.Core.subjects.sql_contracts import SQLSelectIntent
+from tests.generator_fixtures import (
+    DifficultyRequest,
+    OfflineClient,
+    SavedDifficulty,
+    json_object,
+    match_required,
+)
 
 
 def test_blueprint_is_deterministic_for_seed():
@@ -50,14 +60,23 @@ def test_functional_bank_derives_partial_application_and_checks_credit():
     paper = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=26094612)
     question = paper.questions[3]
     part = question.parts[2]
+    assert [p.reference_source_dependency for p in question.parts] == [
+        "task-context",
+        "task-context",
+        "self-contained",
+        "task-context",
+    ]
+    assert part.reference_task_contract is not None
+    assert part.reference_task_contract.source_dependency == "self-contained"
+    projection = _part_solver_projection(question, part)
+    assert question.stimulus is not None
+    assert projection.item["stimulus"] == question.stimulus.model_dump(mode="json")
 
     class NoModel:
         def generate_json(self, _prompt):
             pytest.fail("the addition and argument binding can be checked in code")
 
-    solution, *_ = _solve_and_reconcile_part(
-        NoModel(), part, _part_solver_projection(question, part)
-    )
+    solution, *_ = _solve_and_reconcile_part(NoModel(), part, projection)
     assert solution.verified_scope == "aqa-functional-partial-application-v1"
     assert solution.mark_points == part.marking.points
     assert "returns the number 10" in solution.answer
@@ -88,7 +107,7 @@ def test_functional_bank_workload_uses_the_printed_trace():
     )
     workload = _verified_source_workload(candidate)
     solution, *_ = _solve_and_reconcile_part(
-        object(), part, _part_solver_projection(question, part)
+        OfflineClient(), part, _part_solver_projection(question, part)
     )
     assert workload is not None
     assert workload.operation == "trace"
@@ -113,7 +132,7 @@ def test_functional_bank_derives_all_part_workloads(seed):
     for question in paper.questions:
         for part in question.parts:
             solution, *_ = _solve_and_reconcile_part(
-                object(), part, _part_solver_projection(question, part)
+                OfflineClient(), part, _part_solver_projection(question, part)
             )
             target = build_item_demand_target(
                 _part_demand_item(question, part), profile
@@ -159,8 +178,26 @@ def test_paper1_algorithms_preserve_self_contained_parts_and_solve_without_a_mod
     assert "expected" in solutions[0].answer
     assert "binary search" in solutions[0].answer
     assert "first empty slot" in solutions[1].answer
-    size = int(question.parts[-1].prompt.split()[-2])
-    assert solutions[-1].answer_slots == {"passes": str(size - 1)}
+    bubble = question.parts[-1]
+    assert bubble.reference_source_dependency == "task-context"
+    size, smaller = map(int, re.findall(r"\d+", bubble.prompt))
+    keys = [key for key in range(size) if key != smaller] + [smaller]
+    passes = 0
+    while keys != sorted(keys):
+        for i in range(1, size):
+            if keys[i - 1] > keys[i]:
+                keys[i - 1], keys[i] = keys[i], keys[i - 1]
+        passes += 1
+    assert 0 < passes < size - 1
+    assert solutions[-1].answer_slots == {"passes": str(passes)}
+    changed_order = question.model_copy(
+        update={"stem": question.stem.replace("ascending", "descending")}
+    )
+    projection = _part_solver_projection(changed_order, bubble)
+    assert (
+        IndependentSolver().solve_if_deterministic(projection.item, projection.evidence)
+        is None
+    )
     changed = question.parts[0].model_copy(
         update={
             "marking": question.parts[0].marking.model_copy(
@@ -202,11 +239,12 @@ def test_paper1_boundary_testing_uses_the_printed_categories_and_bounds(seed):
     question = paper.questions[8]
     assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
     code, boundary = question.parts
+    assert "identifier has already been validated" in code.prompt
     _, _ = _solve_and_reconcile_part(
-        None, code, _part_solver_projection(question, code)
+        OfflineClient(), code, _part_solver_projection(question, code)
     )
     solution, _ = _solve_and_reconcile_part(
-        None, boundary, _part_solver_projection(question, boundary)
+        OfflineClient(), boundary, _part_solver_projection(question, boundary)
     )
     assert context.category_names[0] in solution.answer
     assert '"0"' in solution.answer and "True" in solution.answer
@@ -265,7 +303,7 @@ def test_paper1_recursion_derives_cycle_and_base_case_from_the_printed_graph():
     cycle = graph.parts[1]
     for part in graph.parts:
         solved, _ = _solve_and_reconcile_part(
-            None, part, _part_solver_projection(graph, part)
+            OfflineClient(), part, _part_solver_projection(graph, part)
         )
         assert solved.solution_source == "deterministic-candidate-inputs"
         workload = _verified_source_workload(_difficulty_candidate(graph, part))
@@ -274,7 +312,9 @@ def test_paper1_recursion_derives_cycle_and_base_case_from_the_printed_graph():
     bad = cycle.model_copy(deep=True)
     bad.marking.points[0] = "One valid simple cycle, for example 1–2–6–1;"
     with pytest.raises(ValueError, match="printed cycle"):
-        _solve_and_reconcile_part(None, bad, _part_solver_projection(graph, bad))
+        _solve_and_reconcile_part(
+            OfflineClient(), bad, _part_solver_projection(graph, bad)
+        )
 
 
 def test_paper1_timing_workload_requires_a_program_and_an_integrated_comparison():
@@ -326,7 +366,7 @@ def test_paper1_fsm_reads_the_printed_diagram_and_consumes_the_entire_input():
     question = paper.questions[5]
     for part in question.parts:
         solution, _ = _solve_and_reconcile_part(
-            None, part, _part_solver_projection(question, part)
+            OfflineClient(), part, _part_solver_projection(question, part)
         )
         workload = _verified_source_workload(_difficulty_candidate(question, part))
         assert workload is not None and workload.steps == solution.steps
@@ -343,12 +383,14 @@ def test_paper1_object_oriented_question_keeps_the_named_skeleton_class():
     question = paper.questions[6]
     assert authoring_route(question.model_dump(mode="json")) == "reviewed-fixed"
     assert context.record_name in question.stem
+    assert "category outside the permitted list" in question.parts[1].prompt
+    assert len(question.parts[1].marking.points) == question.parts[1].marks == 2
     leaked = question.model_copy(update={"stem": "new scenario"})
     with pytest.raises(ValueError, match="immutable source-coupled"):
         _validate_ai_question(question, leaked)
     for part in question.parts:
         solution, _ = _solve_and_reconcile_part(
-            None, part, _part_solver_projection(question, part)
+            OfflineClient(), part, _part_solver_projection(question, part)
         )
         assert context.record_name in solution.answer
 
@@ -362,9 +404,9 @@ def test_paper1_standalone_conversion_checks_failed_inputs_and_exact_threshold()
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=26094608)
     question = paper.questions[9]
     conversion, boundary = [
-        _solve_and_reconcile_part(None, part, _part_solver_projection(question, part))[
-            0
-        ]
+        _solve_and_reconcile_part(
+            OfflineClient(), part, _part_solver_projection(question, part)
+        )[0]
         for part in question.parts
     ]
     assert "None" in conversion.answer
@@ -380,12 +422,20 @@ def test_paper1_add_and_report_use_the_same_skeleton_as_the_supporting_export(tm
     from cspapergen.paper1_assets import write_paper1_supporting_files
 
     paper, context = build_paper1_blueprint(load_syllabus(), seed=26094608)
+    assert "def add_record(records):\n    # Question 11:" in context.skeleton_program
+    assert "def print_report(records):\n    # Question 12:" in context.skeleton_program
     for question in paper.questions[10:]:
         assert question.stimulus is not None
         assert question.stimulus.code == context.skeleton_program
+        assert "cs-paper-1-practice-data.txt" in question.stimulus.lines[1]
+        assert question.stimulus.lines[2:] == context.data_file.splitlines()
+        assert (
+            _compact_editor_view(question)["stimulus"]["lines"]
+            == question.stimulus.lines
+        )
         for part in question.parts:
             solution, _ = _solve_and_reconcile_part(
-                None, part, _part_solver_projection(question, part)
+                OfflineClient(), part, _part_solver_projection(question, part)
             )
             assert solution.solution_source == "deterministic-candidate-inputs"
     changed = context.model_copy(
@@ -395,6 +445,22 @@ def test_paper1_add_and_report_use_the_same_skeleton_as_the_supporting_export(tm
     )
     with pytest.raises(ValueError, match="reviewed Skeleton Program source differs"):
         write_paper1_supporting_files(paper, changed, tmp_path)
+    altered_data = context.model_copy(
+        update={"data_file": context.data_file + "101,X,50\n"}
+    )
+    with pytest.raises(ValueError, match="reviewed Skeleton Program source differs"):
+        write_paper1_supporting_files(paper, altered_data, tmp_path)
+
+
+def test_external_skeleton_rejects_missing_and_duplicate_rows():
+    from Backend.Core.subjects.aqa_paper_one_skeleton import read_paper_one_skeleton
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26080108)
+    source = _compact_editor_view(paper.questions[11])["stimulus"]
+    rows = source["lines"]
+    for changed in (rows[:-1], [*rows[:-1], rows[2]], [*rows[:-1], "not a record"]):
+        with pytest.raises(ValueError, match="practice"):
+            read_paper_one_skeleton({**source, "lines": changed})
 
 
 def test_paper1_timing_locks_runner_names_and_aligns_equal_means():
@@ -439,6 +505,7 @@ def test_paper1_timing_claim_credits_either_measurement_or_asymptotic_limits(see
     assert "constant factors" in marking and "lower-order terms" in marking
     assert "caching" in marking and "repeated comparable trials" in marking
     assert "one mark for either" in marking
+    assert "only one input" in marking and "concise statement" in marking
     assert review.marks == 1 and part.assessment_objectives == {"AO3": 1}
 
 
@@ -450,6 +517,7 @@ def test_four_mark_boolean_tasks_have_equivalent_explicit_working():
     answers = set()
     for seed in range(30):
         question = build_question(style, number=13, total=4, rng=random.Random(seed))
+        assert question.stimulus is not None
         expression = question.stimulus.code
         expressions.add(expression)
         assert set(re.findall(r"[A-Z]", expression)) == {"A", "B", "C"}
@@ -480,11 +548,12 @@ def test_data_structure_templates_vary_tasks_and_keep_source_derived_keys() -> N
     for seed in range(80):
         rng = random.Random(seed)
         hash_question = build_question(styles["data_structures_hash"], 1, 6, rng)
+        assert hash_question.stimulus is not None
         hash_source = hash_question.stimulus.code
-        size = int(re.search(r"key MOD (\d+)", hash_source).group(1))
+        size = int(match_required(r"key MOD (\d+)", hash_source).group(1))
         keys = [
             int(value)
-            for value in re.search(r"Keys inserted: ([\d, ]+)", hash_source)
+            for value in match_required(r"Keys inserted: ([\d, ]+)", hash_source)
             .group(1)
             .split(", ")
         ]
@@ -503,6 +572,7 @@ def test_data_structure_templates_vary_tasks_and_keep_source_derived_keys() -> N
         )
 
         tree_question = build_question(styles["data_structures_tree"], 1, 6, rng)
+        assert tree_question.stimulus is not None
         values = [int(value) for value in tree_question.stimulus.code.split(", ")]
         links: dict[int, tuple[int | None, str]] = {values[0]: (None, "root")}
         for value in values[1:]:
@@ -546,15 +616,16 @@ def test_data_structure_templates_vary_tasks_and_keep_source_derived_keys() -> N
         tree_traversals.add(traversal)
 
         graph_question = build_question(styles["data_structures_graph"], 1, 6, rng)
+        assert graph_question.stimulus is not None
         graph_sources.add(graph_question.stimulus.code)
         adjacency = {}
         for line in graph_question.stimulus.code.splitlines():
             vertex, neighbours = line.split(": ")
             adjacency[vertex] = neighbours.split(", ")
-        start = re.search(r"Starting at ([A-F])", graph_question.parts[0].prompt).group(
-            1
-        )
-        target = re.search(
+        start = match_required(
+            r"Starting at ([A-F])", graph_question.parts[0].prompt
+        ).group(1)
+        target = match_required(
             r"from ([A-F]) to ([A-F])", graph_question.parts[1].prompt
         ).group(2)
         graph_start_targets.add((start, target))
@@ -649,6 +720,9 @@ def test_paper_two_uses_specification_aligned_bitmap_storage() -> None:
     assert question.stimulus.kind == "table"
     assert "uncompressed file size" in question.parts[0].prompt
     assert any("MiB" in point for point in question.parts[0].marking.points)
+    assert any(
+        "combined expression" in note for note in question.parts[0].marking.accept
+    )
 
 
 @pytest.mark.parametrize("seed", [123, 26080116, 270248])
@@ -801,7 +875,7 @@ def test_tree_traversal_credit_requires_reading_the_printed_links(seed: int) -> 
     question = next(q for q in bank.questions if q.style_id == "data_structures_tree")
     assert question.stimulus is not None
     code = question.stimulus.code
-    root = int(re.search(r"Root: (\d+)", code).group(1))
+    root = int(match_required(r"Root: (\d+)", code).group(1))
     children = {
         int(parent): (int(left), int(right))
         for parent, left, right in re.findall(
@@ -833,17 +907,25 @@ def test_aqa_paper_one_enables_bounded_staged_evidence() -> None:
 
     mode = ADAPTER.staged_paper_review
     assert mode is not None
+
+    def staged(paper: str) -> BoundedStagedReview:
+        assert mode is not None
+        result = mode(paper)
+        assert isinstance(result, BoundedStagedReview)
+        return result
+
     assert all(
-        mode(paper).verify_same_item_findings
+        staged(paper).verify_same_item_findings
+        and staged(paper).verify_cross_item_findings
         for paper in ("bank-4.2", "bank-4.10", "bank-4.12")
     )
-    assert mode("1").payload_bytes == 8_000
-    assert mode("1").compact_owner_ids
-    assert mode("1").verify_same_item_findings
-    assert mode("1").verify_cross_item_findings
-    assert not mode("1").numbered_references
-    assert mode("2").verify_same_item_findings
-    assert mode("2").compact_owner_ids
+    assert staged("1").payload_bytes == 8_000
+    assert staged("1").compact_owner_ids
+    assert staged("1").verify_same_item_findings
+    assert staged("1").verify_cross_item_findings
+    assert not staged("1").numbered_references
+    assert staged("2").verify_same_item_findings
+    assert staged("2").compact_owner_ids
 
 
 def test_topic_question_bank_rejects_an_unsupported_topic() -> None:
@@ -857,6 +939,7 @@ def test_data_structures_bank_includes_sustained_comparison_demand() -> None:
 
     assert [part.marks for part in choice.parts] == [2, 4]
     assert choice.parts[1].task_operation == "judge"
+    assert choice.parts[1].assessment_objectives == {"AO1": 3, "AO3": 1}
     assert "advantages and disadvantages" in choice.parts[1].prompt
     assert len(choice.parts[1].marking.points) == 4
     assert "references" in choice.stem
@@ -936,6 +1019,45 @@ def test_software_classification_stimulus_contains_only_consistent_categories() 
     assert question.stimulus.diagram.endswith("Utility software|Translators")
     comparison = question.parts[2]
     assert all("1 mark" in point for point in comparison.marking.points)
+
+
+def test_software_purpose_comparison_uses_the_figure_without_naming_the_answers():
+    from cspapergen.ollama_client import _part_demand_item, _part_solver_item
+
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+    from Backend.Core.subjects.computer_science_contracts import (
+        AQA_SOFTWARE_PURPOSE_SCOPE,
+        solve_computer_science_contract,
+    )
+
+    paper = build_paper2_blueprint(load_syllabus(), seed=7)
+    question = next(
+        q for q in paper.questions if q.style_id == "software_classification"
+    )
+    classification, comparison, _ = question.parts
+    prompts = " ".join(part.prompt for part in question.parts).casefold()
+    for answers in classification.marking.closed_answers.values():
+        assert all(answer.casefold() not in prompts for answer in answers)
+    assert "Figure 1" in comparison.prompt
+    target = build_item_demand_target(
+        _part_demand_item(question, comparison),
+        profile_for("aqa/computer-science", "2"),
+    )
+    assert target.requires_context
+    item = _part_solver_item(question, comparison)
+    solution = solve_computer_science_contract(item)
+    assert solution is not None
+    assert solution["verified_scope"] == AQA_SOFTWARE_PURPOSE_SCOPE
+    assert len(solution["mark_points"]) == comparison.marks == 2
+    with pytest.raises(ValueError, match="unsupported software classification source"):
+        solve_computer_science_contract({**item, "stimulus": {}})
+
+    old_prompt = (
+        "Explain one difference in purpose between utility software and application software. "
+        "You do not need to name specific software products."
+    )
+    old_item = {**item, "prompt": old_prompt, "stimulus": {}}
+    assert solve_computer_science_contract(old_item) == solution
 
 
 def test_functional_type_stimulus_uses_renderable_exam_notation():
@@ -1076,7 +1198,7 @@ def test_blueprint_receives_a_separate_reference_demand_review(tmp_path, mode) -
                 "timing_fit": True,
                 "scaffolding_fit": True,
                 "estimated_minutes": float(
-                    re.search(r'"expected_minutes_min": ([\d.]+)', prompt).group(1)
+                    match_required(r'"expected_minutes_min": ([\d.]+)', prompt).group(1)
                 ),
                 "issues": [],
             }
@@ -1202,7 +1324,7 @@ def test_local_generation_does_not_retry_a_context_capacity_refusal() -> None:
 
         def __init__(self) -> None:
             self.authoring_calls = 0
-            self.reviews = []
+            self.reviews: list[dict] = []
 
         def generate_json(self, prompt: str) -> dict[str, object]:
             if "second-pass UK A-level assessment editor" in prompt:
@@ -1724,6 +1846,10 @@ def test_paper_one_report_task_has_objective_partial_credit(seed: int) -> None:
     )
     assert "input data set" in tie_test.prompt
     assert "expected output order" in tie_test.prompt
+    assert "first record in input order" in implementation.prompt
+    assert "keeping the first record in a tie" in implementation.marking.points[3]
+    assert "all category names" in tie_test.prompt
+    assert "valid input records" in tie_test.marking.points[0]
 
 
 def test_skeleton_program_task_is_reviewed_without_rewriting_its_contract() -> None:
@@ -1768,6 +1894,7 @@ def test_paper_two_floating_point_convention_and_marks_are_unambiguous() -> None
         "binary point is immediately after the mantissa sign bit"
         in question.parts[4].prompt
     )
+    assert question.stimulus is not None
     assert question.stimulus.rows == [["101010", "0010"]]
     conversion = question.parts[4].marking.points
     assert len(conversion) == 3
@@ -1793,6 +1920,7 @@ def test_paper_two_assembly_program_defines_isa_and_six_distinct_marks() -> None
     question = blueprint.questions[13]
     part = question.parts[0]
 
+    assert question.stimulus is not None
     assert "STR R0, [100]" in question.stimulus.code
     assert "LSR performs a zero-fill logical right shift" in part.prompt
     assert part.marks == len(part.marking.points[:6]) == 6
@@ -1985,6 +2113,7 @@ def test_compact_source_workload_keeps_independent_review(
     )
 
     class Reviewer:
+        response: dict[str, object]
         compact_local_ollama = True
 
         def generate_json(self, prompt):
@@ -1996,12 +2125,12 @@ def test_compact_source_workload_keeps_independent_review(
     solution, _ = _solve_and_reconcile_part(
         client, part, _part_solver_projection(question, part)
     )
-    saved = {
+    saved: SavedDifficulty = {
         "target": target,
         "candidate": _difficulty_candidate(question, part),
         "item_id": f"question-{question.number}-{part.label}",
     }
-    request = {
+    request: DifficultyRequest = {
         **saved,
         "subject": "AQA A-level Computer Science",
         "specification": syllabus.get_topic(question.topic_id),
@@ -2013,11 +2142,15 @@ def test_compact_source_workload_keeps_independent_review(
         result.reasoning_steps,
         result.estimated_minutes,
     ) == (band, steps, minutes)
+    assert result.public_task_operation_evidence is not None
     assert result.public_task_operation_evidence.verified_operations == [operation]
     receipt = result.model_dump(mode="json")
     validate_saved_difficulty_evidence(receipt, **saved)
     validate_saved_difficulty_evidence(
-        receipt, **{**saved, "candidate": saved["candidate"].model_dump(mode="json")}
+        receipt,
+        target=saved["target"],
+        item_id=saved["item_id"],
+        candidate=saved["candidate"].model_dump(mode="json"),
     )
     with pytest.raises(ValueError, match="verified workload"):
         validate_saved_difficulty_evidence(
@@ -2025,16 +2158,12 @@ def test_compact_source_workload_keeps_independent_review(
         )
 
     with pytest.raises(ValueError, match="verified workload"):
-        require_difficulty_review(
-            client,
-            **{
-                **request,
-                "canonical_solution": {
-                    **_difficulty_solution(solution),
-                    "steps": ["Invented"],
-                },
-            },
-        )
+        invalid_request = request.copy()
+        invalid_request["canonical_solution"] = {
+            **_difficulty_solution(solution),
+            "steps": ["Invented"],
+        }
+        require_difficulty_review(client, **invalid_request)
 
     client.response = {"verdict": "reject", "failed_checks": ["timing"]}
     with pytest.raises(ValueError, match="timing check failed"):
@@ -2145,6 +2274,20 @@ def test_bank_graph_and_stack_explanations_require_the_printed_dependencies() ->
     graph = bank.questions[3]
     source = graph.stimulus
     assert source is not None
+    contrast = graph.parts[1]
+    assert "cycle" not in contrast.prompt
+    assert "isolated" not in contrast.prompt
+    assert "Analyse" in contrast.prompt
+    answer, _ = _solve_and_reconcile_part(
+        NoModel(), contrast, _part_solver_projection(graph, contrast)
+    )
+    cycle = re.search(r"cycle ([A-D](?:-[A-D]){3,4})", answer.answer)[1].split("-")
+    edges = {
+        frozenset(edge.split("-"))
+        for edge in source.code.removeprefix("Edges: ").split(", ")
+    }
+    assert cycle[0] == cycle[-1]
+    assert all(frozenset((x, y)) in edges for x, y in pairwise(cycle))
     acyclic = graph.model_copy(
         update={"stimulus": source.model_copy(update={"code": "Edges: A-B, B-C, C-D"})}
     )
@@ -2163,7 +2306,7 @@ def test_language_level_comparison_solver_omits_the_sibling_software_figure() ->
     assert projected["prompt"] == comparison.prompt
     assert not projected["context"] and not projected["stimulus"]
     assert _difficulty_candidate(q, comparison).review_content["stimulus"] is None
-    assert _part_solver_item(q, q.parts[0])["stimulus"]["links"]
+    assert json_object(_part_solver_item(q, q.parts[0])["stimulus"])["links"]
 
 
 @pytest.mark.parametrize("seed", [1602249284, 1944702356])
@@ -2263,7 +2406,7 @@ def test_paper2_legal_explanation_keeps_the_named_technology() -> None:
     altered = part.marking.model_copy(update={"points": part.marking.points[1:]})
     with pytest.raises(ValueError, match="verified marking criteria"):
         _solve_and_reconcile_part(
-            None, part.model_copy(update={"marking": altered}), projection
+            OfflineClient(), part.model_copy(update={"marking": altered}), projection
         )
 
 
@@ -2285,7 +2428,7 @@ def test_paper2_network_explanation_needs_central_management_requirements() -> N
     altered = part.marking.model_copy(update={"points": part.marking.points[1:]})
     with pytest.raises(ValueError, match="verified marking criteria"):
         _solve_and_reconcile_part(
-            None, part.model_copy(update={"marking": altered}), projection
+            OfflineClient(), part.model_copy(update={"marking": altered}), projection
         )
 
 
@@ -2358,6 +2501,11 @@ def test_database_scenario_preserves_the_printed_schema_for_review() -> None:
 
     # Earlier authored scenarios retain their original route and term checks.
     assert authoring_route(retained.model_dump(mode="json")) == "scenario-only"
+    preserved = _merge_question(
+        retained,
+        {"parts": [{"label": retained.parts[0].label, "prompt": "Replace this task."}]},
+    )
+    assert preserved.parts == retained.parts
     with pytest.raises(ValueError, match="required scenario term"):
         _validate_ai_question(retained, detached)
 
@@ -2387,7 +2535,11 @@ def test_database_bank_select_retains_verified_five_mark_workload() -> None:
     assert [workload.marks for workload in results] == [5, 6]
     for question, result in zip((bank_question, paper_question), results, strict=True):
         assert len(result.steps) == 4
-        minimum = question.stimulus.sql_contract.intents["2"].minimum_count
+        assert question.stimulus is not None
+        assert question.stimulus.sql_contract is not None
+        intent = question.stimulus.sql_contract.intents["2"]
+        assert isinstance(intent, SQLSelectIntent)
+        minimum = intent.minimum_count
         assert f"at least {minimum} bookings" in result.steps[2]
     assert results[0].steps[:2] == results[1].steps[:2]
     assert results[0].steps[-1] == results[1].steps[-1]
@@ -2415,7 +2567,7 @@ def test_database_bank_update_proves_both_filters_and_three_mark_workload() -> N
     assert (workload.operation, workload.band, workload.marks) == ("program", "low", 3)
 
     projection = _part_solver_projection(question, part)
-    solution, _ = _solve_and_reconcile_part(object(), part, projection)
+    solution, _ = _solve_and_reconcile_part(OfflineClient(), part, projection)
     member, session = map(int, re.findall(r"\d+", part.prompt))
     assert solution.answer == (
         f"UPDATE BOOKING SET Attended = TRUE WHERE MemberID = {member} AND SessionID = {session};"
@@ -2455,7 +2607,7 @@ def test_database_bank_update_proves_both_filters_and_three_mark_workload() -> N
         }
     )
     with pytest.raises(ValueError, match="printed database task"):
-        _solve_and_reconcile_part(object(), altered, projection)
+        _solve_and_reconcile_part(OfflineClient(), altered, projection)
 
 
 def test_database_bank_delete_diagnoses_both_errors_without_a_model() -> None:
@@ -2477,10 +2629,10 @@ def test_database_bank_delete_diagnoses_both_errors_without_a_model() -> None:
     assert workload is not None
     assert (workload.operation, workload.band, workload.marks) == ("analyse", "low", 2)
     solution, _ = _solve_and_reconcile_part(
-        object(), part, _part_solver_projection(question, part)
+        OfflineClient(), part, _part_solver_projection(question, part)
     )
     assert solution.steps == workload.steps
-    session = int(re.search(r"session (\d+)", part.prompt).group(1))
+    session = int(match_required(r"session (\d+)", part.prompt).group(1))
     assert (
         f"DELETE FROM BOOKING WHERE SessionID = {session} AND Attended = FALSE"
         in solution.answer
@@ -2501,6 +2653,8 @@ def test_database_bank_erd_requires_two_verified_cardinalities() -> None:
 
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.10", seed=26094611)
     question = bank.questions[1]
+    assert "(1001, 12), (1001, 17) and (1002, 12)" in question.stem
+    assert "single-value fields" in question.stem
     part = question.parts[0]
     candidate = aqa_cs_difficulty_candidate(
         question.model_dump(mode="json"), part.model_dump(mode="json")
@@ -2512,10 +2666,15 @@ def test_database_bank_erd_requires_two_verified_cardinalities() -> None:
         candidate, workload=workload
     ).verified_operations == ["represent", "apply"]
     solution, _ = _solve_and_reconcile_part(
-        object(), part, _part_solver_projection(question, part)
+        OfflineClient(), part, _part_solver_projection(question, part)
     )
     assert solution.steps == workload.steps
-    assert solution.answer == "MEMBER 1 — * BOOKING * — 1 SESSION"
+    assert solution.answer == "MEMBER 1..1 — 0..* BOOKING 0..* — 1..1 SESSION"
+    assert "minimum and maximum" in part.prompt
+    assert "before anyone books" in question.stem
+    assert all("connecting line" in point for point in part.marking.points)
+    assert "retaining the value at booking time" in question.parts[3].marking.points[0]
+    assert "extra storage" in question.parts[3].marking.points[1]
 
     retry_part = question.parts[1]
     retry_item = aqa_cs_difficulty_candidate(
@@ -2525,7 +2684,7 @@ def test_database_bank_erd_requires_two_verified_cardinalities() -> None:
     assert retry_workload is not None
     assert (retry_workload.operation, retry_workload.marks) == ("analyse", 2)
     retry, _ = _solve_and_reconcile_part(
-        object(), retry_part, _part_solver_projection(question, retry_part)
+        OfflineClient(), retry_part, _part_solver_projection(question, retry_part)
     )
     assert retry.steps == retry_workload.steps
     assert (
@@ -2550,7 +2709,7 @@ def test_database_bank_workshop_tasks_have_independent_answers() -> None:
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.10", seed=26094611)
     question = bank.questions[2]
     length = int(
-        re.search(r"up to (\d+) characters", question.parts[1].prompt).group(1)
+        match_required(r"up to (\d+) characters", question.parts[1].prompt).group(1)
     )
     for part, fragment in zip(
         question.parts,
@@ -2564,7 +2723,7 @@ def test_database_bank_workshop_tasks_have_independent_answers() -> None:
         assert workload is not None
         assert (workload.operation, workload.marks) == (part.task_operation, part.marks)
         solution, _ = _solve_and_reconcile_part(
-            object(), part, _part_solver_projection(question, part)
+            OfflineClient(), part, _part_solver_projection(question, part)
         )
         assert fragment in solution.answer
         assert solution.steps == workload.steps
@@ -2663,6 +2822,9 @@ def test_paper2_ipv4_preserves_all_six_named_networking_approaches() -> None:
         )
     )
     assert len(part.marking.points) == 12
+    assert "1 mark for its purpose" in part.marking.accept[0]
+    assert "1 mark independently for an operating mechanism" in part.marking.accept[0]
+    assert "at most 1 mark" in part.marking.accept[1]
     assert any("as packet filtering" in rule for rule in part.marking.reject)
 
 
@@ -2705,7 +2867,7 @@ def test_circular_dequeue_workload_keeps_the_four_mark_tariff(monkeypatch) -> No
         return next(replies)
 
     monkeypatch.setattr(model_review, "request_json", respond)
-    inputs = {
+    inputs: DifficultyRequest = {
         "item_id": "question-1-1",
         "subject": "AQA A-level Computer Science",
         "target": target,
@@ -2848,7 +3010,7 @@ def test_circular_reuse_demand_counts_verified_causal_reasoning() -> None:
     projection = _part_solver_projection(question, part)
     solution, _ = _solve_and_reconcile_part(client, part, projection)
     candidate = _difficulty_candidate(question, part)
-    arguments = {
+    arguments: DifficultyRequest = {
         "item_id": "question-1-2",
         "subject": "AQA A-level Computer Science",
         "target": target,
@@ -2860,25 +3022,28 @@ def test_circular_reuse_demand_counts_verified_causal_reasoning() -> None:
     result = require_difficulty_review(client, **arguments)
     assert result.reasoning_steps == result.independent_solution_steps == 2
     receipt = result.model_dump(mode="json")
-    saved = {"target": target, "candidate": candidate, "item_id": "question-1-2"}
+    saved: SavedDifficulty = {
+        "target": target,
+        "candidate": candidate,
+        "item_id": "question-1-2",
+    }
     validate_saved_difficulty_evidence(receipt, **saved)
     validate_saved_difficulty_evidence(
-        receipt, **{**saved, "candidate": saved["candidate"].model_dump(mode="json")}
+        receipt,
+        target=saved["target"],
+        item_id=saved["item_id"],
+        candidate=saved["candidate"].model_dump(mode="json"),
     )
     with pytest.raises(ValueError, match="verified reasoning"):
         validate_saved_difficulty_evidence({**receipt, "reasoning_steps": 1}, **saved)
 
     with pytest.raises(ValueError, match="verified reasoning"):
-        require_difficulty_review(
-            client,
-            **{
-                **arguments,
-                "canonical_solution": {
-                    **_difficulty_solution(solution),
-                    "steps": ["An unsupported shortcut."],
-                },
-            },
-        )
+        invalid_request = arguments.copy()
+        invalid_request["canonical_solution"] = {
+            **_difficulty_solution(solution),
+            "steps": ["An unsupported shortcut."],
+        }
+        require_difficulty_review(client, **invalid_request)
 
     client.response = {**client.response, "reasoning_range_fit": False}
     with pytest.raises(ValueError, match="reasoning range check failed"):
@@ -2980,7 +3145,9 @@ def test_generated_part_with_new_quantity_keeps_verified_prompt() -> None:
                 {
                     "label": original_part.label,
                     "prompt": f"{original_part.prompt} Repeat the trial 10 times.",
-                    "marking_points": original_part.marking.points,
+                    "marking_points": ["Replace verified credit"],
+                    "accept": ["Unverified alternative"],
+                    "reject": ["Verified answer"],
                 }
             ],
         },
@@ -2988,6 +3155,8 @@ def test_generated_part_with_new_quantity_keeps_verified_prompt() -> None:
 
     assert merged.stem == question.stem
     assert merged.parts[0].prompt == original_part.prompt
+    assert merged.parts[0].marking == original_part.marking
+    assert merged.parts[0].marking is not original_part.marking
 
 
 def test_numeric_heavy_multipart_prompt_requests_only_a_new_scenario() -> None:
@@ -3125,3 +3294,158 @@ def test_paper2_later_fixed_tasks_reconcile_against_public_inputs(seed):
                 _solve_and_reconcile_part(
                     NoModel(), part.model_copy(update={"marking": changed}), projection
                 )
+
+
+def test_question_builders_deliver_every_advertised_total() -> None:
+    for style in QUESTION_STYLES:
+        for total in style.totals:
+            question = build_question(style, 1, total, random.Random(7))
+            assert question.total_marks == total, style.id
+
+
+def test_bank_rejects_oversized_mark_scheme_part_before_printing(tmp_path) -> None:
+    from cspapergen.render_pdf import render_mark_scheme
+
+    paper = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=3)
+    paper.questions[0].parts[0].marking.points = ["A long explanation. " * 300]
+    with pytest.raises(ValueError, match="marking guidance exceeds a page"):
+        render_mark_scheme(paper, tmp_path / "scheme.pdf")
+
+
+def test_client_server_credit_requires_two_applied_comparisons():
+    paper = build_paper2_blueprint(load_syllabus(), seed=26080109)
+    question = next(q for q in paper.questions if q.style_id == "client_server_short")
+    assert "revoke access" in question.stem and "recover shared files" in question.stem
+    part = question.parts[0]
+    assert "Compare both tasks" in part.prompt
+    knowledge, access, recovery = part.marking.points
+    assert knowledge.startswith("AO1 (1 mark)")
+    assert all(p.startswith("AO2 (1 mark)") and "peer" in p for p in (access, recovery))
+    assert "account" in access and "restore" in recovery
+
+
+def test_paper_two_pattern_matching_credits_both_steps_without_requiring_a_list():
+    paper = build_paper2_blueprint(load_syllabus(), seed=26080109)
+    part = paper.questions[10].parts[2]
+    assert part.marks == 2
+    assert "pattern matching" in part.prompt
+    assert len(part.marking.points) == 2
+    assert "factorial are optional" in part.marking.accept[1]
+    assert "must" not in " ".join(part.marking.accept)
+
+
+def test_software_contrast_marks_an_incomplete_answer():
+    question = build_paper2_blueprint(load_syllabus(), seed=26080109).questions[0]
+    part = question.parts[1]
+    assert part.marks == 2
+    assert "1 mark for one correct purpose" in part.marking.accept[0]
+    assert "2 marks for contrasting both" in part.marking.accept[0]
+    assert "Cap at 1 mark" in part.marking.reject[0]
+
+
+@pytest.mark.parametrize("seed", [26080110, 26094610])
+def test_tree_capacity_depends_on_the_printed_left_descent(seed):
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=seed)
+    question = bank.questions[2]
+    part = question.parts[2]
+    solution, _ = _solve_and_reconcile_part(
+        OfflineClient(), part, _part_solver_projection(question, part)
+    )
+    links = dict(re.findall(r"Node (\d+): left=(\d+)", question.stimulus.code))
+    root = question.stimulus.code.splitlines()[0].split()[-1]
+    assert f"{root}, {links[root]}, {links[links[root]]}" in solution.answer
+    assert "capacity is 3" in solution.answer
+
+
+def test_functional_bank_refund_uses_its_own_signed_input():
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    paper = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=26080112)
+    question = paper.questions[1]
+    part = question.parts[2]
+    assert "transaction list [8, -2, 3]" in part.prompt
+    answer, _ = _solve_and_reconcile_part(
+        OfflineClient(), part, _part_solver_projection(question, part)
+    )
+    assert "net receipts" in answer.answer
+    assert "gives 9" in answer.steps[0]
+
+
+def test_bank_questions_expose_all_required_credit():
+    def bank(topic):
+        return build_topic_question_bank(load_syllabus(), topic_id=topic, seed=26080110)
+
+    tree = bank("4.2").questions[2]
+    assert "number of parents" in tree.parts[0].prompt
+    assert "maximum number of children" in tree.parts[0].prompt
+    assert "minimum stack capacity" in tree.parts[2].prompt
+    assert "identifying the nodes" in tree.parts[2].prompt
+    sql = bank("4.10").questions[0]
+    assert "WHERE BOOKING.SessionID" in sql.parts[3].prompt
+    guidance = " ".join(sql.parts[0].marking.accept)
+    assert "COUNT(B.MemberID)" in guidance and "COUNT(B.SessionID)" in guidance
+    distribution = bank("4.12").questions[2].parts[1]
+    assert "two distinct ways" in distribution.prompt
+    assert len(distribution.marking.points) == distribution.marks == 3
+    assert "filtering different partitions" in distribution.marking.accept[1]
+    recursion = bank("4.12").questions[1].parts[1]
+    assert "x + total (x:xs)" in recursion.prompt
+    assert "base case cannot be reached" in recursion.marking.points[-1]
+    fold = bank("4.12").questions[1].parts[3]
+    assert "Deduce" in fold.prompt and "fold (+) k" in fold.prompt
+    assert fold.marking.points[0].startswith("total [")
+
+
+@pytest.mark.parametrize("seed, combined", [(26080100, False), (26080103, True)])
+def test_search_explanations_require_one_reason_per_algorithm(seed, combined):
+    from cspapergen.ollama_client import _difficulty_candidate, _part_demand_item
+
+    from Backend.Core.model_review import _verified_source_workload
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=seed)
+    question = paper.questions[0]
+    parts = question.parts[3:4] if combined else question.parts[3:5]
+    profile = profile_for("aqa/computer-science", "1")
+    assert sum(part.marks for part in parts) == 2
+    for part in parts:
+        item = _part_demand_item(question, part)
+        target = build_item_demand_target(item, profile)
+        workload = _verified_source_workload(_difficulty_candidate(question, part))
+        assert workload is not None
+        assert (
+            target.demand_band == workload.band == ("standard" if combined else "low")
+        )
+        assert target.minimum_reasoning_steps == len(workload.steps) == part.marks
+        assert target.maximum_reasoning_steps == 2
+        assert (
+            target.expected_minutes_min
+            <= workload.minutes
+            <= target.expected_minutes_max
+        )
+
+
+def test_search_comparison_calibration_is_specific_to_the_paired_task():
+    from cspapergen.ollama_client import _part_demand_item
+
+    from Backend.Core.reference_demand import build_item_demand_target, profile_for
+
+    paper, _ = build_paper1_blueprint(load_syllabus(), seed=26080103)
+    question = paper.questions[0]
+    item = _part_demand_item(question, question.parts[3])
+    profile = profile_for("aqa/computer-science", "1")
+    target = build_item_demand_target(item, profile)
+    assert target.requires_shortcut_resistance
+    assert target.maximum_scaffolding == "limited"
+    single = dict(item, prompt="Explain why binary search requires ordered data.")
+    assert build_item_demand_target(single, profile).demand_band == "low"
+    higher = dict(item, intended_demand="high")
+    assert build_item_demand_target(higher, profile).demand_band == "high"

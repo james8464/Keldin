@@ -22,7 +22,7 @@ class Topic(_ConfigurationRecord):
 
 
 class PaperSpecification(_ConfigurationRecord):
-    id: str
+    id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9.-]*$")
     code: str
     title: str
     duration_minutes: int = Field(gt=0)
@@ -43,8 +43,8 @@ class ConfiguredSyllabus(_ConfigurationRecord):
     family_id: str
     backend_subject: str
     subject_label: str
-    subject_plugin: str
-    board_profile: str
+    subject_plugin: str = Field(pattern=r"^[a-z0-9-]+$")
+    board_profile: str = Field(pattern=r"^[a-z0-9-]+$")
     specification_version: str
     blueprint_version: str
     provenance: list[str] = Field(min_length=1)

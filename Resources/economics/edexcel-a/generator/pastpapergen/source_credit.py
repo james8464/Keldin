@@ -21,12 +21,12 @@ def source_bound_points(question, source):
     }:
         return None
     reference = question.source_reference
-    figure = re.search(r"Figure \d+", reference)
-    extract = re.search(r"Extract [A-F]", reference)
-    if extract is None:
+    figure_match = re.search(r"Figure \d+", reference)
+    extract_match = re.search(r"Extract [A-F]", reference)
+    if extract_match is None:
         raise ValueError("Source-bound P3 credit needs its designated extract")
-    extract = extract.group()
-    figure = figure.group() if figure else extract
+    extract = extract_match.group()
+    figure = figure_match.group() if figure_match else extract
     market = (
         question.source_title.removeprefix("Fictional regional economy: ")
         .removesuffix(" and related markets")
@@ -138,7 +138,8 @@ def source_bound_points(question, source):
             "Compare tax and subsidy incidence: inelastic demand can leave consumers bearing much of a tax, while the source's lower-income households face a larger budget burden.",
             "The same annual inspection fee for small and large firms may impose a larger proportional burden on entrants, affecting competition and innovation.",
             "Limited monitoring data makes correct targeting difficult; compare the residents' immediate emissions-limit proposal with the industry's preferred equipment grants.",
-            f"Use {extract} to judge which instrument best addresses the particular unpaid cost or benefit, considering measurement, distribution and implementation time. Accept other coherent source-applied policy comparisons.",
+            f"Use {extract} to judge whether and how far intervention changes incentives in {market}. Link effects on households, residents or the network operator to decisions about consumption, production or investment in this sector. Discussion of welfare or distribution alone is insufficient.",
+            "Compare the likely responses to alternative instruments, considering measurement and implementation time. Accept other coherent source-applied policy comparisons.",
         ]
     if pair == ("2.3", 25):
         output, investment = (

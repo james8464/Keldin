@@ -8,6 +8,10 @@ from decimal import Decimal
 from itertools import groupby
 
 from Backend.Core.subjects.aqa_floating_point import SIGNED_SENSOR_STEM
+from Backend.Core.subjects.computer_science_contracts import (
+    AQA_LANGUAGE_LEVELS_TASK,
+    AQA_SOFTWARE_PURPOSE_TASK,
+)
 from Backend.Core.subjects.sql_contracts import (
     fitness_centre_sql_contract,
     render_sql_intent_prompt,
@@ -51,20 +55,20 @@ QUESTION_STYLES = [
     QuestionStyle("database_key_short", "4.10", (4,), "database_key_short"),
     QuestionStyle("big_data_short", "4.11", (4,), "big_data_short"),
     QuestionStyle("bitmap_size", "4.5", (7, 8, 10, 14), "bitmap"),
-    QuestionStyle("sound_sampling", "4.5", (6, 7, 8, 10, 14), "sound"),
+    QuestionStyle("sound_sampling", "4.5", (7, 8, 10, 14), "sound"),
     QuestionStyle("rle_compression", "4.5", (7, 8, 9, 10, 14), "rle"),
-    QuestionStyle("floating_point", "4.5", (8, 9, 10), "float"),
+    QuestionStyle("floating_point", "4.5", (9, 10), "float"),
     QuestionStyle("logic_truth_table", "4.6", (8, 9, 14), "logic"),
     QuestionStyle("truth_table_completion", "4.6", (7, 8, 10), "truth_table"),
     QuestionStyle("boolean_algebra", "4.6", (8, 9, 10, 14), "boolean"),
     QuestionStyle("translator_language", "4.6", (8, 10), "translator"),
     QuestionStyle("security_measures", "4.6", (8, 10), "security"),
     QuestionStyle("processor_buses", "4.7", (8, 10), "processor"),
-    QuestionStyle("stored_program", "4.7", (8, 10), "stored"),
+    QuestionStyle("stored_program", "4.7", (10,), "stored"),
     QuestionStyle("packet_switching", "4.9", (7, 8, 9, 10, 14), "packet"),
     QuestionStyle("network_topology", "4.9", (6, 7, 8, 10), "network_topology"),
     QuestionStyle("tcpip_dns", "4.9", (8, 9, 10), "tcpip"),
-    QuestionStyle("sql_normalisation", "4.10", (8, 10, 14), "sql"),
+    QuestionStyle("sql_normalisation", "4.10", (12, 14), "sql"),
     QuestionStyle("erd_keys", "4.10", (8, 9, 10), "erd"),
     QuestionStyle("big_data", "4.11", (8, 10), "bigdata"),
     QuestionStyle("functional_programming", "4.12", (8, 10, 14), "functional"),
@@ -137,7 +141,10 @@ def build_question(
         "network12": _network_extended_question,
         "functional12": _functional_extended_question,
     }
-    return builders[style.maker](style, number, total, rng)
+    question = builders[style.maker](style, number, total, rng)
+    if question.total_marks != total:
+        raise ValueError(f"{style.id} cannot be allocated {total} marks")
+    return question
 
 
 def _parts(raw: list[tuple[str, int, str, list[str], str, int]]) -> list[QuestionPart]:
@@ -656,8 +663,7 @@ def _software_classification_question(
             (
                 "2",
                 2,
-                "Explain one difference in purpose between utility software and application software. "
-                "You do not need to name specific software products.",
+                AQA_SOFTWARE_PURPOSE_TASK,
                 [
                     "Utility software maintains, protects or configures the computer system;",
                     "Application software helps a user perform a specific task;",
@@ -668,12 +674,12 @@ def _software_classification_question(
             (
                 "3",
                 4,
-                "Compare developing a program in a low-level language with developing it in a high-level language.",
+                AQA_LANGUAGE_LEVELS_TASK,
                 [
-                    "Low-level code offers direct hardware/register control (1 mark);",
-                    "Low-level code is processor-specific and harder to maintain (1 mark);",
-                    "High-level code provides abstraction and is easier to read or develop (1 mark);",
-                    "High-level code usually requires translation and may provide less direct control (1 mark);",
+                    "Assembly can name registers directly, giving finer control than a high-level language that delegates register allocation to a translator (1 mark).",
+                    "A high-level statement can express several assembly instructions, so fewer implementation details need to be written (1 mark).",
+                    "Assembly targets a specific instruction set, whereas a suitable translator can generate code for another processor from the same high-level source (1 mark).",
+                    "Both translators can accept a valid instruction or expression that implements the wrong algorithm, so behaviour must still be tested (1 mark).",
                 ],
                 "",
                 9,
@@ -813,11 +819,11 @@ def _client_server_short_question(
             (
                 "1",
                 3,
-                "Explain why a client-server network would be more suitable than a peer-to-peer network.",
+                "Explain why a client-server network would be more suitable than a peer-to-peer network for managing staff access and backing up shared files. Compare both tasks.",
                 [
-                    "Accounts, permissions and security can be managed centrally;",
-                    "Files and backups can be maintained centrally and consistently;",
-                    "Dedicated servers can provide reliable shared services to many clients;",
+                    "AO1 (1 mark) A server manages shared accounts or resources for clients;",
+                    "AO2 (1 mark) Disabling a departing employee's server account blocks access to shared files in one step, whereas separate permissions on peers may remain active;",
+                    "AO2 (1 mark) A server backup can restore shared files after a workstation fails, whereas a file held only on the failed peer may be lost;",
                 ],
                 "",
                 9,
@@ -828,7 +834,7 @@ def _client_server_short_question(
         style,
         number,
         "Client-server networking",
-        f"{organisation.title()} needs centrally managed accounts, files and backups.",
+        f"{organisation.title()} must revoke access when staff leave and recover shared files after a workstation fails.",
         None,
         parts,
     )
@@ -1565,7 +1571,7 @@ def _sound_question(
                 "Calculate the size of the recording in mebibytes. Show your working and give your answer to two decimal places.",
                 [
                     f"File size = {rate} × {seconds} × {resolution} × {channels} bits;",
-                    "Divide the bit count by 8 to get bytes. Divide the byte count by 1,048,576 (1024 squared) to get MiB;",
+                    f"Divide the bit count by 8 to get bytes. Divide the byte count by 1,048,576 (1024 squared) to get {size_mib} MiB before rounding;",
                     f"Final answer = {size_mib:.2f} MiB;",
                 ],
                 "MiB",
@@ -1596,12 +1602,12 @@ def _sound_question(
             (
                 "4",
                 4,
-                "Explain how increasing the sampling rate and sample resolution can affect the stored sound.",
+                "Explain how increasing the sampling rate and increasing the sample resolution each affect both fidelity and uncompressed file size. Assume a fixed duration and channel count.",
                 [
-                    "Increasing sampling rate captures the waveform more frequently;",
-                    "Increasing sample resolution increases the number of possible amplitude values;",
-                    "Both can improve accuracy/quality;",
-                    "Both increase file size/storage requirement;",
+                    "A higher sampling rate can capture higher frequencies because it measures the waveform more often;",
+                    "Greater sample resolution reduces quantisation error by allowing more amplitude levels;",
+                    "A higher sampling rate stores more samples per second, increasing file size;",
+                    "Greater sample resolution stores more bits per sample, increasing file size;",
                 ],
                 "",
                 7,
@@ -1613,9 +1619,7 @@ def _sound_question(
     parts[0].marking.closed_answers = {
         "result": [
             f"{size_mib:.2f} MiB",
-            f"{size_mib} MiB",
             f"{size_mib:.2f}",
-            str(size_mib),
         ]
     }
     parts[1].response_slots = ["result"]
@@ -2560,6 +2564,9 @@ def _sql_question(
     ]
     parts[1].sql_intent_id = "2"
     parts[2].sql_intent_id = "3"
+    parts[2].marking.accept.append(
+        "Accept other column orders with matching values, or no column list when the values follow schema order."
+    )
     return _question(
         style,
         number,

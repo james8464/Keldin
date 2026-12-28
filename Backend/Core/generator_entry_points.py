@@ -9,11 +9,10 @@ from dataclasses import dataclass, field
 from functools import partial
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import Any, Literal, cast
 
-if TYPE_CHECKING:
-    from Backend.Core.family_contracts import ProgressCallback
-    from Backend.Core.json_client import JSONGenerationClient
+from Backend.Core.events import ProgressCallback
+from Backend.Core.json_client import JSONGenerationClient
 
 EntryPointContract = Literal["keywords-v1", "request-v1"]
 EntryPoint = Callable[..., dict[str, Path]]

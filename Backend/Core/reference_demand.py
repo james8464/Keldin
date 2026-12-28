@@ -6,12 +6,12 @@ import hashlib
 import json
 import math
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import (
     BaseModel,
@@ -28,6 +28,10 @@ from Backend.Core.model_review import validate_saved_difficulty_evidence
 from Backend.Core.paths import REPO_ROOT
 from Backend.Core.subjects.accounting_selected_response import (
     verified_paper_one_choice_ceiling,
+)
+from Backend.Core.subjects.computer_science_contracts import (
+    AQA_SOFTWARE_PURPOSE_TASK,
+    aqa_algorithm_task,
 )
 
 PROFILES_PATH = REPO_ROOT / "Resources" / "reference-demand-profiles.json"
@@ -281,23 +285,9 @@ def _is_verified_reference_profile(context: Any, profile: Any) -> bool:
     return context is profile and _is_checked_in_reference_profile(profile)
 
 
-def build_item_demand_target(
-    item: Any,
-    profile: ReferenceDemandProfile,
-) -> ItemDemandTarget:
-    raw = _serialise_item(item)
-    marks = _positive_int(raw.get("marks"), name="marks")
-    command = str(
-        raw.get("command_word") or _leading_command(raw.get("prompt"))
-    ).casefold()
-    kind = str(raw.get("kind") or raw.get("style_id") or "").casefold()
-    objectives = assessment_objectives_for_item(raw)
-    objective_policy = objective_policy_for(profile.family_id)
-    objective_policy.validate(raw)
-    demand = str(raw.get("intended_demand") or "").casefold()
-    if demand not in {"low", "standard", "high"}:
-        demand = _infer_demand(marks=marks, command=command, kind=kind)
-
+def _reasoning_bounds(
+    demand: str, kind: str, command: str, marks: int
+) -> tuple[bool, int, int]:
     minimum_steps = {"low": 1, "standard": 2, "high": 3}[demand]
     calculation = kind in {"calculation", "quantitative"} or command in {
         "calculate",
@@ -332,12 +322,90 @@ def build_item_demand_target(
         # difficult even when their tariff and official-paper role require
         # those stages.
         maximum_steps = max(maximum_steps, min(12, marks))
+    return calculation, minimum_steps, maximum_steps
+
+
+def _expected_minutes(raw: dict[str, Any], marks: int) -> float:
+    minutes = raw.get("expected_minutes")
+    if minutes is not None and (
+        type(minutes) not in (float, int) or not math.isfinite(minutes) or minutes <= 0
+    ):
+        raise ValueError("Expected minutes must be positive and finite")
+    return float(minutes) if minutes is not None else max(1.0, marks * 1.2)
+
+
+def _computing_reasoning_bounds(
+    operation: str, marks: int, minimum: int, maximum: int
+) -> tuple[int, int]:
+    if operation in {"design", "program"}:
+        return max(1, min(4, marks // 3)), min(12, max(3, marks))
+    if operation == "trace":
+        return 2, 4
+    if operation in {"describe", "explain"}:
+        # Each mark can reward an independently creditable conceptual step.
+        return minimum, max(maximum, min(12, marks))
+    if marks <= 2:
+        return 1, 3
+    return minimum, maximum
+
+
+# These Edexcel source contracts require arithmetic even when the response
+# is a single tick. Reading a maximum or interpreting a trend is different.
+_EDEXCEL_ARITHMETIC_CHOICES = frozenset(
+    {
+        "aggregate_demand_spending_table",
+        "concentration_ratio_table",
+        "data_table",
+        "index_number_chart",
+        "investment_line_chart",
+        "inequality_line_chart",
+        "line_graph",
+        "minimum_wage_context",
+        "opportunity_cost_ppc_table",
+        "pes_data_table",
+        "terms_of_trade_index_chart",
+        "wage_rate_table",
+    }
+)
+
+
+def _choice_step_ceiling(
+    raw: dict[str, Any], profile: ReferenceDemandProfile, maximum_steps: int
+) -> int:
+    if profile.family_id != "aqa/accounting" or profile.paper_id != "1":
+        return maximum_steps
+    # A one-mark choice may involve several adjustments. A higher ceiling
+    # requires the original source contract and matching printed options.
+    ceiling = verified_paper_one_choice_ceiling(_accounting_choice_demand_item(raw))
+    return maximum_steps if ceiling is None else max(maximum_steps, ceiling)
+
+
+def build_item_demand_target(
+    item: Any,
+    profile: ReferenceDemandProfile,
+) -> ItemDemandTarget:
+    raw = _serialise_item(item)
+    marks = _positive_int(raw.get("marks"), name="marks")
+    command = str(
+        raw.get("command_word") or _leading_command(raw.get("prompt"))
+    ).casefold()
+    kind = str(raw.get("kind") or raw.get("style_id") or "").casefold()
+    objectives = assessment_objectives_for_item(raw)
+    objective_policy = objective_policy_for(profile.family_id)
+    objective_policy.validate(raw)
+    demand = str(raw.get("intended_demand") or "").casefold()
+    if demand not in {"low", "standard", "high"}:
+        demand = _infer_demand(marks=marks, command=command, kind=kind)
+
+    calculation, minimum_steps, maximum_steps = _reasoning_bounds(
+        demand, kind, command, marks
+    )
 
     requires_analysis, requires_judgement = objective_policy.operations(
         objectives, command
     )
     source_dependency = raw.get("source_dependency")
-    if source_dependency not in {None, "none", "stem", "figure", "external"}:
+    if source_dependency not in (None, "none", "stem", "figure", "external"):
         raise ValueError("demand item has an invalid source dependency")
     requires_context = (
         source_dependency != "none"
@@ -429,64 +497,65 @@ def build_item_demand_target(
             operations.append("apply")
         if demand == "high" and task_operation in {"design", "program", "judge"}:
             operations.append("integrate")
-        if task_operation in {"design", "program"}:
-            minimum_steps = max(1, min(4, marks // 3))
-            maximum_steps = min(12, max(3, marks))
-        elif task_operation == "trace":
-            minimum_steps, maximum_steps = 2, 4
-        elif task_operation in {"describe", "explain"}:
-            # Descriptive/explanatory tariffs may allocate one independently
-            # creditable conceptual stage per mark without becoming a harder
-            # operation type. Preserve that legitimate ceiling.
-            maximum_steps = max(maximum_steps, min(12, marks))
-        elif marks <= 2:
-            minimum_steps, maximum_steps = 1, 3
-    # A target cannot require more distinct cognitive operations than the
-    # reviewer permits reasoning steps. This matters for short applied
-    # calculations whose tariff bundles presentation and transformation into
-    # the same award point.
-    maximum_steps = max(maximum_steps, len(operations))
+        minimum_steps, maximum_steps = _computing_reasoning_bounds(
+            task_operation, marks, minimum_steps, maximum_steps
+        )
     if (
-        profile.family_id == "aqa/accounting"
+        profile.family_id == "aqa/computer-science"
         and profile.paper_id == "1"
-        and response_mode == "selected-response"
-        and marks == 1
+        and demand != "high"
+        and kind == "hash_search_sort"
+        and task_operation == "explain"
+        and marks == 2
+        and raw.get("prompt") == aqa_algorithm_task("search-comparison")[0]
     ):
-        # The one-mark tariff conditions the award, not the number of
-        # adjustments in a source-owned calculation. Keep the usual maximum
-        # for unbound stems and leave independent difficulty review in force.
-        ceiling = verified_paper_one_choice_ceiling(_accounting_choice_demand_item(raw))
-        if ceiling is not None:
-            maximum_steps = max(maximum_steps, ceiling)
-    expected_minutes = float(raw.get("expected_minutes") or max(1.0, marks * 1.2))
-    software_classification = (
+        # Each algorithm requires its own complexity explanation. Keep the
+        # two-step ceiling even though the paired task has standard demand.
+        demand = "standard"
+        minimum_steps = maximum_steps = 2
+    # Allow one step per operation before applying choice-specific rules.
+    maximum_steps = max(maximum_steps, len(operations))
+    if response_mode == "selected-response" and marks == 1:
+        maximum_steps = _choice_step_ceiling(raw, profile, maximum_steps)
+        if (
+            profile.family_id == "pearson-edexcel/economics-a-2015"
+            and kind in _EDEXCEL_ARITHMETIC_CHOICES
+        ):
+            # Reading the specified values is one contextual retrieval step.
+            # Computing the answer is another. Preserve the two-step ceiling.
+            calculation = True
+            if "transform" not in operations:
+                operations.append("transform")
+    expected_minutes = _expected_minutes(raw, marks)
+    uses_software_figure = (
         profile.family_id == "aqa/computer-science"
         and kind == "software_classification"
-        and task_operation == "transform"
-        and command == "complete"
+        and (
+            (task_operation == "transform" and command == "complete")
+            or raw.get("prompt") == AQA_SOFTWARE_PURPOSE_TASK
+        )
     )
-    if software_classification:
-        # Candidates map printed examples to named categories in written blanks.
-        response_mode = "constructed-response"
+    if uses_software_figure:
         requires_context = True
+        if task_operation == "transform":
+            # Candidates map printed examples to named categories in written blanks.
+            response_mode = "constructed-response"
     policy_fingerprint = objective_policy.fingerprint(objectives, command, kind)
     if objective_policy.computational:
         # Time and task operation are review obligations even if the demand band
         # and broad reasoning bounds happen to remain unchanged.
-        import hashlib
-
         policy_fingerprint = hashlib.sha256(
             (
                 f"{policy_fingerprint}|{task_operation}|{expected_minutes}"
                 + (
                     "|classification-from-printed-figure"
-                    if software_classification
+                    if uses_software_figure
                     else ""
                 )
             ).encode()
         ).hexdigest()
     return ItemDemandTarget(
-        demand_band=demand,
+        demand_band=cast(DemandBand, demand),
         minimum_reasoning_steps=minimum_steps,
         maximum_reasoning_steps=maximum_steps,
         response_mode=response_mode,
@@ -497,11 +566,13 @@ def build_item_demand_target(
         requires_multiple_concepts=(demand == "high" or marks >= 8),
         requires_data_transformation=calculation or kind in {"data", "graph"},
         requires_shortcut_resistance=(marks >= 4 or demand != "low"),
-        maximum_scaffolding={
-            "low": "explicit",
-            "standard": "limited",
-            "high": "minimal",
-        }[demand],
+        maximum_scaffolding=(
+            "explicit"
+            if demand == "low"
+            else "limited"
+            if demand == "standard"
+            else "minimal"
+        ),
         expected_minutes_min=round(max(0.5, expected_minutes * 0.75), 2),
         expected_minutes_max=round(expected_minutes * 1.25, 2),
         reference_comparison_basis=profile.comparison_basis,
@@ -676,11 +747,9 @@ def _positive_int(value: Any, *, name: str) -> int:
 def _objective_marks(value: Any) -> dict[str, int]:
     if not isinstance(value, dict):
         return {}
-    return {
-        str(key).upper(): int(amount)
-        for key, amount in value.items()
-        if isinstance(amount, int) and amount > 0
-    }
+    if any(type(amount) is not int or amount < 0 for amount in value.values()):
+        raise ValueError("Assessment objective marks must be nonnegative integers")
+    return {str(key).upper(): amount for key, amount in value.items() if amount > 0}
 
 
 def assessment_objectives_for_item(raw: dict[str, Any]) -> dict[str, int]:
@@ -807,6 +876,8 @@ def _cognitive_operations(
 
 
 def _primary_cognitive_operation(*, command: str, calculation: bool) -> str:
+    if calculation and command in {"mcq", "select"}:
+        return "transform"
     if command in {"define", "give", "identify", "name", "select", "state", "mcq"}:
         return "retrieve"
     if calculation or command in {
@@ -851,7 +922,7 @@ def _mark_band(marks: int) -> str:
 def _collapse_command_distribution(
     distribution: dict[str, float],
 ) -> dict[str, float]:
-    collapsed: Counter[str] = Counter()
+    collapsed: defaultdict[str, float] = defaultdict(float)
     for command, share in distribution.items():
         collapsed[_command_family(command)] += share
     return {key: round(value, 6) for key, value in sorted(collapsed.items())}
@@ -916,7 +987,7 @@ def _distribution(values: Any) -> dict[str, float]:
 
 
 def _weighted_distribution(values: Any) -> dict[str, float]:
-    counts: Counter[str] = Counter()
+    counts: defaultdict[str, float] = defaultdict(float)
     for key, weight in values:
         counts[str(key)] += float(weight)
     total = sum(counts.values())

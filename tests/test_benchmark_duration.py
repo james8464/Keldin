@@ -259,3 +259,28 @@ def test_fallback_scores_are_reported_without_replacing_measurements(
     assert metrics["Thermal Speed Limit"]["score"] == 0.9
     assert events[-1]["type"] == "benchmark_done"
     assert events[-1]["score"] == 0.893
+
+
+def test_system_probes_use_bounded_macos_utilities(monkeypatch):
+    seen = set()
+
+    def timeout(command, **options):
+        assert options["timeout"] == 1.0
+        seen.add(command[0])
+        raise subprocess.TimeoutExpired(command, options["timeout"])
+
+    monkeypatch.setattr(benchmark.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(benchmark.platform, "processor", lambda: "Fallback")
+    monkeypatch.setattr(benchmark.subprocess, "check_output", timeout)
+    assert benchmark.memory_snapshot() == (None, None, None)
+    assert benchmark.thermal_speed_limit_percent() is None
+    assert benchmark.power_status() == ("Unknown", None, 0.9)
+    assert benchmark.cpu_brand() == "Fallback"
+    assert benchmark.apple_cpu_core_split() == (None, None)
+    assert benchmark.total_memory_gb() >= 0
+    assert seen == {
+        "/usr/bin/memory_pressure",
+        "/usr/bin/vm_stat",
+        "/usr/bin/pmset",
+        "/usr/sbin/sysctl",
+    }

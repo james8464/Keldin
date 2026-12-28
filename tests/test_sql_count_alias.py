@@ -51,6 +51,18 @@ def test_actual_count_calls_still_take_the_function_path(aggregate):
     assert validate_sql_response(statement, [statement], contract, "2").passed
 
 
+def test_count_alias_cannot_hide_a_second_aggregate_operand():
+    statement = query("Count", order="COUNT(B.MemberID, B.SessionID)")
+    result = validate_sql_response(
+        statement, [statement], fitness_centre_sql_contract(), "2"
+    )
+    assert not result.passed
+    assert {(finding.location, finding.code) for finding in result.findings} == {
+        ("answer", "statement-shape"),
+        ("mark_points[1]", "statement-shape"),
+    }
+
+
 @pytest.mark.parametrize(
     "statement",
     [
@@ -63,6 +75,10 @@ def test_actual_count_calls_still_take_the_function_path(aggregate):
         query("Count", order="OtherAlias"),
         query("", order="Count"),
         query("Activity", order="Activity"),
+        query("UNION"),
+        query("distinct", explicit_as=False),
+        query("NULL"),
+        query().replace("SESSION S", "SESSION EXCEPT").replace("S.", "EXCEPT."),
         query("Count").replace(" DESC", " ASC"),
         query("Count").replace("COUNT(*)>=5", "COUNT(*)>=6"),
         query("Count", count="COUNT(B.BookedAt)"),

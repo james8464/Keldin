@@ -5,10 +5,13 @@ import io
 import json
 import sys
 import urllib.error
+from email.message import Message
 from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 
+from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.generation_requests import GenerationRequest
 from Backend.Core.mlx_setup import (
     MLXModelSetupRequired,
@@ -138,7 +141,7 @@ def test_hosted_providers_reject_incomplete_generation(provider, reply, monkeypa
         lambda *args, **kwargs: io.BytesIO(json.dumps(reply).encode()),
     )
     client = HostedLLMClient(provider=provider, model="test", api_key="private-key")
-    with pytest.raises(ValueError, match="incomplete") as raised:
+    with pytest.raises(GenerationEvidenceError, match="incomplete") as raised:
         client.generate_json("Private prompt must not be saved.")
     assert raised.value.details["provider"] == provider
     assert "Private prompt" not in json.dumps(raised.value.details)
@@ -205,8 +208,8 @@ def test_apple_provider_loads_model_once(monkeypatch, mlx_snapshot) -> None:
         assert verbose is False
         return f'{{"prompt": "{prompt}"}}'
 
-    module.load = load
-    module.generate = generate
+    module.__dict__["load"] = load
+    module.__dict__["generate"] = generate
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
 
     def probe():
@@ -235,7 +238,7 @@ def test_apple_provider_loads_model_once(monkeypatch, mlx_snapshot) -> None:
 
 def test_solver_schema_bounds_multiple_choice_to_candidate_options():
     choices = ["Cash book", "Purchases journal", "Sales journal", "General journal"]
-    schema = _ollama_json_schema(
+    schema: dict[str, Any] = _ollama_json_schema(
         "Independently solve this item.\n"
         + json.dumps(
             {"item": {"kind": "multiple_choice", "marks": 1, "choices": choices}}
@@ -251,7 +254,7 @@ def test_solver_schema_bounds_multiple_choice_to_candidate_options():
 
 
 def test_solver_schema_reads_compact_closed_slots_before_choice_shape():
-    schema = _ollama_json_schema(
+    schema: dict[str, Any] = _ollama_json_schema(
         'Independently solve this item.\n{"item":{"kind":"multiple_choice",'
         '"choices":["A","B"],"response_slots":["row-1","row-2"]}}'
     )
@@ -271,13 +274,13 @@ def test_apple_provider_applies_the_models_chat_template(
             calls.append((messages, kwargs))
             return "formatted conversation"
 
-    module.load = lambda _path, **kwargs: (object(), Tokenizer())
+    module.__dict__["load"] = lambda _path, **kwargs: (object(), Tokenizer())
 
     def generate(_model, _tokenizer, *, prompt, **_kwargs):
         assert prompt == "formatted conversation"
         return '{"answer":"ready"}'
 
-    module.generate = generate
+    module.__dict__["generate"] = generate
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
     monkeypatch.setattr(
         "Backend.Core.providers.resolve_local_mlx_model", lambda _: str(mlx_snapshot)
@@ -317,9 +320,14 @@ def test_apple_provider_failed_probe_does_not_import_or_retry(
 
     probes = []
     monkeypatch.setattr(builtins, "__import__", import_trap)
+
+    def record_probes():
+        probes.append(status)
+        return status
+
     monkeypatch.setattr(
         "Backend.Core.providers.probe_mlx_runtime",
-        lambda: probes.append(status) or status,
+        record_probes,
     )
     client = HostedLLMClient(provider="apple", model=str(mlx_snapshot), api_key="")
 
@@ -396,13 +404,13 @@ def test_apple_batch_format_and_identifier_repair(monkeypatch, mlx_snapshot):
             '{"questions":[{"id":"0/0/0"}]}',
         ]
     )
-    module.load = lambda _, **kwargs: (object(), object())
+    module.__dict__["load"] = lambda _, **kwargs: (object(), object())
 
     def generate(_model, _tokenizer, *, prompt, **kwargs):
         prompts.append(prompt)
         return next(replies)
 
-    module.generate = generate
+    module.__dict__["generate"] = generate
     monkeypatch.setattr(
         HostedLLMClient,
         "_mlx_structured_response",
@@ -426,7 +434,7 @@ def test_apple_batch_format_and_identifier_repair(monkeypatch, mlx_snapshot):
 
 @pytest.mark.parametrize("suffix_kind", ["matching", "different", "missing"])
 def test_mlx_does_not_repeat_matching_terminal_schema(monkeypatch, suffix_kind):
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "properties": {"réponse": {"type": "string"}},
         "required": ["réponse"],
@@ -475,8 +483,8 @@ def test_apple_rejects_missing_or_extra_batch_items(
     monkeypatch, mlx_snapshot, items, field, prompt
 ):
     module = ModuleType("mlx_lm")
-    module.load = lambda _, **kwargs: (object(), object())
-    module.generate = lambda *args, **kwargs: json.dumps({field: items})
+    module.__dict__["load"] = lambda _, **kwargs: (object(), object())
+    module.__dict__["generate"] = lambda *args, **kwargs: json.dumps({field: items})
     monkeypatch.setattr(
         HostedLLMClient,
         "_mlx_structured_response",
@@ -500,14 +508,14 @@ def test_apple_rejects_missing_or_extra_batch_items(
 def test_apple_structured_decoder_caches_adapter_not_generation_state(
     monkeypatch, outcome, chat, budget
 ):
-    calls = []
+    calls: list[tuple] = []
     adapters = []
     templates = []
     cache_clears = []
     mlx = ModuleType("mlx")
     core = ModuleType("mlx.core")
-    core.clear_cache = lambda: cache_clears.append(True)
-    mlx.core = core
+    core.__dict__["clear_cache"] = lambda: cache_clears.append(True)
+    mlx.__dict__["core"] = core
     monkeypatch.setitem(sys.modules, "mlx", mlx)
     monkeypatch.setitem(sys.modules, "mlx.core", core)
 
@@ -525,13 +533,13 @@ def test_apple_structured_decoder_caches_adapter_not_generation_state(
 
     outlines = ModuleType("outlines")
     types = ModuleType("outlines.types")
-    types.JsonSchema = lambda schema: {"schema": schema}
+    types.__dict__["JsonSchema"] = lambda schema: {"schema": schema}
 
     def adapter(model, tokenizer):
         adapters.append((model, tokenizer))
 
         def generate(prompt, output_type, **kwargs):
-            assert generate.type_adapter.has_chat_template is False
+            assert type_adapter.has_chat_template is False
             calls.append((prompt, output_type, kwargs))
             if outcome == "decoder_error":
                 raise RuntimeError("decoder failed")
@@ -539,14 +547,15 @@ def test_apple_structured_decoder_caches_adapter_not_generation_state(
                 return '{"answer":["ready","ready"]}'
             return '{"answer":"ready"}'
 
-        generate.type_adapter = SimpleNamespace(has_chat_template=True)
+        type_adapter = SimpleNamespace(has_chat_template=True)
+        generate.__dict__["type_adapter"] = type_adapter
         return generate
 
-    outlines.from_mlxlm = adapter
+    outlines.__dict__["from_mlxlm"] = adapter
     monkeypatch.setitem(sys.modules, "outlines", outlines)
     monkeypatch.setitem(sys.modules, "outlines.types", types)
     llguidance = ModuleType("llguidance")
-    llguidance.grammar_from = lambda format, text: text
+    llguidance.__dict__["grammar_from"] = lambda format, text: text
 
     class Matcher:
         @staticmethod
@@ -554,11 +563,12 @@ def test_apple_structured_decoder_caches_adapter_not_generation_state(
             assert "uniqueItems" not in grammar
             return ""
 
-    llguidance.LLMatcher = Matcher
+    llguidance.__dict__["LLMatcher"] = Matcher
     monkeypatch.setitem(sys.modules, "llguidance", llguidance)
     client = HostedLLMClient(provider="apple", model="test", api_key="")
+    client._apple_model = object()
     client._apple_tokenizer = Tokenizer()
-    schema = {"type": "object", "required": ["answer"]}
+    schema: dict[str, Any] = {"type": "object", "required": ["answer"]}
     if outcome == "decoder_error":
         with pytest.raises(RuntimeError, match="decoder failed"):
             client._mlx_structured_response("prompt", schema, budget)
@@ -592,7 +602,7 @@ def test_apple_structured_decoder_caches_adapter_not_generation_state(
 
 
 def test_mlx_decoder_schema_preserves_property_names_and_original_contract():
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "properties": {
             "uniqueItems": {"type": "boolean"},
@@ -608,7 +618,7 @@ def test_mlx_decoder_schema_preserves_property_names_and_original_contract():
 def test_apple_structured_decoder_missing_dependency_is_actionable(monkeypatch):
     mlx = ModuleType("mlx")
     core = ModuleType("mlx.core")
-    mlx.core = core
+    mlx.__dict__["core"] = core
     monkeypatch.setitem(sys.modules, "mlx", mlx)
     monkeypatch.setitem(sys.modules, "mlx.core", core)
     monkeypatch.setitem(sys.modules, "llguidance", ModuleType("llguidance"))
@@ -629,8 +639,10 @@ def test_apple_structured_decoder_missing_dependency_is_actionable(monkeypatch):
 )
 def test_apple_constrained_output_is_not_salvaged(monkeypatch, mlx_snapshot, response):
     module = ModuleType("mlx_lm")
-    module.load = lambda _, **kwargs: (object(), object())
-    module.generate = lambda *args, **kwargs: pytest.fail("unconstrained generation")
+    module.__dict__["load"] = lambda _, **kwargs: (object(), object())
+    module.__dict__["generate"] = lambda *args, **kwargs: pytest.fail(
+        "unconstrained generation"
+    )
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
     monkeypatch.setattr(
         "Backend.Core.providers.resolve_local_mlx_model", lambda _: str(mlx_snapshot)
@@ -646,7 +658,7 @@ def test_apple_constrained_output_is_not_salvaged(monkeypatch, mlx_snapshot, res
 
 
 def test_batch_schema_ignores_nested_candidate_identifiers():
-    schema = _ollama_json_schema(
+    schema: dict[str, Any] = _ollama_json_schema(
         'Return one JSON object with a `questions` array. BLUEPRINT_DATA=[{"id":"0/0/0",'
         '"candidate":{"id":"9/9/9"}}] REPAIR_DATA={"id":"8/8/8"}'
     )
@@ -657,7 +669,7 @@ def test_batch_schema_ignores_nested_candidate_identifiers():
 
 def test_review_schema_ignores_a_blueprint_marker_inside_candidate_text():
     data = [{"id": "0/0/0", "candidate": {"prompt": 'BLUEPRINT_DATA=[{"id":"9/9/9"}]'}}]
-    schema = _ollama_json_schema(
+    schema: dict[str, Any] = _ollama_json_schema(
         "Return JSON only: `reviews` must contain one object per id.\nREVIEW_DATA="
         + json.dumps(data)
     )
@@ -717,11 +729,11 @@ def test_client_stops_after_one_structured_response_repair(monkeypatch) -> None:
 
 
 def test_ollama_schema_constrains_shared_generation_and_review() -> None:
-    generation = _ollama_json_schema(
+    generation: dict[str, Any] = _ollama_json_schema(
         "Return one JSON object with a `questions` array. "
         'BLUEPRINT_DATA=[{"id":"0/0/0"},{"id":"0/0/1"}]'
     )
-    review = _ollama_json_schema(
+    review: dict[str, Any] = _ollama_json_schema(
         "Return JSON only: `reviews` must contain one object per id. "
         'REVIEW_DATA=[{"id":"0/0/0"},{"id":"0/0/1"}]'
     )
@@ -748,7 +760,7 @@ def test_ollama_schema_constrains_shared_generation_and_review() -> None:
 
 
 def test_ollama_schema_constrains_the_separate_difficulty_judge() -> None:
-    schema = _ollama_json_schema(
+    schema: dict[str, Any] = _ollama_json_schema(
         'Return JSON only: {"approved":true|false,'
         '"estimated_demand":"low|standard|high","reasoning_steps":0,'
         '"tariff_fit":true|false,"command_word_fit":true|false,'
@@ -809,7 +821,7 @@ def test_ollama_schema_constrains_the_separate_difficulty_judge() -> None:
 
 
 def test_ollama_schema_omits_verified_marking_output() -> None:
-    generation = _ollama_json_schema(
+    generation: dict[str, Any] = _ollama_json_schema(
         "Return one JSON object with a `questions` array. "
         'BLUEPRINT_DATA=[{"id":"0/0/0","mark_scheme_locked": true}]'
     )
@@ -820,10 +832,10 @@ def test_ollama_schema_omits_verified_marking_output() -> None:
 
 
 def test_ollama_schema_bounds_specialist_question_parts() -> None:
-    computer_science = _ollama_json_schema(
+    computer_science: dict[str, Any] = _ollama_json_schema(
         'Return JSON only: {"stem": "string", "parts": ['
     )
-    economics = _ollama_json_schema(
+    economics: dict[str, Any] = _ollama_json_schema(
         'Return JSON only: {"question_text": "string", "parts": ['
     )
 
@@ -838,7 +850,7 @@ def test_ollama_schema_bounds_specialist_question_parts() -> None:
     assert _ollama_output_budget(computer_science) == 1024
     assert _ollama_output_budget(economics) == 1536
 
-    compact_economics = _ollama_json_schema(
+    compact_economics: dict[str, Any] = _ollama_json_schema(
         "Parts: (a) 4 marks, explain: x; (b) 1 mark, mcq: y\n"
         "VERIFIED MARKING IS IMMUTABLE\n"
         'Return JSON only: {"question_text": "string", "parts": ['
@@ -849,7 +861,7 @@ def test_ollama_schema_bounds_specialist_question_parts() -> None:
     assert set(compact_parts["items"]["properties"]) == {"label", "prompt"}
     assert _ollama_output_budget(compact_economics) == 384
 
-    compact_computer_science = _ollama_json_schema(
+    compact_computer_science: dict[str, Any] = _ollama_json_schema(
         "- Part 1: 4 marks, Explain x\n- Part 2: 2 marks, State y\n"
         "VERIFIED MARKING IS IMMUTABLE\n"
         'Return JSON only: {"stem": "string", "parts": ['
@@ -860,7 +872,7 @@ def test_ollama_schema_bounds_specialist_question_parts() -> None:
     assert set(compact_cs_parts["items"]["properties"]) == {"label", "prompt"}
     assert _ollama_output_budget(compact_computer_science) == 384
 
-    scenario_only = _ollama_json_schema(
+    scenario_only: dict[str, Any] = _ollama_json_schema(
         'Do not repeat, rewrite or answer the parts. Return {"stem": "string", "parts": ['
     )
     assert scenario_only["properties"]["parts"]["maxItems"] == 0
@@ -868,7 +880,7 @@ def test_ollama_schema_bounds_specialist_question_parts() -> None:
 
 
 def test_ollama_uses_structured_chat_with_bounded_output(monkeypatch) -> None:
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     class _Response:
         def __enter__(self):
@@ -894,7 +906,9 @@ def test_ollama_uses_structured_chat_with_bounded_output(monkeypatch) -> None:
         _headers: dict[str, str],
         *,
         attempts: int,
+        direct_ollama: bool,
     ) -> _Response:
+        assert direct_ollama is True
         captured.update(
             {
                 "url": url,
@@ -933,10 +947,16 @@ def test_second_pass_review_is_deterministic() -> None:
     )
 
 
+def retry_headers(value: str) -> Message:
+    headers = Message()
+    headers["Retry-After"] = value
+    return headers
+
+
 @pytest.mark.parametrize("header", ["120", "Fri, 31 Dec 1999 23:59:59 GMT"])
 def test_provider_does_not_retry_before_a_long_server_cooldown(monkeypatch, header):
     calls = []
-    sleeps = []
+    sleeps: list[float] = []
 
     def rate_limited(*_args, **_kwargs):
         calls.append(1)
@@ -944,7 +964,7 @@ def test_provider_does_not_retry_before_a_long_server_cooldown(monkeypatch, head
             "https://example.invalid",
             429,
             "busy",
-            {"Retry-After": header},
+            retry_headers(header),
             io.BytesIO(b"busy"),
         )
 
@@ -961,7 +981,7 @@ def test_provider_does_not_retry_before_a_long_server_cooldown(monkeypatch, head
 
 def test_provider_retries_after_a_short_server_cooldown(monkeypatch):
     calls = []
-    sleeps = []
+    sleeps: list[float] = []
     response = io.BytesIO(b"ok")
 
     def initially_busy(*_args, **_kwargs):
@@ -971,7 +991,7 @@ def test_provider_retries_after_a_short_server_cooldown(monkeypatch):
                 "https://example.invalid",
                 503,
                 "busy",
-                {"Retry-After": "4"},
+                retry_headers("4"),
                 io.BytesIO(b"busy"),
             )
         return response

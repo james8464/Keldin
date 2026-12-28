@@ -7,8 +7,9 @@ import io
 import json
 import re
 import tokenize
+from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from textwrap import dedent
@@ -62,7 +63,7 @@ from Backend.Core.france.originality import reject_contiguous_reference_copy
 from Backend.Core.france.print_policy import V36_PRINT_POLICY
 from Backend.Core.france.source_identity import implementation_identity
 from Backend.Core.france.sql_sources import SQL_SOURCE_POLICY, bound_materials
-from Backend.Core.france.verification import verify_contract
+from Backend.Core.france.verification import _same_typed_value, verify_contract
 from Backend.Core.generation_diagnostics import (
     GenerationEvidenceError,
     ProviderOutputContractError,
@@ -193,32 +194,13 @@ def _phase_output_budget(client: JSONGenerationClient, phase: str) -> int:
     return default
 
 
-def exercise_request(
+def _exercise_schema(
     exercise_id: str,
-    seed: int,
-    references: list[dict],
+    schema_policy: str,
     *,
-    previous_topics=(),
-    output_budget: int = 8192,
-    large_print: bool = False,
-    sql_source_binding: bool = True,
-    primary_topic: str | None = None,
-    authoring_schema_policy: str = AUTHORING_SCHEMA_POLICY,
-    mark_plan: ExerciseMarkPlan | None = None,
-) -> GenerationRequest:
-    if exercise_id not in {"1", "2", "3"} or type(seed) is not int:
-        raise ValueError("Identité de génération NSI invalide")
-    layout = code_layout(large_print)
-    if primary_topic is not None and primary_topic not in TOPICS:
-        raise ValueError("Domaine principal NSI invalide")
-    schema_policy = _validate_authoring_schema_policy(authoring_schema_policy)
-    planned = schema_policy == MARK_PLAN_AUTHORING_POLICY
-    if planned != (mark_plan is not None):
-        raise ValueError(
-            "Plan requis uniquement pour la rédaction de contenu planifiée"
-        )
-    if planned and mark_plan.exercise_id != exercise_id:
-        raise ValueError("Plan d'un autre exercice")
+    sql_source_binding: bool,
+    mark_plan: ExerciseMarkPlan | None,
+) -> dict:
     schema = authoring_schema(
         machine_field_constraints=True,
         positive_points=schema_policy != LEGACY_AUTHORING_SCHEMA_POLICY,
@@ -302,7 +284,7 @@ def exercise_request(
         ),
     }
     contracts = []
-    for kind, fields in {
+    fields_by_kind: dict[str, dict] = {
         "human": {},
         "sql": {
             "schema": {"type": "string", "maxLength": 8000},
@@ -334,7 +316,8 @@ def exercise_request(
             "material_id": {"type": "string"},
             "expected": {"type": "integer", "minimum": 0},
         },
-    }.items():
+    }
+    for kind, fields in fields_by_kind.items():
         properties = {"kind": {"type": "string", "const": kind}, **fields}
         contracts.append(
             {
@@ -346,8 +329,43 @@ def exercise_request(
             }
         )
     question["verification"] = {"oneOf": contracts}
-    if planned:
+    if mark_plan is not None:
         schema = content_schema(mark_plan, schema)
+    return schema
+
+
+def exercise_request(
+    exercise_id: str,
+    seed: int,
+    references: list[dict],
+    *,
+    previous_topics=(),
+    output_budget: int = 8192,
+    large_print: bool = False,
+    sql_source_binding: bool = True,
+    primary_topic: str | None = None,
+    authoring_schema_policy: str = AUTHORING_SCHEMA_POLICY,
+    mark_plan: ExerciseMarkPlan | None = None,
+) -> GenerationRequest:
+    if exercise_id not in {"1", "2", "3"} or type(seed) is not int:
+        raise ValueError("Identité de génération NSI invalide")
+    layout = code_layout(large_print)
+    if primary_topic is not None and primary_topic not in TOPICS:
+        raise ValueError("Domaine principal NSI invalide")
+    schema_policy = _validate_authoring_schema_policy(authoring_schema_policy)
+    planned = schema_policy == MARK_PLAN_AUTHORING_POLICY
+    if planned != (mark_plan is not None):
+        raise ValueError(
+            "Plan requis uniquement pour la rédaction de contenu planifiée"
+        )
+    if mark_plan is not None and mark_plan.exercise_id != exercise_id:
+        raise ValueError("Plan d'un autre exercice")
+    schema = _exercise_schema(
+        exercise_id,
+        schema_policy,
+        sql_source_binding=sql_source_binding,
+        mark_plan=mark_plan,
+    )
     criterion_instruction = (
         "détaillées et le texte de chaque critère du barème, sans montant. "
         if planned
@@ -433,7 +451,11 @@ def exercise_request(
                 **({"primary_topic": primary_topic} if primary_topic else {}),
                 "curriculum": CURRICULUM_OBJECTIVES,
                 "references": references,
-                **({"mark_plan": mark_plan.model_dump(mode="json")} if planned else {}),
+                **(
+                    {"mark_plan": mark_plan.model_dump(mode="json")}
+                    if mark_plan is not None
+                    else {}
+                ),
             },
             ensure_ascii=False,
             separators=(",", ":"),
@@ -795,7 +817,7 @@ def _solution_schema(exercise: NSIExercise) -> dict:
 
 
 def _review_schema(exercise: NSIExercise, *, include_advisories: bool = False) -> dict:
-    checks = {
+    checks: dict[str, dict] = {
         name: {"type": "boolean"}
         for name in (
             "correct",
@@ -998,6 +1020,8 @@ def _validate_review(exercise: NSIExercise, review: dict) -> None:
     Draft202012Validator(
         _review_schema(exercise, include_advisories=include_advisories)
     ).validate(questions)
+    if not isinstance(blind, dict) or not isinstance(questions, dict):
+        raise ValueError("Contrôle invalide")
     if blind["issues"]:
         dispositions = review.get("blind_issue_dispositions")
         Draft202012Validator(
@@ -1008,7 +1032,9 @@ def _validate_review(exercise: NSIExercise, review: dict) -> None:
             {"question_review": questions, "blind_issue_dispositions": dispositions}
         )
         # JSON Schema treats 0.0 as an integer; stored indices use strict JSON ints.
-        if any(type(item["issue_index"]) is not int for item in dispositions.values()):
+        if not isinstance(dispositions, dict) or any(
+            type(item["issue_index"]) is not int for item in dispositions.values()
+        ):
             raise ValueError("Indice entier strict requis pour chaque réserve")
         blocking = [
             issue
@@ -1053,7 +1079,8 @@ def _verification_evidence(
     *,
     sql_source_binding: bool = True,
 ) -> tuple[list[dict], list[dict]]:
-    checks, warnings = [], []
+    checks: list[dict] = []
+    warnings: list[dict] = []
     covered_topics: set[str] = set()
     for exercise in exercises:
         for question in exercise.questions:
@@ -1219,7 +1246,7 @@ def _retrieve_references(
             (category, primary_topic.replace("-", " ") + " " + query)
             for category, query in queries
         ]
-    references = {}
+    references: dict[tuple[str, str, int], dict] = {}
     with ReferenceIndex(index_path, read_only=True) as index:
         for category, query in queries:
             try:
@@ -1274,7 +1301,7 @@ def _validate_scope_references(references: list[dict]) -> None:
 
 
 def _reference_union(rows: list[dict]) -> list[dict]:
-    references = {}
+    references: dict[tuple[str, str, int], dict] = {}
     for row in rows:
         for item in row["references"]:
             key = (item["source_id"], item["source_sha256"], item["page"])
@@ -1392,9 +1419,19 @@ def _read_author_response(
         )
         raw = validate_content_response(raw, mark_plan, schema).model_dump(mode="json")
         schema_policy = AUTHORING_SCHEMA_POLICY
-    return validate_authored_exercise(
+    exercise = validate_authored_exercise(
         raw, exercise_id, large_print=large_print, authoring_schema_policy=schema_policy
     )
+    # Replayed attempts must meet the same conditions as fresh submissions.
+    _require_distinct_questions(exercise)
+    for question in exercise.questions:
+        prompt = " ".join(question.prompt.casefold().split())
+        answer = " ".join(question.answer.casefold().split())
+        if prompt == answer:
+            raise ContentContractError(
+                f"Le corrigé de la question {question.id} répète l’énoncé sans répondre"
+            )
+    return exercise
 
 
 class RepeatedQuestionError(ContentContractError):
@@ -1422,7 +1459,7 @@ def _author(
     mark_plan=None,
 ):
     """Regenerate one malformed structure; never patch its answer or rubric."""
-    rejected = []
+    rejected: list[dict] = []
     for attempt in (1, 2):
         raw = None
         try:
@@ -1440,14 +1477,7 @@ def _author(
                 mark_plan=mark_plan,
                 wire_schema=request.schema,
             )
-            _require_distinct_questions(exercise)
-            for question in exercise.questions:
-                prompt = " ".join(question.prompt.casefold().split())
-                answer = " ".join(question.answer.casefold().split())
-                if prompt == answer:
-                    raise ContentContractError(
-                        f"Le corrigé de la question {question.id} répète l’énoncé sans répondre"
-                    )
+            break
         except (
             ContentContractError,
             SchemaValidationError,
@@ -1511,14 +1541,12 @@ def _author(
                 temperature=request.temperature,
                 output_budget=request.output_budget,
             )
-            continue
-        return exercise, {
-            "exercise_id": exercise_id,
-            "attempts": attempt,
-            "accepted_sha256": _digest(exercise.model_dump(mode="json")),
-            "rejected": rejected,
-        }
-    raise AssertionError("unreachable authoring attempt")
+    return exercise, {
+        "exercise_id": exercise_id,
+        "attempts": attempt,
+        "accepted_sha256": _digest(exercise.model_dump(mode="json")),
+        "rejected": rejected,
+    }
 
 
 def _review(
@@ -1553,6 +1581,8 @@ def _review(
     if isinstance(client, FrenchGenerationBudget):
         client.check()
     Draft202012Validator(blind_schema).validate(blind)
+    if not isinstance(blind["issues"], list):
+        raise ValueError("Réserves invalides")
     review_schema = _adjudication_schema(
         exercise, blind["issues"], include_advisories=True
     )
@@ -1818,7 +1848,7 @@ def _validate_rounds(package, exercises, plan, reviews, attempts, *, terminal=Fa
         or len(attempts) != len(exercises)
     ):
         raise ValueError("Historique des contrôles absent")
-    topics = set()
+    topics: set[str] = set()
     for index, history in enumerate(histories):
         identifier = str(index + 1)
         scope = plan[index]
@@ -1877,14 +1907,7 @@ def _validate_rounds(package, exercises, plan, reviews, attempts, *, terminal=Fa
                 authoring_schema_policy=schema_policy,
                 mark_plan=mark_plans[index] if mark_plans else None,
             )
-            if (
-                not isinstance(record["request"], dict)
-                or record["request"] != expected_request
-                or any(
-                    type(record["request"][key]) is not type(value)
-                    for key, value in expected_request.items()
-                )
-            ):
+            if not _same_typed_value(record["request"], expected_request):
                 raise ValueError("Identité de la nouvelle rédaction modifiée")
             candidate = _read_author_response(
                 record["author_response"],
@@ -1906,7 +1929,7 @@ def _validate_rounds(package, exercises, plan, reviews, attempts, *, terminal=Fa
                 if (
                     number == history["accepted_round"]
                     or record["outcome"] != "rejected"
-                    or record["refusal"] != error.details
+                    or not _same_typed_value(record["refusal"], error.details)
                 ):
                     raise ValueError("Refus de contrôle modifié") from error
                 refusal = error.details
@@ -1930,6 +1953,7 @@ def _validate_rounds(package, exercises, plan, reviews, attempts, *, terminal=Fa
                             "outcome": "rejected",
                             "refusal": paper_refusal,
                         }
+                        or exercise is None
                         or exercise.topics != baseline_exercises[index].topics
                         or paper_refusal
                         != _paper_review_refusal(
@@ -1950,10 +1974,13 @@ def _validate_rounds(package, exercises, plan, reviews, attempts, *, terminal=Fa
                     number != history["accepted_round"]
                     or record["outcome"] != "accepted"
                     or record["refusal"] is not None
-                    or candidate.model_dump(mode="json")
-                    != exercise.model_dump(mode="json")
-                    or evidence != reviews[index]
-                    or record["authoring"] != attempts[index]
+                    or exercise is None
+                    or not _same_typed_value(
+                        candidate.model_dump(mode="json"),
+                        exercise.model_dump(mode="json"),
+                    )
+                    or not _same_typed_value(evidence, reviews[index])
+                    or not _same_typed_value(record["authoring"], attempts[index])
                 ):
                     raise ValueError("Dernier contrôle sans lien avec le résultat")
         if exercise is not None:
@@ -2167,6 +2194,181 @@ def _record_recovery_round(
         ) from error
 
 
+@dataclass(slots=True)
+class _DraftJournal:
+    """Keep the paper identity and accumulated evidence together across retries."""
+
+    provider: str
+    model: str
+    seed: int
+    large_print: bool
+    plan: list[dict]
+    authoring_schema_policy: str
+    mark_plans: tuple[ExerciseMarkPlan, ...] | None
+    recorder: Callable | None
+    histories: list[dict] = field(default_factory=list)
+
+    def identity(self) -> dict:
+        return _recovery_identity(
+            self.provider,
+            self.model,
+            self.seed,
+            self.large_print,
+            authoring_schema_policy=self.authoring_schema_policy,
+            mark_plans=self.mark_plans,
+        )
+
+    def record(self, state: str, *, partial: dict | None = None) -> None:
+        _record_recovery_round(
+            self.recorder,
+            provider=self.provider,
+            model=self.model,
+            seed=self.seed,
+            large_print=self.large_print,
+            plan=self.plan,
+            histories=self.histories,
+            state=state,
+            partial=partial,
+            authoring_schema_policy=self.authoring_schema_policy,
+            mark_plans=self.mark_plans,
+        )
+
+
+def _reviewed_exercise(
+    client,
+    journal: _DraftJournal,
+    index: int,
+    topics: set[str],
+    *,
+    progress,
+    previous: NSIExercise | None,
+    historical,
+    paper_refusal,
+):
+    """Only a semantic refusal permits a second authoring round."""
+    identifier = str(index + 1)
+    scope = journal.plan[index]
+    mark_plan = journal.mark_plans[index] if journal.mark_plans else None
+    history: dict = {
+        "exercise_id": identifier,
+        "accepted_round": None,
+        "rounds": [],
+    }
+    journal.histories.append(history)
+    if journal.mark_plans and index == 0:
+        journal.record("authoring_in_progress")
+    refusal = None
+    rounds: tuple[int, ...] = (1, 2)
+    if historical is not None:
+        if historical["accepted_round"] != 1:
+            raise ValueError(
+                f"Pas de nouvelle tentative disponible pour l’exercice {identifier}"
+            )
+        history["rounds"].append(
+            {
+                **historical["rounds"][0],
+                "outcome": "rejected",
+                "refusal": paper_refusal,
+            }
+        )
+        refusal = paper_refusal
+        rounds = (2,)
+    for number in rounds:
+        if progress:
+            progress(
+                f"Rédaction originale de l'exercice {identifier} par {journal.model} "
+                f"(tentative {number}/2)"
+            )
+        request, request_identity = _round_request(
+            client,
+            scope,
+            journal.seed,
+            identifier,
+            number,
+            topics,
+            journal.large_print,
+            refusal,
+            authoring_schema_policy=journal.authoring_schema_policy,
+            mark_plan=mark_plan,
+        )
+        captured: dict = {}
+        phase = "author"
+        try:
+            exercise, authoring = _author(
+                client,
+                request,
+                identifier,
+                large_print=journal.large_print,
+                capture=captured,
+                authoring_schema_policy=journal.authoring_schema_policy,
+                mark_plan=mark_plan,
+            )
+            _require_primary_topic(exercise, scope["primary_topic"])
+            if previous is not None and exercise.topics != previous.topics:
+                raise ValueError("Le domaine d’un exercice révisé a changé")
+            _reject_scoped_reference_copy(exercise, scope["references"])
+            if progress:
+                progress(
+                    f"Résolution et contrôle indépendants de l'exercice {identifier}"
+                )
+            phase = "review"
+            review = _review(
+                client,
+                exercise,
+                request_identity["review_seed"],
+                scope["references"],
+                capture=captured,
+            )
+            break
+        except SemanticReviewRefusal as error:
+            if phase != "review":
+                raise
+            refusal = deepcopy(error.details)
+            history["rounds"].append(
+                _round_record(number, request_identity, authoring, captured, refusal)
+            )
+            journal.record("refused" if number == 2 else "review_in_progress")
+            if number == 2:
+                if previous is not None:
+                    raise
+                error.details = {
+                    **error.details,
+                    "review_recovery_policy": REVIEW_RECOVERY_POLICY,
+                    "recovery_identity": journal.identity(),
+                    "curriculum_plan": deepcopy(journal.plan),
+                    "exercise_attempts": deepcopy(journal.histories),
+                }
+                validate_rejected_rounds(error.details)
+                raise
+        except InterruptedError:
+            raise
+        except Exception as error:
+            # Retain diagnostics without retrying unrelated failures.
+            try:
+                journal.record(
+                    "stopped",
+                    partial={
+                        "exercise_id": identifier,
+                        "round": number,
+                        "request": request_identity,
+                        "phase": phase,
+                        "returned": captured,
+                        "failure_type": type(error).__name__,
+                    },
+                )
+            except InterruptedError:
+                raise
+            except Exception:
+                error.add_note("Partial French review evidence could not be saved.")
+            raise
+    history["rounds"].append(
+        _round_record(number, request_identity, authoring, captured, None)
+    )
+    history["accepted_round"] = number
+    journal.record("review_complete" if identifier == "3" else "review_in_progress")
+    return exercise, authoring, review
+
+
 def generate(
     *,
     index_path: Path,
@@ -2206,7 +2408,7 @@ def generate(
         or not model.strip()
     ):
         raise ValueError("Identité du fournisseur et du modèle requise")
-    plan = [
+    plan: list[dict] = [
         {
             "exercise_id": str(i),
             "primary_topic": topic,
@@ -2215,34 +2417,26 @@ def generate(
         for i, topic in enumerate(curriculum_plan(seed), 1)
     ]
     references = _reference_union(plan)
-    # Bind the owned plan before dispatch, also for callers without disk recording.
-    bound_identity = (
-        _recovery_identity(
-            provider,
-            model,
-            seed,
-            large_print,
-            authoring_schema_policy=authoring_schema_policy,
-            mark_plans=mark_plans,
-        )
-        if mark_plans
-        else None
+    journal = _DraftJournal(
+        provider=provider,
+        model=model,
+        seed=seed,
+        large_print=large_print,
+        plan=plan,
+        authoring_schema_policy=authoring_schema_policy,
+        mark_plans=mark_plans,
+        recorder=record_round,
     )
+    # Bind the owned plan before dispatch, also for callers without disk recording.
+    bound_identity = journal.identity() if mark_plans else None
     baseline = repair_identifier = paper_refusal = None
-    previous_exercises = None
+    previous_exercises: list[NSIExercise] = []
     if repair_package is not None:
         if not repair_findings or record_round is not None:
             raise ValueError("Révision ciblée du sujet invalide")
         previous_exercises = validate_package(repair_package)
         baseline = repair_package.get("paper_review_baseline", repair_package)
-        expected = bound_identity or _recovery_identity(
-            provider,
-            model,
-            seed,
-            large_print,
-            authoring_schema_policy=authoring_schema_policy,
-            mark_plans=mark_plans,
-        )
+        expected = bound_identity or journal.identity()
         if (
             repair_package["curriculum_plan"] != plan
             or {
@@ -2260,193 +2454,33 @@ def generate(
             baseline, validate_package(baseline), repair_identifier, repair_findings
         )
 
-    exercises, reviews, attempts, exercise_attempts = [], [], [], []
+    exercises, reviews, attempts = [], [], []
     topics: set[str] = set()
-    for identifier in ("1", "2", "3"):
-        index = int(identifier) - 1
-        scope = plan[index]
+    for index, identifier in enumerate(("1", "2", "3")):
         if repair_package is not None and identifier != repair_identifier:
             exercise = previous_exercises[index]
-            exercises.append(exercise)
-            topics.update(exercise.topics)
-            reviews.append(repair_package["reviews"][index])
-            attempts.append(repair_package["authoring_attempts"][index])
-            exercise_attempts.append(repair_package["exercise_attempts"][index])
-            continue
-        history = {"exercise_id": identifier, "accepted_round": None, "rounds": []}
-        exercise_attempts.append(history)
-        mark_plan = mark_plans[int(identifier) - 1] if mark_plans else None
-        if mark_plans and identifier == "1":
-            _record_recovery_round(
-                record_round,
-                provider=provider,
-                model=model,
-                seed=seed,
-                large_print=large_print,
-                plan=plan,
-                histories=exercise_attempts,
-                state="authoring_in_progress",
-                authoring_schema_policy=authoring_schema_policy,
-                mark_plans=mark_plans,
-            )
-        refusal = None
-        rounds = (1, 2)
-        if repair_package is not None:
-            historical = repair_package["exercise_attempts"][index]
-            if historical["accepted_round"] != 1:
-                raise ValueError(
-                    f"Pas de nouvelle tentative disponible pour l’exercice {identifier}"
-                )
-            history["rounds"].append(
-                {
-                    **historical["rounds"][0],
-                    "outcome": "rejected",
-                    "refusal": paper_refusal,
-                }
-            )
-            refusal = paper_refusal
-            rounds = (2,)
-        for number in rounds:
-            if progress:
-                progress(
-                    f"Rédaction originale de l'exercice {identifier} par {model} "
-                    f"(tentative {number}/2)"
-                )
-            request, request_identity = _round_request(
+            review = repair_package["reviews"][index]
+            authoring = repair_package["authoring_attempts"][index]
+            journal.histories.append(repair_package["exercise_attempts"][index])
+        else:
+            exercise, authoring, review = _reviewed_exercise(
                 client,
-                scope,
-                seed,
-                identifier,
-                number,
+                journal,
+                index,
                 topics,
-                large_print,
-                refusal,
-                authoring_schema_policy=authoring_schema_policy,
-                mark_plan=mark_plan,
+                progress=progress,
+                previous=previous_exercises[index]
+                if repair_package is not None
+                else None,
+                historical=repair_package["exercise_attempts"][index]
+                if repair_package is not None
+                else None,
+                paper_refusal=paper_refusal,
             )
-            captured = {}
-            phase = "author"
-            try:
-                exercise, authoring = _author(
-                    client,
-                    request,
-                    identifier,
-                    large_print=large_print,
-                    capture=captured,
-                    authoring_schema_policy=authoring_schema_policy,
-                    mark_plan=mark_plan,
-                )
-                _require_primary_topic(exercise, scope["primary_topic"])
-                if (
-                    repair_package is not None
-                    and exercise.topics != previous_exercises[index].topics
-                ):
-                    raise ValueError("Le domaine d’un exercice révisé a changé")
-                _reject_scoped_reference_copy(exercise, scope["references"])
-                if progress:
-                    progress(
-                        f"Résolution et contrôle indépendants de l'exercice {identifier}"
-                    )
-                phase = "review"
-                review = _review(
-                    client,
-                    exercise,
-                    request_identity["review_seed"],
-                    scope["references"],
-                    capture=captured,
-                )
-            except SemanticReviewRefusal as error:
-                if phase != "review":
-                    raise
-                refusal = deepcopy(error.details)
-                history["rounds"].append(
-                    _round_record(
-                        number, request_identity, authoring, captured, refusal
-                    )
-                )
-                _record_recovery_round(
-                    record_round,
-                    provider=provider,
-                    model=model,
-                    seed=seed,
-                    large_print=large_print,
-                    plan=plan,
-                    histories=exercise_attempts,
-                    state="refused" if number == 2 else "review_in_progress",
-                    authoring_schema_policy=authoring_schema_policy,
-                    mark_plans=mark_plans,
-                )
-                if number == 2:
-                    if repair_package is not None:
-                        raise
-                    error.details = {
-                        **error.details,
-                        "review_recovery_policy": REVIEW_RECOVERY_POLICY,
-                        "recovery_identity": _recovery_identity(
-                            provider,
-                            model,
-                            seed,
-                            large_print,
-                            authoring_schema_policy=authoring_schema_policy,
-                            mark_plans=mark_plans,
-                        ),
-                        "curriculum_plan": deepcopy(plan),
-                        "exercise_attempts": deepcopy(exercise_attempts),
-                    }
-                    validate_rejected_rounds(error.details)
-                    raise
-                continue
-            except InterruptedError:
-                raise
-            except Exception as error:
-                # Keep returned drafts for diagnosis without retrying an unrelated failure.
-                try:
-                    _record_recovery_round(
-                        record_round,
-                        provider=provider,
-                        model=model,
-                        seed=seed,
-                        large_print=large_print,
-                        plan=plan,
-                        histories=exercise_attempts,
-                        state="stopped",
-                        authoring_schema_policy=authoring_schema_policy,
-                        mark_plans=mark_plans,
-                        partial={
-                            "exercise_id": identifier,
-                            "round": number,
-                            "request": request_identity,
-                            "phase": phase,
-                            "returned": captured,
-                            "failure_type": type(error).__name__,
-                        },
-                    )
-                except InterruptedError:
-                    raise
-                except Exception:
-                    error.add_note("Partial French review evidence could not be saved.")
-                raise
-            history["rounds"].append(
-                _round_record(number, request_identity, authoring, captured, None)
-            )
-            history["accepted_round"] = number
-            _record_recovery_round(
-                record_round,
-                provider=provider,
-                model=model,
-                seed=seed,
-                large_print=large_print,
-                plan=plan,
-                histories=exercise_attempts,
-                state="review_complete" if identifier == "3" else "review_in_progress",
-                authoring_schema_policy=authoring_schema_policy,
-                mark_plans=mark_plans,
-            )
-            attempts.append(authoring)
-            topics.update(exercise.topics)
-            reviews.append(review)
-            exercises.append(exercise)
-            break
+        attempts.append(authoring)
+        topics.update(exercise.topics)
+        reviews.append(review)
+        exercises.append(exercise)
     client.check()
     checks, warnings = _verification_evidence(exercises)
     warnings.extend(_blind_note_warnings(exercises, reviews))
@@ -2457,7 +2491,7 @@ def generate(
         "curriculum_plan": plan,
         "reviews": reviews,
         "authoring_attempts": attempts,
-        "exercise_attempts": exercise_attempts,
+        "exercise_attempts": journal.histories,
         "checks": checks,
         "warnings": warnings,
         "language_rubric": LANGUAGE_RUBRIC_2027,
@@ -2473,17 +2507,7 @@ def generate(
     if baseline is not None:
         body["paper_review_baseline"] = baseline
     identity = {
-        **(
-            bound_identity
-            or _recovery_identity(
-                provider,
-                model,
-                seed,
-                large_print,
-                authoring_schema_policy=authoring_schema_policy,
-                mark_plans=mark_plans,
-            )
-        ),
+        **(bound_identity or journal.identity()),
         "content_sha256": _digest(body),
     }
     package = {"identity": identity, **body}
@@ -2511,7 +2535,7 @@ def validate_package(package: dict) -> list[NSIExercise]:
         identity.get("prompt_version") != VERSION
         or identity.get("source_policy") != SOURCE_POLICY
         or identity.get("print_policy") != PRINT_POLICY
-        or identity.get("assessment") != asdict(NSI_2027)
+        or not _same_typed_value(identity.get("assessment"), asdict(NSI_2027))
         or identity.get("implementation_sha256") != implementation_identity()
         or identity.get("provider")
         not in {
@@ -2534,6 +2558,7 @@ def validate_package(package: dict) -> list[NSIExercise]:
         or package.get("status") != "unreviewed_draft"
         or package.get("teacher_review") != "not_run"
         or package.get("empirical_calibration") != "not_run"
+        or type(package.get("minutes")) is not int
         or (
             package.get("technical_points"),
             package.get("language_points"),
@@ -2575,7 +2600,7 @@ def validate_package(package: dict) -> list[NSIExercise]:
         _validate_scope_references(scope["references"])
         _require_primary_topic(exercise, topic)
         _reject_scoped_reference_copy(exercise, scope["references"])
-    if package.get("references") != _reference_union(plan):
+    if not _same_typed_value(package.get("references"), _reference_union(plan)):
         raise ValueError("Union des références NSI modifiée")
     reviews = package.get("reviews")
     if not isinstance(reviews, list) or len(reviews) != 3:
@@ -2591,8 +2616,10 @@ def validate_package(package: dict) -> list[NSIExercise]:
     checks, warnings = _verification_evidence(exercises)
     warnings.extend(_blind_note_warnings(exercises, reviews))
     warnings.extend(_question_review_warnings(exercises, reviews))
-    if package.get("checks") != checks or package.get("warnings") != warnings:
+    if not _same_typed_value(package.get("checks"), checks) or not _same_typed_value(
+        package.get("warnings"), warnings
+    ):
         raise ValueError("Résultats des vérifications ou limites modifiés")
-    if package.get("language_rubric") != LANGUAGE_RUBRIC_2027:
+    if not _same_typed_value(package.get("language_rubric"), LANGUAGE_RUBRIC_2027):
         raise ValueError("Barème indicatif de langue modifié")
     return exercises

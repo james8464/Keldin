@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import signal
+import stat
 import tempfile
 import threading
 import time
@@ -69,13 +70,13 @@ def render_pdf_atomically(
     temporary = Path(temporary_name)
     started = time.monotonic()
     try:
-        temporary.unlink()
+        # Keep the owner-only file reserved until the validated PDF replaces it.
         with _render_deadline(role, timeout_seconds):
             renderer(temporary)
             _readable_page_count(temporary, role)
             add_page_structure_tree(temporary, language=language)
-        # Accessibility rewriting must leave a readable PDF before publication.
-        pages = _readable_page_count(temporary, role)
+            # Accessibility rewriting must leave a readable PDF before publication.
+            pages = _readable_page_count(temporary, role)
         _sync_file(temporary)
         os.replace(temporary, destination)
         _sync_directory(destination.parent)
@@ -94,7 +95,7 @@ class _render_deadline:
         self.role = role
         self.timeout_seconds = timeout_seconds
         self._started = 0.0
-        self._previous_handler: signal.Handlers | None = None
+        self._previous_handler: Callable[..., object] | int | None = None
         self._previous_timer = (0.0, 0.0)
 
     def __enter__(self) -> None:
@@ -156,18 +157,22 @@ class _render_deadline:
 
 
 def _readable_page_count(path: Path, role: str) -> int:
-    import pymupdf as fitz
+    from Backend.Core import pdf as pdf_engine
 
-    if not path.is_file() or path.stat().st_size == 0:
+    try:
+        info = path.lstat()
+    except FileNotFoundError as error:
+        raise InvalidRenderOutput(f"{role} renderer produced no PDF") from error
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size == 0:
         raise InvalidRenderOutput(f"{role} renderer produced no PDF")
     try:
-        with fitz.open(path) as document:
+        with pdf_engine.open(path) as document:
             if not document.is_pdf or document.page_count < 1:
                 raise InvalidRenderOutput(
                     f"{role} renderer produced an empty or non-PDF document"
                 )
             return document.page_count
-    except InvalidRenderOutput:
+    except RenderTransactionError:
         raise
     except Exception as error:
         raise InvalidRenderOutput(

@@ -154,7 +154,7 @@ struct JobHistoryView: View {
                                 }
                             }
                         }
-                        DisclosureGroup("Catalogue qualification", isExpanded: $showsCatalogueQualification) {
+                        DisclosureGroup("Earlier catalogue checks", isExpanded: $showsCatalogueQualification) {
                             ForEach(CatalogueQualificationLevel.allCases, id: \.self) { level in
                                 LabeledContent {
                                     Text(InterfaceText.localizedResource(CatalogueQualificationLevel.status(record.qualification[level]), locale: locale))

@@ -5,7 +5,13 @@ from __future__ import annotations
 import re
 
 from pastpapergen.assessment_contracts import validate_assessment_contract
-from pastpapergen.models import PaperBlueprint, PaperConfig, QuestionBlueprint, Syllabus
+from pastpapergen.models import (
+    PaperBlueprint,
+    PaperConfig,
+    QuestionBlueprint,
+    QuestionPart,
+    Syllabus,
+)
 
 
 def admit_parent_prompt(question: QuestionBlueprint, seen_prompts: set[str]) -> None:
@@ -32,11 +38,16 @@ def validate_blueprint(
     if not blueprint.questions:
         raise ValueError("Paper has no questions")
     answer_marks = 0
-    seen_choice_groups: set[str] = set()
+    choice_marks: dict[str, int] = {}
+    numbers: set[str] = set()
     seen_prompts: set[str] = set()
 
     for question in blueprint.questions:
-        if question.marks <= 0:
+        number = question.number.strip().casefold()
+        if not number or number in numbers:
+            raise ValueError("Question numbers must be nonempty and distinct")
+        numbers.add(number)
+        if type(question.marks) is not int or question.marks <= 0:
             raise ValueError(f"Question {question.number} has invalid marks")
         _reject_mark_text(question.number, question.prompt)
         admit_parent_prompt(question, seen_prompts)
@@ -52,9 +63,11 @@ def validate_blueprint(
                 f"is not allowed for {config.code}"
             )
         if question.choice_group:
-            if question.choice_group not in seen_choice_groups:
-                seen_choice_groups.add(question.choice_group)
+            if question.choice_group not in choice_marks:
+                choice_marks[question.choice_group] = question.marks
                 answer_marks += question.marks
+            elif choice_marks[question.choice_group] != question.marks:
+                raise ValueError("Questions in one choice group must carry equal marks")
         else:
             answer_marks += question.marks
         if (
@@ -64,42 +77,20 @@ def validate_blueprint(
             raise ValueError(
                 f"Question {question.number} part marks do not total {question.marks}"
             )
+        labels: set[str] = set()
         for part in question.parts:
+            label = part.label.strip().casefold()
+            if not label or label in labels or not part.prompt.strip():
+                raise ValueError(
+                    f"Question {question.number} has a blank or duplicated part"
+                )
+            labels.add(label)
+            if type(part.marks) is not int or part.marks <= 0:
+                raise ValueError(f"Question {question.number} has invalid part marks")
             validate_assessment_contract(question, part)
             _reject_mark_text(f"{question.number}({part.label})", part.prompt)
             if part.command_word == "mcq":
-                if len(part.options) != 4 or part.correct_option not in {
-                    "A",
-                    "B",
-                    "C",
-                    "D",
-                }:
-                    raise ValueError(
-                        f"Question {question.number} MCQ part {part.label} is not structured"
-                    )
-                option_labels = {option.label for option in part.options}
-                if option_labels != {"A", "B", "C", "D"}:
-                    raise ValueError(
-                        f"Question {question.number} MCQ options must be A-D"
-                    )
-                answer = next(
-                    option.text
-                    for option in part.options
-                    if option.label == part.correct_option
-                )
-                scheme = " ".join(part.mark_scheme).casefold()
-                if (
-                    part.correct_option.casefold() not in scheme
-                    and answer.casefold() not in scheme
-                ):
-                    raise ValueError(
-                        f"Question {question.number} MCQ scheme does not identify "
-                        "the correct option"
-                    )
-            if not part.mark_scheme and part.marks <= 5:
-                raise ValueError(
-                    f"Question {question.number} part {part.label} has no mark scheme"
-                )
+                _validate_choice(question, part)
             _validate_scheme(
                 f"{question.number}({part.label})",
                 part.mark_scheme,
@@ -112,12 +103,35 @@ def validate_blueprint(
                 raise ValueError("Multipart parent must not duplicate part credit")
             continue
         validate_assessment_contract(question, question)
-        if not question.mark_scheme:
-            raise ValueError(f"Question {question.number} has no mark scheme")
         _validate_scheme(question.number, question.mark_scheme, question.marks)
     if answer_marks != config.total_marks:
         raise ValueError(
             f"Answerable marks mismatch: {answer_marks} != {config.total_marks}"
+        )
+
+
+def _validate_choice(question: QuestionBlueprint, part: QuestionPart) -> None:
+    if [o.label for o in part.options] != list("ABCD") or part.correct_option not in {
+        "A",
+        "B",
+        "C",
+        "D",
+    }:
+        raise ValueError(
+            f"Question {question.number} MCQ options must be A-D in printed order"
+        )
+    texts = {" ".join(o.text.casefold().split()) for o in part.options}
+    if len(texts) != 4 or "" in texts:
+        raise ValueError(
+            f"Question {question.number} MCQ requires four distinct nonempty choices"
+        )
+    answer = part.options["ABCD".index(part.correct_option)].text
+    # Distractor explanations mention both the letter and the wrong answer.
+    # Both the draft generator and the bound scheme print the key first.
+    expected = f"The only correct answer is {part.correct_option}: {answer}"
+    if not part.mark_scheme or part.mark_scheme[0] != expected:
+        raise ValueError(
+            f"Question {question.number} MCQ scheme does not identify the correct option"
         )
 
 
@@ -127,11 +141,11 @@ def _reject_mark_text(number: str, prompt: str) -> None:
 
 
 def _validate_scheme(number: str, points: list[str], marks: int) -> None:
-    if not points:
-        return
     normalised = [
         " ".join(point.casefold().split()) for point in points if point.strip()
     ]
+    if not normalised:
+        raise ValueError(f"Question {number} has no mark scheme")
     if len(normalised) != len(set(normalised)):
         raise ValueError(f"Question {number} repeats a mark-scheme point")
     if marks <= 5 and len(normalised) < min(marks, 2):

@@ -17,7 +17,7 @@ def _canonical(value):
 
 
 def _adjacency(links, nodes):
-    adjacent = {node: [] for node in nodes}
+    adjacent: dict[str, list[tuple[str, int]]] = {node: [] for node in nodes}
     seen = set()
     for left, right, cost in links:
         edge = tuple(sorted((left, right)))
@@ -66,7 +66,7 @@ def distance_round(links, previous, destination):
 def deadlocked_processes(owners, waiting):
     cycles = set()
     for process in waiting:
-        path = []
+        path: list[str] = []
         current = process
         while current in waiting:
             if current in path:
@@ -85,7 +85,8 @@ def deadlocked_processes(owners, waiting):
 # time; equal times retain input order. Identical duplicates are ignored even
 # after delivery. Conflicting duplicates are rejected. This is not TCP.
 def delivery_trace(events):
-    seen, buffer, trace = {}, {}, []
+    seen: dict[int, str] = {}
+    buffer, trace = {}, []
     next_number, last_time = 1, -1
     for time, number, payload in events:
         if (
@@ -142,7 +143,8 @@ def fifo_jobs(arrivals):
 # Tick-by-tick server, independent of the max/start recurrence.
 def _fifo_oracle(arrivals):
     pending = list(arrivals)
-    result, time, queue = [], 0, []
+    queue: list[tuple[int, str, int]] = []
+    result, time = [], 0
     running, remaining, start = None, 0, 0
     while pending or queue or running is not None:
         if running is not None and remaining == 0:
@@ -253,10 +255,16 @@ def _routing():
             costs.append(cost)
         else:
             for left, right, weight in surviving:
+                if (
+                    not isinstance(left, str)
+                    or not isinstance(right, str)
+                    or not isinstance(weight, int)
+                ):
+                    raise ValueError("Invalid routing link")
                 other = right if left == node else left if right == node else None
                 if other is not None and other not in path:
                     pending.append((other, [*path, other], cost + weight))
-    if states[-1]["distances"]["A"] != min(costs):
+    if current["A"] != min(costs):
         raise ValueError("Converged route oracle disagreement")
     arrival = 2 + min(costs)
     job = _checked_jobs([[arrival, "mesures", 2]])[0]

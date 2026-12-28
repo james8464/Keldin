@@ -151,7 +151,7 @@ def ocr_calculation_case(
             price, demand = _read(
                 inputs, "price_increase_percent", "demand_decrease_percent"
             )
-            if min(price, demand) <= 0:
+            if min(price, demand) <= 0 or demand > 100:
                 raise ValueError("invalid public calculation inputs")
             ratio, inverse = -demand / price, price / demand
             values = ratio, -ratio, -inverse, inverse

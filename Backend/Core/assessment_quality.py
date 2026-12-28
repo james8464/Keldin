@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+import stat
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from Backend.Core.json_io import read_json
-
-if TYPE_CHECKING:
-    from Backend.Core.assessment_contracts import AssessmentContract
-
-
-NUMBER_PATTERN = re.compile(
-    r"(?<![\w.])[£$€]?[+-]?\d+(?:[,.]\d+)*(?:\s?(?:%|000|m|bn))?",
-    flags=re.IGNORECASE,
+from Backend.Core.assessment_contracts import (
+    CONTEXT_YEAR,
+    NUMBER_PATTERN,
+    PRECISION_PATTERN,
+    AssessmentContract,
+    NumericRole,
 )
+from Backend.Core.json_io import decode_evidence
+
+_MAX_HISTORY_PACKAGE_BYTES = 8 * 1024 * 1024
+_MAX_HISTORY_PROMPT_CHARS = 250_000
+
 WORD_PATTERN = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
 
 
@@ -82,10 +86,22 @@ def validate_candidate_contract(
     expected_values = [
         value
         for value in contract.numeric_values
-        if value.role.value == "assessment_data"
+        if value.role in (NumericRole.ASSESSMENT_DATA, NumericRole.DATE)
     ]
+    if (
+        expected_values
+        and expected_values[0].role is NumericRole.DATE
+        and (year := CONTEXT_YEAR.match(original))
+        and expected_values[0].text == year.group(1)
+        and not CONTEXT_YEAR.match(candidate)
+    ):
+        expected_values.pop(0)
     expected = Counter(_normalise_quantity(value.text) for value in expected_values)
-    actual_tokens = list(numeric_tokens(candidate))
+    actual_tokens = [
+        match.group(0)
+        for match in NUMBER_PATTERN.finditer(candidate)
+        if not PRECISION_PATTERN.match(candidate, match.start())
+    ]
 
     label_roles = {"code_line_label", "item_identifier", "display_label"}
     declared_labels = {
@@ -102,7 +118,6 @@ def validate_candidate_contract(
     ignored = _ignored_candidate_quantities(
         candidate, leading_label_lines=leading_label_lines
     )
-    ignored.extend(_precision_digit_tokens(candidate))
     _subtract_tokens(actual_tokens, ignored)
 
     supplied = generated_values or {}
@@ -114,7 +129,7 @@ def validate_candidate_contract(
             f"{sorted(unknown_fields)}"
         )
     for name, value in supplied.items():
-        declared_fields[name].validate_value(float(value))
+        declared_fields[name].validate_value(value)
         _subtract_tokens(actual_tokens, _value_tokens(value))
 
     actual = Counter(_normalise_quantity(token) for token in actual_tokens)
@@ -168,8 +183,8 @@ def _ignored_candidate_quantities(
         r"\bline\s+(\d+)\b",
     )
     for pattern in patterns:
-        for match in re.finditer(pattern, value, flags=re.IGNORECASE):
-            ignored.extend(numeric_tokens(match.group(0)))
+        for quantity_match in re.finditer(pattern, value, flags=re.IGNORECASE):
+            ignored.extend(numeric_tokens(quantity_match.group(0)))
     for index, line in enumerate(value.splitlines()):
         if index in leading_label_lines and (
             match := re.match(r"\s*(\d{1,3})(?=\s+\S)", line)
@@ -186,11 +201,6 @@ def _precision_instructions(value: str) -> tuple[tuple[int, str], ...]:
         "four": 4,
         "five": 5,
     }
-    pattern = re.compile(
-        r"\b(one|two|three|four|five|\d+)\s+"
-        r"(decimal\s+places?|significant\s+figures?)\b",
-        flags=re.IGNORECASE,
-    )
     return tuple(
         (
             (
@@ -202,19 +212,8 @@ def _precision_instructions(value: str) -> tuple[tuple[int, str], ...]:
             if match.group(2).casefold().startswith("decimal")
             else "significant",
         )
-        for match in pattern.finditer(value)
+        for match in PRECISION_PATTERN.finditer(value)
     )
-
-
-def _precision_digit_tokens(value: str) -> list[str]:
-    return [
-        match.group(1)
-        for match in re.finditer(
-            r"\b(\d+)\s+(?:decimal\s+places?|significant\s+figures?)\b",
-            value,
-            flags=re.IGNORECASE,
-        )
-    ]
 
 
 def _value_tokens(value: float) -> list[str]:
@@ -386,17 +385,14 @@ def validate_package_novelty(
     skipped_history_packages = 0
     historical_overlap = False
     nearest: dict[str, Any] | None = None
-    current_path = package_path.resolve()
+    nearest_score = -1.0
     for historic_path in sorted(history_root.glob("*-assessment.json")):
-        if (
-            historic_path.name == package_path.name
-            or historic_path.resolve() == current_path
-        ):
+        if historic_path.name == package_path.name:
             continue
         try:
-            historic = _load_package(historic_path)
+            historic = _load_package(historic_path, historical=True)
             historic_items = _normalised_historical_items(historic)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             skipped_history_packages += 1
             continue
         # Retain shingles for the current paper and at most this historical
@@ -412,7 +408,8 @@ def validate_package_novelty(
                 if index not in historic_shingles:
                     historic_shingles[index] = _shingles(prompt, width=3)
                 score = _shingle_similarity(shingles, historic_shingles[index])
-                if nearest is None or score > float(nearest["similarity"]):
+                if score > nearest_score:
+                    nearest_score = score
                     nearest = {
                         "similarity": round(score, 4),
                         "current_item": item.get("id"),
@@ -455,9 +452,31 @@ def _shingles(value: str, *, width: int) -> Counter[tuple[str, ...]]:
     )
 
 
-def _load_package(path: Path) -> dict[str, Any]:
-    raw = read_json(path)
-    if not isinstance(raw, dict) or raw.get("schema_version") != 1:
+def _load_package(path: Path, *, historical: bool = False) -> dict[str, Any]:
+    if historical:
+        # Output folders may also contain unrelated files. Refuse aliases and
+        # devices, and cap the read itself in case the file grows after stat.
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError("Invalid history file type")
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_size > _MAX_HISTORY_PACKAGE_BYTES
+            ):
+                raise ValueError("Invalid or oversized history file")
+            data = stream.read(_MAX_HISTORY_PACKAGE_BYTES + 1)
+        if len(data) != info.st_size:
+            raise ValueError("History file changed while being read")
+        raw = decode_evidence(data.decode("utf-8"))
+    else:
+        raw = decode_evidence(path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(raw, dict)
+        or type(raw.get("schema_version")) is not int
+        or raw["schema_version"] != 1
+    ):
         raise ValueError(f"unsupported assessment package: {path}")
     return raw
 
@@ -466,7 +485,9 @@ def _items(package: dict[str, Any]) -> list[dict[str, Any]]:
     raw_items = package.get("items", [])
     if not isinstance(raw_items, list):
         raise ValueError("assessment package items must be a list")
-    return [item for item in raw_items if isinstance(item, dict)]
+    if not raw_items or any(not isinstance(item, dict) for item in raw_items):
+        raise ValueError("assessment package requires nonempty item records")
+    return raw_items
 
 
 def _normalised_historical_items(
@@ -477,6 +498,7 @@ def _normalised_historical_items(
     if not isinstance(raw_items, list) or not raw_items:
         raise ValueError("historical assessment items must be a nonempty list")
     items = []
+    prompt_chars = 0
     for item in raw_items:
         if not isinstance(item, dict):
             raise ValueError("historical assessment contains an invalid item")
@@ -488,6 +510,9 @@ def _normalised_historical_items(
                 )
             if field != "prompt" and any(character.isspace() for character in value):
                 raise ValueError("historical assessment item has invalid metadata")
+        prompt_chars += len(item["prompt"])
+        if prompt_chars > _MAX_HISTORY_PROMPT_CHARS:
+            raise ValueError("Historical prompts exceed the comparison budget")
         prompt = normalise_item_text(item["prompt"])
         if not prompt:
             raise ValueError("historical assessment item has no comparison text")

@@ -125,11 +125,14 @@ def test_aqa_question_footer_follows_body_without_repainting_cover_or_answer_lea
         assert lines[0] == "3"
         footer = page.search_for(legacy_footer)[0]
         if subject != "economics" or number == 3:
-            assert lines[-3:] == ["Turn over >", "03", legacy_footer]
+            # The paper code sits just above the barcode caption. Emit both
+            # after the body, in the same vertical order as their print boxes.
+            assert lines[-3:] == ["Turn over >", legacy_footer, "03"]
             assert (footer.x1, footer.y0) == pytest.approx((538.6, 815.74), abs=0.3)
             assert not document[1].search_for("Turn over >")
-            assert document[1].get_text().splitlines()[-2:] == ["02", legacy_footer]
+            assert document[1].get_text().splitlines()[-2:] == [legacy_footer, "02"]
             caption = page.search_for("03")[-1]
+            assert footer.y0 < caption.y0
             assert (caption.x0, caption.y0) == pytest.approx((72.55, 816.68), abs=0.3)
         else:
             assert lines[-2:] == ["Turn over >", legacy_footer]
@@ -139,8 +142,8 @@ def test_aqa_question_footer_follows_body_without_repainting_cover_or_answer_lea
             marker_lines = document[marker_page - 1].get_text(sort=False).splitlines()
             assert marker_lines[-3:] == [
                 "END OF QUESTIONS",
-                str(marker_page),
                 legacy_footer,
+                str(marker_page),
             ]
         if subject != "economics" or number == 3:
             leaf = document[-2]

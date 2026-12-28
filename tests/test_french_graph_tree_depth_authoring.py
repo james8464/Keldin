@@ -225,3 +225,35 @@ def test_depth_blueprint_or_question_order_cannot_change(tmp_path):
     reordered[0], reordered[1] = reordered[1], reordered[0]
     with pytest.raises(ValueError):
         render_graph_tree_depth_candidate(contract, _selection(), reordered)
+
+
+def test_replay_does_not_accept_valid_failures_or_a_fourth_attempt(tmp_path):
+    from Backend.Core.france import graph_tree_depth_authoring as authoring
+
+    contract = build_graph_tree_depth_contract(270100)
+    invalid = _selection()
+    invalid["scene_id"] = "missing"
+    _, state = authoring.author_graph_tree_depth_selection(
+        SelectionClient([invalid, _selection()]),
+        _task(),
+        contract,
+        [],
+        tmp_path / "selection.json",
+        run_identity=_identity(),
+    )
+    bad = deepcopy(state)
+    bad["failed_attempts"][0].update(
+        response=state["accepted"]["response"],
+        response_sha256=state["accepted"]["response_sha256"],
+    )
+    with pytest.raises(ValueError, match="valid response"):
+        authoring.replay_graph_tree_depth_selection(
+            _task(), contract, [], bad, run_identity=_identity()
+        )
+    bad["failed_attempts"] = [
+        {**state["failed_attempts"][0], "attempt": index} for index in range(1, 4)
+    ]
+    with pytest.raises(ValueError, match="failure evidence"):
+        authoring.replay_graph_tree_depth_selection(
+            _task(), contract, [], bad, run_identity=_identity()
+        )

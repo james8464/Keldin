@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from Backend.Core.numeric_integrity import MONEY, NUMBER, NumericOutput, numeric_result
+from Backend.Core.numeric_integrity import (
+    MONEY,
+    NUMBER,
+    NumericOutput,
+    NumericUnit,
+    numeric_result,
+)
 
 BUDGET_PUBLIC_ASSUMPTIONS = (
     "Assume sales receipts equal revenue earned in this budget period, and "
@@ -36,6 +43,7 @@ ACCOUNTING_LEDGER_CONTROL_SCOPE = "accounting-sales-ledger-control-v1"
 ACCOUNTING_SALES_ACCOUNT_SCOPE = "accounting-sales-account-v1"
 ACCOUNTING_EMPLOYEE_ASSESSMENT_SCOPE = "accounting-employee-assessment-v1"
 ACCOUNTING_INCOME_STATEMENT_SCOPE = "accounting-income-statement-v1"
+ACCOUNTING_SPECIAL_ORDER_CONTEXT = "The special order has a positive contribution but needs machine time already reserved for regular customers."
 ACCOUNTING_SPECIAL_ORDER_SCOPE = "accounting-special-order-opportunity-cost-v1"
 ACCOUNTING_PURCHASE_DECISIONS_SCOPE = "accounting-purchase-decisions-v1"
 ACCOUNTING_VARIANCE_INVESTIGATION_SCOPE = "accounting-variance-investigation-v1"
@@ -43,6 +51,14 @@ ACCOUNTING_STANDARDS_SCOPE = "accounting-standards-investor-comparison-v1"
 ACCOUNTING_STANDARDS_PROMPT = (
     "Explain one benefit to investors of companies preparing financial "
     "statements in accordance with accounting standards."
+)
+
+
+ACCOUNTING_TRADE_ENTRY_SCOPE = "accounting-trade-discount-entry-v1"
+ACCOUNTING_TRADE_ENTRY_PROMPT = (
+    "Explain two reasons why a credit sale is entered in the sales day book "
+    "after deducting trade discount. Explain the double entry and the effect "
+    "of using the list price on each account. Ignore VAT."
 )
 
 
@@ -70,6 +86,20 @@ def solve_accounting_explanation(item: dict[str, Any]) -> dict[str, Any] | None:
         return _solve_special_order_explanation(item)
     if item.get("rule_id") != "explain_trade" or item.get("marks") != 6:
         return _solve_standards_explanation(item)
+    if item.get("prompt") == ACCOUNTING_TRADE_ENTRY_PROMPT:
+        steps = [
+            "The customer never owes the trade discount, so debit the receivable with the invoice amount after the discount.",
+            "Using list price inflates the debtor balance and risks an excessive request for payment.",
+            "Credit sales with the agreed net price. The discount is already deducted, so no separate discount expense arises.",
+            "Using list price would inflate revenue and gross profit because the extra amount was never earned.",
+        ]
+        return {
+            "answer": "\n".join(steps),
+            "steps": steps,
+            "mark_points": steps,
+            "evidence_ids": [],
+            "verified_scope": ACCOUNTING_TRADE_ENTRY_SCOPE,
+        }
     match = _TRADE_DISCOUNT_PROMPT.fullmatch(str(item.get("prompt", "")))
     if match is None:
         return None
@@ -150,7 +180,9 @@ def _solve_special_order_explanation(item: dict[str, Any]) -> dict[str, Any] | N
     if item.get("marks") != 3 or not re.fullmatch(
         r"Explain one limitation of using contribution alone when deciding whether "
         r"[\w &’'-]+ should accept a special order\.",
-        str(item.get("prompt", "")),
+        str(item.get("prompt", "")).removesuffix(
+            " " + ACCOUNTING_SPECIAL_ORDER_CONTEXT
+        ),
     ):
         return None
     steps = [
@@ -268,6 +300,61 @@ def verify_accounting_employee_dependency(
     accounting_income_statement_source({"authoring_context": statement}, option)
 
 
+_MIXED_COST_INPUTS = {
+    "low_units": "units",
+    "low_cost": "GBP",
+    "high_units": "units",
+    "high_cost": "GBP",
+    "units_sold": "units",
+    "selling_price_per_unit": "GBP/unit",
+    "commission_per_unit": "GBP/unit",
+}
+
+
+def mixed_cost_facts(source: dict[str, Any]) -> str:
+    if set(source) != set(_MIXED_COST_INPUTS):
+        raise ValueError("Incomplete production cost observations")
+    low, lower, high, upper, units, price, fee = (
+        _number(source, key) for key in _MIXED_COST_INPUTS
+    )
+    if not (0 < low < units < high and 0 < lower < upper and 0 < fee < price):
+        raise ValueError("Invalid production cost observations")
+    return (
+        f"forecasts annual production costs of £{lower:,} at {low:,} units and "
+        f"£{upper:,} at {high:,} units. Fixed cost and variable cost per unit "
+        f"are constant in this range. It will make and sell {units:,} units at "
+        f"a selling price of £{price:,} each. Its only other cost is commission "
+        f"of £{fee:,} per unit sold. Calculate total contribution and profit. "
+        "Show all workings, including the split of production costs."
+    )
+
+
+def _variable_production_rate(
+    low: Decimal, lower: Decimal, high: Decimal, upper: Decimal
+) -> Decimal:
+    if high <= low:
+        raise ValueError("High production volume must exceed low production volume")
+    return (upper - lower) / (high - low)
+
+
+def mixed_cost_marking(source: dict[str, Any]) -> list[str]:
+    low, lower, high, upper, units, price, fee = (
+        _number(source, key) for key in _MIXED_COST_INPUTS
+    )
+    rate = _variable_production_rate(low, lower, high, upper)
+    fixed = lower - low * rate
+    margin = price - rate - fee
+    total = margin * units
+    return [
+        f"Variable production cost per unit: (£{upper:,} − £{lower:,}) ÷ ({high:,} − {low:,}) = £{rate:,}.",
+        f"Annual fixed cost: £{lower:,} − ({low:,} × £{rate:,}) = £{fixed:,}.",
+        f"Total variable cost per unit including commission: £{rate:,} + £{fee:,} = £{rate + fee:,}.",
+        f"Contribution per unit: £{price:,} − £{rate + fee:,} = £{margin:,}.",
+        f"Total contribution: £{margin:,} × {units:,} = £{total:,}.",
+        f"Profit: £{total:,} − £{fixed:,} = {_budget_amount(total - fixed)}.",
+    ]
+
+
 def _printed_contribution_inputs(
     item: dict[str, Any],
 ) -> tuple[Decimal, Decimal, Decimal, Decimal]:
@@ -301,11 +388,26 @@ def accounting_contribution_workload(item: dict[str, Any]) -> dict[str, Any] | N
         or item.get("source_references")
     ):
         return None
-    _printed_contribution_inputs(item)
+    if "low_units" not in item["authoring_context"]["source_data"]:
+        _printed_contribution_inputs(item)
     return solve_accounting_calculation(item)
 
 
 def verify_accounting_contribution_credit(item: dict[str, Any]) -> None:
+    source = item["authoring_context"]["source_data"]
+    if "low_units" in source:
+        if not item["prompt"].endswith(mixed_cost_facts(source)):
+            raise ValueError(
+                "The printed contribution inputs differ from their contract"
+            )
+        credited = [row for row in item["structured_mark_scheme"] if row["marks"]]
+        if any(row["marks"] != 1 for row in credited) or [
+            row["text"] for row in credited
+        ] != mixed_cost_marking(source):
+            raise ValueError(
+                "Contribution marking must credit each verified method and result"
+            )
+        return
     units, selling, variable, fixed = _printed_contribution_inputs(item)
     unit_contribution = selling - variable
     contribution = unit_contribution * units
@@ -437,8 +539,15 @@ def solve_accounting_calculation(item: dict[str, Any]) -> dict[str, Any] | None:
         and context.get("preserve_mark_scheme") is True
     ):
         return None
-    solvers = {
-        "statement_extract": (_assets, {"opening_balances", "depreciation_policy"}),
+    solvers: dict[str, tuple[Callable[..., dict], set[str]]] = {
+        "statement_extract": (
+            _assets,
+            {
+                "opening_balances",
+                "depreciation_policy",
+                "transactions_at_start_of_year",
+            },
+        ),
         "ledger_calculation": (_ledger, {"source_data", "required_entries"}),
         "accounting_concept": (_sales, {"source_data", "required_entries"}),
         "company_statement": (
@@ -463,6 +572,25 @@ def solve_accounting_calculation(item: dict[str, Any]) -> dict[str, Any] | None:
                 raise ValueError(
                     "accounting printed invoice facts differ from their contract"
                 )
+        if (
+            rule == "contribution"
+            and "low_units" in context["source_data"]
+            and not str(item.get("prompt", "")).endswith(
+                mixed_cost_facts(context["source_data"])
+            )
+        ):
+            raise ValueError(
+                "The printed contribution inputs differ from their contract"
+            )
+        if (
+            rule == "variance_2"
+            and "output_units" in context["source_data"]
+            and accounting_labour_variance_facts(context["source_data"])
+            not in item.get("prompt", "")
+        ):
+            raise ValueError(
+                "The printed variance figures differ from the solver inputs"
+            )
         expected = management_input_contract(rule, context["source_data"])
         if context["numeric_input_contract"] != expected:
             raise ValueError(
@@ -631,7 +759,33 @@ def invoice_variance_facts(source: dict[str, Any]) -> str:
     )
 
 
+_LABOUR_COST_INPUTS = {
+    "output_units": "units",
+    "standard_minutes_per_unit": "minutes/unit",
+    "standard_hourly_rate": "GBP/hour",
+    "actual_hours": "hours",
+    "actual_wages": "GBP",
+    "budgeted_fixed_overhead": "GBP",
+    "actual_fixed_overhead": "GBP",
+}
+
+
 def accounting_labour_variance_facts(source: dict[str, Any]) -> str:
+    if "output_units" in source:
+        if set(source) != set(_LABOUR_COST_INPUTS):
+            raise ValueError("Incomplete labour cost observations")
+        output, minutes, rate, hours, wages, budget, overhead = (
+            _number(source, key) for key in _LABOUR_COST_INPUTS
+        )
+        if min(output, minutes, rate, hours, wages, budget, overhead) <= 0:
+            raise ValueError("Labour and overhead inputs must be positive")
+        return (
+            f"Output was {output:,} units. Each allows {minutes} minutes at £{rate:,} per hour. "
+            f"Actual wages were £{wages:,} for {hours:,} hours. Fixed overhead was "
+            f"£{overhead:,} against a budget of £{budget:,}. Reconcile the combined effect "
+            "of the three variances to the difference between actual and allowed "
+            "total labour and fixed overhead costs for this output."
+        )
     standard_rate, actual_rate, standard_hours, actual_hours, budgeted, actual = (
         _number(source, field)
         for field in (
@@ -761,9 +915,7 @@ def accounting_variance_workload(
 
 
 def accounting_abc_prompt(business: str, source: dict[str, Any]) -> str:
-    inputs = {
-        field: _number(source, field) for field in MANAGEMENT_INPUT_UNITS["costing_1"]
-    }
+    inputs = _management_inputs("costing_1", source)
     setup_cost_pool = inputs["setup_cost_pool"]
     purchase_order_cost_pool = inputs["purchase_order_cost_pool"]
     total_setups = inputs["total_setups"]
@@ -786,9 +938,7 @@ def _abc_display(value: Decimal) -> str:
 
 
 def accounting_abc_marking(source: dict[str, Any]) -> list[str]:
-    inputs = {
-        field: _number(source, field) for field in MANAGEMENT_INPUT_UNITS["costing_1"]
-    }
+    inputs = _management_inputs("costing_1", source)
     setup_cost_pool = inputs["setup_cost_pool"]
     purchase_order_cost_pool = inputs["purchase_order_cost_pool"]
     total_setups = inputs["total_setups"]
@@ -820,9 +970,9 @@ def accounting_abc_marking(source: dict[str, Any]) -> list[str]:
 
 
 def accounting_scarce_labour_prompt(business: str, source: dict[str, Any]) -> str:
-    contribution_a, hours_a, contribution_b, hours_b = (
-        _number(source, field) for field in MANAGEMENT_INPUT_UNITS["costing_3"]
-    )
+    contribution_a, hours_a, contribution_b, hours_b = _management_inputs(
+        "costing_3", source
+    ).values()
     return (
         f"Calculate the contribution per scarce labour hour for both products made by "
         f"{business}. Product A earns {_budget_amount(contribution_a)} contribution per unit and uses "
@@ -836,9 +986,9 @@ def accounting_scarce_labour_prompt(business: str, source: dict[str, Any]) -> st
 def accounting_scarce_labour_marking(
     source: dict[str, Any], priority: str
 ) -> list[str]:
-    contribution_a, hours_a, contribution_b, hours_b = (
-        _number(source, field) for field in MANAGEMENT_INPUT_UNITS["costing_3"]
-    )
+    contribution_a, hours_a, contribution_b, hours_b = _management_inputs(
+        "costing_3", source
+    ).values()
     return [
         "Method for Product A: contribution per unit ÷ scarce hours per unit;",
         f"Product A: {_budget_amount(contribution_a)} ÷ {hours_a} = "
@@ -910,20 +1060,21 @@ def linked_accounting_assessment_facts(item: dict[str, Any]) -> list[str] | None
             "in year one for these two items. It automates reconciliations and invoicing; "
             "the accountant provides quarterly information. Security, subscriptions, "
             "unreliable internet and staff training are concerns.",
-            "Keeping current records avoids implementation costs, but leaves the "
-            "owner spending time on records and the existing reconciliation problems unresolved.",
-            "The bookkeeper's monthly reports could support earlier decisions and credit "
-            "control could improve collection, at the cost of a recurring salary.",
-            "Automation could reduce the reconciliation backlog if staff are trained "
-            "and access is reliable. The stated cloud costs compared with the "
+            "The accountant fee is common to all options. Recovery of lost profit is uncertain. "
+            "Keeping current records avoids setup costs but leaves errors and demands on owner time.",
+            "The bookkeeper's monthly reports aid decisions and credit control can improve collections, but salary recurs.",
+            "Automation can clear backlogs if staff learn the system and access is reliable. Cloud costs versus the "
             f"bookkeeper's salary are {first_year_comparison} in the first year "
             f"and {recurring_comparison} per year thereafter.",
         ]
     if rule == "decision_2":
         from aqaaccountgen.case_data import ShareholderCase
 
-        case = ShareholderCase.from_candidate_source(source)
-        if source != case.candidate_source() or context.get("source_data") != source:
+        shareholder = ShareholderCase.from_candidate_source(source)
+        if (
+            source != shareholder.candidate_source()
+            or context.get("source_data") != source
+        ):
             raise ValueError("The shareholder decision differs from the printed case")
 
         def compare(own: float, peer: float) -> str:
@@ -936,19 +1087,19 @@ def linked_accounting_assessment_facts(item: dict[str, Any]) -> list[str] | None
             )
 
         return [
-            f"The 1 for 5 bonus issue restates the opening share price from {case.share_price_start_pence}p "
-            f"to {case.comparable_opening_price_pence:.2f}p on the closing share-count basis. "
-            f"The closing price was {case.share_price_end_pence}p, a comparable change of "
-            f"{case.comparable_price_change_percent:+.1f}% before dividends. "
+            f"The 1 for 5 bonus issue restates the opening share price from {shareholder.share_price_start_pence}p "
+            f"to {shareholder.comparable_opening_price_pence:.2f}p on the closing share-count basis. "
+            f"The closing price was {shareholder.share_price_end_pence}p, a comparable change of "
+            f"{shareholder.comparable_price_change_percent:+.1f}% before dividends. "
             "The bonus issue alone does not increase the value of the holding.",
-            f"{case.business} has a price earnings ratio of {case.price_earnings_ratio:.1f} times, "
-            f"{compare(case.price_earnings_ratio, case.comparator_price_earnings_ratio)} "
-            f"{case.comparator_name}'s {case.comparator_price_earnings_ratio:.1f}. "
-            f"Its dividend yield of {case.dividend_yield_percent:.1f}% is "
-            f"{compare(case.dividend_yield_percent, case.comparator_dividend_yield_percent)} "
-            f"the peer's {case.comparator_dividend_yield_percent:.1f}%, and its gearing of "
-            f"{case.gearing_percent:.1f}% is {compare(case.gearing_percent, case.comparator_gearing_percent)} "
-            f"the peer's {case.comparator_gearing_percent:.1f}%.",
+            f"{shareholder.business} has a price earnings ratio of {shareholder.price_earnings_ratio:.1f} times, "
+            f"{compare(shareholder.price_earnings_ratio, shareholder.comparator_price_earnings_ratio)} "
+            f"{shareholder.comparator_name}'s {shareholder.comparator_price_earnings_ratio:.1f}. "
+            f"Its dividend yield of {shareholder.dividend_yield_percent:.1f}% is "
+            f"{compare(shareholder.dividend_yield_percent, shareholder.comparator_dividend_yield_percent)} "
+            f"the peer's {shareholder.comparator_dividend_yield_percent:.1f}%, and its gearing of "
+            f"{shareholder.gearing_percent:.1f}% is {compare(shareholder.gearing_percent, shareholder.comparator_gearing_percent)} "
+            f"the peer's {shareholder.comparator_gearing_percent:.1f}%.",
             " ".join(source["qualitative_evidence"]),
         ]
     prior = context["referenced_question_data"]
@@ -979,6 +1130,8 @@ def linked_accounting_assessment_facts(item: dict[str, Any]) -> list[str] | None
         ]
     data = prior["costing_1"]["source_data"]
     units = _number(source, "planned_total_units")
+    if units <= 0:
+        raise ValueError("Planned total units must be positive")
     result = _management({"source_data": data}, "costing_1")["numeric_results"]
     absorption = (
         _number(data, "setup_cost_pool") + _number(data, "purchase_order_cost_pool")
@@ -1031,10 +1184,10 @@ def verify_linked_accounting_assessment(
         from aqaaccountgen.case_data import ShareholderCase
 
         source = item["authoring_context"]["candidate_source"]
-        case = ShareholderCase.from_chart_values(
+        shareholder = ShareholderCase.from_chart_values(
             source["business"], option["chart_values"]
         )
-        if source != case.candidate_source():
+        if source != shareholder.candidate_source():
             raise ValueError("The shareholder decision differs from the printed case")
     elif rule == "costing_4":
         prior = [
@@ -1060,7 +1213,7 @@ def verify_linked_accounting_assessment(
 def accounting_fixed_calculation_workload(
     item: dict[str, Any], option: dict[str, Any]
 ) -> tuple[str, dict[str, Any]] | None:
-    rule = item.get("rule_id")
+    rule = item.get("rule_id", "")
     scope = {
         "costing_1": ACCOUNTING_ACTIVITY_COST_SCOPE,
         "costing_3": ACCOUNTING_SCARCE_LABOUR_SCOPE,
@@ -1117,6 +1270,10 @@ def accounting_fixed_calculation_workload(
 
 
 def _management_units(rule: str, source: dict[str, Any]) -> dict[str, str]:
+    if rule == "variance_2" and "output_units" in source:
+        return _LABOUR_COST_INPUTS
+    if rule == "contribution" and "low_units" in source:
+        return _MIXED_COST_INPUTS
     if rule == "variance_1" and _uses_invoice_variance(source):
         return _INVOICE_VARIANCE_INPUTS
     return MANAGEMENT_INPUT_UNITS[rule]
@@ -1145,7 +1302,7 @@ def management_input_contract(rule: str, source: dict[str, Any]) -> dict[str, An
 # Code-owned role selectors. They contain no solved numbers or draft keys.
 def accounting_outputs(rule: str, context: dict[str, Any]) -> list[NumericOutput]:
     patterns: dict[str, str] = {}
-    units: dict[str, str] = {}
+    units: dict[str, NumericUnit] = {}
     places = 0
     variance_roles: set[str] = set()
     if rule == "contribution":
@@ -1197,7 +1354,19 @@ def accounting_outputs(rule: str, context: dict[str, Any]) -> list[NumericOutput
                 ),
             )
         }
+        if "output_units" in context["source_data"]:
+            patterns["net_cost_variance"] = (
+                rf"^Net cost variance:[^\n=]*=\s*{MONEY}\s+(?P<direction>favourable|adverse|nil)"
+            )
         variance_roles = set(patterns)
+        if "output_units" in context["source_data"]:
+            for role, label in (
+                ("standard_labour_cost", "Standard labour cost"),
+                ("actual_hours_at_standard_rate", "Actual hours at standard rate"),
+                ("allowed_total_cost", "Allowed total cost"),
+                ("actual_total_cost", "Actual total cost"),
+            ):
+                patterns[role] = rf"^{label}:[^\n=]*=\s*{MONEY}"
     elif rule == "costing_1":
         places = 2
         patterns = {
@@ -1282,7 +1451,7 @@ def accounting_outputs(rule: str, context: dict[str, Any]) -> list[NumericOutput
                     f"{period}_residual_profit": rf"^Residual profit:[^\n]*{label} period\s*{MONEY}",
                 }
             )
-            for partner in context["source_data"]["capital_balances"][period]:
+            for partner in context["source_data"]["profit_sharing_ratios"][period]:
                 patterns[f"{period}_{partner}_capital_interest"] = (
                     rf"^{label}-period interest on capital[^\n]*{partner}[^;\n]*gives\s*{MONEY}"
                 )
@@ -1357,13 +1526,48 @@ def _accounting_endings(rule: str) -> dict[str, str]:
     return {}
 
 
-def _management(context: dict[str, Any], rule: str) -> dict[str, Any]:
-    data = {
-        key: _number(context["source_data"], key)
-        for key in _management_units(rule, context["source_data"])
-    }
+def _management_inputs(rule: str, source: dict[str, Any]) -> dict[str, Decimal]:
+    data = {key: _number(source, key) for key in _management_units(rule, source)}
     if any(value < 0 for value in data.values()):
         raise ValueError("accounting source inputs must be non-negative")
+    for key in (
+        "total_setups",
+        "total_purchase_orders",
+        "product_units",
+        "product_a_scarce_hours",
+        "product_b_scarce_hours",
+    ):
+        if data.get(key) == 0:
+            raise ValueError(f"accounting source field {key} must be positive")
+    return data
+
+
+def _management(context: dict[str, Any], rule: str) -> dict[str, Any]:
+    data = _management_inputs(rule, context["source_data"])
+    if rule == "contribution" and "low_units" in data:
+        rate = _variable_production_rate(
+            data["low_units"], data["low_cost"], data["high_units"], data["high_cost"]
+        )
+        fixed = data["high_cost"] - data["high_units"] * rate
+        if fixed < 0:
+            raise ValueError("Production observations imply negative fixed cost")
+        margin = data["selling_price_per_unit"] - data["commission_per_unit"] - rate
+        total = margin * data["units_sold"]
+        return {
+            "numeric_results": {
+                "contribution_per_unit": margin,
+                "contribution": total,
+                "profit": total - fixed,
+            },
+            "steps": [
+                "Divide the change in production costs by the change in output to obtain variable cost per unit.",
+                "Deduct variable production costs at the higher output from its total cost to isolate annual fixed cost.",
+                "Include sales commission once in variable cost per unit.",
+                "Deduct both variable costs from the selling price to find unit contribution.",
+                "Multiply unit contribution by forecast units sold.",
+                "Deduct annual fixed cost from total contribution for profit.",
+            ],
+        }
     if rule == "contribution":
         unit_contribution = (
             data["selling_price_per_unit"] - data["variable_cost_per_unit"]
@@ -1399,6 +1603,48 @@ def _management(context: dict[str, Any], rule: str) -> dict[str, Any]:
         values = {
             "price_difference": difference,
             "direct_material_price_variance": difference * data["actual_quantity_kg"],
+        }
+    elif rule == "variance_2" and "output_units" in data:
+        hours = data["actual_hours"]
+        if not hours:
+            raise ValueError("accounting source field actual_hours must be positive")
+        # Compare totals directly. Reconstructing an hourly rate from wages
+        # can round a recurring decimal before the variances are reconciled.
+        rate = data["standard_hourly_rate"]
+        standard_minutes = data["output_units"] * data["standard_minutes_per_unit"]
+        # Reconcile in sixtieths of a pound. A single minute at £1/hour
+        # has no exact decimal representation in pounds.
+        labour_sixtieths = standard_minutes * rate
+        hours_at_standard_rate = hours * rate
+        rate_variance = hours_at_standard_rate - data["actual_wages"]
+        efficiency_sixtieths = (standard_minutes - hours * 60) * rate
+        overhead = data["budgeted_fixed_overhead"] - data["actual_fixed_overhead"]
+        allowed_sixtieths = labour_sixtieths + data["budgeted_fixed_overhead"] * 60
+        actual = data["actual_wages"] + data["actual_fixed_overhead"]
+        net_sixtieths = allowed_sixtieths - actual * 60
+        if net_sixtieths != (rate_variance + overhead) * 60 + efficiency_sixtieths:
+            raise ValueError("Labour and overhead variances fail to reconcile")
+        return {
+            "numeric_results": {
+                "standard_labour_cost": labour_sixtieths / 60,
+                "actual_hours_at_standard_rate": hours_at_standard_rate,
+                "labour_rate_variance": rate_variance,
+                "labour_efficiency_variance": efficiency_sixtieths / 60,
+                "fixed_overhead_expenditure_variance": overhead,
+                "allowed_total_cost": allowed_sixtieths / 60,
+                "actual_total_cost": actual,
+                "net_cost_variance": net_sixtieths / 60,
+            },
+            "steps": [
+                "Convert the standard minutes for actual output to hours and cost them at the standard rate.",
+                "Compute the cost of actual hours at the standard rate.",
+                "Deduct actual wages from the standard cost of the hours worked.",
+                "Compare allowed with actual hours at the standard rate.",
+                "Compare budgeted and actual overhead expenditure.",
+                "Combine standard labour for actual output with budgeted fixed overhead.",
+                "Combine wages paid with actual fixed overhead.",
+                "Reconcile the signed sum of all three variances with allowed less actual total cost.",
+            ],
         }
     elif rule == "variance_2":
         values = {
@@ -1631,19 +1877,37 @@ def _income(context: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _ratio_total(ratio: dict[str, Any]) -> Decimal:
+    weights = [_number(ratio, partner) for partner in ratio]
+    if not weights or min(weights) < 0 or max(weights) == 0:
+        raise ValueError(
+            "profit sharing requires non-negative weights with a positive total"
+        )
+    return sum(weights, Decimal())
+
+
 def _retirement(context: dict[str, Any]) -> dict[str, Any]:
     data = context["source_data"]
     old_ratio = data["old_profit_sharing_ratio"]
     new_ratio = data["new_profit_sharing_ratio"]
+    old_total = _ratio_total(old_ratio)
+    new_total = _ratio_total(new_ratio)
     goodwill = _number(data, "goodwill")
     values: dict[str, int] = {}
+    if (
+        data.get("retained_percent") != 80
+        or data.get("round_retained_to_gbp") != 100
+        or "target_capital" in data
+    ):
+        raise ValueError("The retirement rule differs from the printed retention terms")
     for partner in new_ratio:
-        credit = goodwill * _number(old_ratio, partner) / sum(old_ratio.values())
-        write_off = goodwill * _number(new_ratio, partner) / sum(new_ratio.values())
-        target = _number(data["target_capital"], partner)
-        withdrawal = (
-            _number(data["opening_capital"], partner) + credit - write_off - target
+        credit = goodwill * _number(old_ratio, partner) / old_total
+        write_off = goodwill * _number(new_ratio, partner) / new_total
+        adjusted = _number(data["opening_capital"], partner) + credit - write_off
+        target = (adjusted * Decimal("0.8")).quantize(
+            Decimal("1E2"), rounding=ROUND_HALF_UP
         )
+        withdrawal = adjusted - target
         values[f"{partner}_goodwill_credit"] = _exact(credit)
         values[f"{partner}_goodwill_write_off"] = _exact(write_off)
         values[f"{partner}_cash_withdrawn"] = _exact(withdrawal)
@@ -1654,7 +1918,7 @@ def _retirement(context: dict[str, Any]) -> dict[str, Any]:
             "Enter the continuing partners' opening capitals.",
             "Credit goodwill in the old profit-sharing ratio.",
             "Write goodwill off only against the continuing partners in the new ratio.",
-            "Calculate each cash withdrawal to reach the stated target capital.",
+            "Round 80% of each adjusted capital to the nearest £100 and withdraw the balance.",
             "Balance and bring down both continuing capital accounts.",
         ],
     )
@@ -1663,14 +1927,41 @@ def _retirement(context: dict[str, Any]) -> dict[str, Any]:
 def _appropriation(context: dict[str, Any]) -> dict[str, Any]:
     data = context["source_data"]
     values: dict[str, int] = {}
+    periods = data.get("period_months")
+    if (
+        not isinstance(periods, (list, tuple))
+        or len(periods) != 2
+        or any(type(n) is not int or n <= 0 for n in periods)
+        or sum(periods) != 12
+    ):
+        raise ValueError(
+            "accounting periods must divide the year into two whole-month intervals"
+        )
+    retirement = data["retirement"]
+    if (
+        data["profit_sharing_ratios"]["first_period"]
+        != retirement["old_profit_sharing_ratio"]
+        or data["profit_sharing_ratios"]["second_period"]
+        != retirement["new_profit_sharing_ratio"]
+        or "capital_balances" in data
+    ):
+        raise ValueError("Appropriation data differs from the retirement terms")
+    retirement_values = _retirement({"source_data": retirement})["numeric_results"]
+    closing = {
+        partner: retirement_values[f"{partner}_closing_capital"]
+        for partner in retirement["new_profit_sharing_ratio"]
+    }
     for index, period in enumerate(("first_period", "second_period")):
-        months = Decimal(data["period_months"][index])
+        months = Decimal(periods[index])
         profit = _number(data, "profit_for_year") * months / 12
         drawings = sum(
-            _number(data["interest_on_drawings"][period], partner)
-            for partner in data["interest_on_drawings"][period]
+            (
+                _number(data["interest_on_drawings"][period], partner)
+                for partner in data["interest_on_drawings"][period]
+            ),
+            Decimal(),
         )
-        capitals = data["capital_balances"][period]
+        capitals = retirement["opening_capital"] if index == 0 else closing
         interest = {
             partner: _number(capitals, partner)
             * _number(data, "capital_interest_rate_percent")
@@ -1682,6 +1973,7 @@ def _appropriation(context: dict[str, Any]) -> dict[str, Any]:
         salary = _number(data["partner_salary_per_year"], "Morgan") * months / 12
         residual = profit + drawings - salary - sum(interest.values())
         ratio = data["profit_sharing_ratios"][period]
+        total = _ratio_total(ratio)
         values[f"{period}_profit"] = _exact(profit)
         values[f"{period}_drawings_interest"] = _exact(drawings)
         values[f"{period}_salary"] = _exact(salary)
@@ -1690,7 +1982,7 @@ def _appropriation(context: dict[str, Any]) -> dict[str, Any]:
             values[f"{period}_{partner}_capital_interest"] = _exact(amount)
         for partner in ratio:
             values[f"{period}_{partner}_profit_share"] = _exact(
-                residual * _number(ratio, partner) / sum(ratio.values())
+                residual * _number(ratio, partner) / total
             )
     return _result(
         values,

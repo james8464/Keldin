@@ -10,6 +10,7 @@ import time
 import uuid
 from copy import deepcopy
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -110,14 +111,17 @@ def _bounded(value: Any, secrets: tuple[str, ...], depth: int = 0) -> Any:
         return "[depth limit]"
     if isinstance(value, dict):
         return {
-            str(_bounded(str(key), secrets)): _bounded(child, secrets, depth + 1)
-            for key, child in list(value.items())[:24]
+            _bounded(key, secrets): _bounded(child, secrets, depth + 1)
+            for key, child in islice(value.items(), 24)
+            if isinstance(key, str)
         }
     if isinstance(value, (list, tuple)):
         return [_bounded(child, secrets, depth + 1) for child in value[:24]]
     if value is None or isinstance(value, (bool, int, float)):
         return value
-    text = str(value)
+    if not isinstance(value, str):
+        return "[unsupported value]"
+    text = value
     for secret in secrets:
         if secret:
             text = text.replace(secret, "[redacted]")
@@ -135,6 +139,19 @@ def save_failure_diagnostic(
     secrets: tuple[str, ...] = (),
     context: dict[str, Any] | None = None,
 ) -> Path | None:
+    try:
+        return _store_diagnostic(output_dir, error, secrets=secrets, context=context)
+    except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+        return None
+
+
+def _store_diagnostic(
+    output_dir: Path,
+    error: BaseException,
+    *,
+    secrets: tuple[str, ...] = (),
+    context: dict[str, Any] | None = None,
+) -> Path | None:
     seen: set[int] = set()
     while not isinstance(error, GenerationEvidenceError):
         if id(error) in seen or len(seen) >= 16:
@@ -145,7 +162,7 @@ def save_failure_diagnostic(
             return None
         error = next_error
     details = _bounded(error.details, secrets)
-    encoded_details = json.dumps(details, ensure_ascii=True)
+    encoded_details = json.dumps(details, ensure_ascii=True, allow_nan=False)
     if len(encoded_details) > 24_000:
         details = {"excerpt": encoded_details[:8000], "truncated": True}
     record = {
@@ -154,7 +171,7 @@ def save_failure_diagnostic(
         "context": _bounded(context or {}, secrets),
         "details": details,
     }
-    payload = json.dumps(record, ensure_ascii=True, indent=2).encode()
+    payload = json.dumps(record, ensure_ascii=True, indent=2, allow_nan=False).encode()
     if len(payload) > 32_768:
         return None
     directory = output_dir / ".keldin-diagnostics"
@@ -182,8 +199,6 @@ def save_failure_diagnostic(
         for _, name in sorted(reports)[:-20]:
             os.unlink(name, dir_fd=descriptor)
         return directory / filename
-    except OSError:
-        return None
     finally:
         if descriptor is not None:
             os.close(descriptor)

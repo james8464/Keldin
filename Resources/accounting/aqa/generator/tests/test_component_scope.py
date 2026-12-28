@@ -140,16 +140,33 @@ def test_distinct_calculations_have_correct_keys_and_unique_distractors(paper_id
                 int(value) for value in re.findall(r"£(\d+)", contribution.prompt)
             ]
             expected = [
-                (budget, opening + receipts - payments),
-                (contribution, price - variable),
+                (budget, Decimal(opening + receipts - payments)),
+                (contribution, Decimal(price - variable)),
             ]
         for question, answer in expected:
             assert question.choices[question.correct_choice] == f"£{answer:,.0f}"
             assert len(set(question.choices)) == 4
 
 
-@pytest.mark.parametrize("paper_id", ["paper_1", "paper_2"])
-def test_gross_profit_margin_answer_includes_percentage_scale(paper_id):
+@pytest.mark.parametrize(
+    ("paper_id", "prompt", "answer"),
+    [
+        (
+            "paper_1",
+            "Which formula calculates gross profit margin?",
+            "Gross profit ÷ revenue × 100",
+        ),
+        (
+            "paper_2",
+            "Which profit figure is used to calculate return on capital employed for a limited company?",
+            "Profit from operations",
+        ),
+    ],
+)
+def test_second_question_uses_component_ratio_and_exact_answer(
+    paper_id, prompt, answer
+):
     paper = build_paper(RULES[paper_id], SYLLABUS, 270100)
     question = paper.sections[0].options[0].questions[1]
-    assert question.choices[question.correct_choice] == "Gross profit ÷ revenue × 100"
+    assert question.prompt == prompt
+    assert question.choices[question.correct_choice] == answer

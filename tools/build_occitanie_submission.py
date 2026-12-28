@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import os
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlparse
 
-from docx import Document
+from docx import Document as new_document
+from docx.document import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.opc.constants import RELATIONSHIP_TYPE
@@ -16,6 +19,9 @@ from docx.shared import Cm, Pt, RGBColor
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "output" / "occitanie-2026"
+APPLICATION_NAME = "Prix-Occitanie-2026-Candidature-James-Durup.docx"
+TECHNICAL_NAME = "Keldin-NSI-Technical-and-User-Report.docx"
+MATHEMATICAL_NAME = "Keldin-NSI-Mathematical-Analysis.docx"
 LIGHT_GREY = "D9D9D9"
 HEADER_GREY = "F2F2F7"
 
@@ -168,15 +174,17 @@ def finalize_fonts(doc: Document) -> None:
             for cell in row.cells:
                 paragraphs.extend(cell.paragraphs)
     for paragraph in paragraphs:
+        style = paragraph.style
+        style_name = style.name if style else None
         for run in paragraph.runs:
             run.font.name = "Arial"
-            if paragraph.style.name == "Title":
+            if style_name == "Title":
                 run.font.size = doc.styles["Title"].font.size
                 run.font.color.rgb = RGBColor(0, 0, 0)
-            elif paragraph.style.name == "Heading 1":
+            elif style_name == "Heading 1":
                 run.font.size = doc.styles["Heading 1"].font.size
                 run.font.bold = True
-            elif paragraph.style.name == "Heading 2":
+            elif style_name == "Heading 2":
                 run.font.size = doc.styles["Heading 2"].font.size
                 run.font.bold = True
 
@@ -271,8 +279,21 @@ def add_source(doc: Document, number: int, label: str, url: str) -> None:
     domain.font.color.rgb = RGBColor(90, 90, 90)
 
 
-def build_application() -> Path:
-    doc = Document()
+def _save_document(doc: Document, output: Path | None, filename: str) -> Path:
+    path = (output if output is not None else OUTPUT) / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    finalize_fonts(doc)
+    with BytesIO() as data:
+        doc.save(data)
+        with open(
+            path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)
+        ) as destination:
+            destination.write(data.getbuffer())
+    return path
+
+
+def build_application(output: Path | None = None) -> Path:
+    doc = new_document()
     configure_document(doc, compact=True)
     title_block(
         doc,
@@ -376,15 +397,11 @@ def build_application() -> Path:
     doc.add_paragraph(
         "Le socle logiciel fonctionne sur macOS. La justesse pédagogique reste une limite explicite. Le projet conserve les échecs et distingue contrôles techniques, relecture interne et données recueillies auprès d’élèves. Le résultat attendu est un catalogue plus varié et documenté, avec des réponses vérifiables et des PDF lisibles. Aucune recommandation d’enseignant ni amélioration mesurée des apprentissages n’est promise."
     )
-    path = OUTPUT / "Prix-Occitanie-2026-Candidature-James-Durup.docx"
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    finalize_fonts(doc)
-    doc.save(path)
-    return path
+    return _save_document(doc, output, APPLICATION_NAME)
 
 
-def build_technical_dossier() -> Path:
-    doc = Document()
+def build_technical_dossier(output: Path | None = None) -> Path:
+    doc = new_document()
     configure_document(doc, editorial=True)
     title_block(
         doc,
@@ -613,15 +630,11 @@ def build_technical_dossier() -> Path:
     for index, (label, url) in enumerate(sources, 1):
         add_source(doc, index, label, url)
 
-    path = OUTPUT / "Keldin-NSI-Technical-and-User-Report.docx"
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    finalize_fonts(doc)
-    doc.save(path)
-    return path
+    return _save_document(doc, output, TECHNICAL_NAME)
 
 
-def build_mathematical_analysis() -> Path:
-    doc = Document()
+def build_mathematical_analysis(output: Path | None = None) -> Path:
+    doc = new_document()
     configure_document(doc, compact=True, editorial=True)
     title_block(
         doc,
@@ -759,15 +772,10 @@ def build_mathematical_analysis() -> Path:
         "https://association.centralesupelec-alumni.com/medias/editor/PRIX_OCCITANIE_2026/REGLEMENT_PRIX_OCCITANIE_2026.pdf",
     )
 
-    path = OUTPUT / "Keldin-NSI-Mathematical-Analysis.docx"
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    finalize_fonts(doc)
-    doc.save(path)
-    return path
+    return _save_document(doc, output, MATHEMATICAL_NAME)
 
 
 def main(argv: list[str] | None = None) -> None:
-    global OUTPUT
     parser = argparse.ArgumentParser(
         description="Build the maintained Prix Occitanie 2026 application evidence documents."
     )
@@ -777,11 +785,16 @@ def main(argv: list[str] | None = None) -> None:
         default=OUTPUT,
         help="Output directory. Use a fresh directory to preserve completed personal forms.",
     )
-    OUTPUT = parser.parse_args(argv).output.expanduser().resolve()
+    output = parser.parse_args(argv).output.expanduser().resolve()
+    for name in (APPLICATION_NAME, TECHNICAL_NAME, MATHEMATICAL_NAME):
+        if os.path.lexists(output / name):
+            raise FileExistsError(
+                f"{name} already exists. Choose a fresh output folder."
+            )
     for path in (
-        build_application(),
-        build_technical_dossier(),
-        build_mathematical_analysis(),
+        build_application(output),
+        build_technical_dossier(output),
+        build_mathematical_analysis(output),
     ):
         print(path)
 

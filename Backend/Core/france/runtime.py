@@ -6,7 +6,7 @@ import re
 import signal
 import tempfile
 from decimal import Decimal
-from hashlib import sha256
+from functools import partial
 from pathlib import Path
 from urllib.request import Request
 
@@ -90,7 +90,7 @@ from Backend.Core.france.network_reasoning_contract import (
     NetworkReasoningContract,
     build_network_reasoning_contract,
 )
-from Backend.Core.france.nsi import NSIExercise
+from Backend.Core.france.nsi import NSIExercise, NSITableMaterial
 from Backend.Core.france.pipeline import (
     CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
     CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
@@ -125,9 +125,10 @@ from Backend.Core.france.rendering import (
     printable_database_criterion,
     render_assessment,
 )
-from Backend.Core.france.source_identity import implementation_identity
+from Backend.Core.france.source_identity import file_sha256, implementation_identity
 from Backend.Core.generator_registry import assessment_framework
 from Backend.Core.legacy_migration import LEGACY_PUBLISHER, output_directory
+from Backend.Core.providers import _decode_provider_json
 from Backend.Core.render_transaction import render_pdf_atomically
 from Backend.Core.temporary_cleanup import remove_owned_staging
 
@@ -145,18 +146,26 @@ def model_identity(url: str, name: str) -> str:
         content = response.read(4 * 1024 * 1024 + 1)
         if len(content) > 4 * 1024 * 1024:
             raise ValueError("La liste des modèles dépasse la taille autorisée")
-        models = json.loads(content)["models"]
-    candidates = {name, f"{name}:latest"}
-    match = [
-        model
-        for model in models
-        if model.get("name") in candidates or model.get("model") in candidates
-    ]
-    if len(match) != 1 or not match[0].get("digest"):
+        payload = _decode_provider_json(content.decode("utf-8"))
+    models = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(models, list):
+        raise ValueError("Liste des modèles Ollama invalide")
+    candidates = (name, f"{name}:latest")
+    matched = None
+    for entry in models:
+        if not isinstance(entry, dict):
+            raise ValueError("Entrée du catalogue Ollama invalide")
+        if entry.get("name") not in candidates and entry.get("model") not in candidates:
+            continue
+        digest = entry.get("digest")
+        if matched is not None or not isinstance(digest, str) or not digest.strip():
+            raise ValueError("Identité du modèle Ollama absente ou ambiguë")
+        matched = digest
+    if matched is None:
         raise ValueError(
             "Modèle local introuvable : installez-le dans les réglages Ollama"
         )
-    return match[0]["digest"]
+    return matched
 
 
 def validate_pdf(path: Path):
@@ -204,6 +213,13 @@ def validate_contract_pdf(
     tree_header = "Arbre des identifiants d'intervention — arbre"
     if text.count(graph_header) != 1 or text.count(tree_header) != 1:
         raise ValueError("Figure de graphe ou arbre absente du PDF")
+    labels = [
+        match[1] for line in lines if (match := re.match(r"^(1[a-z]+)\.(?:\s|$)", line))
+    ]
+    if labels != list(data["task_ids"]):
+        raise ValueError(
+            "Ordre ou nombre de questions imprimées incompatible avec le contrat"
+        )
     graph_segment = text.split(graph_header + "\n", 1)[1].split("\n" + tree_header, 1)[
         0
     ]
@@ -791,6 +807,88 @@ def _validate_route_selection_pdf(
 
 
 # Bind V25's two ordered outages, working surfaces, answers and credit.
+def _check_outage_materials(
+    data: dict,
+    lines: list[str],
+    page_by_line: list[int],
+    positions: dict[str, int],
+    *,
+    human_readable_titles: bool,
+    coherent_material_flow: bool,
+    correction: bool,
+) -> None:
+    titles: tuple[str, ...] = (
+        "Réseau pondéré des postes",
+        "Trace de Dijkstra avant fermeture — trace_initial",
+        "Trace de Dijkstra après fermeture de "
+        + "–".join(data["closed_edge"])
+        + " — trace_fermeture",
+        "Trajet après fermeture de "
+        + "–".join(data["closed_edge_second"])
+        + " — route_double_fermeture",
+        "Arbre des identifiants — arbre",
+    )
+    if human_readable_titles:
+        titles = tuple(title.split(" — ", 1)[0] for title in titles)
+    if any(lines.count(title) != 1 for title in titles):
+        raise ValueError("Two-outage working material missing or duplicated")
+    if coherent_material_flow:
+        for title, task_id in zip(titles[1:], ("1c", "1f", "1g", "1h"), strict=True):
+            if page_by_line[lines.index(title)] != page_by_line[positions[task_id]]:
+                raise ValueError(
+                    f"Two-outage material separated from question {task_id}"
+                )
+    graph_at, before_at, first_at, second_at, tree_at = (
+        lines.index(title) for title in titles
+    )
+    if not (
+        graph_at < positions["1a"]
+        and positions["1b"] < before_at < positions["1c"]
+        and positions["1e"] < first_at < positions["1f"]
+        and positions["1f"] < second_at < positions["1g"]
+        and positions["1g"] < tree_at < positions["1h"]
+    ):
+        raise ValueError("Two-outage working material outside its phase")
+    if not correction and (
+        page_by_line[first_at] != page_by_line[positions["1f"]]
+        or page_by_line[second_at] != page_by_line[positions["1g"]]
+    ):
+        raise ValueError("Two-outage working surface orphaned from question")
+    if (
+        lines[graph_at + 1 : positions["1a"]]
+        != [str(edge[2]) for edge in data["graph"]["edges"]] + data["graph"]["nodes"]
+    ):
+        raise ValueError("Two-outage graph differs from locked facts")
+    expected_trace = [
+        "Fixation / donnée",
+        *"ABCDEF",
+        "1re distance (fixé : ___)",
+        *(["_____"] * 6),
+        "1re préd.",
+        *(["_____"] * 6),
+        "2e distance (fixé : ___)",
+        *(["_____"] * 6),
+        "2e préd.",
+        *(["_____"] * 6),
+    ]
+    for start, end in ((before_at, positions["1c"]), (first_at, positions["1f"])):
+        if " ".join(" ".join(lines[start + 1 : end]).split()) != " ".join(
+            expected_trace
+        ):
+            raise ValueError("Two-outage Dijkstra surface altered or filled")
+    if " ".join(" ".join(lines[second_at + 1 : positions["1g"]]).split()) != " ".join(
+        ["Trajet restant", "Somme des poids", "Coût", "Comparaison", *(["_____"] * 4)]
+    ):
+        raise ValueError("Two-outage route surface altered or filled")
+    expected_tree = list(data["tree"]["columns"]) + [
+        str(value) if value is not None else "—"
+        for row in data["tree"]["rows"]
+        for value in row
+    ]
+    if lines[tree_at + 1 : positions["1h"]] != expected_tree:
+        raise ValueError("Two-outage tree differs from locked facts")
+
+
 def validate_graph_two_outage_pdf(
     path: Path,
     contract: GraphTwoOutageContract,
@@ -851,76 +949,15 @@ def validate_graph_two_outage_pdf(
         positions[task_id] = matches[0]
     if list(positions.values()) != sorted(positions.values()):
         raise ValueError("Two-outage questions out of order")
-    titles = (
-        "Réseau pondéré des postes",
-        "Trace de Dijkstra avant fermeture — trace_initial",
-        "Trace de Dijkstra après fermeture de "
-        + "–".join(data["closed_edge"])
-        + " — trace_fermeture",
-        "Trajet après fermeture de "
-        + "–".join(data["closed_edge_second"])
-        + " — route_double_fermeture",
-        "Arbre des identifiants — arbre",
+    _check_outage_materials(
+        data,
+        lines,
+        page_by_line,
+        positions,
+        human_readable_titles=human_readable_titles,
+        coherent_material_flow=coherent_material_flow,
+        correction=correction,
     )
-    if human_readable_titles:
-        titles = tuple(title.split(" — ", 1)[0] for title in titles)
-    if coherent_material_flow:
-        for title, task_id in zip(titles[1:], ("1c", "1f", "1g", "1h"), strict=True):
-            if page_by_line[lines.index(title)] != page_by_line[positions[task_id]]:
-                raise ValueError(
-                    f"Two-outage material separated from question {task_id}"
-                )
-    if any(lines.count(title) != 1 for title in titles):
-        raise ValueError("Two-outage working material missing or duplicated")
-    graph_at, before_at, first_at, second_at, tree_at = (
-        lines.index(title) for title in titles
-    )
-    if not (
-        graph_at < positions["1a"]
-        and positions["1b"] < before_at < positions["1c"]
-        and positions["1e"] < first_at < positions["1f"]
-        and positions["1f"] < second_at < positions["1g"]
-        and positions["1g"] < tree_at < positions["1h"]
-    ):
-        raise ValueError("Two-outage working material outside its phase")
-    if not correction and (
-        page_by_line[first_at] != page_by_line[positions["1f"]]
-        or page_by_line[second_at] != page_by_line[positions["1g"]]
-    ):
-        raise ValueError("Two-outage working surface orphaned from question")
-    if (
-        lines[graph_at + 1 : positions["1a"]]
-        != [str(edge[2]) for edge in data["graph"]["edges"]] + data["graph"]["nodes"]
-    ):
-        raise ValueError("Two-outage graph differs from locked facts")
-    expected_trace = [
-        "Fixation / donnée",
-        *"ABCDEF",
-        "1re distance (fixé : ___)",
-        *(["_____"] * 6),
-        "1re préd.",
-        *(["_____"] * 6),
-        "2e distance (fixé : ___)",
-        *(["_____"] * 6),
-        "2e préd.",
-        *(["_____"] * 6),
-    ]
-    for start, end in ((before_at, positions["1c"]), (first_at, positions["1f"])):
-        if " ".join(" ".join(lines[start + 1 : end]).split()) != " ".join(
-            expected_trace
-        ):
-            raise ValueError("Two-outage Dijkstra surface altered or filled")
-    if " ".join(" ".join(lines[second_at + 1 : positions["1g"]]).split()) != " ".join(
-        ["Trajet restant", "Somme des poids", "Coût", "Comparaison", *(["_____"] * 4)]
-    ):
-        raise ValueError("Two-outage route surface altered or filled")
-    expected_tree = list(data["tree"]["columns"]) + [
-        str(value) if value is not None else "—"
-        for row in data["tree"]["rows"]
-        for value in row
-    ]
-    if lines[tree_at + 1 : positions["1h"]] != expected_tree:
-        raise ValueError("Two-outage tree differs from locked facts")
     after_1j = next(
         (
             index
@@ -1213,15 +1250,15 @@ def validate_database_reasoning_pdf(
                 raise ValueError(f"Database reasoning answer {question.id} leaked")
     if correction:
         raw = "\n".join(raw_pages)
-        matches = [
-            re.search(rf"(?m)^{re.escape(question.id)}\.(?:\s|$)", raw)
-            for question in exercise.questions
-        ]
-        if any(match is None for match in matches):
-            raise ValueError("Database reasoning question section missing")
+        starts = []
+        for question in exercise.questions:
+            match = re.search(rf"(?m)^{re.escape(question.id)}\.(?:\s|$)", raw)
+            if match is None:
+                raise ValueError("Database reasoning question section missing")
+            starts.append(match.start())
+        starts.append(len(raw))
         for index, question in enumerate(exercise.questions):
-            start = matches[index].start()
-            end = matches[index + 1].start() if index + 1 < len(matches) else len(raw)
+            start, end = starts[index : index + 2]
             section = " ".join(raw[start:end].split())
             answer = " ".join(
                 re.sub(r"```(?:sql|python)?", " ", question.answer).split()
@@ -1304,6 +1341,8 @@ def validate_database_reconciliation_pdf(
                 )
         elif at > positions["2a"]:
             raise ValueError(f"Incident-reconciliation source {material.id} misplaced")
+        if not isinstance(material, NSITableMaterial):
+            raise ValueError(f"Expected a table for material {material.id}")
         expected = list(material.columns) + [
             cell for row in material.rows for cell in row
         ]
@@ -1462,6 +1501,8 @@ def validate_database_audit_pdf(
                 )
         elif at > positions["2a"]:
             raise ValueError("Incident-audit source tables not before first task")
+        if not isinstance(material, NSITableMaterial):
+            raise ValueError(f"Expected a table for material {material.id}")
         expected = list(material.columns) + [
             cell for row in material.rows for cell in row
         ]
@@ -1735,7 +1776,8 @@ def validate_network_depth_contract_pdf(
     ):
         following = titles[index + 1] if index == 0 else "3a."
         if (
-            material.title != title
+            not isinstance(material, NSITableMaterial)
+            or material.title != title
             or material.columns != columns[index]
             or [list(row) for row in material.rows] != rows
             or text.count(title) != 1
@@ -1879,7 +1921,8 @@ def validate_network_reasoning_contract_pdf(
         following = following_titles[index]
         rows = expected_rows[index]
         if (
-            material.title != title
+            not isinstance(material, NSITableMaterial)
+            or material.title != title
             or material.columns != columns[index]
             or [list(row) for row in material.rows] != rows
         ):
@@ -1990,6 +2033,7 @@ def validate_network_incident_pdf(
         "message_cards",
         "threat_working",
     )
+    tables: list[NSITableMaterial] = []
     for material, title, material_id, columns, rows in zip(
         exercise.materials,
         titles,
@@ -1999,12 +2043,14 @@ def validate_network_incident_pdf(
         strict=True,
     ):
         if (
-            material.id != material_id
+            not isinstance(material, NSITableMaterial)
+            or material.id != material_id
             or material.title != title
             or material.columns != columns
             or [list(row) for row in material.rows] != rows
         ):
             raise ValueError(f"Network incident material {material_id} differs")
+        tables.append(material)
     if (
         f"t={data['packet']['deadline']} min" not in exercise.context
         or "P2 est arrêté et libère B" not in exercise.context
@@ -2031,7 +2077,7 @@ def validate_network_incident_pdf(
     if " ".join(exercise.context.split()) not in displayed_context:
         raise ValueError("Network incident printed premise differs")
     following = (titles[1], titles[2], "3a.", "3e.", titles[5], "3i.")
-    for material, next_marker in zip(exercise.materials, following, strict=True):
+    for material, next_marker in zip(tables, following, strict=True):
         printed = text.split(material.title + "\n", 1)[1].split("\n" + next_marker, 1)[
             0
         ]
@@ -2166,6 +2212,8 @@ def validate_network_incident_timeline_pdf(
         printed = text.split(material.title + "\n", 1)[1].split("\n" + next_marker, 1)[
             0
         ]
+        if not isinstance(material, NSITableMaterial):
+            raise ValueError(f"Expected a table for material {material.id}")
         expected = " ".join(
             [*material.columns, *(cell for row in material.rows for cell in row)]
         )
@@ -2385,6 +2433,263 @@ def database_pdf_contract_version(prompt_version: str) -> str:
     raise ValueError("Version de contrat de base de données incompatible avec le PDF")
 
 
+def _graph_pdf_contract(prompt_version: str, seed: int):
+    graph_route_trace = prompt_version in {
+        CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
+        CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
+        CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
+    }
+    graph_two_outage = prompt_version in {
+        CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
+        CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
+        CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
+        CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
+        CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
+        CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
+        CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
+    }
+    graph_resilience = prompt_version in {
+        CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
+        CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
+    }
+    graph_tree_depth = prompt_version in {
+        CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
+        CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
+        CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
+    }
+    if graph_two_outage:
+        return build_graph_two_outage_contract(seed)
+    if graph_route_trace:
+        return build_graph_route_trace_contract(seed)
+    if graph_resilience:
+        return build_graph_resilience_contract(seed)
+    if graph_tree_depth:
+        return build_graph_tree_depth_contract(seed)
+    return build_graph_tree_contract(seed, "1")
+
+
+def _database_pdf_contract(version: str, seed: int):
+    if version == "v24":
+        return build_database_reconciliation_contract(seed)
+    if version == "v21":
+        return build_database_audit_contract(seed)
+    if version in {"v2", "v19"}:
+        return build_database_depth_contract(seed)
+    return build_database_contract(seed)
+
+
+def _network_pdf_contract(version: str, seed: int):
+    if version in {"v26", "v27", "v28", "v29", "v30", "v31"}:
+        return build_network_incident_timeline_contract(seed)
+    if version == "v23":
+        return build_network_incident_contract(seed)
+    if version == "v18":
+        return build_network_reasoning_contract(seed)
+    if version == "v15":
+        return build_network_depth_contract(seed)
+    return build_network_contract(seed)
+
+
+def _validate_exercise_documents(
+    path,
+    exercises,
+    *,
+    correction,
+    graph_tree_contract,
+    database_contract,
+    network_contract,
+    database_pdf_version,
+    network_pdf_version,
+    human_readable_graph_titles,
+    large_print,
+):
+    if isinstance(graph_tree_contract, GraphTwoOutageContract):
+        validate_graph_two_outage_pdf(
+            path,
+            graph_tree_contract,
+            correction=correction,
+            exercise=exercises[0],
+            human_readable_titles=human_readable_graph_titles,
+            coherent_material_flow=network_pdf_version in {"v28", "v29", "v30", "v31"}
+            and not large_print,
+        )
+    elif isinstance(graph_tree_contract, GraphRouteTraceContract):
+        validate_graph_route_trace_pdf(
+            path,
+            graph_tree_contract,
+            correction=correction,
+            exercise=exercises[0],
+        )
+    elif isinstance(graph_tree_contract, GraphResilienceContract):
+        validate_graph_resilience_pdf(
+            path,
+            graph_tree_contract,
+            correction=correction,
+            exercise=exercises[0],
+        )
+    elif isinstance(graph_tree_contract, GraphTreeDepthContract):
+        validate_graph_tree_depth_contract_pdf(
+            path,
+            graph_tree_contract,
+            correction=correction,
+            exercise=exercises[0],
+        )
+    elif isinstance(graph_tree_contract, GraphTreeContract):
+        validate_contract_pdf(
+            path,
+            graph_tree_contract,
+            correction=correction,
+            exercise=exercises[0],
+        )
+    else:
+        raise ValueError("Missing graph tree contract for PDF validation")
+
+    if isinstance(database_contract, DatabaseReconciliationContract):
+        validate_database_reconciliation_pdf(
+            path,
+            database_contract,
+            correction=correction,
+            exercise=exercises[1],
+        )
+    elif isinstance(database_contract, DatabaseAuditContract):
+        validate_database_audit_pdf(
+            path,
+            database_contract,
+            correction=correction,
+            exercise=exercises[1],
+        )
+    elif isinstance(database_contract, DatabaseDepthContract):
+        validator = (
+            validate_database_reasoning_pdf
+            if database_pdf_version == "v19"
+            else validate_database_depth_contract_pdf
+        )
+        validator(
+            path,
+            database_contract,
+            correction=correction,
+            exercise=exercises[1],
+        )
+    elif isinstance(database_contract, DatabaseContract):
+        validate_database_contract_pdf(
+            path,
+            database_contract,
+            correction=correction,
+            exercise=exercises[1],
+        )
+    else:
+        raise ValueError("Missing database contract for PDF validation")
+
+    if isinstance(network_contract, NetworkIncidentTimelineContract):
+        validate_network_incident_timeline_pdf(
+            path,
+            network_contract,
+            correction=correction,
+            exercise=exercises[2],
+            revision=2
+            if network_pdf_version in {"v27", "v28", "v29", "v30", "v31"}
+            else 1,
+        )
+    elif isinstance(network_contract, NetworkIncidentContract):
+        validate_network_incident_pdf(
+            path,
+            network_contract,
+            correction=correction,
+            exercise=exercises[2],
+        )
+    elif isinstance(network_contract, NetworkReasoningContract):
+        validate_network_reasoning_contract_pdf(
+            path,
+            network_contract,
+            correction=correction,
+            exercise=exercises[2],
+        )
+    elif isinstance(network_contract, NetworkDepthContract):
+        validate_network_depth_contract_pdf(
+            path,
+            network_contract,
+            correction=correction,
+            exercise=exercises[2],
+        )
+    elif isinstance(network_contract, NetworkContract):
+        validate_network_contract_pdf(
+            path,
+            network_contract,
+            correction=correction,
+            exercise=exercises[2],
+        )
+    else:
+        raise ValueError("Missing network contract for PDF validation")
+
+
+def _render_catalogue_documents(args, staging: Path, package: dict, seed: int):
+    exercises = [NSIExercise.model_validate(item) for item in package["exercises"]]
+    whole_case = package["identity"]["prompt_version"] in {
+        CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
+        EXTENDED_VERSION,
+        EXPANDED_VERSION,
+    }
+    prompt_version = package["identity"]["prompt_version"]
+    database_pdf_version = database_pdf_contract_version(prompt_version)
+    network_pdf_version = network_pdf_contract_version(prompt_version)
+    if not whole_case:
+        graph_tree_contract = _graph_pdf_contract(prompt_version, seed)
+        database_contract = _database_pdf_contract(database_pdf_version, seed)
+        network_contract = _network_pdf_contract(network_pdf_version, seed)
+    human_readable_graph_titles = network_pdf_version in {
+        "v27",
+        "v28",
+        "v29",
+        "v30",
+        "v31",
+        "v32",
+        "v34",
+        "v35",
+    }
+    paths = {}
+    for role, correction, filename in (
+        ("question_paper", False, "sujet.pdf"),
+        ("mark_scheme", True, "corrige.pdf"),
+    ):
+        path = staging / filename
+        render_pdf_atomically(
+            path,
+            partial(
+                render_assessment,
+                exercises=exercises,
+                correction=correction,
+                large_print=args.large_print,
+                human_readable_graph_titles=human_readable_graph_titles,
+                coherent_material_flow=network_pdf_version
+                in {"v28", "v29", "v30", "v31", "v32", "v34", "v35"},
+                compact_correction=network_pdf_version in {"v34", "v35"},
+                print_policy=package["identity"].get("print_policy"),
+            ),
+            role=role,
+            language="fr-FR",
+        )
+        validate_pdf(path)
+        if whole_case:
+            from Backend.Core.france.whole_case_pdf import validate_whole_case_pdf
+
+            validate_whole_case_pdf(path, package, correction=correction)
+        else:
+            _validate_exercise_documents(
+                path,
+                exercises,
+                correction=correction,
+                graph_tree_contract=graph_tree_contract,
+                database_contract=database_contract,
+                network_contract=network_contract,
+                database_pdf_version=database_pdf_version,
+                network_pdf_version=network_pdf_version,
+                human_readable_graph_titles=human_readable_graph_titles,
+                large_print=args.large_print,
+            )
+        paths[role] = path
+    return paths, whole_case
+
+
 def handle_generate_assessment(args) -> int:
     if (
         getattr(args, "provider", "ollama") != "application-owned"
@@ -2407,7 +2712,7 @@ def handle_generate_assessment(args) -> int:
             raise ValueError(
                 "Le catalogue de références manque. Préparez les sources françaises avant de créer un sujet."
             )
-        reference_index_sha256 = sha256(args.reference_index.read_bytes()).hexdigest()
+        reference_index_sha256 = file_sha256(args.reference_index)
         # Explicit Ollama mode remains available for historical diagnostic labels.
         # The public CLI defaults to app-owned authoring with no model dependency.
         application_owned = getattr(args, "provider", "ollama") == "application-owned"
@@ -2421,6 +2726,7 @@ def handle_generate_assessment(args) -> int:
             raise ValueError(
                 "Saved-family exclusions require application-owned generation"
             )
+        client: ApplicationOwnedFrenchClient | FrenchOllamaClient
         if application_owned:
             client = ApplicationOwnedFrenchClient()
             identity = client.model_digest
@@ -2478,204 +2784,13 @@ def handle_generate_assessment(args) -> int:
                 "Le programme a changé pendant la génération; publication refusée"
             )
         staging = Path(tempfile.mkdtemp(prefix=".nsi-", dir=output))
-        exercises = [NSIExercise.model_validate(item) for item in package["exercises"]]
-        whole_case = package["identity"]["prompt_version"] in {
-            CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-            EXTENDED_VERSION,
-            EXPANDED_VERSION,
-        }
-        graph_route_trace = package["identity"]["prompt_version"] in {
-            CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
-            CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
-            CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
-        }
-        graph_two_outage = package["identity"]["prompt_version"] in {
-            CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
-            CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-            CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-            CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-            CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-            CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-            CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-        }
-        graph_resilience = package["identity"]["prompt_version"] in {
-            CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
-            CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
-        }
-        graph_tree_depth = package["identity"]["prompt_version"] in {
-            CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
-            CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
-            CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-        }
-        graph_tree_contract = (
-            None
-            if whole_case
-            else build_graph_two_outage_contract(args.seed)
-            if graph_two_outage
-            else build_graph_route_trace_contract(args.seed)
-            if graph_route_trace
-            else build_graph_resilience_contract(args.seed)
-            if graph_resilience
-            else build_graph_tree_depth_contract(args.seed)
-            if graph_tree_depth
-            else build_graph_tree_contract(args.seed, "1")
+        paths, whole_case = _render_catalogue_documents(
+            args, staging, package, selected_seed
         )
-        database_pdf_version = database_pdf_contract_version(
-            package["identity"]["prompt_version"]
-        )
-        database_depth = database_pdf_version in {"v2", "v19"}
-        database_contract = (
-            None
-            if whole_case
-            else build_database_reconciliation_contract(args.seed)
-            if database_pdf_version == "v24"
-            else build_database_audit_contract(args.seed)
-            if database_pdf_version == "v21"
-            else build_database_depth_contract(args.seed)
-            if database_depth
-            else build_database_contract(args.seed)
-        )
-        network_pdf_version = network_pdf_contract_version(
-            package["identity"]["prompt_version"]
-        )
-        network_timeline = network_pdf_version in {
-            "v26",
-            "v27",
-            "v28",
-            "v29",
-            "v30",
-            "v31",
-        }
-        human_readable_graph_titles = network_pdf_version in {
-            "v27",
-            "v28",
-            "v29",
-            "v30",
-            "v31",
-            "v32",
-            "v34",
-            "v35",
-        }
-        network_incident = network_pdf_version == "v23"
-        network_reasoning = network_pdf_version == "v18"
-        network_depth = network_pdf_version == "v15"
-        network_contract = (
-            None
-            if whole_case
-            else build_network_incident_timeline_contract(args.seed)
-            if network_timeline
-            else build_network_incident_contract(args.seed)
-            if network_incident
-            else build_network_reasoning_contract(args.seed)
-            if network_reasoning
-            else build_network_depth_contract(args.seed)
-            if network_depth
-            else build_network_contract(args.seed)
-        )
-        paths = {}
-        for role, correction, filename in (
-            ("question_paper", False, "sujet.pdf"),
-            ("mark_scheme", True, "corrige.pdf"),
-        ):
-            path = staging / filename
-            render_pdf_atomically(
-                path,
-                lambda destination, correction=correction: render_assessment(
-                    destination,
-                    exercises,
-                    correction=correction,
-                    large_print=args.large_print,
-                    human_readable_graph_titles=human_readable_graph_titles,
-                    coherent_material_flow=network_pdf_version
-                    in {"v28", "v29", "v30", "v31", "v32", "v34", "v35"},
-                    compact_correction=network_pdf_version in {"v34", "v35"},
-                    print_policy=package["identity"].get("print_policy"),
-                ),
-                role=role,
-                language="fr-FR",
-            )
-            validate_pdf(path)
-            if whole_case:
-                from Backend.Core.france.whole_case_pdf import validate_whole_case_pdf
-
-                validate_whole_case_pdf(path, package, correction=correction)
-                paths[role] = path
-                continue
-            graph_tree_validator = (
-                validate_graph_two_outage_pdf
-                if graph_two_outage
-                else validate_graph_route_trace_pdf
-                if graph_route_trace
-                else validate_graph_resilience_pdf
-                if graph_resilience
-                else validate_graph_tree_depth_contract_pdf
-                if graph_tree_depth
-                else validate_contract_pdf
-            )
-            graph_tree_validator(
-                path,
-                graph_tree_contract,
-                correction=correction,
-                exercise=exercises[0],
-                **(
-                    {
-                        "human_readable_titles": human_readable_graph_titles,
-                        "coherent_material_flow": network_pdf_version
-                        in {"v28", "v29", "v30", "v31"}
-                        and not args.large_print,
-                    }
-                    if graph_two_outage
-                    else {}
-                ),
-            )
-            database_validator = (
-                validate_database_reconciliation_pdf
-                if database_pdf_version == "v24"
-                else validate_database_audit_pdf
-                if database_pdf_version == "v21"
-                else validate_database_reasoning_pdf
-                if database_pdf_version == "v19"
-                else validate_database_depth_contract_pdf
-                if database_depth
-                else validate_database_contract_pdf
-            )
-            database_validator(
-                path,
-                database_contract,
-                correction=correction,
-                exercise=exercises[1],
-            )
-            network_validator = (
-                validate_network_incident_timeline_pdf
-                if network_timeline
-                else validate_network_incident_pdf
-                if network_incident
-                else validate_network_reasoning_contract_pdf
-                if network_reasoning
-                else validate_network_depth_contract_pdf
-                if network_depth
-                else validate_network_contract_pdf
-            )
-            network_validator(
-                path,
-                network_contract,
-                correction=correction,
-                exercise=exercises[2],
-                **(
-                    {
-                        "revision": 2
-                        if network_pdf_version in {"v27", "v28", "v29", "v30", "v31"}
-                        else 1
-                    }
-                    if network_timeline
-                    else {}
-                ),
-            )
-            paths[role] = path
         atomic_json(staging / "assessment.json", package)
         paths["assessment_package"] = staging / "assessment.json"
         artifacts = {
-            role: {"file": path.name, "sha256": sha256(path.read_bytes()).hexdigest()}
+            role: {"file": path.name, "sha256": file_sha256(path)}
             for role, path in paths.items()
         }
         atomic_json(
@@ -2717,10 +2832,7 @@ def handle_generate_assessment(args) -> int:
             raise ValueError(
                 "Le programme a changé pendant la génération; publication refusée"
             )
-        if (
-            sha256(args.reference_index.read_bytes()).hexdigest()
-            != reference_index_sha256
-        ):
+        if file_sha256(args.reference_index) != reference_index_sha256:
             raise ValueError(
                 "Les références ont changé pendant la génération; publication refusée"
             )

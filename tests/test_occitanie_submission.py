@@ -1,6 +1,7 @@
 import pytest
 from docx import Document
 
+from tests.support.fixtures import required
 from tools import build_occitanie_submission as submission
 from tools.build_occitanie_submission import (
     build_application,
@@ -24,7 +25,7 @@ def test_application_title_uses_a_real_title_paragraph() -> None:
 
     title_block(document, "Candidature au Prix Occitanie 2026", "Keldin")
 
-    assert document.paragraphs[0].style.name == "Title"
+    assert required(document.paragraphs[0].style).name == "Title"
     assert document.paragraphs[0].text == "Candidature au Prix Occitanie 2026"
     assert document.paragraphs[1].text == "Keldin"
     assert not document.tables
@@ -39,15 +40,15 @@ def test_explicit_fonts_preserve_the_document_hierarchy() -> None:
 
     finalize_fonts(document)
 
-    assert document.paragraphs[0].runs[0].font.size.pt == 22
+    assert required(document.paragraphs[0].runs[0].font.size).pt == 22
     assert document.paragraphs[0].runs[0].font.name == "Arial"
     assert heading.runs[0].font.size.pt == 13.5
 
 
 def test_supporting_reports_are_in_english_while_the_application_stays_french() -> None:
-    application = Document(build_application())
-    technical = Document(build_technical_dossier())
-    mathematical = Document(build_mathematical_analysis())
+    application = Document(str(build_application()))
+    technical = Document(str(build_technical_dossier()))
+    mathematical = Document(str(build_mathematical_analysis()))
 
     assert application.paragraphs[0].text == "Candidature au Prix Occitanie 2026"
     assert technical.paragraphs[0].text == "Keldin for French NSI"
@@ -63,7 +64,7 @@ def test_supporting_reports_are_in_english_while_the_application_stays_french() 
 def test_technical_report_distinguishes_current_catalogue_from_historical_model_trials() -> (
     None
 ):
-    technical = Document(build_technical_dossier())
+    technical = Document(str(build_technical_dossier()))
     text = " ".join(paragraph.text for paragraph in technical.paragraphs).lower()
 
     assert "all three exercises use app-owned contracts" in text
@@ -83,25 +84,32 @@ def test_technical_report_distinguishes_current_catalogue_from_historical_model_
 
 
 def test_current_submission_brand_and_french_scope_are_explicit():
-    for builder in (
-        build_application,
-        build_technical_dossier,
-        build_mathematical_analysis,
+    application = " ".join(
+        p.text for p in Document(str(build_application())).paragraphs
+    )
+    for text in (
+        application,
+        " ".join(p.text for p in Document(str(build_technical_dossier())).paragraphs),
+        " ".join(
+            p.text for p in Document(str(build_mathematical_analysis())).paragraphs
+        ),
     ):
-        text = " ".join(p.text for p in Document(builder()).paragraphs)
         assert "Keldin" in text
         assert "Paper Creator" not in text
         assert "V35" in text
-    application = " ".join(p.text for p in Document(build_application()).paragraphs)
     assert "L’enseignant choisit un modèle local" not in application
     assert "cinq familles" in application
 
 
 def test_reports_state_v35_scope_and_do_not_require_unavailable_teacher_reviews():
-    application = " ".join(p.text for p in Document(build_application()).paragraphs)
-    technical = " ".join(p.text for p in Document(build_technical_dossier()).paragraphs)
+    application = " ".join(
+        p.text for p in Document(str(build_application())).paragraphs
+    )
+    technical = " ".join(
+        p.text for p in Document(str(build_technical_dossier())).paragraphs
+    )
     mathematical = " ".join(
-        p.text for p in Document(build_mathematical_analysis()).paragraphs
+        p.text for p in Document(str(build_mathematical_analysis())).paragraphs
     )
     assert "V35" in application and "cinq familles" in application
     assert "five finite whole-paper families" in technical
@@ -117,7 +125,9 @@ def test_reports_state_v35_scope_and_do_not_require_unavailable_teacher_reviews(
 
 
 def test_mathematical_report_uses_current_equal_exercise_credits():
-    text = " ".join(p.text for p in Document(build_mathematical_analysis()).paragraphs)
+    text = " ".join(
+        p.text for p in Document(str(build_mathematical_analysis())).paragraphs
+    )
     assert "6 points per exercise" in text
     assert "5.5, 6, and 6.5" not in text
 
@@ -128,11 +138,31 @@ def test_submission_can_be_built_without_replacing_an_existing_personal_form(tmp
     destination = tmp_path / "refreshed"
     submission.main(["--output", str(destination)])
     assert original.read_bytes() == b"Applicant-owned completed form"
-    assert len(list(destination.glob("*.docx"))) == 3
+    paths = list(destination.glob("*.docx"))
+    assert len(paths) == 3
+    assert all(path.stat().st_mode & 0o777 == 0o600 for path in paths)
+
+
+def test_submission_stops_before_writing_if_any_destination_is_taken(tmp_path):
+    original = tmp_path / "Keldin-NSI-Mathematical-Analysis.docx"
+    original.write_bytes(b"edited report")
+    with pytest.raises(FileExistsError):
+        submission.main(["--output", str(tmp_path)])
+    assert list(tmp_path.iterdir()) == [original]
+    assert original.read_bytes() == b"edited report"
+
+
+def test_application_does_not_follow_an_existing_link(tmp_path):
+    original = tmp_path / "original.docx"
+    original.write_bytes(b"completed form")
+    (tmp_path / "Prix-Occitanie-2026-Candidature-James-Durup.docx").symlink_to(original)
+    with pytest.raises(FileExistsError):
+        build_application()
+    assert original.read_bytes() == b"completed form"
 
 
 def test_technical_report_shows_and_describes_the_real_mac_workflow() -> None:
-    document = Document(build_technical_dossier())
+    document = Document(str(build_technical_dossier()))
 
     assert len(document.inline_shapes) == 1
     picture = document.inline_shapes[0]._inline.docPr
@@ -150,13 +180,13 @@ def test_technical_report_shows_and_describes_the_real_mac_workflow() -> None:
 
 
 def test_supporting_reports_have_a_distinct_editorial_hierarchy() -> None:
-    application = Document(build_application())
-    technical = Document(build_technical_dossier())
-    mathematical = Document(build_mathematical_analysis())
+    application = Document(str(build_application()))
+    technical = Document(str(build_technical_dossier()))
+    mathematical = Document(str(build_mathematical_analysis()))
 
-    assert application.paragraphs[0].runs[0].font.size.pt == 22
+    assert required(application.paragraphs[0].runs[0].font.size).pt == 22
     for document in (technical, mathematical):
-        assert document.paragraphs[0].runs[0].font.size.pt >= 28
+        assert required(document.paragraphs[0].runs[0].font.size).pt >= 28
     assert technical.styles["Normal"].font.size.pt >= 11
     assert mathematical.styles["Normal"].font.size.pt >= 10.5
 
@@ -166,7 +196,7 @@ def test_supporting_sources_are_clickable_without_long_printed_urls() -> None:
         (build_technical_dossier(), 9),
         (build_mathematical_analysis(), 4),
     ):
-        document = Document(path)
+        document = Document(str(path))
         links = [
             relation.target_ref
             for relation in document.part.rels.values()
@@ -180,8 +210,8 @@ def test_supporting_sources_are_clickable_without_long_printed_urls() -> None:
 
 
 def test_editorial_reports_do_not_break_large_grids_across_pages() -> None:
-    technical = Document(build_technical_dossier())
-    mathematical = Document(build_mathematical_analysis())
+    technical = Document(str(build_technical_dossier()))
+    mathematical = Document(str(build_mathematical_analysis()))
 
     assert not technical.tables
     assert len(mathematical.tables) == 1
@@ -189,7 +219,7 @@ def test_editorial_reports_do_not_break_large_grids_across_pages() -> None:
 
 
 def test_formal_application_uses_readable_milestones_instead_of_split_grids() -> None:
-    application = Document(build_application())
+    application = Document(str(build_application()))
     text = " ".join(paragraph.text for paragraph in application.paragraphs)
 
     assert not application.tables

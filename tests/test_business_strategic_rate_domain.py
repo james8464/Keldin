@@ -3,6 +3,7 @@
 from copy import deepcopy
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -83,7 +84,7 @@ def test_business_whole_paper_review_only_receives_its_printed_financial_inputs(
     from Backend.Core.assessment_package import whole_paper_review_items
     from Backend.Core.whole_paper_review import ReviewedPaper
 
-    finance = {
+    finance: dict[str, Any] = {
         "number": "07",
         "prompt": "Calculate the profit for the year.",
         "marks": 1,
@@ -192,6 +193,7 @@ def test_supported_rate_pairs_keep_their_existing_results(external, strategic, a
     question = item(external, strategic)
     original = deepcopy(question)
     result = solve_selected_response(question)
+    assert result is not None
     assert result["answer"] == answer
     assert result["mark_points"] == [answer]
     assert result["numeric_results"] == {}

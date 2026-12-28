@@ -6,6 +6,8 @@ struct FrenchAssessmentRequest {
     enum PracticePolicy { case strict, repeatPractice }
     static let assessmentID = "fr-bac-general-nsi-written-2027"
     static let modelID = "app-owned-v35"
+    static let maximumManifestBytes = 16 * 1024 * 1024
+    static let maximumPackageBytes = 32 * 1024 * 1024
     static let familyIDs = [
         "rank-sensors-routing", "expression-bookings-locks",
         "prefix-stock-delivery", "postfix-loans-scheduling",
@@ -50,7 +52,7 @@ struct FrenchAssessmentRequest {
     }
 
     static func publishedSeed(from manifest: URL, expectedPolicy: PracticePolicy = .strict) throws -> Int {
-        let data = try Data(contentsOf: manifest)
+        let data = try BoundedFileReader.read(manifest, maxBytes: maximumManifestBytes)
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let publication = try decoder.decode(Publication.self, from: data)

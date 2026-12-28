@@ -3,7 +3,16 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
-from typing import ClassVar, NamedTuple
+from typing import Any, ClassVar, NamedTuple, TypedDict
+
+
+class _Appropriation(TypedDict):
+    profit: int
+    interest_on_drawings: dict[str, int]
+    partner_salary: dict[str, int]
+    interest_on_capital: dict[str, int]
+    residual_profit: int
+    residual_profit_shares: dict[str, int]
 
 
 def _published_paragraphs(source: dict[str, object], field: str) -> tuple[str, ...]:
@@ -94,7 +103,7 @@ class AccountingSystemCase:
         )
 
     @classmethod
-    def from_candidate_source(cls, source: dict[str, object]) -> AccountingSystemCase:
+    def from_candidate_source(cls, source: dict[str, Any]) -> AccountingSystemCase:
         costs = dict(source["costs"])
         return cls(
             business=str(source["business"]),
@@ -126,6 +135,10 @@ class AccountingSystemCase:
                 "annual_accountant_fee": self.annual_accountant_fee,
                 "estimated_lost_profit": self.estimated_lost_profit,
             },
+            "cost_basis": (
+                "The annual accountant fee is unchanged under all three options, including any cloud support. "
+                "How much lost profit either change could prevent is unknown."
+            ),
             "current_system": [
                 "The owner spends two days each week recording transactions, preparing customer statements and following up late payments.",
                 "The latest trial balance contained errors and the year-end accounts were delayed.",
@@ -156,6 +169,7 @@ class AccountingSystemCase:
             *_published_paragraphs(source, "current_system"),
             f"Annual accountant fee: £{self.annual_accountant_fee:,}.",
             f"Estimated profit lost last year: £{self.estimated_lost_profit:,}.",
+            *_published_paragraphs(source, "cost_basis"),
             f"Annual bookkeeper cost: £{self.annual_bookkeeper_salary:,}.",
             *_published_paragraphs(source, "bookkeeper_option"),
             f"Annual software cost: £{self.annual_software_cost:,}.",
@@ -182,17 +196,17 @@ class AccountingSystemCase:
     def mark_scheme_points(self) -> list[str]:
         return [
             (
-                f"AO2: Compare the annual bookkeeper salary of {_gbp(self.annual_bookkeeper_salary)} "
-                f"with annual software cost of {_gbp(self.annual_software_cost)}, initial "
-                f"training of {_gbp(self.initial_training_cost)} and the current accountant "
-                f"fee of {_gbp(self.annual_accountant_fee)}."
+                f"AO2: The annual accountant fee of {_gbp(self.annual_accountant_fee)} is common to all three. "
+                f"Compare the annual salary of {_gbp(self.annual_bookkeeper_salary)} with software at "
+                f"{_gbp(self.annual_software_cost)} annually plus {_gbp(self.initial_training_cost)} training once "
+                f"({_gbp(self.annual_software_cost + self.initial_training_cost)} in year one)."
             ),
             (
-                f"AO2: Apply the estimated lost profit of {_gbp(self.estimated_lost_profit)} "
-                "and the stated record, reconciliation and credit-control weaknesses."
+                f"AO2: Link last year's estimated lost profit of {_gbp(self.estimated_lost_profit)} "
+                "to control weaknesses. Credit justified scenarios, not guaranteed recovery."
             ),
             "AO3: Develop how a bookkeeper could improve double entry, credit control and timely management information, while creating a recurring employment cost and dependence on one employee.",
-            "AO3: Develop how cloud automation could improve invoicing and bank reconciliation at lower annual cost, while training, cyber security, subscription and internet risks may reduce the benefit.",
+            "AO3: Develop how cloud automation could improve invoicing and bank reconciliation, while training, cyber security, subscription and internet risks may reduce the benefit.",
             "AO3: Compare both options with continuing the current system, including the owner's time and the cost of recurring errors and delayed decisions.",
             "AO3: Reach a justified, conditional recommendation linked to cost, control quality, staff capability and implementation risk; do not recommend solely on the lowest stated cost.",
         ]
@@ -321,7 +335,7 @@ class ShareholderCase:
 
     # Rehydrate the renderer's case only from the published source data.
     @classmethod
-    def from_candidate_source(cls, source: dict[str, object]) -> ShareholderCase:
+    def from_candidate_source(cls, source: dict[str, Any]) -> ShareholderCase:
         equity = dict(source["statement_of_changes_in_equity"])
         market = dict(source["market_data"])
         comparator = dict(source["comparator"])
@@ -976,16 +990,17 @@ class PartnershipCase:
             first_period_drawings_interest={"Alex": 140, "Morgan": 130, "Riley": 150},
             second_period_drawings_interest={"Alex": 10, "Morgan": 14},
         )
-        # Keep both residual-profit allocations exact rather than silently
-        # losing a pound by truncating each partner's share.
+        # Only period profit changes with the offset. The base profit is a
+        # multiple of 1,200, so each month's share starts at a whole pound.
+        periods = case.appropriation_by_period()
+        first = periods["first_period"]["residual_profit"]
+        second = periods["second_period"]["residual_profit"]
+        first_months, second_months = case.period_months
         for offset in sorted(range(-45, 46, 3), key=abs):
-            candidate = replace(case, profit_for_year=case.profit_for_year + offset)
-            periods = candidate.appropriation_by_period()
-            if (
-                periods["first_period"]["residual_profit"] % 6 == 0
-                and periods["second_period"]["residual_profit"] % 5 == 0
-            ):
-                return candidate
+            adjusted_first = first + offset * first_months // 12
+            adjusted_second = second + offset * second_months // 12
+            if adjusted_first % 6 == 0 and adjusted_second % 5 == 0:
+                return replace(case, profit_for_year=case.profit_for_year + offset)
         raise ValueError("could not construct exact partnership profit shares")
 
     @property
@@ -1041,8 +1056,9 @@ class PartnershipCase:
             for partner in partners
         }
 
-    def appropriation_by_period(self) -> dict[str, dict[str, object]]:
-        result: dict[str, dict[str, object]] = {}
+    def appropriation_by_period(self) -> dict[str, _Appropriation]:
+        result: dict[str, _Appropriation] = {}
+        profits = self.period_profit
         drawings = (
             self.first_period_drawings_interest or {},
             self.second_period_drawings_interest or {},
@@ -1052,7 +1068,7 @@ class PartnershipCase:
             capital_interest = self._capital_interest(index)
             salary = self.partner_salary_per_year * self.period_months[index] // 12
             residual = (
-                self.period_profit[index]
+                profits[index]
                 + sum(drawings[index].values())
                 - salary
                 - sum(capital_interest.values())
@@ -1063,7 +1079,7 @@ class PartnershipCase:
                 for partner, share in ratios[index].items()
             }
             result[name] = {
-                "profit": self.period_profit[index],
+                "profit": profits[index],
                 "interest_on_drawings": drawings[index],
                 "partner_salary": {"Morgan": salary},
                 "interest_on_capital": capital_interest,
@@ -1179,7 +1195,6 @@ class PartnershipCase:
         capital = self.opening_capital
         old_ratio = self.old_profit_sharing_ratio
         new_ratio = self.new_profit_sharing_ratio
-        target = self.target_capital
         return (
             "Alex, Morgan and Riley have been in partnership for several years. Riley "
             "retired on 31 August. The partners keep separate capital and current "
@@ -1193,9 +1208,9 @@ class PartnershipCase:
             "credited to all three partners in the old ratio and then written off "
             f"against Alex and Morgan in their new {new_ratio['Alex']}:"
             f"{new_ratio['Morgan']} ratio. It was not to remain in the books.",
-            f"After the goodwill adjustments, Alex and Morgan withdrew enough cash to "
-            f"leave target capital balances of £{target['Alex']:,} and "
-            f"£{target['Morgan']:,}, respectively. Riley's balance was settled separately.",
+            "After adjusting for goodwill, Alex and Morgan each retained 80% of their "
+            "own adjusted capital, rounded to the nearest £100, and withdrew the rest "
+            "in cash. Riley's balance was settled separately.",
         )
 
     def candidate_drawings_intro(self) -> str:
@@ -1259,7 +1274,7 @@ class PartnershipCase:
             "preserve_mark_scheme": True,
             "task_scope": (
                 "Prepare Alex and Morgan's capital accounts after Riley retires, "
-                "writing goodwill in and back out before the stated cash withdrawals."
+                "writing goodwill in and back out before calculating cash withdrawals."
             ),
             "required_prompt_terms": ["capital accounts"],
             "forbidden_prompt_terms": [
@@ -1285,7 +1300,8 @@ class PartnershipCase:
                 "goodwill": self.goodwill,
                 "old_profit_sharing_ratio": self.old_profit_sharing_ratio,
                 "new_profit_sharing_ratio": self.new_profit_sharing_ratio,
-                "target_capital": self.target_capital,
+                "retained_percent": 80,
+                "round_retained_to_gbp": 100,
             },
             "verified_answers": {
                 "goodwill_credit": self.goodwill_credit,
@@ -1321,10 +1337,7 @@ class PartnershipCase:
                     "first_period": self.old_profit_sharing_ratio,
                     "second_period": self.new_profit_sharing_ratio,
                 },
-                "capital_balances": {
-                    "first_period": self.opening_capital,
-                    "second_period": self.target_capital,
-                },
+                "retirement": self.retirement_authoring_context()["source_data"],
                 "partner_salary_per_year": {"Morgan": self.partner_salary_per_year},
                 "capital_interest_rate_percent": self.capital_interest_rate_percent,
                 "interest_on_drawings": {
@@ -1558,8 +1571,8 @@ class NonCurrentAssetCase:
 # consistent.
 @dataclass(frozen=True)
 class SalesLedgerCase:
-    SALES_JOURNAL: ClassVar[str] = "Sales journal"
-    RETURNS_JOURNAL: ClassVar[str] = "Sales returns journal"
+    SALES_JOURNAL: ClassVar[str] = "Credit sales"
+    RETURNS_JOURNAL: ClassVar[str] = "Returns by credit customers"
     JOURNAL_HEADER: ClassVar[tuple[str, str, str]] = ("Date", "Detail", "£")
 
     business: str

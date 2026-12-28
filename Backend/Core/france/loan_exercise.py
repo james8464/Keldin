@@ -11,7 +11,7 @@ MINUTES = (4, 5, 6, 7, 4, 8, 6, 6, 9, 6, 4, 5)
 # These tested functions are also printed at 16 pt. Keep their lines short.
 # fmt: off
 def actifs(exemplaires, emprunts, instant):
-    resultat = {}
+    resultat: dict[int, list[int]] = {}
     for code, _titre in exemplaires:
         resultat[code] = []
     for pret in emprunts:

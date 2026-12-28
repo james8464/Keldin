@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import math
 import re
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pymupdf as fitz
+
+if TYPE_CHECKING or __package__:
+    from .atomic_json import write_json_atomically
+else:
+    from atomic_json import write_json_atomically
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "Resources" / "layout-masters"
@@ -193,7 +197,7 @@ def _recurring_furniture(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             signature = _furniture_signature(drawing)
             examples[signature] = drawing
             seen.add(signature)
-        occurrences.update(seen)
+        occurrences.update(sorted(seen))
     threshold = max(2, math.ceil(len(pages) * 0.2))
     result = []
     for signature, count in occurrences.most_common():
@@ -213,7 +217,8 @@ def extract_layout_master(
     document = fitz.open(source)
     try:
         pages: list[dict[str, Any]] = []
-        for number, page in enumerate(document, 1):
+        for number in range(1, len(document) + 1):
+            page = document[number - 1]
             lines = _text_lines(page)
             drawings = _drawings(page)
             pages.append(
@@ -256,6 +261,10 @@ def write_layout_master(
     paper: str,
     document_role: str,
 ) -> None:
+    if source.resolve() == output.resolve() or (
+        output.exists() and source.samefile(output)
+    ):
+        raise ValueError("layout master must not overwrite the source PDF")
     payload = extract_layout_master(
         source,
         family=family,
@@ -263,7 +272,7 @@ def write_layout_master(
         document_role=document_role,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    write_json_atomically(output, payload, ensure_ascii=True)
 
 
 def main() -> int:
@@ -282,7 +291,7 @@ def main() -> int:
     args = parser.parse_args()
     write_layout_master(
         args.source.resolve(),
-        args.output.resolve(),
+        args.output,
         family=args.family,
         paper=args.paper,
         document_role=args.document_role,
