@@ -54,3 +54,15 @@ A local UK job configured for two Ollama workers reserves one copy of the weight
 The reviewer now receives the printed Section A instruction for all 20 multiple-choice items across both papers. Paper 1 questions 11, 12, 13.1, 13.2 and 14.1 include their mark allocations in the workload request. For questions 15.1 and 15.2 the workload reviewer and the package reviewer read the same partnership case as the renderer. The capital accounts task sees only the retirement information. The appropriation task also sees profit, salary, interest and drawings. Worked answers remain separate from student material.
 
 The updated Accounting adapter uses the `aqa-accounting-workload-v4` checkpoint namespace. Previous checkpoints are left on disk and cannot certify the revised prompts. Other families retain their existing namespaces. The nine checks and the overall veto are unchanged.
+
+## Stop after a failed question
+
+For AQA Computer Science, serial compact generation now checks each question's content and the demand of every part before starting the next question. A content checkpoint saves that review only. Resuming a partially checked question still requires the missing demand evidence. Progress counts completed parts. Parallel generation retains its existing worker limit and review order.
+
+The regression tests compare the same two questions through both orders. With a controlled reviewer, the resulting papers and evidence match, a completed checkpoint needs no further calls, and an early rejection stops before the second question. These checks establish ordering and replay behaviour. Live generation still requires an independent pass on every route.
+
+## Economics and saved reviews
+
+The AQA Economics diagram reviewer now sees the four printed options with the axis descriptions. The OCR Economics reviewer also sees the labelled options for the affected multiple-choice tasks. Each adapter uses a new checkpoint version so a previous review of the stem alone cannot certify the revised request. Earlier checkpoint files remain in place.
+
+A saved verified workload with a failed shortcut check now fails validation even where the general profile makes that criterion optional. Live verified workloads already require every check to pass.

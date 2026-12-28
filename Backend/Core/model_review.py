@@ -5899,6 +5899,8 @@ class _WorkloadPrompt:
                 + part["prompt"]
                 + f"\nThe diagram shifts {inputs['curve']} {inputs['direction']}. "
                 + f"The horizontal axis is {inputs['x_axis']}; the vertical axis is {inputs['y_axis']}."
+                + "\n"
+                + _labelled_choices(part["choices"])
             )
         if workload.scope in {
             AQA_ECONOMICS_STEM_TRANSFORM_SCOPE,
@@ -5998,6 +6000,10 @@ class _WorkloadPrompt:
             )
         return None
 
+    def printed_choice(self) -> str:
+        part = self.candidate.review_content["part"]
+        return f"{part['prompt']}\n{_labelled_choices(part['choices'])}"
+
     def ocr_economics(self) -> str | None:
         printed = self.candidate.review_content
         workload = self.workload
@@ -6005,31 +6011,31 @@ class _WorkloadPrompt:
             return (
                 "Audit this one-mark question. Check that the student must apply the printed "
                 "labour market conditions to wages and employment in 1.5 minutes. "
-                f"{self.instructions}\n" + printed["part"]["prompt"]
+                f"{self.instructions}\n" + self.printed_choice()
             )
         if workload.scope in {OCR_TRADE_ADJUSTMENT_SCOPE, OCR_INVESTMENT_CHANGE_SCOPE}:
             return (
                 f"Audit this one-mark case. Check that the student must {workload.completion_mode} "
                 "using the assumptions in the stem and can do this in 1.5 minutes. "
-                f"{self.instructions}\n" + printed["part"]["prompt"]
+                f"{self.instructions}\n" + self.printed_choice()
             )
         if workload.scope == OCR_PROFIT_COMPARISON_SCOPE:
             return (
                 "Audit this one-mark question. Check that the student must compare contribution "
                 "with the stated cost in both situations and can do this in 1.5 minutes. "
-                f"{self.instructions}\n" + printed["part"]["prompt"]
+                f"{self.instructions}\n" + self.printed_choice()
             )
         if workload.scope == OCR_MARGINAL_COST_SCOPE:
             return (
                 "Audit this one-mark question. Check that the student must apply the printed "
                 "comparison to infer a change in average cost in 1.5 minutes. "
-                f"{self.instructions}\n" + printed["part"]["prompt"]
+                f"{self.instructions}\n" + self.printed_choice()
             )
         if workload.scope == OCR_POLLUTION_OUTPUT_SCOPE:
             return (
                 "Audit this one-mark question. Check that the student must apply the printed third-party cost "
                 "to choose the efficient-output criterion in 1.5 minutes. "
-                f"{self.instructions}\n" + printed["part"]["prompt"]
+                f"{self.instructions}\n" + self.printed_choice()
             )
         if workload.scope == OCR_CALCULATION_CHOICE_SCOPE:
             return (
@@ -6048,7 +6054,7 @@ class _WorkloadPrompt:
             return (
                 "Audit this one-mark question. Check that the student must interpret the stated price and quantity "
                 "changes to select the conclusion and that the question gives neither result away. Check that it fits 1.5 minutes. "
-                f"{self.instructions}\n" + printed["part"]["prompt"]
+                f"{self.instructions}\n" + self.printed_choice()
             )
         if workload.scope in {
             OCR_VALUE_JUDGEMENT_SCOPE,
@@ -6058,14 +6064,10 @@ class _WorkloadPrompt:
             OCR_TRADE_ELASTICITY_SCOPE,
             OCR_INTEREST_RATE_SCOPE,
         }:
-            part = printed["part"]
             return (
                 "Audit this one-mark question. It asks for recognition of one answer, without justification. "
                 f"Check that the candidate must {workload.completion_mode}. "
-                f"{self.instructions}\n"
-                + part["prompt"]
-                + "\n"
-                + _labelled_choices(part["choices"])
+                f"{self.instructions}\n" + self.printed_choice()
             )
         if workload.scope == OCR_ECONOMICS_FIGURE_PERCENTAGE_SCOPE:
             figure = printed["part"]["authoring_context"].get("figure", {})
@@ -6099,7 +6101,7 @@ class _WorkloadPrompt:
             return (
                 "Audit this one-mark question. Check that the student must work out which output is forgone "
                 "from the transfer in the scenario. Check that it fits 1.5 minutes without giving the answer away. "
-                f"{self.instructions}\n" + printed["part"]["prompt"]
+                f"{self.instructions}\n" + self.printed_choice()
             )
         if workload.scope == OCR_ECONOMICS_IDENTIFICATION_SCOPE:
             return (
@@ -7288,7 +7290,8 @@ def validate_saved_difficulty_evidence(
             f"{item_id} difficulty evidence has no completion-time estimate"
         )
     if workload is not None and (
-        result.estimated_demand != workload.band
+        not result.shortcut_resistant
+        or result.estimated_demand != workload.band
         or result.estimated_minutes != workload.minutes
         or result.reasoning_steps != len(workload.steps)
         or result.independent_solution_steps

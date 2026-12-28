@@ -1439,6 +1439,15 @@ def test_open_assessment_keeps_distinct_workload_and_independent_trace_for_expor
     validate_saved_difficulty_evidence(
         result.model_dump(), target, item_id=task.id, candidate=exported
     )
+    # A passed source-workload review certifies every check, even when the
+    # general demand profile does not require resistance to shortcuts.
+    with pytest.raises(ValueError, match="disagrees with verified workload"):
+        validate_saved_difficulty_evidence(
+            {**result.model_dump(), "shortcut_resistant": False},
+            target.model_copy(update={"requires_shortcut_resistance": False}),
+            item_id=task.id,
+            candidate=exported,
+        )
     with pytest.raises(ValueError, match="disagrees with verified workload"):
         validate_saved_difficulty_evidence(
             {**result.model_dump(), "independent_solution_steps": 4},

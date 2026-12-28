@@ -9,6 +9,7 @@ from cspapergen import _cli_runtime as _cli_runtime
 import argparse
 from pathlib import Path
 
+from Backend.Core.events import GenerationUpdate
 from Backend.Core.family_adapter import (
     ArtifactSpec,
     BuildResult,
@@ -32,6 +33,7 @@ from cspapergen.ollama_client import (
     improve_questions_with_ollama,
     repair_aqa_cs_question,
     review_blueprint_difficulty,
+    uses_compact_review,
 )
 from cspapergen.syllabus import DEFAULT_SYLLABUS_PATH, load_syllabus
 from cspapergen.validation import validate_blueprint
@@ -60,6 +62,9 @@ def _build(paper: str, syllabus, seed: int | None) -> BuildResult:
 
 
 def _improve(blueprint, syllabus, _paper, client, progress, checkpoint_store):
+    # In compact mode the demand pass drives both stages one question at a time.
+    if uses_compact_review(client):
+        return blueprint
     return improve_questions_with_ollama(
         client,
         blueprint,
@@ -141,7 +146,12 @@ ADAPTER = FamilyAdapter(
     check_whole_paper_finding=check_aqa_cs_paper_finding,
     calibrate_difficulty=lambda blueprint, syllabus, _paper, client, progress, store: (
         review_blueprint_difficulty(
-            client, blueprint, syllabus, progress, checkpoint_store=store
+            client,
+            blueprint,
+            syllabus,
+            progress,
+            checkpoint_store=store,
+            improve_inline=uses_compact_review(client),
         )
     ),
     client_factory=lambda model, url: OllamaClient(base_url=url, model=model),
@@ -224,7 +234,9 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         syllabus_path=Path(args.syllabus),
         notes_source=Path(args.notes),
-        progress=print,
+        progress=lambda update: print(
+            update.message if isinstance(update, GenerationUpdate) else update
+        ),
     )
     for path in paths.values():
         print(path)

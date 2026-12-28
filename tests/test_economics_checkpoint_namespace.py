@@ -63,16 +63,19 @@ def test_aqa_computer_science_review_upgrade_keeps_old_checkpoint(tmp_path):
     assert original.read_bytes() == b"old review evidence"
 
 
-def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path):
+@pytest.mark.parametrize("prior_version", [None, "aqa-economics-verified-workload-v3"])
+def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
     args = request("economics_aqa")
-    original = historical_path(args, tmp_path)
+    original = historical_path(args, tmp_path, prior_version)
+    if prior_version:
+        original = original.with_name(f"{prior_version}.{original.name}")
     original.parent.mkdir(parents=True)
     original.write_bytes(b"old review evidence")
 
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-economics-verified-workload-v3.")
+    assert current.name.startswith("aqa-economics-verified-workload-v4.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 
@@ -98,7 +101,10 @@ def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versio
     assert original.read_bytes() == b"old review evidence"
 
 
-@pytest.mark.parametrize("prior_version", [None, "ocr-economics-extract-review-v5"])
+@pytest.mark.parametrize(
+    "prior_version",
+    [None, "ocr-economics-extract-review-v5", "ocr-economics-percentage-review-v6"],
+)
 def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
     args = request("economics_ocr")
     original = historical_path(args, tmp_path, prior_version)
@@ -108,7 +114,7 @@ def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versi
     original.write_bytes(b"old review evidence")
     current = checkpoint_path_for_job(args, tmp_path)
     assert current != original and not current.exists()
-    assert current.name.startswith("ocr-economics-percentage-review-v6.")
+    assert current.name.startswith("ocr-economics-printed-choices-v7.")
     assert original.read_bytes() == b"old review evidence"
 
 
@@ -159,6 +165,8 @@ def historical_path(args, output, source_version=None):
         key = {
             "accounting_aqa": "aqa_accounting_source_binding_version",
             "business_aqa": "aqa_business_source_binding_version",
+            "economics_aqa": "aqa_economics_source_binding_version",
+            "economics_ocr": "ocr_economics_extract_source_binding_version",
         }.get(args.subject, "economics_source_binding_version")
         identity[key] = source_version
     digest = hashlib.sha256(

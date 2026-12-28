@@ -231,6 +231,7 @@ def test_workload_separates_the_printed_source_from_private_steps(scope, source,
     assert json.loads(reference) == target
     public, private = request.prompt.split("\nPrivate solution:\n")
     assert source in public
+    assert "A. North" not in public
     assert public.endswith(printed["part"]["prompt"])
     assert all(step not in public for step in workload.steps)
     assert private.splitlines() == workload.steps
@@ -724,6 +725,77 @@ def test_partnership_workload_uses_only_figures_printed_so_far(
     for text in case.candidate_appropriation_paragraphs():
         assert (text in printed) is include_drawings
     assert all(step in private for step in workload.steps)
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        review.OCR_MONOPSONY_SCOPE,
+        review.OCR_TRADE_ADJUSTMENT_SCOPE,
+        review.OCR_INVESTMENT_CHANGE_SCOPE,
+        review.OCR_PROFIT_COMPARISON_SCOPE,
+        review.OCR_MARGINAL_COST_SCOPE,
+        review.OCR_POLLUTION_OUTPUT_SCOPE,
+        review.OCR_ELASTICITY_SPENDING_SCOPE,
+        review.OCR_RESOURCE_TRANSFER_SCOPE,
+        review.OCR_VALUE_JUDGEMENT_SCOPE,
+        review.OCR_INCOME_ELASTICITY_SCOPE,
+        review.OCR_CIRCULAR_FLOW_SCOPE,
+        review.OCR_AUTOMATIC_STABILISER_SCOPE,
+        review.OCR_TRADE_ELASTICITY_SCOPE,
+        review.OCR_INTEREST_RATE_SCOPE,
+        review.OCR_CALCULATION_CHOICE_SCOPE,
+    ],
+)
+def test_ocr_economics_choice_workload_shows_only_printed_options_and_honours_veto(
+    scope,
+):
+    candidate, workload = _sample(scope)
+    part = candidate.review_content["part"]
+    part.update(
+        kind="multiple_choice", correct_choice=2, mark_scheme=["PRIVATE_CREDIT"]
+    )
+    checks = dict.fromkeys(review._compact_workload_schema()["required"], True)
+    client = Reviewer({**checks, "shortcut": False, "verdict": "pass"})
+    client.uses_fixed_workload_checks = True
+    result = review._review_source_workload(client, "Q1", candidate, workload, TARGET)
+    assert not result.approved and not result.shortcut_resistant
+    (request,) = client.requests
+    public, _, _ = request.prompt.partition("\nPrivate solution:\n")
+    options = "A. North\nB. South\nC. East\nD. West"
+    assert public.endswith(f"{part['prompt']}\n{options}")
+    assert request.prompt.count(options) == 1
+    assert "PRIVATE_CREDIT" not in request.prompt
+    assert "correct_choice" not in request.prompt
+    assert all(step not in public for step in workload.steps)
+
+
+def test_aqa_economics_shift_review_includes_every_printed_option_in_order():
+    from aqaecongen.cli import ADAPTER
+    from aqaecongen.generator import VISUAL_SPECS
+
+    syllabus = ADAPTER.load_syllabus(
+        Path("Resources/economics/aqa/generator/data/syllabus.json")
+    )
+    form = ADAPTER.build(ADAPTER.load_rule("3"), syllabus, 26080104)
+    reviewed = set()
+    for task in _tasks(form, {topic.id: topic for topic in syllabus.topics}):
+        question = task.question
+        if int(question.number) not in VISUAL_SPECS:
+            continue
+        candidate = _difficulty_candidate(task, question)
+        workload = review._verified_source_workload(candidate)
+        assert workload and workload.scope == review.AQA_ECONOMIC_SHIFT_SCOPE
+        prompt = review._WorkloadPrompt(candidate, workload, TARGET, "Audit.").render()
+        assert question.prompt in prompt
+        options = "\n".join(
+            f"{label}. {text}"
+            for label, text in zip("ABCD", question.choices, strict=True)
+        )
+        assert prompt.count(options) == 1
+        assert all(step not in prompt for step in workload.steps)
+        reviewed.add(int(question.number))
+    assert reviewed == set(VISUAL_SPECS)
 
 
 def test_workload_distinguishes_printed_material_from_private_credit_and_step_limits():

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import partial
 
@@ -393,6 +394,22 @@ def _author_question(
     return candidate
 
 
+def _supports_parallel_generation(client: JSONGenerationClient) -> bool:
+    return bool(
+        getattr(
+            client, "supports_parallel_generation", not isinstance(client, OllamaClient)
+        )
+    )
+
+
+def uses_compact_review(client: JSONGenerationClient) -> bool:
+    return (
+        getattr(client, "compact_local_ollama", False) is True
+        and local_generation_workers(client) == 1
+        and not _supports_parallel_generation(client)
+    )
+
+
 def improve_questions_with_ollama(
     client: JSONGenerationClient,
     blueprint: PaperBlueprint,
@@ -402,22 +419,33 @@ def improve_questions_with_ollama(
     *,
     repair_feedback: str = "",
 ) -> PaperBlueprint:
+    questions = _improved_questions(
+        client,
+        blueprint,
+        syllabus,
+        progress,
+        checkpoint_store,
+        repair_feedback=repair_feedback,
+    )
+    return blueprint.model_copy(update={"questions": list(questions)})
+
+
+def _improved_questions(
+    client: JSONGenerationClient,
+    blueprint: PaperBlueprint,
+    syllabus: Syllabus,
+    progress: ProgressCallback | None = None,
+    checkpoint_store: AssessmentCheckpointStore | None = None,
+    *,
+    repair_feedback: str = "",
+) -> Iterator[Question]:
     emit = progress or (lambda _message: None)
     total = len(blueprint.questions)
-    improved = list(blueprint.questions)
-    supports_parallel = getattr(
-        client,
-        "supports_parallel_generation",
-        not isinstance(client, OllamaClient),
-    )
+    supports_parallel = _supports_parallel_generation(client)
     max_workers = max(1, min(total, 4)) if supports_parallel else 1
     local_workers = local_generation_workers(client)
     compact_local_review = getattr(client, "provider", None) == "ollama"
-    compact_fixed_review = (
-        getattr(client, "compact_local_ollama", False) is True
-        and local_workers == 1
-        and not supports_parallel
-    )
+    compact_fixed_review = uses_compact_review(client)
     serial_review_store = checkpoint_store if compact_fixed_review else None
 
     def _improve(
@@ -518,7 +546,6 @@ def improve_questions_with_ollama(
         if deferred is not None:
             deferred.commit()
         admitted[index] = candidate
-        improved[index] = candidate
         if local_workers == 1:
             completed_messages[index] = result[1]
             while next_message in completed_messages:
@@ -547,10 +574,12 @@ def improve_questions_with_ollama(
             on_result=accept,
             progress=report,
         )
-        return blueprint.model_copy(update={"questions": improved})
+        for index in range(total):
+            yield admitted[index]
+        return
     for index, question, deferred in jobs:
         accept(index, _improve(index, question, deferred))
-    return blueprint.model_copy(update={"questions": improved})
+        yield admitted[index]
 
 
 def _paper_review_question_index(paper: PaperBlueprint, item_id: str) -> int:
@@ -617,6 +646,7 @@ def review_blueprint_difficulty(
     syllabus: Syllabus,
     progress: ProgressCallback | None = None,
     *,
+    improve_inline: bool = False,
     checkpoint_store: AssessmentCheckpointStore | None = None,
 ) -> PaperBlueprint:
     emit = progress or (lambda _message: None)
@@ -629,7 +659,24 @@ def review_blueprint_difficulty(
     item_count = sum(len(question.parts) for question in blueprint.questions)
     item_index = 0
     reviewed_questions: list[Question] = []
-    for question in blueprint.questions:
+
+    # Both stages count completed parts. A content approval alone must not
+    # advance the bar while the corresponding demand review is outstanding.
+    def report_content(message: str | GenerationUpdate) -> None:
+        if isinstance(message, str):
+            message = GenerationUpdate(
+                "review", message, completed_units=item_index, total_units=item_count
+            )
+        emit(message)
+
+    questions = (
+        _improved_questions(
+            client, blueprint, syllabus, report_content, checkpoint_store
+        )
+        if improve_inline
+        else blueprint.questions
+    )
+    for question in questions:
         topic = syllabus.get_topic(question.topic_id)
         evidence_identity = (
             question_content_sha256(question.model_dump(mode="json"))
@@ -640,9 +687,19 @@ def review_blueprint_difficulty(
         for part in question.parts:
             item_index += 1
             item = _part_demand_item(question, part)
-            emit(
+            message = (
                 f"Checking reference demand {item_index}/{item_count}: "
                 f"{question.number:02d}({part.label})"
+            )
+            emit(
+                GenerationUpdate(
+                    "difficulty",
+                    message,
+                    completed_units=item_index - 1,
+                    total_units=item_count,
+                )
+                if improve_inline
+                else message
             )
             projection = _part_solver_projection(question, part)
             stage = f"aqa-cs-reference-v1:question-{question.number}-{part.label}"

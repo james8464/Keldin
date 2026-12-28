@@ -9,6 +9,7 @@ import pytest
 from cspapergen import cli, notes
 
 from Backend.Core import family_adapter
+from Backend.Core.events import GenerationUpdate
 from Backend.Core.subjects import computer_science as cs
 
 
@@ -117,7 +118,12 @@ def test_review_pipeline_forwards_checkpoint_and_progress(monkeypatch):
     )
     assert cli.ADAPTER.calibrate_difficulty(*args) is review.return_value
     review.assert_called_once_with(
-        client, blueprint, syllabus, progress, checkpoint_store=store
+        client,
+        blueprint,
+        syllabus,
+        progress,
+        checkpoint_store=store,
+        improve_inline=False,
     )
 
 
@@ -137,6 +143,9 @@ def test_cli_bank_dispatch_and_output(monkeypatch, tmp_path, capsys):
     assert kwargs["dry_run"] is True
     assert kwargs["output_dir"] == tmp_path
     assert capsys.readouterr().out.strip() == str(pdf)
+    kwargs["progress"]("Loading")
+    kwargs["progress"](GenerationUpdate("review", "Checking question 1"))
+    assert capsys.readouterr().out.splitlines() == ["Loading", "Checking question 1"]
 
 
 def test_script_entrypoint_defaults_to_paper_two(monkeypatch):

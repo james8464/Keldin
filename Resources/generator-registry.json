@@ -145,7 +145,7 @@
       "id": "aqa/economics",
       "checkpoint_namespace": {
         "identity_key": "aqa_economics_source_binding_version",
-        "version": "aqa-economics-verified-workload-v3"
+        "version": "aqa-economics-verified-workload-v4"
       },
       "board": "aqa",
       "subject": "economics",
@@ -830,7 +830,7 @@
       "id": "ocr/economics",
       "checkpoint_namespace": {
         "identity_key": "ocr_economics_extract_source_binding_version",
-        "version": "ocr-economics-percentage-review-v6"
+        "version": "ocr-economics-printed-choices-v7"
       },
       "board": "ocr",
       "subject": "economics",

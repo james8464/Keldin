@@ -259,10 +259,10 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
     assert policy.version == "edexcel-source-retries-v4"
     aqa_economics = policies["economics_aqa"]
     assert aqa_economics.identity_key == "aqa_economics_source_binding_version"
-    assert aqa_economics.version == "aqa-economics-verified-workload-v3"
+    assert aqa_economics.version == "aqa-economics-verified-workload-v4"
     ocr_economics = policies["economics_ocr"]
     assert ocr_economics.identity_key == "ocr_economics_extract_source_binding_version"
-    assert ocr_economics.version == "ocr-economics-percentage-review-v6"
+    assert ocr_economics.version == "ocr-economics-printed-choices-v7"
     science = policies["computer_science"]
     assert science.identity_key == "aqa_cs_source_binding_version"
     assert science.version == "aqa-cs-printed-source-v2"
