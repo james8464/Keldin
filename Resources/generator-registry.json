@@ -1003,7 +1003,7 @@
       "backend_subject": "economics",
       "checkpoint_namespace": {
         "identity_key": "economics_source_binding_version",
-        "version": "edexcel-source-retries-v4"
+        "version": "edexcel-compact-credit-v5"
       },
       "resource_path": "economics/edexcel-a",
       "python_path": "economics/edexcel-a/generator",

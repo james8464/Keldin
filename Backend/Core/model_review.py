@@ -6364,7 +6364,6 @@ class _WorkloadPrompt:
             "allowed_exam_minutes": workload.minutes,
             "max_scaffolding": self.target["maximum_scaffolding"],
             "source_required": self.target["requires_context"],
-            "shortcut_resistance_required": self.target["requires_shortcut_resistance"],
         }
         packet = {
             "question": printed["part"]["prompt"],
@@ -6399,7 +6398,9 @@ _WORKLOAD_CRITERIA = (
 
 
 def _workload_reference(target: dict[str, Any]) -> str:
-    reference = {
+    # A profile may make the shortcut check optional for general reviews.
+    # A verified workload always requires it under the nine-check rubric.
+    reference: dict[str, Any] = {
         key: target[key]
         for key in (
             "demand_band",
@@ -6414,10 +6415,11 @@ def _workload_reference(target: dict[str, Any]) -> str:
             "requires_multiple_concepts",
             "requires_data_transformation",
             "maximum_scaffolding",
-            "requires_shortcut_resistance",
         )
         if key in target
     }
+    if target.get("requires_shortcut_resistance") is True:
+        reference["requires_shortcut_resistance"] = True
     return json.dumps(reference, separators=(",", ":"))
 
 
@@ -6835,6 +6837,24 @@ def _fixed_task_review_prompt(
     )
 
 
+def _compact_edexcel_credit(part: dict[str, Any]) -> dict[str, Any]:
+    """Keep the printed scheme once, retaining any conflicting credit for review."""
+    scheme = part.get("mark_scheme")
+    if not scheme:
+        return part
+    result = dict(part)
+    if same_json(part.get("indicative_content"), scheme):
+        del result["indicative_content"]
+    contract = part.get("assessment_contract")
+    if isinstance(contract, dict):
+        result["assessment_contract"] = {
+            key: value
+            for key, value in contract.items()
+            if key not in {"credit", "published_scheme"} or not same_json(value, scheme)
+        }
+    return result
+
+
 def independent_review(
     client: JSONClient,
     *,
@@ -6881,6 +6901,14 @@ def independent_review(
     ):
         # A second copy of a fixed question competes with its printed evidence
         # for local context. Keep the complete item and a single explicit binding.
+        if isinstance(original, dict) and isinstance(original.get("parts"), list):
+            original = {
+                **original,
+                "parts": [
+                    _compact_edexcel_credit(part) if isinstance(part, dict) else part
+                    for part in original["parts"]
+                ],
+            }
         representation = {"candidate_is_blueprint": True}
         scenario_instruction = (
             "The blueprint is the complete candidate exam item. There is no student response. "
@@ -7492,22 +7520,7 @@ def _compact_difficulty_review(
         ):
             spec = {key: value for key, value in spec.items() if key != "source"}
     elif candidate.route == "edexcel-economics":
-        # A printed scheme may also occur three times in the editorial record.
-        # Keep conflicting versions visible and never modify the signed input.
-        scheme = task.get("mark_scheme")
-        if scheme and same_json(task.get("indicative_content"), scheme):
-            del task["indicative_content"]
-        contract = task.get("assessment_contract")
-        if isinstance(contract, dict):
-            task["assessment_contract"] = {
-                k: v
-                for k, v in contract.items()
-                if not (
-                    scheme
-                    and k in {"credit", "published_scheme"}
-                    and same_json(v, scheme)
-                )
-            }
+        task = _compact_edexcel_credit(task)
         if isinstance(spec, dict) and isinstance(spec.get("rendered_stimulus"), dict):
             stimulus = task.get("stimulus") or {}
             spec = {

@@ -236,6 +236,7 @@ from Backend.Core.subjects.economics_contracts import (
     aqa_economics_multiplier_investigation_steps,
     aqa_economics_theory_evaluation_steps,
     aqa_economics_theory_steps,
+    ocr_definition_term,
     ocr_economics_figure_percentage_work,
     ocr_interest_rate_choice,
     ocr_interest_rate_work,
@@ -314,7 +315,7 @@ _question_uses_option_source = _assessment_prompts.question_uses_option_source
 _SEMANTIC_STOPWORDS = _assessment_prompts._SEMANTIC_STOPWORDS
 
 LOGGER = logging.getLogger(__name__)
-ASSESSMENT_REVIEW_VERSION = "assessment-review-v35-source-dependent-review"
+ASSESSMENT_REVIEW_VERSION = "assessment-review-v36-verified-workload"
 
 
 class AssessmentLLMClient(JSONGenerationClient, Protocol):
@@ -1342,6 +1343,7 @@ def _author_free_recall(
     if definition:
         if wording not in _assessment_prompts.OCR_DEFINITION_PHRASES:
             raise ValueError("choose one of the permitted definition phrases")
+        point = ocr_definition_term(point)
         wording = f"{wording} {point}."
     echoed = r"State (?:2|two)" if prefix == "State 2" else re.escape(prefix)
     wording = re.sub(rf"^{echoed}\s+", "", wording, count=1, flags=re.IGNORECASE)

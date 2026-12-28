@@ -1593,6 +1593,34 @@ def test_opportunity_cost_ambiguous_or_conflicting_facts_fail_closed(change):
         solve_selected_response(item)
 
 
+@pytest.mark.parametrize("seed,key", [(2, "A"), (26080104, "B"), (5, "C"), (1, "D")])
+def test_opportunity_cost_choices_hide_the_key_after_shuffling(seed, key):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed=seed)
+    question = paper.sections[0].options[0].questions[0]
+    assert "ABCD"[question.correct_choice] == key
+    answer = question.choices[question.correct_choice]
+    source = aqa_generator.APPLIED_SOURCE_BY_NUMBER[1]
+    assert isinstance(source, aqa_generator.OpportunityCostSource)
+    loss = source.secondary_before - source.secondary_after
+    assert answer == f"{loss} units of product Y"
+    assert question.mark_scheme == [f"Option {key}: {answer}."]
+    solution = required(solve_selected_response(question.model_dump(mode="json")))
+    assert solution["answer"] == answer
+
+    printed = set(re.findall(r"\b\d+\b", question.prompt))
+    values = {option.split()[0] for option in question.choices}
+    assert len(values) == 4
+    assert values - printed == {"12", "22"}
+
+
+def test_opportunity_cost_rejects_combined_change_matching_another_choice():
+    source = aqa_generator.APPLIED_SOURCE_BY_NUMBER[1]
+    # Losing 35 units of Y and gaining 10 of X would repeat the final 45 units.
+    changed = source.model_copy(update={"secondary_after": Decimal(45)})
+    with pytest.raises(ValueError, match="duplicate choices"):
+        aqa_generator.project_applied_mcq(changed)
+
+
 @pytest.mark.parametrize("seed", [0, 1, 26092844, 2**31 - 1])
 def test_current_opportunity_cost_source_projections_keep_valid_roles(seed):
     question = (

@@ -529,3 +529,31 @@ def test_source_owned_choice_requires_an_existing_integer_key(papers, key):
             has_selected_response_contract=True,
             app_owned_credit=False,
         )
+
+
+def test_ocr_definition_asks_for_one_concept_from_the_selected_heading(papers):
+    task = papers("ocregen", 1)["1(a)"]
+    context = task.question.authoring_context
+    assert context["authoring_syllabus_point"] == "elasticity and economic welfare"
+    assert context["required_prompt_terms"] == ["price elasticity of demand"]
+    assert (
+        task.question.prompt == "Explain what is meant by 'price elasticity of demand'."
+    )
+    editor = ScriptedEditor(
+        {"phrase": "the economic concept of"},
+        {
+            "points": [
+                "It measures how responsive quantity demanded is to a change in price.",
+                "Divide the percentage change in quantity demanded by the percentage change in price, other things equal.",
+            ]
+        },
+    )
+    item = author(task, editor)["questions"][0]
+    assert (
+        item["prompt"] == "Explain the economic concept of price elasticity of demand."
+    )
+    assert sum(row["marks"] for row in item["mark_scheme"]) == 2
+    assert len(editor.requests) == 2
+    for request in editor.requests:
+        assert "price elasticity of demand" in request.prompt
+        assert "economic welfare" not in request.prompt

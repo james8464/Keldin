@@ -1255,7 +1255,9 @@ def project_applied_mcq(source: AppliedMCQSource) -> AppliedMCQProjection:
             f"{_source_number(source.secondary_after)} units. What is the opportunity "
             f"cost of the extra {_source_number(gain)} units of product X?"
         )
-        candidates = [loss, gain, source.secondary_after, source.primary_after]
+        # Adding both changes confuses output gained with output forgone.
+        # It also keeps the answer from being the only unprinted quantity.
+        candidates = [loss, gain, source.secondary_after, loss + gain]
         choices = [
             f"{_source_number(value)} units of product Y" for value in candidates
         ]

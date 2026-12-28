@@ -66,3 +66,13 @@ The regression tests compare the same two questions through both orders. With a 
 The AQA Economics diagram reviewer now sees the four printed options with the axis descriptions. The OCR Economics reviewer also sees the labelled options for the affected multiple-choice tasks. Each adapter uses a new checkpoint version so a previous review of the stem alone cannot certify the revised request. Earlier checkpoint files remain in place.
 
 A saved verified workload with a failed shortcut check now fails validation even where the general profile makes that criterion optional. Live verified workloads already require every check to pass.
+
+## Smaller Economics tasks
+
+AQA Economics Paper 3 now includes a plausible distractor based on adding the two changes in output. Previously the correct option was the only figure absent from the stem. The answer, shuffle and later questions retain the same inputs.
+
+An OCR Paper 1 syllabus heading can cover several concepts. For example, the heading covering elasticity and welfare now gives a two-mark definition of price elasticity of demand. [OCR lists this as a distinct learning objective](https://www.ocr.org.uk/Images/170839-specification-accredited-a-level-gce-economics-h460.pdf). The original syllabus heading remains bound to the item. The draft, compact author and marking request use the same term.
+
+For a fixed Edexcel question, the compact reviewer receives a single copy of each part's marking guidance when repeated fields are identical. Different wording, order or numeric types remain visible. The original assessment stays unchanged.
+
+Reviewers of verified workloads no longer see a general profile flag telling them that shortcuts may be acceptable. The mandatory nine checks, individual vetoes and the general profile itself remain unchanged. The shared checkpoint version was advanced to keep earlier approvals separate.

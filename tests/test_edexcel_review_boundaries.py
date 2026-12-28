@@ -45,11 +45,17 @@ def verdict(issues):
     )
 
 
-def test_fixed_question_preserves_printed_figures_and_negative_verdict(syllabus):
+@pytest.mark.parametrize(
+    "paper_id,seed,index", [("paper_1", 26080118, 1), ("paper_2", 26080119, 0)]
+)
+def test_fixed_question_preserves_printed_figures_and_negative_verdict(
+    syllabus, paper_id, seed, index
+):
     paper = build_paper_blueprint(
-        load_builtin_paper_config("paper_1"), syllabus, seed=26080118
+        load_builtin_paper_config(paper_id), syllabus, seed=seed
     )
-    q = paper.questions[1]
+    q = paper.questions[index]
+    expected = review._multipart_review_view(q).model_dump(mode="json")
     topic = next(t for t in syllabus.topics if t.id == q.topic_id)
     client = Examiner(verdict(["Check the coefficient"]))
     with pytest.raises(ValueError, match="Check the coefficient"):
@@ -57,11 +63,47 @@ def test_fixed_question_preserves_printed_figures_and_negative_verdict(syllabus)
     (prompt,) = client.prompts
     data = json.loads(prompt.rsplit("\n", 1)[1])
     assert data["candidate_is_blueprint"] is True and "candidate" not in data
-    assert data["blueprint"] == review._multipart_review_view(q).model_dump(mode="json")
-    rows = data["specification"]["rendered_stimulus"]["rows"]
-    assert rows[0] == ["Good", "PED", "YED"]
-    assert ["Cinema", "-1.4", "1.8"] in rows
+    assert review._multipart_review_view(q).model_dump(mode="json") == expected
+    for part in expected["parts"]:
+        scheme = part["mark_scheme"]
+        assert scheme and part.pop("indicative_content") == scheme
+        contract = part["assessment_contract"]
+        assert contract.pop("credit") == contract.pop("published_scheme") == scheme
+    assert data["blueprint"] == expected
+    source = data["specification"]["rendered_stimulus"]
+    if paper_id == "paper_1":
+        assert source["rows"][0] == ["Good", "PED", "YED"]
+        assert ["Cinema", "-1.4", "1.8"] in source["rows"]
+    else:
+        assert source["values"][0] == -4.2 and source["values"][-1] == -5.1
     assert "dimensionless" in prompt
+
+
+def test_fixed_review_preserves_disagreeing_credit_without_mutating_input():
+    part = {
+        "mark_scheme": ["Income rises", "Demand rises"],
+        "indicative_content": ["Income rises", "Demand falls"],
+        "assessment_contract": {
+            "credit": ["Demand rises", "Income rises"],
+            "published_scheme": ["Income rises", "Demand rises"],
+        },
+    }
+    item = {"parts": [part]}
+    before = json.dumps(item)
+    client = Examiner(verdict(["Conflicting credit"]))
+    result = independent_review(
+        client,
+        item_id="a",
+        subject="Edexcel A-level Economics A",
+        blueprint=item,
+        candidate=item,
+        specification={},
+    )
+    assert not result.approved and json.dumps(item) == before
+    sent = json.loads(client.prompts[0].rsplit("\n", 1)[1])["blueprint"]["parts"][0]
+    assert sent["mark_scheme"] == part["mark_scheme"]
+    assert sent["indicative_content"] == part["indicative_content"]
+    assert sent["assessment_contract"] == {"credit": ["Demand rises", "Income rises"]}
 
 
 def test_different_numeric_types_are_never_collapsed():

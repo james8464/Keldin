@@ -844,3 +844,22 @@ def test_shared_stem_cannot_disclose_the_complete_marking_points():
     candidate.review_content["stem"] += " APPLY A FILTER.\nSort by date."
     with pytest.raises(ValueError, match="shared stem"):
         review._aqa_cs_workload(candidate, part)
+
+
+@pytest.mark.parametrize(
+    "scope", [review.OCR_TRADE_ADJUSTMENT_SCOPE, review.AQA_SQL_SELECT_WORKLOAD]
+)
+def test_verified_workload_always_requires_the_shortcut_check(scope):
+    candidate, workload = _sample(scope)
+    target = {**TARGET, "requires_shortcut_resistance": False}
+    checks = dict.fromkeys(review._compact_workload_schema()["required"], True)
+    reviewer = Reviewer({**checks, "verdict": "pass", "shortcut": False})
+    reviewer.uses_fixed_workload_checks = True
+    result = review._review_source_workload(reviewer, "Q1", candidate, workload, target)
+    assert not result.approved and not result.shortcut_resistant
+    prompt = reviewer.requests[0].prompt
+    assert "shortcut = required steps cannot be bypassed" in prompt
+    assert "all nine checks" in prompt
+    assert '"requires_shortcut_resistance":false' not in prompt
+    assert '"shortcut_resistance_required":false' not in prompt
+    assert target["requires_shortcut_resistance"] is False

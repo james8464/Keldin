@@ -71,6 +71,31 @@ OCR_SPECIALISATION_POINTS = (
 )
 
 
+# A syllabus heading can span several lessons. A two-mark definition
+# needs one concept with room for a second, developing detail.
+_OCR_DEFINITION_TERMS = {
+    "scarcity and choice": "scarcity",
+    "resource allocation and incentives": "resource allocation",
+    "opportunity cost and production possibility curves": "opportunity cost",
+    "demand, supply and equilibrium": "market equilibrium",
+    "elasticity and economic welfare": "price elasticity of demand",
+    "costs, revenues and profit": "economic profit",
+    "growth and efficiency": "productive efficiency",
+    "objectives of firms": "profit maximisation",
+    "competition and monopoly": "monopoly",
+    "contestability and concentration": "market contestability",
+    "demand and supply of labour": "derived demand for labour",
+    "trade unions and monopsony": "monopsony",
+    "externalities and public goods": "a public good",
+    "taxes, subsidies and regulation": "a subsidy",
+}
+
+
+def ocr_definition_term(point: str) -> str:
+    # Retain individual terms and the linked specialisation and trade task.
+    return _OCR_DEFINITION_TERMS.get(point, point)
+
+
 def ocr_specialisation_work(prompt: str) -> list[str] | None:
     if re.fullmatch(
         r"Explain (?:the meaning of|the economic concept of) specialisation and trade\.",

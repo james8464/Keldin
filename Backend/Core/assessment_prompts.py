@@ -55,6 +55,7 @@ from Backend.Core.subjects.accounting_selected_response import (
 )
 from Backend.Core.subjects.economics_contracts import (
     OCR_ECONOMICS_EVALUATION_SOURCES,
+    ocr_definition_term,
     ocr_resource_transfer_work,
     ocr_trade_adjustment_work,
 )
@@ -178,13 +179,16 @@ def compact_recall_stem_prompt(
     task: AssessmentPromptTask, failure: str
 ) -> tuple[str, str] | None:
     question = task.question
-    point = question.authoring_context.get("authoring_syllabus_point")
-    max_words = question.authoring_context.get("max_prompt_words")
     if is_ocr_definition_task(task) and not authoring_mark_scheme_locked(question):
+        term = ocr_definition_term(
+            question.authoring_context["authoring_syllabus_point"]
+        )
         return "Explain", (
-            f"Choose the more natural opening for a two-mark question about {point}. "
+            f"Choose the more natural opening for a two-mark question about {term}. "
             f"Select one of {OCR_DEFINITION_PHRASES}. Return it in the JSON field phrase."
         )
+    point = question.authoring_context.get("authoring_syllabus_point")
+    max_words = question.authoring_context.get("max_prompt_words")
     if (
         task.paper_code not in {"H446/01", "H446/02"}
         or question.kind != "short_answer"

@@ -26,6 +26,7 @@ from Backend.Core.legacy_migration import output_directory
         "assessment-review-v32-printed-figures",
         "assessment-review-v33-review-evidence",
         "assessment-review-v34-printed-workload",
+        "assessment-review-v35-source-dependent-review",
     ],
 )
 def test_editorial_rubric_revision_never_reuses_previous_accepted_items(
@@ -186,6 +187,7 @@ def historical_path(args, output, source_version=None):
         "edexcel-declared-inputs-v1",
         "edexcel-contrast-order-v2",
         "edexcel-case-figures-v3",
+        "edexcel-source-retries-v4",
     ],
 )
 def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
@@ -199,7 +201,7 @@ def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
     assert new_path != old_path
     if prior_version is not None:
         old_path = old_path.with_name(f"{prior_version}.{old_path.name}")
-    current_version = "edexcel-source-retries-v4"
+    current_version = "edexcel-compact-credit-v5"
     marked = historical_path(args, tmp_path, source_version=current_version)
     assert new_path == marked.with_name(f"{current_version}.{marked.name}")
     options = {
@@ -287,7 +289,7 @@ def test_explicit_package_checkpoint_path_is_versioned_once(
 
     monkeypatch.setattr(implementation, "run_family_adapter", run)
     old_path = tmp_path / filename
-    current_path = tmp_path / ("edexcel-source-retries-v4." + filename)
+    current_path = tmp_path / ("edexcel-compact-credit-v5." + filename)
     supplied = current_path if already_namespaced else old_path
     old_path.write_bytes(b"owned legacy recovery sentinel")
 

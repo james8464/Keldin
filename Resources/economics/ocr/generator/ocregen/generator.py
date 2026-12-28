@@ -28,6 +28,7 @@ from Backend.Core.subjects.economics_contracts import (
     OCR_ECONOMICS_POLICY_EVALUATION_PROMPT,
     OCR_MARKET_COST_DIAGRAM_PROMPT,
     ocr_activity_comparison_work,
+    ocr_definition_term,
     ocr_economics_activity_prompt,
     ocr_economics_activity_work,
 )
@@ -1176,20 +1177,21 @@ def _question(
             }
         )
     elif rule.kind == "short_answer":
-        prompt = f"Explain what is meant by '{point}'."
+        term = ocr_definition_term(point) if rule.id == "definition" else point
+        prompt = f"Explain what is meant by '{term}'."
         scheme = [
-            f"Accurate explanation of {point}.",
+            f"Accurate explanation of {term}.",
             "Accept an equivalent economic definition.",
         ]
         if live and rule.id == "definition":
             authoring_context.update(
                 authoring_syllabus_point=point,
                 task_scope=(
-                    f"Explain the meaning of the exact syllabus phrase '{point}'. "
+                    f"Explain the meaning of the term '{term}'. "
                     "Use a noun phrase after Explain, avoiding the draft construction "
                     "'what is meant by'. Require two distinct definition credits."
                 ),
-                required_prompt_terms=[point],
+                required_prompt_terms=[term],
                 preserve_mark_scheme=False,
             )
     elif rule.kind == "diagram_analysis":
