@@ -8468,8 +8468,8 @@
       "path": "requirements-test.txt",
       "classification": "configuration-or-runtime-data",
       "status": "reviewed",
-      "reason": "Checked reader parity with the build and independent comparison dependencies.",
-      "source_sha256": "99444aa364160f2fa39d86c21fd2026e19e6b454ddee2996e56f2d1ddf51edab",
+      "reason": "Checked PDF reader parity and independent comparison tools. The Apple silicon llguidance pin matches the build. All eight grammar checks passed locally.",
+      "source_sha256": "e2ee0aad142c019a4bafe440a26ac927884ae33ae94e6b1a134df93a09523c52",
       "review_evidence": "docs/quality/pdf-dependencies-2026-12-26.md",
       "review_evidence_sha256": "8ab1a4eda23093bdfcbf81a00de12efb4cdfa7f5a8fec2a90c2231f680f9fac6"
     },
