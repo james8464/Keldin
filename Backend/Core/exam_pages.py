@@ -301,24 +301,20 @@ def _draw_aqa_page(
         pdf.drawCentredString(290.73, height - 39.0, str(page_number))
 
     if profile.variant == "blank":
+        # The right margin has a warning gutter. Centre the text within the frame.
+        frame = _aqa_answer_bounds(height)
+        left, _, frame_width, _ = frame
+        centre = left + frame_width / 2 if profile.do_not_write else width / 2
         if profile.do_not_write:
             pdf.setLineWidth(0.5)
-            pdf.rect(
-                39.7,
-                height - 765.8,
-                538.6 - 39.7,
-                765.8 - 54.0,
-                stroke=1,
-                fill=0,
-            )
+            pdf.rect(*frame, stroke=1, fill=0)
             pdf.setLineWidth(0.75)
-            pdf.line(114.0, height - 662.1, 538.6, height - 54.0)
+            pdf.line(114.0, height - 662.1, left + frame_width, height - 54.0)
         if profile.gutter_warning:
             draw_aqa_gutter_warning(pdf, width=width, height=height, font=font)
         pdf.setFont(bold_font, 11.04)
-        pdf.drawCentredString(width / 2, height - 78, profile.heading)
+        pdf.drawCentredString(centre, height - 77, profile.heading)
         if profile.do_not_write:
-            pdf.setFont(bold_font, 11.04)
             warning = "DO NOT WRITE ON THIS PAGE"
             instruction = "ANSWER IN THE SPACES PROVIDED"
             # The diagonal indicates an unusable leaf, not a strike-through
@@ -329,7 +325,7 @@ def _draw_aqa_page(
             pdf.saveState()
             pdf.setFillColor(colors.white)
             pdf.rect(
-                (width - plate_width) / 2,
+                centre - plate_width / 2,
                 height - 425,
                 plate_width,
                 32,
@@ -337,12 +333,8 @@ def _draw_aqa_page(
                 fill=1,
             )
             pdf.restoreState()
-            pdf.drawCentredString(width / 2, height - 407, warning)
-            pdf.drawCentredString(
-                width / 2,
-                height - 420,
-                instruction,
-            )
+            pdf.drawCentredString(centre, height - 407, warning)
+            pdf.drawCentredString(centre, height - 420, instruction)
         if profile.legal_notice:
             _draw_independent_notice(pdf, font=font, bold_font=bold_font, height=height)
         if profile.turn_over:

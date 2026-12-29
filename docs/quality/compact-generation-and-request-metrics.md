@@ -122,3 +122,9 @@ In a check of 52 seeds per paper, 117 questions across 16 topics used the new wo
 Accounting now derives all four amounts in each of the five monetary multiple-choice tasks from the public inputs. An incorrect option has to follow from a specific mistake. For example, closing cash can be confused with net cash flow if the opening balance is ignored. Previously the solver checked that each wrong amount looked like currency. It could accept an unrelated £7 option. The new check uses the printed amounts in any order and needs no private answer key.
 
 Accounting and Edexcel use separate new checkpoint versions for these changes. The app leaves previous checkpoints on disk.
+
+## Aligning instructions on AQA blank pages
+
+The writing frame leaves a gutter for the margin warning. The heading and both lines of instructions were centred on the sheet, about 8.5 points to the right of the frame centre. The renderer now uses the existing answer frame for the border, the centre of the text and the white background behind the instructions. The heading sits 23 points below the frame top. This keeps the diagonal clear of the type.
+
+On AQA Business Paper 2, page 22 faces the first extra answer page in a booklet. It tells students that the next two pages provide additional answer space. The earlier transition pages still direct students to turn over for the next question. The warning against writing on the blank page remains on all three.

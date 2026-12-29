@@ -300,10 +300,13 @@ def test_business_case_marking_starts_each_question_on_its_own_page(paths):
         for index, direction in (
             (8, "Turn over for the next question"),
             (14, "Turn over for the next question"),
-            (21, "Turn over for additional answer space"),
+            (21, "Additional answer space is on the next two pages"),
         ):
             assert direction in pdf[index].get_text()
             assert "DO NOT WRITE ON THIS PAGE" in pdf[index].get_text()
+        assert "Turn over" not in pdf[21].get_text()
+        for index in (22, 23):
+            assert "Additional page, if required" in pdf[index].get_text()
 
 
 def test_business_retained_marked_cover_date_does_not_follow_later_environment(

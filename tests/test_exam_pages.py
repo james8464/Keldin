@@ -207,8 +207,19 @@ def test_aqa_final_blank_uses_page_coordinates_not_remaining_flow_height(
             for d in page.get_drawings()
             if d.get("fill") == (1, 1, 1) and 31 < d["rect"].height < 33
         )
+        frame = next(
+            d["rect"]
+            for d in page.get_drawings()
+            if 498 < d["rect"].width < 500 and d["rect"].height > 700
+        )
+        centre = (frame.x0 + frame.x1) / 2
         for line in ("DO NOT WRITE ON THIS PAGE", "ANSWER IN THE SPACES PROVIDED"):
-            assert mask["rect"].contains(page.search_for(line)[0])
+            text = page.search_for(line)[0]
+            assert mask["rect"].contains(text)
+            assert (text.x0 + text.x1) / 2 == pytest.approx(centre, abs=0.5)
+        heading = page.search_for("There are no questions printed on this page")[0]
+        assert (heading.x0 + heading.x1) / 2 == pytest.approx(centre, abs=0.5)
+        assert (mask["rect"].x0 + mask["rect"].x1) / 2 == pytest.approx(centre, abs=0.5)
 
 
 @pytest.mark.parametrize(

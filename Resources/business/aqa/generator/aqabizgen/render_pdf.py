@@ -1063,15 +1063,16 @@ def _paper_two_pages(paper: GeneratedPaper) -> list[Flowable]:
             pages.append(
                 _no_questions_page(
                     paper_code=paper.paper_code,
-                    turn_over_heading="Turn over for the next question"
+                    direction="Turn over for the next question"
                     if case_marking
                     else None,
+                    turn_over=case_marking,
                 )
             )
     pages.append(
         _no_questions_page(
             paper_code=paper.paper_code,
-            turn_over_heading="Turn over for additional answer space"
+            direction="Additional answer space is on the next two pages"
             if case_marking
             else None,
         )
@@ -1288,20 +1289,20 @@ def _no_questions_page(
     *,
     paper_code: str = "7132",
     include_legal_notice: bool = False,
-    turn_over_heading: str | None = None,
+    direction: str | None = None,
+    turn_over: bool = False,
 ) -> list[Flowable]:
     return [
         ExamPage(
             ExamPageProfile(
                 board="aqa",
                 code=paper_code,
-                heading=turn_over_heading
-                or "There are no questions printed on this page",
+                heading=direction or "There are no questions printed on this page",
                 variant="blank",
                 legal_notice=include_legal_notice,
                 do_not_write=True,
-                turn_over=turn_over_heading is not None,
-                gutter_warning=turn_over_heading is not None,
+                turn_over=turn_over,
+                gutter_warning=direction is not None,
             ),
             font=FONT,
             bold_font=FONT_BOLD,
