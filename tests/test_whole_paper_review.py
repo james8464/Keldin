@@ -784,29 +784,83 @@ def test_staged_owner_aliases_do_not_hide_ambiguous_printed_numbers(second_id):
     assert controller._review_owner_aliases(items) == {}
 
 
-def test_accounting_paper_two_enables_printed_question_aliases():
+@pytest.mark.parametrize(
+    ("subject", "paper", "seed"),
+    [
+        ("accounting", "1", 26080100),
+        ("accounting", "2", 26080101),
+        ("economics", "1", 26080102),
+        ("economics", "2", 26080103),
+        ("economics", "3", 26080104),
+        ("business", "1", 26080105),
+        ("business", "2", 26080106),
+        ("business", "3", 26080107),
+    ],
+)
+def test_printed_aqa_labels_preserve_every_citation_in_fewer_windows(
+    subject, paper, seed
+):
+    from dataclasses import replace
+    from itertools import product
     from pathlib import Path
 
-    from aqaaccountgen.cli import _LIVE_ADAPTER
+    from aqaaccountgen.cli import _LIVE_ADAPTER as accounting
+    from aqabizgen.cli import ADAPTER as business
+    from aqaecongen.cli import ADAPTER as economics
 
     from Backend.Core.assessment_package import whole_paper_review_items
 
     controller = _controller()
-    adapter = _LIVE_ADAPTER
-    rule = adapter.load_rule("2")
+    adapters = {"accounting": accounting, "business": business, "economics": economics}
+    adapter = adapters[subject]
+    rule = adapter.load_rule(paper)
     policy = adapter.staged_paper_review(rule)
-    assert policy.compact_owner_ids
-    paper_one_policy = adapter.staged_paper_review(adapter.load_rule("1"))
-    assert not paper_one_policy.numbered_references
-    assert not paper_one_policy.compact_owner_ids
+    assert policy.compact_owner_ids and not policy.numbered_references
+    assert policy.verify_same_item_findings and policy.verify_cross_item_findings
     syllabus = adapter.load_syllabus(
-        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+        Path(f"Resources/{subject}/aqa/generator/data/syllabus.json")
     )
-    paper = adapter.build(rule, syllabus, 123)
-    items = whole_paper_review_items(paper, subject="accounting_aqa", paper_number="2")
+    items = whole_paper_review_items(
+        adapter.build(rule, syllabus, seed),
+        subject=adapter.backend_subject,
+        paper_number=paper,
+    )
     aliases = controller._review_owner_aliases(items)
-    assert len(aliases) == len(items) == 24
-    assert "Q15.2" in set(aliases.values())
+    assert aliases == {item.id: "Q" + item.id.split("@")[0] for item in items}
+    if subject == "accounting" and paper == "2":
+        assert len(aliases) == 24 and "Q15.2" in aliases.values()
+
+    def plan(questions):
+        return controller._within_item_windows(
+            questions, payload_bytes=policy.payload_bytes
+        ) + controller._cross_item_windows(
+            questions, payload_bytes=policy.payload_bytes
+        )
+
+    def citations(windows):
+        # Each allowed finding must still be able to cite the same two passages.
+        pairs = set()
+        for window in windows:
+            schema = window.schema["properties"]["findings"]["items"]
+            for form in schema["anyOf"]:
+                fields = form["properties"]
+                kind = fields["kind"]["const"]
+                targets = fields["target_ref"]["enum"]
+                peers = fields["peer_ref"]["enum"]
+                pairs.update(product([kind], targets, peers))
+        return pairs
+
+    full = plan(items)
+    compact = plan(tuple(replace(item, id=aliases[item.id]) for item in items))
+    assert len(compact) < len(full)
+    assert citations(compact) == citations(full)
+    _, references = controller._addressed_payload(items)
+    assert {
+        ref: src for window in compact for ref, src in window.references.items()
+    } == {
+        ref: replace(src, item_id=aliases[src.item_id])
+        for ref, src in references.items()
+    }
 
 
 @pytest.mark.parametrize("paper", ["1", "bank-4.2", "bank-4.10", "bank-4.12"])

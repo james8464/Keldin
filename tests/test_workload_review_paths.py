@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from aqaaccountgen.cli import _LIVE_ADAPTER
@@ -880,11 +881,22 @@ def test_recall_review_uses_the_printed_board_direction(subject, direction, minu
     )
     client = Reviewer({"work": "one_fact", "verdict": "pass", "failed_checks": []})
     client.compact_local_ollama = True
+    target = {
+        "demand_band": "low",
+        "required_cognitive_operations": ["retrieve"],
+        "minimum_reasoning_steps": 1,
+        "maximum_reasoning_steps": 2,
+        "expected_minutes_min": minutes * 0.75,
+        "expected_minutes_max": minutes * 1.25,
+        "requires_context": False,
+        "requires_shortcut_resistance": False,
+        "private_notes": "DO_NOT_SEND",
+    }
     result = review.require_difficulty_review(
         client,
         item_id="Q1",
         subject=subject,
-        target={"demand_band": "low"},
+        target=target,
         candidate=candidate,
         specification={},
         canonical_solution={
@@ -893,6 +905,10 @@ def test_recall_review_uses_the_printed_board_direction(subject, direction, minu
         },
     )
     (request,) = client.requests
+    assert review._WORKLOAD_CRITERIA in request.prompt
+    assert review._workload_reference(target) in request.prompt
+    assert "requires_shortcut_resistance" not in request.prompt
+    assert "uncertain" in request.prompt
     assert request.prompt.count(direction) == 1
     assert request.prompt.endswith(
         f"{direction}\n{part['prompt']}\nA. North\nB. South\nC. East\nD. West"
@@ -900,6 +916,21 @@ def test_recall_review_uses_the_printed_board_direction(subject, direction, minu
     assert "DO_NOT_SEND" not in request.prompt
     assert result.estimated_minutes == minutes
     assert result.approved
+
+
+@pytest.mark.parametrize("criterion", get_args(review._WorkloadCheck))
+def test_recall_veto_survives_an_inconsistent_pass(criterion):
+    client = Reviewer(
+        {"work": "one_fact", "verdict": "pass", "failed_checks": [criterion]}
+    )
+    part = {"prompt": "Which is an asset?", "choices": ["A", "B", "C", "D"]}
+    result = review._review_one_mark_recall(
+        client, part, "AQA A-level Business", {"demand_band": "low"}
+    )
+    assert not result.approved
+    assert result.observed_cognitive_operations == []
+    with pytest.raises(review.GenerationEvidenceError, match="despite failed checks"):
+        review._validate_difficulty_result(result, {}, item_id="Q1")
 
 
 @pytest.mark.parametrize(

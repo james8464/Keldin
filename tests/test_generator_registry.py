@@ -250,19 +250,19 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
     }
     accounting = policies["accounting_aqa"]
     assert accounting.identity_key == "aqa_accounting_source_binding_version"
-    assert accounting.version == "aqa-accounting-amounts-v5"
+    assert accounting.version == "aqa-accounting-citations-v6"
     business = policies["business_aqa"]
     assert business.identity_key == "aqa_business_source_binding_version"
-    assert business.version == "aqa-business-chart-review-v7"
+    assert business.version == "aqa-business-recall-v8"
     policy = policies["economics"]
     assert policy.identity_key == "economics_source_binding_version"
-    assert policy.version == "edexcel-chart-tasks-v9"
+    assert policy.version == "edexcel-source-checks-v10"
     aqa_economics = policies["economics_aqa"]
     assert aqa_economics.identity_key == "aqa_economics_source_binding_version"
-    assert aqa_economics.version == "aqa-economics-extract-data-v8"
+    assert aqa_economics.version == "aqa-economics-recall-v9"
     ocr_economics = policies["economics_ocr"]
     assert ocr_economics.identity_key == "ocr_economics_extract_source_binding_version"
-    assert ocr_economics.version == "ocr-economics-extract-text-v9"
+    assert ocr_economics.version == "ocr-economics-recall-v10"
     science = policies["computer_science"]
     assert science.identity_key == "aqa_cs_source_binding_version"
     assert science.version == "aqa-cs-weighted-trace-v3"

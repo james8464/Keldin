@@ -59,9 +59,8 @@ COMPACT_OLLAMA_MODEL = "qwen3.5:2b-q4_K_M"
 SHORT_OLLAMA_CONTEXT = 4_096
 COMPACT_OLLAMA_CONTEXT = 8_192
 CHAT_TEMPLATE_ALLOWANCE = 512
-COMPACT_OLLAMA_IDLE_SECONDS = 30
-# Leave time for a larger runner to unload before the last serial admission
-# check at 7.75 seconds. This lease starts only after inference has finished.
+# A short idle lease keeps consecutive calls warm and lets Ollama release the
+# weights before the 7.75 s memory recheck. Inference itself has no idle time.
 SERIAL_OLLAMA_IDLE_SECONDS = 4
 
 
@@ -142,9 +141,8 @@ def _admit_ollama_request(
     """Re-sample transient pressure before sending any model request."""
     delays: tuple[float | None, ...]
     if wait_for_idle_release:
-        # The previous compact request can leave its runner resident for 30 s.
-        # Let that lease expire naturally before giving up, but keep sampling
-        # and fail immediately if anything besides transient pressure changes.
+        # Even after the runner unloads, other applications may still need
+        # memory. Keep the full recovery window and recheck every admission.
         delays = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 8.0, 8.0, None)
     elif wait_for_memory:
         delays = (0.25, 0.5, 1.0, 2.0, 4.0, None)
@@ -567,11 +565,6 @@ class HostedLLMClient:
         )
         serial_local_authoring = serial_local and operation is not None
         compact_profile = serial_local_authoring and self.compact_local_ollama
-        idle_seconds = (
-            COMPACT_OLLAMA_IDLE_SECONDS
-            if compact_profile
-            else SERIAL_OLLAMA_IDLE_SECONDS
-        )
         if compact_profile:
             # Budget one token per UTF-8 byte plus room for the chat template.
             # Grow once to avoid reloading the runner between short and long parts.
@@ -619,7 +612,7 @@ class HostedLLMClient:
                 **({"truncate": False, "shift": False} if checked_context else {}),
                 # Let the shared server reclaim idle memory. Do not stop or
                 # restart Ollama, or shorten a running inference.
-                **({"keep_alive": idle_seconds} if serial_local else {}),
+                **({"keep_alive": SERIAL_OLLAMA_IDLE_SECONDS} if serial_local else {}),
                 "options": {
                     "temperature": _ollama_temperature(prompt)
                     if temperature is None

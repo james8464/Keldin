@@ -96,11 +96,16 @@ def test_provider_resamples_only_transient_memory_refusals(
     assert waits == [0.25, 0.5][: expected_attempts - 1]
 
 
-@pytest.mark.parametrize("recovers", [True, False])
+@pytest.mark.parametrize(
+    "recovery_seconds,expected_wait,attempts",
+    [(4, 7.75, 6), (30, 31.75, 9), (None, 31.75, 9)],
+)
 def test_compact_wait_can_outlast_the_idle_lease_without_relaxing_admission(
     monkeypatch,
     capsys,
-    recovers,
+    recovery_seconds,
+    expected_wait,
+    attempts,
 ):
     elapsed = 0.0
     checks = []
@@ -112,7 +117,7 @@ def test_compact_wait_can_outlast_the_idle_lease_without_relaxing_admission(
     def check(url, model, context, *, workers):
         assert workers == 1
         checks.append((url, model, context))
-        if not recovers or elapsed < providers.COMPACT_OLLAMA_IDLE_SECONDS:
+        if recovery_seconds is None or elapsed < recovery_seconds:
             raise admission.ResourceAdmissionError(
                 "pressure remains high",
                 reason_code=admission.LocalReadinessReason.MEMORY_PRESSURE_HIGH,
@@ -121,15 +126,15 @@ def test_compact_wait_can_outlast_the_idle_lease_without_relaxing_admission(
     monkeypatch.setattr(providers, "require_local_ollama_capacity", check)
     monkeypatch.setattr(providers.time, "sleep", advance)
     args = ("http://localhost:11434", providers.COMPACT_OLLAMA_MODEL, 8192)
-    if recovers:
+    if recovery_seconds is not None:
         providers._admit_ollama_request(*args, wait_for_idle_release=True)
     else:
         with pytest.raises(
             admission.ResourceAdmissionError, match="pressure remains high"
         ):
             providers._admit_ollama_request(*args, wait_for_idle_release=True)
-    assert 30 <= elapsed < 40
-    assert checks == [args] * 9
+    assert elapsed == expected_wait
+    assert checks == [args] * attempts
     [notice] = capsys.readouterr().out.splitlines()
     assert json.loads(notice)["stage"] == "waiting_for_local_memory"
 
@@ -178,7 +183,7 @@ def test_compact_serial_authoring_waits_without_sending_or_shortening_the_reques
     [payload] = payloads
     assert payload["messages"] == [{"role": "user", "content": typed.prompt}]
     assert payload["options"]["num_predict"] == typed.output_budget
-    assert payload["keep_alive"] == 30
+    assert payload["keep_alive"] == 4
     assert payload["shift"] is False and payload["truncate"] is False
     [pause] = capsys.readouterr().out.splitlines()
     assert json.loads(pause)["operation"] == "review"

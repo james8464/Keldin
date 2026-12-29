@@ -51,22 +51,14 @@ ADAPTER = FamilyAdapter(
 _LIVE_ADAPTER = replace(
     ADAPTER,
     build=partial(build_paper, live_choice_credit=True),
-    prompt_version="aqa-accounting-amounts-v5",
+    prompt_version="aqa-accounting-citations-v6",
     redundant_whole_paper_finding=redundant_budget_leakage,
     review_fixed_items_first=lambda rule: rule.id == "paper_2",
-    staged_paper_review=lambda rule: (
-        BoundedStagedReview(
-            payload_bytes=5_500,
-            compact_owner_ids=True,
-            verify_same_item_findings=True,
-            verify_cross_item_findings=True,
-        )
-        if rule.id == "paper_2"
-        else BoundedStagedReview(
-            payload_bytes=12_000,
-            verify_same_item_findings=True,
-            verify_cross_item_findings=True,
-        )
+    staged_paper_review=lambda rule: BoundedStagedReview(
+        payload_bytes=5_500 if rule.id == "paper_2" else 12_000,
+        compact_owner_ids=True,
+        verify_same_item_findings=True,
+        verify_cross_item_findings=True,
     ),
 )
 

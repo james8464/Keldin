@@ -6,7 +6,9 @@ import pytest
 
 from Backend.Core import ai_assessment as ai
 from Backend.Core.exam_blueprints import GeneratedQuestion, MarkSchemePoint
+from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.independent_solver import CanonicalSolution
+from Backend.Core.reference_demand import profile_for
 from tests import test_ai_assessment, test_authoring_evidence_paths
 from tests.test_ai_assessment import (
     _position_owned_choice,
@@ -358,6 +360,109 @@ def test_fixed_and_authored_items_never_skip_mandatory_demand_review(papers):
         )
     assert len(editor.requests) == 2
     assert any("Refining AI item" in str(update) for update in updates)
+
+
+def _generate_ocr_item(task, client, updates=None):
+    return ai._generate_item_transaction(
+        task,
+        client=client,
+        subject="computer_science_ocr",
+        seed=26080114,
+        policy=ai.GenerationPolicy(
+            attempts=3,
+            require_independent_solution=True,
+            require_difficulty_review=True,
+        ),
+        progress=updates.append if updates is not None else None,
+        accepted_prompts=[],
+        demand_profile=profile_for("ocr/computer-science", "2"),
+    )
+
+
+@pytest.mark.parametrize("revision", [False, True])
+def test_repeated_compact_item_keeps_the_difficulty_veto(papers, revision):
+    task = papers("ocrcsgen", 2)["1(a)"]
+    draft = {"constructs": ["sequence", "iteration"]}
+    editor = {"first": "sequence", "second": "iteration"}
+    rejection = {"verdict": "reject", "failed_checks": ["shortcut"]}
+    last = "selection" if revision else "iteration"
+    client = ScriptedEditor(
+        draft,
+        editor,
+        rejection,
+        draft,
+        editor,
+        {"constructs": ["sequence", last]},
+        {"first": "sequence", "second": last},
+        {"verdict": "pass", "failed_checks": []},
+    )
+    updates = []
+
+    if revision:
+        result = _generate_ocr_item(task, client, updates)
+        assert "selection" in result.prompt
+        assert result.authoring_context["difficulty_evidence"]["approved"] is True
+    else:
+        with pytest.raises(RuntimeError, match="shortcut check failed") as failure:
+            _generate_ocr_item(task, client, updates)
+        error = failure.value.__cause__
+        assert isinstance(error, GenerationEvidenceError)
+        assert error.details["kind"] == "reference_demand_rejection"
+    calls = [request.operation for request in client.requests]
+    assert calls.count("authoring_component") == calls.count("review") == 3
+    assert calls.count("difficulty") == 1 + revision
+    feedback = [text for text in updates if isinstance(text, str)]
+    assert len(feedback) == 2 and feedback[0] == feedback[1]
+    assert "shortcut check failed" in feedback[0]
+
+
+def test_malformed_difficulty_output_is_not_a_veto(papers):
+    task = papers("ocrcsgen", 2)["1(a)"]
+    draft = {"constructs": ["sequence", "iteration"]}
+    editor = {"first": "sequence", "second": "iteration"}
+    client = ScriptedEditor(
+        draft, editor, {}, draft, editor, {"verdict": "pass", "failed_checks": []}
+    )
+    result = _generate_ocr_item(task, client)
+    assert result.authoring_context["difficulty_evidence"]["approved"] is True
+    assert client.requests[2] == client.requests[5]
+
+
+def test_difficulty_veto_is_scoped_to_the_solver_evidence(papers):
+    task = papers("ocrcsgen", 2)["1(a)"]
+    editor = ScriptedEditor(
+        {"constructs": ["sequence", "iteration"]},
+        {"first": "sequence", "second": "iteration"},
+        {"verdict": "pass", "failed_checks": []},
+    )
+    item = _generate_ocr_item(task, editor)
+    solution = ai._independently_validate_candidate(task, item, client=editor)
+    reviewer = ScriptedEditor(
+        {"verdict": "reject", "failed_checks": ["timing"]},
+        {"verdict": "pass", "failed_checks": []},
+    )
+    vetoes = {}
+
+    def review(solution):
+        return ai._checkpointed_difficulty(
+            task,
+            item,
+            client=reviewer,
+            subject="computer_science_ocr",
+            demand_profile=profile_for("ocr/computer-science", "2"),
+            canonical_solution=solution,
+            store=None,
+            stage_id=task.id,
+            vetoes=vetoes,
+        )
+
+    with pytest.raises(GenerationEvidenceError, match="timing"):
+        review(solution)
+    revised = solution.model_copy(update={"alternatives": ["Equivalent wording"]})
+    assert review(revised).approved
+    with pytest.raises(GenerationEvidenceError, match="timing"):
+        review(solution)
+    assert len(reviewer.requests) == 2
 
 
 def test_printed_choice_review_is_blind_to_the_app_owned_key(app_owned_choice_case):

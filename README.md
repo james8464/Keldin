@@ -254,11 +254,14 @@ use the standard profile. Short requests start with a 4,096-token context.
 When more space is needed, Keldin requests up to 8,192 tokens and keeps that
 size for the rest of the session to avoid repeated model reloads. The full
 answer allowance is reserved at both sizes. Keldin rejects silent prompt
-truncation. If local memory runs low, Keldin briefly waits and rechecks. If it has to stop, create the same paper again with unchanged
-settings to reuse any accepted work. Keldin does not switch to a hosted model.
-After relaunching, restore the paused run's configuration from History first.
-The compact profile asks Ollama to release the model after 30 seconds idle
-so a paused or completed job does not keep memory occupied for minutes.
+truncation.
+
+With one local worker, Keldin asks Ollama to release an idle model after
+four seconds. Active requests can finish. If memory runs low, Keldin pauses
+and checks again before sending more work. If generation stops, resume with
+the same settings to reuse accepted work. After relaunching, restore the
+paused run’s configuration from History first. Keldin keeps the work local.
+
 See the [local review comparison](docs/quality/compact-model-review-2026-12-13.md)
 for measured results, known limits and the checks applied to small-model drafts.
 

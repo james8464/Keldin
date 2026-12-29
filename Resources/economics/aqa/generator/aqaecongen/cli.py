@@ -56,15 +56,15 @@ ADAPTER = FamilyAdapter(
     backend_subject="economics_aqa",
     load_message="Loading AQA Economics specification map",
     build_message="Building syllabus-specific paper blueprint",
-    prompt_version="aqa-economics-extract-data-v8",
+    prompt_version="aqa-economics-recall-v9",
     load_syllabus=load_syllabus,
     load_rule=load_rule,
     build=lambda rule, syllabus, seed: build_paper(rule, syllabus, seed),
     artifacts=_artifacts,
     stem=lambda _rule, paper: f"aqa-economics-paper-{paper}",
-    staged_paper_review=lambda rule: BoundedStagedReview(
+    staged_paper_review=lambda _rule: BoundedStagedReview(
         payload_bytes=12_000,
-        compact_owner_ids=rule.id == "paper_3",
+        compact_owner_ids=True,
         verify_same_item_findings=True,
         verify_cross_item_findings=True,
     ),

@@ -1856,6 +1856,10 @@ def _select_item_author(
     return author
 
 
+# One item's retries only. Keep the finding without retaining an exception traceback.
+_DemandVetoes = dict[tuple[str, str], tuple[str, dict[str, Any]]]
+
+
 def _generate_item_transaction(
     task: _Task,
     *,
@@ -1874,6 +1878,9 @@ def _generate_item_transaction(
     failure = initial_failure
     last_error: Exception | None = None
     repair: tuple[GeneratedQuestion, ReviewResult] | None = None
+    vetoes: _DemandVetoes | None = (
+        {} if getattr(client, "compact_local_ollama", False) is True else None
+    )
     for attempt in range(1, policy.attempts + 1):
         last_error = None
         # Findings belong to the exact rejected draft, not the output of its repair.
@@ -1964,6 +1971,7 @@ def _generate_item_transaction(
                             canonical_solution=canonical_solution,
                             store=stage_store,
                             stage_id=stage_id,
+                            vetoes=vetoes,
                         )
                         candidate = candidate.model_copy(
                             update={
@@ -4126,14 +4134,29 @@ def _checkpointed_difficulty(
     canonical_solution: CanonicalSolution | None,
     store: AssessmentCheckpointStore | None,
     stage_id: str,
+    vetoes: _DemandVetoes | None = None,
 ) -> DifficultyReviewResult:
     projection = _difficulty_candidate(task, candidate)
     source = projection.review_content["parent_source"]
-    return checkpoint_stage(
-        store,
-        stage_id,
-        "difficulty",
-        lambda: require_difficulty_review(
+    identity = (
+        candidate_content_identity(projection).model_dump_json()
+        if store is not None or vetoes is not None
+        else ""
+    )
+
+    def veto_key() -> tuple[str, str]:
+        # A solver may supply new working even for an unchanged question.
+        return (
+            identity,
+            canonical_solution.model_dump_json() if canonical_solution else "",
+        )
+
+    if vetoes and (previous := vetoes.get(veto_key())):
+        message, details = previous
+        raise GenerationEvidenceError(message, details=details)
+
+    def review() -> DifficultyReviewResult:
+        return require_difficulty_review(
             client,
             item_id=task.id,
             subject=subject,
@@ -4143,11 +4166,19 @@ def _checkpointed_difficulty(
             candidate=projection,
             specification=_difficulty_specification(task, source),
             canonical_solution=canonical_solution,
-        ),
-        evidence_identity=candidate_content_identity(projection).model_dump_json()
-        if store is not None
-        else "",
-    )
+        )
+
+    try:
+        return checkpoint_stage(
+            store, stage_id, "difficulty", review, evidence_identity=identity
+        )
+    except GenerationEvidenceError as error:
+        if (
+            vetoes is not None
+            and error.details.get("kind") == "reference_demand_rejection"
+        ):
+            vetoes[veto_key()] = (str(error), error.details)
+        raise
 
 
 def _review_batch(

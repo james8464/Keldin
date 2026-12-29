@@ -28,6 +28,9 @@ class Examiner:
         self.responses = iter(responses)
         self.prompts = []
 
+    def generate_json(self, prompt: str) -> dict[str, object]:
+        raise AssertionError("The editor must receive a structured request.")
+
     def generate_request(self, request):
         self.prompts.append(request.prompt)
         answer = next(self.responses)
@@ -71,12 +74,46 @@ def test_fixed_question_preserves_printed_figures_and_negative_verdict(
         assert contract.pop("credit") == contract.pop("published_scheme") == scheme
     assert data["blueprint"] == expected
     source = data["specification"]["rendered_stimulus"]
+    working = data["specification"]["independent_working_by_part"]
     if paper_id == "paper_1":
+        assert list(working) == ["b"]
+        assert "Cinema" in working["b"] and "1.8" in working["b"]
         assert source["rows"][0] == ["Good", "PED", "YED"]
         assert ["Cinema", "-1.4", "1.8"] in source["rows"]
     else:
+        assert list(working) == ["a", "b"]
+        assert "deficit" in working["a"]
+        assert "|-5.1| − |-4.2| = 0.9 percentage points" in working["b"]
         assert source["values"][0] == -4.2 and source["values"][-1] == -5.1
     assert "dimensionless" in prompt
+
+
+@pytest.mark.parametrize(
+    "fault,error",
+    [
+        ("key", "keyed option"),
+        ("prompt", "printed data"),
+        ("calculation", "reconciliation"),
+    ],
+)
+def test_fixed_chart_errors_fail_before_editor_dispatch(syllabus, fault, error):
+    paper = build_paper_blueprint(
+        load_builtin_paper_config("paper_2"), syllabus, seed=26080119
+    )
+    question = paper.questions[0]
+    choice, calculation, _ = question.parts
+    if fault == "key":
+        choice.correct_option = "A"
+    elif fault == "prompt":
+        choice.prompt = "Which statement is incorrect?"
+    else:
+        calculation.mark_scheme[0] = "Increase in deficit size: -0.9 percentage points"
+    client = Examiner()
+    with pytest.raises(ValueError, match=error):
+        review._review_immutable_question(
+            client, paper, question, syllabus.get_topic(question.topic_id)
+        )
+    assert not client.prompts
 
 
 def test_fixed_review_preserves_disagreeing_credit_without_mutating_input():

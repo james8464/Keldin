@@ -562,7 +562,9 @@ def test_one_mark_review_records_demands_without_disclosing_the_key(
         "choices": ["One", "Two", "Three", "Four"],
         "mark_scheme": "private answer",
     }
-    result = review._review_one_mark_recall(client, part, subject)
+    result = review._review_one_mark_recall(
+        client, part, subject, {"demand_band": "low"}
+    )
     assert "private answer" not in client.prompt
     assert "A. One" in client.prompt and "D. Four" in client.prompt
     assert result.estimated_minutes == minutes and result.reasoning_steps == steps

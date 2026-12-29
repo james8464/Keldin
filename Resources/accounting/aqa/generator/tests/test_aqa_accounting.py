@@ -72,6 +72,7 @@ def test_live_paper_two_reviews_bounded_evidence_and_resumes(tmp_path, seed):
     )
     assert mode(RULES["paper_1"]) == BoundedStagedReview(
         payload_bytes=12_000,
+        compact_owner_ids=True,
         verify_same_item_findings=True,
         verify_cross_item_findings=True,
     )

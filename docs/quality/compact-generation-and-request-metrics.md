@@ -160,3 +160,23 @@ AQA 4.2 gives students labelled rows for the requested adjacency matrices and ke
 The three trace tables span the same vertical space as 15, 10 and 15 writing lines. The bank retains 67 full-width answer rules elsewhere. The PDF tests measure each table from header to final row and check that the end marker clears the last answer and the mark total. They also check the spare pages.
 
 Two separate checks cover unusable index questions. A two-point series has no interior years to rebase. Five distinct interior readings from 100.00 to 100.04 are also unusable because the displayed answers coincide at one decimal place.
+
+### Cutting repeated local work
+
+A short pause between local requests keeps the model available. Four seconds after the last serial request finishes, Ollama can reclaim its memory. The compact profile keeps the existing 31.75 second recovery window if memory pressure stays high. Expiry never authorises another request by itself. Keldin repeats the headroom and pressure checks first.
+
+For the shared UK generator, an identical compact draft with the same independent solution retains any earlier workload rejection within that question’s retry loop. A replay of OCR Computer Science Paper 2, seed 26080114, produced three identical 1,262-byte requests for the same rejected task. The revised generator made one workload request. It still made all three authoring attempts and rejected the task. A changed draft or solution gets a fresh check. An invalid reply grants no approval and creates no remembered finding.
+
+One-mark recall reviews for Business and Economics now receive the applicable timing, reasoning and skill targets alongside all nine criteria. The printed directions and options remain visible. The answer key stays private. A failed check still vetoes an apparently positive verdict.
+
+### Shorter question references
+
+Six more AQA papers now use the printed question numbers during whole-paper review. The existing translation back to the original identifiers runs before findings are attached to an item. The full passages, credit, byte limits and pairs that the reviewer may cite stay the same. Across 52 seeds on each of eight AQA Accounting, Business and Economics papers, 7,644 references matched the printed numbers on 416 blueprints.
+
+For the six affected sample papers, a recording reviewer returning no findings needed 99 requests and 1,017,138 prompt bytes instead of 156 requests and 1,656,624 bytes. This measures the plan for an assembled paper. A live run can stop much earlier if a question fails review.
+
+### Independent source checks on Edexcel Economics
+
+The editor gets the result of a separate calculation from the printed source. In the elasticity table, the largest positive income elasticity gives the largest increase in demand following a 1% rise in income. In the current account chart, all readings must be negative and at least one interval must narrow for the deficit answer to be unique. For the written question, a change from −4.2% to −5.1% increases the deficit size by 0.9 percentage points. The calculation must match the mark scheme before the editor sees it.
+
+Across 157 seeds per paper, the checks covered 28 elasticity questions, 93 current account questions and 63 written calculations. All 1,126 altered cases were rejected by the source checks. Independent editing and difficulty review still apply. The five affected generators use new checkpoint versions.

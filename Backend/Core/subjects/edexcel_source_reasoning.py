@@ -3,8 +3,10 @@
 import re
 import sys
 from decimal import Decimal
+from itertools import pairwise
 from typing import NamedTuple
 
+DATA_CHOICE_SCOPE = "edexcel-data-interpretation-v1"
 INDEX_CHANGE_SCOPE = "edexcel-index-change-v1"
 DIAGRAM_CHOICE_SCOPE = "edexcel-diagram-interpretation-v1"
 INVESTMENT_DEMAND_SCOPE = "edexcel-investment-aggregate-demand-v1"
@@ -52,6 +54,70 @@ class PrintedReasoning(NamedTuple):
     answer: str | None = None
 
 
+def _data_choice(item: dict, source: dict, source_id: str) -> PrintedReasoning | None:
+    """Read the displayed column or series before comparing with the keyed option."""
+    if item.get("command_word") != "mcq" or item.get("kind") != "multiple_choice":
+        return None
+    choices = set(item["choices"])
+    if source["kind"] == "elasticity_data_table":
+        rows = source.get("rows", [])
+        if (
+            item.get("prompt")
+            != (
+                "Using the table, which one of the following goods has the largest "
+                "percentage rise in demand for a 1% rise in income, other things equal?"
+            )
+            or len(rows) != 4
+            or rows[0] != ["Good", "PED", "YED"]
+            or any(
+                len(row) != 3
+                or not row[0].strip()
+                or not re.fullmatch(r"[0-9]{1,8}(?:[.][0-9]{1,8})?", row[2])
+                for row in rows[1:]
+            )
+        ):
+            return None
+        rates = {name: Decimal(yed) for name, _, yed in rows[1:]}
+        if choices != {*rates, "All three have the same percentage rise"}:
+            return None
+        highest = max(rates.values())
+        goods = [name for name, rate in rates.items() if rate == highest]
+        if highest <= 0 or len(goods) != 1:
+            return None
+        answer = goods[0]
+        step = f"For a 1% rise in income, {answer} has the largest YED ({highest})."
+    else:
+        values = source.get("values")
+        answer = "The current account was in deficit in every year shown"
+        if (
+            item.get("prompt")
+            != "With reference to the chart above, which one of the following is correct?"
+            or choices
+            != {
+                answer,
+                "The current account deficit widened in every year shown",
+                "The current account was in surplus in the final year shown",
+                "The current account balance was positive in every year shown",
+            }
+            or source.get("unit") != "%"
+            or source.get("y_label") != "% GDP"
+            or source.get("x_label") != "Year"
+            or source.get("point_labels") != [f"Year {year}" for year in range(1, 11)]
+            or not isinstance(values, list)
+            or len(values) != 10
+            or not all(
+                type(v) in (int, float)
+                and -sys.float_info.max <= v < 0
+                and round(v, 1) == v
+                for v in values
+            )
+            or not any(a < b for a, b in pairwise(values))
+        ):
+            return None
+        step = "All ten readings are below zero, so each year has a deficit. The deficit narrows in at least one interval."
+    return PrintedReasoning(DATA_CHOICE_SCOPE, [step], source_id, answer)
+
+
 def _source_choice(item: dict, source: dict, source_id: str) -> PrintedReasoning | None:
     """Derive a single answer from the candidate's view, independently of option order."""
     choices = item.get("choices")
@@ -64,6 +130,8 @@ def _source_choice(item: dict, source: dict, source_id: str) -> PrintedReasoning
     ):
         return None
     kind = source.get("kind")
+    if kind in {"elasticity_data_table", "current_account_line_chart"}:
+        return _data_choice(item, source, source_id)
     stem = item.get("prompt", "")
     if kind in {"line_graph", "index_number_chart", "data_table"}:
         if kind == "data_table":

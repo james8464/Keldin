@@ -51,6 +51,7 @@ from Backend.Core.review_workers import (
     map_reviews,
 )
 from Backend.Core.subjects.economics_contracts import (
+    calculation_working,
     case_figure_title,
     paper_three_extracts,
 )
@@ -246,13 +247,40 @@ def _resume_question(
     return candidate
 
 
+def _independent_working(question: QuestionBlueprint) -> dict[str, str]:
+    """Attach public calculations to the editor request only after reconciling credit."""
+    working = {}
+    for part in question.parts:
+        if part.command_word not in {"mcq", "calculate"}:
+            continue
+        projection = _question_solver_projection(question, part)
+        solution = IndependentSolver().solve_if_deterministic(
+            projection.item, projection.evidence
+        )
+        if solution is None or question.source_instance is None:
+            raise ValueError(
+                f"Part {part.label} cannot be solved from the printed data"
+            )
+        require_solution_matches_scheme(
+            solution, projection.item, expected_choice=projection.expected_choice
+        )
+        if part.command_word == "calculate":
+            calculation = calculation_working(question.source_instance, part.marks)
+            (answer,) = solution.answer_slots.values()
+            working[part.label] = f"{calculation} = {answer}"
+        else:
+            working[part.label] = " ".join(solution.steps)
+    return working
+
+
 def _review_immutable_question(
     client: JSONGenerationClient,
     blueprint: PaperBlueprint,
     question: QuestionBlueprint,
     topic: SyllabusTopic,
 ) -> QuestionBlueprint:
-    if getattr(client, "compact_local_ollama", False) is True and (
+    compact = getattr(client, "compact_local_ollama", False) is True
+    if compact and (
         question.stimulus_kind
         in {
             "ped_data_table",
@@ -277,13 +305,21 @@ def _review_immutable_question(
     ):
         _review_printed_source_parts(client, question)
     else:
+        specification = _review_specification(topic, question, blueprint)
+        if compact and question.stimulus_kind in {
+            "elasticity_data_table",
+            "current_account_line_chart",
+        }:
+            specification["independent_working_by_part"] = _independent_working(
+                question
+            )
         require_independent_review(
             client,
             item_id=f"question-{question.number}",
             subject="Edexcel A-level Economics A",
             blueprint=_multipart_review_view(question),
             candidate=_multipart_review_view(question),
-            specification=_review_specification(topic, question, blueprint),
+            specification=specification,
         )
     reviewed = question.model_copy(
         update={"provenance": "reviewed-deterministic-contract"}

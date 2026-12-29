@@ -168,6 +168,7 @@ def test_non_recall_cannot_supply_retrieval_credit_even_when_reviewer_passes():
         CompactReviewer({"verdict": "pass", "failed_checks": [], "work": "other"}),
         {"prompt": "Calculate the cost.", "choices": ["1", "2", "3", "4"]},
         "Economics",
+        {"demand_band": "low"},
     )
     assert not result.approved
     assert not result.cognitive_operations_fit

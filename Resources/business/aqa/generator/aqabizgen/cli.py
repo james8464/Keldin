@@ -56,7 +56,7 @@ ADAPTER = FamilyAdapter(
     backend_subject="business_aqa",
     load_message="Loading AQA Business specification map",
     build_message="Building AQA 7132 paper blueprint",
-    prompt_version="aqa-business-chart-review-v7",
+    prompt_version="aqa-business-recall-v8",
     load_syllabus=load_syllabus,
     load_rule=load_rule,
     build=lambda rule, syllabus, seed: build_paper(rule, syllabus, seed),
@@ -65,6 +65,7 @@ ADAPTER = FamilyAdapter(
     stem=lambda _rule, paper: f"aqa-business-paper-{paper}",
     staged_paper_review=lambda _rule: BoundedStagedReview(
         payload_bytes=12_000,
+        compact_owner_ids=True,
         verify_same_item_findings=True,
         verify_cross_item_findings=True,
     ),
