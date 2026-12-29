@@ -18,6 +18,49 @@ from Backend.Core.pdf_text import extract_pdf_text
 from Backend.Core.pdf_validation import extract_pdf_evidence
 
 
+@pytest.mark.parametrize("seed", [26080112, 7])
+def test_written_functional_traces_have_four_blank_rows_below_the_prompt(
+    tmp_path, seed
+):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=seed)
+    output = tmp_path / "traces.pdf"
+    render_question_paper(bank, output)
+    with pymupdf.open(output) as document:
+        assert len(document) == 11
+        for question, page_number, heading in (
+            (1, 2, "Function call"),
+            (2, 4, "Argument"),
+            (4, 7, "Function call"),
+        ):
+            part = bank.questions[question - 1].parts[0]
+            page = document[page_number - 1]
+            prompt = page.search_for(part.prompt)[-1]
+            (header,) = [
+                hit for hit in page.search_for("Returned value") if hit.y0 > prompt.y1
+            ]
+            # Search for the exact first column title, not 'argument' in the stem.
+            assert any(abs(hit.y0 - header.y0) < 1 for hit in page.search_for(heading))
+            assert prompt.y1 < header.y0
+            assert f"[{part.marks} marks]" in page.get_text()
+
+            cells = [
+                item["rect"]
+                for item in page.get_drawings()
+                if item["rect"].y0 > header.y1
+                and item["rect"].width > 150
+                and item["rect"].height >= 30
+            ]
+            assert len(cells) == 8
+            assert len({cell.x0 for cell in cells}) == 2
+            assert len({cell.y0 for cell in cells}) == 4
+            assert all(
+                118 <= cell.x0 < cell.x1 <= 534 and cell.y1 < 710 for cell in cells
+            )
+            assert all(not page.get_text(clip=cell).strip() for cell in cells)
+
+
 def test_functional_bank_leaves_the_roles_and_recurrence_to_the_student(tmp_path):
     paper = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=26080112)
     path = tmp_path / "questions.pdf"
@@ -342,6 +385,48 @@ def test_paper1_last_question_page_emits_footer_after_end_marker(tmp_path):
         ]
         footer = page.search_for("Keldin / 7517/1 / Unofficial practice")[0]
         assert (footer.x0, footer.y0) == pytest.approx((50.76, 817.8), abs=0.3)
+
+
+@pytest.mark.parametrize("seed", [26080110, 270208])
+def test_written_graph_grids_match_the_requested_rows_and_leave_all_cells_blank(
+    tmp_path, seed
+):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=seed)
+    output = tmp_path / "graph.pdf"
+    render_question_paper(bank, output)
+    with pymupdf.open(output) as document:
+        assert len(document) == 11
+        question = next(
+            q for q in bank.questions if q.style_id == "data_structures_graph"
+        )
+        for index, page_number, rows in ((0, 6, "ABCD"), (2, 7, "AB")):
+            part = question.parts[index]
+            assert part.marks == 2
+            assert part.response_slots == [f"row-{label}" for label in rows]
+            page = document[page_number - 1]
+            prompt = page.search_for(part.prompt)[-1]
+            cells = [
+                draw["rect"]
+                for draw in page.get_drawings()
+                if draw["rect"].y0 > prompt.y1
+                and draw["rect"].width == draw["rect"].height == 22
+            ]
+            assert len(cells) == (len(rows) + 1) * 5
+            assert [page.get_text(clip=cell).strip() for cell in cells] == [
+                "",
+                *"ABCD",
+                *(value for row in rows for value in [row, "", "", "", ""]),
+            ]
+            rules = [
+                draw["rect"]
+                for draw in page.get_drawings()
+                if draw["rect"].y0 > cells[-1].y1
+                and draw["rect"].width == 416
+                and draw["rect"].height < 0.1
+            ]
+            assert len(rules) == 7
 
 
 @pytest.mark.parametrize("style", ["data_structures_tree", "data_structures_graph"])

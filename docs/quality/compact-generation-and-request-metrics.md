@@ -142,3 +142,17 @@ In AQA Economics Paper 3, choosing the second-smallest number always solved ques
 The AQA Computing 4.12 trace now awards one mark for each of four nonempty calls. The previous fourth call copied a value printed in the function definition. An independent calculation matched all 1,512 combinations. The solver rejects a return to the given base case and any mismatched suffix.
 
 Edexcel Economics Paper 3 separates shared extracts into paragraphs in the source booklet and in the review request. Where the source text identifies one paragraph, the reviewer receives its position and the complete extract. The check covered 560 items across all 56 ordered market pairs. The two Economics generators and AQA Computing each use a new checkpoint version to keep earlier reviews separate.
+
+### Reading charts and extracts
+
+On Edexcel Economics Paper 2, seed 2 used to award marks twice for the same 13.1% increase. The multiple choice part now changes the base year using two interior readings. The written part still uses the first and last years. The generator uses its own seeded draw for the new base, target and three wrong readings. An independent calculation reads the printed years and chart values. It checks the four options before comparing against the proposed key.
+
+Across 231 generated blueprints, 64 contained this question. The answers spanned all four positions and all four numeric ranks across 38 pairs of years. Reversing the choices preserved the answer. All 320 altered cases failed. Five distinct series produced ten question and marking PDFs that passed release file checks. This is a test of the question family, separate from live paper qualification.
+
+Edexcel captions now identify the correct diagram or table. The savings and current account captions leave the mechanism to the student. The trade cycle choice asks about the output gap, leaving unemployment for the explanation. The Paper 3 short explanation asks for one likely effect without revealing its direction. Repeating a rejected compact stem retains the rejection for that attempt. Changed wording still needs a fresh review. A context or provider capability failure stops authoring immediately.
+
+The AQA Business reviewer sees the title, years and both series labels with numbers only for the labelled series. AQA Economics includes the printed extract beside the index chart. OCR Economics preserves the printed paragraph breaks. A sweep of 364 review packets from four routes stayed inside a 4,096 token budget including output space. Each affected generator uses a new checkpoint namespace.
+
+### Written Computer Science answers
+
+AQA 4.2 gives students labelled rows for the requested adjacency matrices and keeps the seven working lines. AQA 4.12 gives each trace four rows with blank arguments and returns, including the recursive base case. Across 52 seeds per bank the checks matched all 104 matrices and 156 trace tables against their tasks. No marks or intended answers changed.

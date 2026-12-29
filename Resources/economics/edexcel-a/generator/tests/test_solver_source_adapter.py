@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 import pastpapergen.ollama_client as subject
@@ -667,3 +668,84 @@ def test_shutdown_analysis_is_bound_to_the_output_in_the_table():
     assert (
         IndependentSolver().solve_if_deterministic(changed, projection.evidence) is None
     )
+
+
+def test_terms_of_trade_choices_and_written_calculation_test_different_work():
+    paper = _paper("paper_2", 2)
+    question = paper.questions[0]
+    assert question.stimulus_kind == "terms_of_trade_index_chart"
+    choice, calculation, _ = question.parts
+    assert (choice.marks, calculation.marks) == (1, 2)
+    assert "base year" in choice.prompt
+    assert "percentage increase" in calculation.prompt
+    assert "13.1%" in calculation.mark_scheme[0]
+    assert all("%" not in option.text for option in choice.options)
+    projection = subject._question_solver_projection(question, choice)
+    item = projection.item
+    result = IndependentSolver().solve_if_deterministic(item, projection.evidence)
+    assert result is not None
+    require_solution_matches_scheme(result, item)
+    labels = item["stimulus"]["point_labels"]
+    readings = item["stimulus"]["values"]
+    base, target = re.findall(r"Year [0-9]+", choice.prompt)
+    assert labels.index(base) and labels.index(target) < len(labels) - 1
+    expected = (
+        f"{100 * readings[labels.index(target)] / readings[labels.index(base)]:.1f}"
+    )
+    assert result.answer == projection.expected_choice == expected
+    assert expected in choice.mark_scheme[0]
+
+    public = copy.deepcopy(item)
+    for name in (
+        "correct_choice",
+        "correct_option",
+        "mark_scheme",
+        "indicative_content",
+        "assessment_contract",
+        "options",
+    ):
+        public.pop(name)
+    public["choices"].reverse()
+    assert (
+        required(
+            IndependentSolver().solve_if_deterministic(public, projection.evidence)
+        ).answer
+        == expected
+    )
+    public["choices"].remove(expected)
+    with pytest.raises(ValueError, match="rebased index"):
+        IndependentSolver().solve_if_deterministic(public, projection.evidence)
+
+
+def test_rebased_index_requires_distinct_public_chart_values():
+    from pastpapergen.selection_contracts import _rebased_index_options
+
+    question = _paper("paper_2", 2).questions[0]
+    source = required(question.source_instance)
+    two_readings = source.model_copy(
+        update={"values": source.values[:2], "labels": source.labels[:2]}
+    )
+    with pytest.raises(ValueError, match="five distinct"):
+        _rebased_index_options(two_readings)
+
+
+def test_rebased_index_must_not_reuse_the_written_endpoints():
+    question = _paper("paper_2", 2).questions[0]
+    source = required(question.source_instance)
+    projection = subject._question_solver_projection(question, question.parts[0])
+    item = projection.item
+    changed = re.sub(r"Year [0-9]+", source.labels[0], item["prompt"], count=1)
+    item["prompt"] = changed
+    item["authoring_context"]["economics_input_contract"]["requested_prompt"] = changed
+    with pytest.raises(ValueError, match="rebased index years"):
+        IndependentSolver().solve_if_deterministic(item, projection.evidence)
+
+
+def test_rewriting_both_copies_of_the_prompt_cannot_reuse_a_calculation():
+    question = _paper("paper_2", 2).questions[0]
+    projection = subject._question_solver_projection(question, question.parts[1])
+    item = projection.item
+    contract = item["authoring_context"]["economics_input_contract"]
+    item["prompt"] = contract["requested_prompt"] = "Calculate a different quantity."
+    with pytest.raises(ValueError, match="numeric request changed"):
+        IndependentSolver().solve_if_deterministic(item, projection.evidence)

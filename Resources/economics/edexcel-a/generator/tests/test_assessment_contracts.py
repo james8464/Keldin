@@ -83,6 +83,41 @@ def test_elasticity_table_explanation_has_one_explicit_income_task_and_all_valid
     assert scheme.count("(1).") >= 2
 
 
+@pytest.mark.parametrize(
+    "number, seed, kind, expected, absent",
+    [
+        (
+            1,
+            26080118,
+            "elasticity_data_table",
+            "income elasticity of demand",
+            "demand curves",
+        ),
+        (1, 7, "payoff_matrix", "Firm A chooses a row", "satisficing"),
+        (2, 1, "production_possibility_frontier", "Good X and Good Y", "market report"),
+        (2, 3, "household_savings_line_chart", "quarter", "uncertainty"),
+        (2, 26080119, "current_account_line_chart", "GDP", "competitiveness"),
+    ],
+)
+def test_section_a_caption_matches_the_source_without_supplying_an_explanation(
+    number, seed, kind, expected, absent
+):
+    blueprint = paper(number, seed)
+    q = next(item for item in blueprint.questions if item.stimulus_kind == kind)
+    caption = q.source_text
+    assert expected in caption
+    assert absent not in caption.lower()
+    assert (
+        caption
+        == q.source_instance.context
+        == candidate_stimulus_data(q)["source_text"]
+    )
+    if kind == "current_account_line_chart":
+        assert "import" not in caption.lower()
+        assert "export" not in caption.lower()
+        assert "imports" in " ".join(q.parts[-1].mark_scheme)
+
+
 def test_inactivity_prompt_and_credit_assess_the_same_economic_effect():
     question = paper(2, 26080119).questions[2]
     part = question.parts[0]

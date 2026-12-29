@@ -292,12 +292,12 @@ def test_compact_effect_checks_the_link_then_reviews_the_full_question(syllabus)
         assert request.schema["additionalProperties"] is False
         assert request.output_budget == 64
         links = request.schema["properties"]["focus"]["enum"]
-        assert links == ["could be affected by", "might be influenced by"]
+        assert links == ["impact on", "consequence for"]
         return {"focus": links[-1]}
 
     client = Examiner(
-        {"focus": "would increase after"},
-        {"focus": "could be affected by"},
+        {"focus": "increase in"},
+        {"focus": "impact on"},
         verdict(["Check the source"]),
         wording,
         verdict([]),
@@ -307,11 +307,11 @@ def test_compact_effect_checks_the_link_then_reviews_the_full_question(syllabus)
     assert len(first.encode()) < 512
     assert original.prompt not in first
     assert "Previous attempt rejected" in retry
-    assert "could be affected by" in rejected
+    assert "explain one likely impact on demand for own-brand food" in rejected
     assert "Check the source" in repair
     assert result.prompt == (
-        "With reference to Figure 1 and Extract A, explain one way demand for own-brand "
-        "food might be influenced by a fall in real household incomes."
+        "With reference to Figure 1 and Extract A, explain one likely consequence for "
+        "demand for own-brand food arising from a fall in real household incomes."
     )
     data = json.loads(accepted.rsplit("\n", 1)[1])
     assert data["candidate_prompt"] == result.prompt
@@ -319,6 +319,34 @@ def test_compact_effect_checks_the_link_then_reviews_the_full_question(syllabus)
     assert data["blueprint"]["prompt"] == original.prompt
     assert data["blueprint"]["source_text"] == original.source_text
     assert review._resume_question(original, result.model_dump(mode="json")) == result
+
+
+@pytest.mark.parametrize("revised", [False, True])
+def test_repeated_compact_stem_cannot_get_a_second_vote(syllabus, revised):
+    paper = build_paper_blueprint(
+        load_builtin_paper_config("paper_3"), syllabus, seed=26080120
+    )
+    question = paper.questions[0]
+    topic = syllabus.get_topic(question.topic_id)
+    rejected = {"focus": "impact on"}
+    client = Examiner(
+        rejected,
+        verdict(["Check the source"]),
+        rejected,
+        {"focus": "consequence for"} if revised else rejected,
+        verdict([]),
+    )
+    if revised:
+        result = review._author_question(client, paper, question, topic, "")
+        assert "consequence for" in result.prompt
+        assert result.prompt in client.prompts[-1]
+    else:
+        with pytest.raises(ValueError, match="Check the source"):
+            review._author_question(client, paper, question, topic, "")
+    assert len(client.prompts) == (5 if revised else 4)
+    for retry in client.prompts[2:4]:
+        assert "Check the source" in retry
+        assert "Choose a different focus" in retry
 
 
 @pytest.mark.parametrize("paper_id,seed", [("paper_1", 13), ("paper_2", 5)])
@@ -408,3 +436,22 @@ def test_changed_credit_or_full_review_includes_both_complete_items(
     data = json.loads(client.prompts[0].rsplit("\n", 1)[1])
     assert data["blueprint"] == original
     assert data["candidate"] == candidate
+
+
+@pytest.mark.parametrize("kind", ["context_capacity", "provider_capability"])
+def test_editor_capacity_failure_stops_authoring_immediately(syllabus, kind):
+    paper = build_paper_blueprint(
+        load_builtin_paper_config("paper_3"), syllabus, seed=26080120
+    )
+    question = paper.questions[0]
+    topic = syllabus.get_topic(question.topic_id)
+    problem = review.GenerationEvidenceError("Cannot review", details={"kind": kind})
+
+    def unavailable(request):
+        raise problem
+
+    client = Examiner({"focus": "impact on"}, unavailable)
+    with pytest.raises(review.GenerationEvidenceError) as caught:
+        review._author_question(client, paper, question, topic, "")
+    assert caught.value is problem
+    assert len(client.prompts) == 2

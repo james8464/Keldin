@@ -294,7 +294,17 @@ def test_trade_cycle_item_has_specific_recovery_analysis() -> None:
     keyed = next(
         option.text for option in mcq.options if option.label == mcq.correct_option
     )
-    assert keyed == "Real GDP rises and cyclical unemployment is likely to fall"
+    assert "solid line is above the dashed line" in mcq.prompt
+    assert "potential output" in question.source_text
+    assert keyed == "There is a positive output gap"
+    assert mcq.assessment_objectives == {"AO2": 1}
+    assert any(keyed in point for point in mcq.mark_scheme)
+    for text in [
+        question.source_text,
+        mcq.prompt,
+        *(option.text for option in mcq.options),
+    ]:
+        assert "unemployment" not in text.casefold()
 
 
 def test_paper_two_policy_case_has_calibrated_questions_and_schemes() -> None:

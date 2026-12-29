@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
 
@@ -255,6 +257,28 @@ def _gini_change_options(source):
     return answers, reasons, working
 
 
+def _rebased_index_options(source):
+    # The written question uses the first and last years. Here students
+    # rebase two other readings. Each wrong answer uses a different year.
+    years = dict(zip(source.values[1:-1], source.labels[1:-1], strict=True))
+    if len(years) < 5 or min(years) <= 0:
+        raise ValueError("Rebasing needs five distinct positive interior readings")
+    base, target, *others = random.Random(source.source_id).sample(list(years), 5)
+    prompt = (
+        f"If {years[base]} were the base year (100), what would the terms-of-trade "
+        f"index be in {years[target]}? Give your answer to 1 decimal place."
+    )
+    answers = [
+        str((100 * value / base).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+        for value in (target, *others)
+    ]
+    working = f"{target} ÷ {base} × 100 = {answers[0]} (to 1 decimal place)."
+    reasons = [
+        f"This uses {years[value]} instead of {years[target]}." for value in others
+    ]
+    return prompt, answers, reasons, working
+
+
 def selection_contract(part, source, *, source_reference=""):
     kind = source.kind
     prompt = part.prompt
@@ -324,6 +348,8 @@ def selection_contract(part, source, *, source_reference=""):
         ]
     elif kind == "inequality_line_chart":
         answers, reasons, working = _gini_change_options(source)
+    elif kind == "terms_of_trade_index_chart":
+        prompt, answers, reasons, working = _rebased_index_options(source)
     elif kind == "current_account_line_chart":
         if not source.values or not all(value < 0 for value in source.values):
             raise ValueError("current-account source must show a deficit in every year")

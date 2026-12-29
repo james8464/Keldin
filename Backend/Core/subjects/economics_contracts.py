@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import StrEnum
 from itertools import pairwise
 from typing import Literal
@@ -2846,6 +2846,45 @@ def calculation(source: EconomicsSource, marks: int) -> dict:
         ) from error
 
 
+def _solve_rebased_index(item: dict, source: EconomicsSource) -> dict:
+    """Read the two years from the printed question, independently of the key."""
+    _validate_calculation_source(source)
+    match = re.fullmatch(
+        r"If (Year [0-9]+) were the base year \(100\), what would the terms-of-trade "
+        r"index be in (Year [0-9]+)\? Give your answer to 1 decimal place\.",
+        item["prompt"],
+    )
+    readings = dict(zip(source.labels[1:-1], source.values[1:-1], strict=True))
+    if not match or not all(label in readings for label in match.groups()):
+        raise ValueError("Invalid rebased index years")
+    base, target = (readings[label] for label in match.groups())
+    results = {
+        value: str(
+            (value / base * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        )
+        for value in readings.values()
+        if value != base
+    }
+    answer = results.get(target)
+    choices = item.get("choices", [])
+    if (
+        answer is None
+        or len(choices) != 4
+        or len(set(choices)) != 4
+        or answer not in choices
+        or not set(choices).issubset(results.values())
+    ):
+        raise ValueError("Invalid rebased index options")
+    return {
+        "answer": answer,
+        "steps": [
+            f"Read {base} in {match[1]} and {target} in {match[2]}.",
+            "Divide the target reading by the new base and multiply by 100.",
+        ],
+        "mark_points": [answer],
+    }
+
+
 def solve_economics_contract(item: dict) -> dict | None:
     contract = (item.get("authoring_context") or {}).get("economics_input_contract")
     if contract is None:
@@ -2853,11 +2892,9 @@ def solve_economics_contract(item: dict) -> dict | None:
     source = EconomicsSource.model_validate(contract["source"])
     if contract.get("source_fingerprint") != source.fingerprint():
         raise ValueError("Edexcel numeric source fingerprint mismatch")
-    if (
-        item.get("prompt") != contract.get("requested_prompt")
-        or item.get("marks") != contract.get("marks")
-        or item.get("prompt") != calculation_prompt(source, int(item["marks"]))
-    ):
+    if item.get("prompt") != contract.get("requested_prompt") or item.get(
+        "marks"
+    ) != contract.get("marks"):
         raise ValueError("Edexcel numeric request changed")
     stimulus = item.get("stimulus", {})
     descriptors = {
@@ -2885,6 +2922,15 @@ def solve_economics_contract(item: dict) -> dict | None:
         != {name: cell.printed() for name, cell in source.givens.items()}
     ):
         raise ValueError("Edexcel candidate source differs from the numeric contract")
+    if (
+        source.kind == "terms_of_trade_index_chart"
+        and item.get("kind") == "multiple_choice"
+        and item.get("command_word") == "mcq"
+        and item["marks"] == 1
+    ):
+        return _solve_rebased_index(item, source)
     if item.get("command_word", "").casefold() != "calculate":
         raise ValueError("Edexcel numeric contract has a different requested operation")
+    if item["prompt"] != calculation_prompt(source, int(item["marks"])):
+        raise ValueError("Edexcel numeric request changed")
     return calculation(source, int(item["marks"]))

@@ -449,45 +449,6 @@ def _bind_selection(
             for o in options
             if o.label != part.correct_option
         )
-    elif source.kind == "terms_of_trade_index_chart":
-        answer = next(iter(calculation(source, 2)["answer"].values()))
-        first, final = source.values[0], source.values[-1]
-        wrong = [
-            final - first,
-            (final - first) / final * 100,
-            final / first * 100,
-        ]
-        wrong_text = [f"{value:.1f}%" for value in wrong]
-        if len(set([answer, *wrong_text])) != 4:
-            raise ValueError("terms-of-trade distractors collide after rounding")
-        distractors = iter(wrong_text)
-        options = [
-            o.model_copy(
-                update={
-                    "text": answer
-                    if o.label == part.correct_option
-                    else next(distractors)
-                }
-            )
-            for o in options
-        ]
-        prompt = f"What is the percentage increase in the terms-of-trade index from {source.labels[0]} to {source.labels[-1]}? Give your answer to 1 decimal place."
-        scheme = [
-            f"The only correct answer is {part.correct_option}: {answer}",
-            "Do not award a mark for any other option.",
-        ]
-        reasons = iter(
-            [
-                "reports the index-point difference as a percentage",
-                "uses the final index as the denominator",
-                "reports the final-to-initial ratio rather than the percentage increase",
-            ]
-        )
-        scheme.extend(
-            f"Reject {o.label}: it {next(reasons)}."
-            for o in options
-            if o.label != part.correct_option
-        )
     else:
         prompt, options, scheme = selection_contract(
             part, source, source_reference=question.source_reference

@@ -78,6 +78,7 @@ def test_aqa_computer_science_review_upgrade_keeps_old_checkpoint(tmp_path):
         "aqa-economics-verified-workload-v4",
         "aqa-economics-printed-choices-v5",
         "aqa-economics-section-review-v6",
+        "aqa-economics-index-choices-v7",
     ],
 )
 def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
@@ -91,7 +92,7 @@ def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versi
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-economics-index-choices-v7.")
+    assert current.name.startswith("aqa-economics-extract-data-v8.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 
@@ -103,6 +104,7 @@ def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versi
         "aqa-business-fiscal-review-v3",
         "aqa-business-case-credit-v4",
         "aqa-business-market-series-v5",
+        "aqa-business-section-review-v6",
     ],
 )
 def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
@@ -117,7 +119,7 @@ def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versio
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-business-section-review-v6.")
+    assert current.name.startswith("aqa-business-chart-review-v7.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 
@@ -129,6 +131,7 @@ def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versio
         "ocr-economics-extract-review-v5",
         "ocr-economics-percentage-review-v6",
         "ocr-economics-printed-choices-v7",
+        "ocr-economics-section-review-v8",
     ],
 )
 def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
@@ -140,7 +143,7 @@ def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versi
     original.write_bytes(b"old review evidence")
     current = checkpoint_path_for_job(args, tmp_path)
     assert current != original and not current.exists()
-    assert current.name.startswith("ocr-economics-section-review-v8.")
+    assert current.name.startswith("ocr-economics-extract-text-v9.")
     assert original.read_bytes() == b"old review evidence"
 
 
@@ -217,6 +220,7 @@ def historical_path(args, output, source_version=None):
         "edexcel-compact-credit-v5",
         "edexcel-open-effects-v6",
         "edexcel-neutral-effects-v7",
+        "edexcel-source-paragraphs-v8",
     ],
 )
 def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
@@ -230,7 +234,7 @@ def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
     assert new_path != old_path
     if prior_version is not None:
         old_path = old_path.with_name(f"{prior_version}.{old_path.name}")
-    current_version = "edexcel-source-paragraphs-v8"
+    current_version = "edexcel-chart-tasks-v9"
     marked = historical_path(args, tmp_path, source_version=current_version)
     assert new_path == marked.with_name(f"{current_version}.{marked.name}")
     options = {
@@ -318,7 +322,7 @@ def test_explicit_package_checkpoint_path_is_versioned_once(
 
     monkeypatch.setattr(implementation, "run_family_adapter", run)
     old_path = tmp_path / filename
-    current_path = tmp_path / ("edexcel-source-paragraphs-v8." + filename)
+    current_path = tmp_path / ("edexcel-chart-tasks-v9." + filename)
     supplied = current_path if already_namespaced else old_path
     old_path.write_bytes(b"owned legacy recovery sentinel")
 

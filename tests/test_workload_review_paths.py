@@ -198,7 +198,11 @@ def test_workload_separates_the_printed_source_from_private_steps(scope, source,
     printed["parent_source"].update(
         chart_labels=["2024", "2028"],
         evidence=[
-            {"id": "Extract 1", "text": "Extract 1: Two firms expanded."},
+            {"id": "Extract A", "text": "Extract A: The index rose from 10 to 15."},
+            {
+                "id": "Extract 1",
+                "text": "Extract 1: Two firms expanded.<br/><br/>Jobs grew.",
+            },
             {"id": "Extract 2", "text": "DO_NOT_SEND"},
         ],
     )
@@ -235,7 +239,11 @@ def test_workload_separates_the_printed_source_from_private_steps(scope, source,
     assert public.endswith(printed["part"]["prompt"])
     assert all(step not in public for step in workload.steps)
     assert private.splitlines() == workload.steps
-    assert ("Two firms expanded" in public) is (
+    assert ("Extract A: The index rose from 10 to 15." in public) is (
+        scope == review.AQA_ECONOMICS_INDEX_SCOPE
+    )
+    assert "<br/>" not in public
+    assert ("Two firms expanded.\n\nJobs grew." in public) is (
         scope == review.OCR_ECONOMICS_IDENTIFICATION_SCOPE
     )
 
@@ -770,6 +778,33 @@ def test_ocr_economics_choice_workload_shows_only_printed_options_and_honours_ve
     assert "PRIVATE_CREDIT" not in request.prompt
     assert "correct_choice" not in request.prompt
     assert all(step not in public for step in workload.steps)
+
+
+def test_business_sales_index_review_shows_both_series_and_only_printed_readings():
+    from aqabizgen.cli import ADAPTER
+
+    syllabus = ADAPTER.load_syllabus(
+        Path("Resources/business/aqa/generator/data/syllabus.json")
+    )
+    form = ADAPTER.build(ADAPTER.load_rule("2"), syllabus, 26080106)
+    task = _tasks(form, {topic.id: topic for topic in syllabus.topics})[0]
+    candidate = _difficulty_candidate(task, task.question)
+    workload = review._verified_source_workload(candidate)
+    assert (
+        workload is not None and workload.scope == review.AQA_BUSINESS_SALES_INDEX_SCOPE
+    )
+    source = candidate.review_content["parent_source"]
+    chart = source["printed_index_chart"]
+    prompt = review._WorkloadPrompt(candidate, workload, TARGET, "Check.").render()
+    public, private = prompt.split("\nPrivate solution:\n")
+    assert chart["title"] in public
+    assert all(year in public for year in chart["years"])
+    market, sales = chart["series"]
+    assert market["label"] in public and sales["label"] in public
+    assert all(str(value) in public for value in sales["values"])
+    assert all(str(value) not in public for value in market["values"])
+    assert source["fixed_chart_marking_sha256"] not in prompt
+    assert private.splitlines() == workload.steps
 
 
 def test_business_choices_include_the_printed_direction_before_any_table_or_figure():

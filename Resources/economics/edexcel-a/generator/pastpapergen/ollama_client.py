@@ -23,6 +23,7 @@ from Backend.Core.candidate_identity import (
 )
 from Backend.Core.events import GenerationUpdate
 from Backend.Core.family_contracts import ProgressCallback
+from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.generation_requests import (
     GenerationRequest,
     OutputContract,
@@ -329,8 +330,8 @@ def _compact_stem(question: QuestionBlueprint) -> _BoundSourceStem | None:
     if bound is not None or question.topic_id == "2.6":
         return bound
     if scenario := _open_effect(question):
-        links = ("could be affected by", "might be influenced by")
-        frame = f"explain one way {scenario.outcome} {{focus}} {scenario.event}."
+        links = ("impact on", "consequence for")
+        frame = f"explain one likely {{focus}} {scenario.outcome} arising from {scenario.event}."
         return _BoundSourceStem(
             f"With reference to {question.source_reference}, {frame.format(focus='___')}\n"
             f"Leave its direction open. Return focus as '{links[0]}' or '{links[1]}'.",
@@ -356,6 +357,7 @@ def _author_question(
         else build_question_prompt(question, topic, blueprint.paper_id)
     )
     failure = repair_feedback
+    rejected: dict[tuple[str, str], str] = {}
     for attempt in range(1, 4):
         retry_prompt = (
             base_prompt
@@ -403,6 +405,11 @@ def _author_question(
                 question,
             )
         )
+        # A repeated stem and source must keep the editor's original veto.
+        key = (question_text, source_text)
+        if key in rejected:
+            failure = rejected[key]
+            continue
         # Never copy generated graph geometry, credit or allocation data.
         candidate = question.model_copy(
             update={"prompt": question_text, "source_text": source_text}
@@ -423,10 +430,18 @@ def _author_question(
             return candidate.model_copy(
                 update={"provenance": "ai-authored-stem-reviewed-contract"}
             )
+        except GenerationEvidenceError as error:
+            kind = error.details.get("kind")
+            if kind in {"context_capacity", "provider_capability"}:
+                raise
+            failure = str(error)
+            if bound_stem is not None and kind == "independent_editor_rejection":
+                failure += " Choose a different focus."
+                rejected[key] = failure
         except ValueError as error:
             failure = str(error)
     raise ValueError(
-        f"question-{question.number} failed after 3 reviewed attempts: {failure}"
+        f"question-{question.number} failed after 3 authoring attempts: {failure}"
     )
 
 
@@ -832,7 +847,14 @@ def _question_solver_projection(
                         "marks": part.marks,
                     }
                 }
-                if part.command_word == "calculate" and question.source_instance
+                if question.source_instance
+                and (
+                    part.command_word == "calculate"
+                    or (
+                        part.command_word == "mcq"
+                        and question.stimulus_kind == "terms_of_trade_index_chart"
+                    )
+                )
                 else {}
             ),
         },

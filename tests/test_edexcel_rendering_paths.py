@@ -283,7 +283,7 @@ def test_unapproved_source_change_is_not_applied_after_retries(paper, syllabus):
     before = original.model_dump(mode="json")
     with pytest.raises(
         ValueError,
-        match=r"failed after 3 reviewed attempts: .*verified assessment data",
+        match=r"failed after 3 authoring attempts: .*verified assessment data",
     ):
         review._author_question(
             client, paper, original, syllabus.get_topic(original.topic_id), ""

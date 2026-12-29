@@ -792,7 +792,7 @@ def test_local_generation_stops_before_queued_question_after_failure() -> None:
             return {}
 
     client = RejectingLocalClient()
-    with pytest.raises(ValueError, match="failed after 3 reviewed attempts"):
+    with pytest.raises(ValueError, match="failed after 3 authoring attempts"):
         generate_questions_with_ollama(client, blueprint, syllabus)
 
     assert client.authoring_calls == 3

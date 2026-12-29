@@ -5501,7 +5501,10 @@ def _printed_records(printed: dict[str, Any], *names: str) -> list[str]:
     """Use only the printed records needed by this part, never the entire case."""
     references = names or printed["part"].get("source_references", [])
     return [
-        row["text"]
+        # OCR separates paragraphs with a ReportLab break pair in the source.
+        row["text"].replace("<br/><br/>", "\n\n")
+        if row["id"].startswith("Extract ")
+        else row["text"]
         for row in printed.get("parent_source", {}).get("evidence", [])
         if row["id"] in references
     ]
@@ -5550,6 +5553,24 @@ class _WorkloadPrompt:
 
     def index_chart(self) -> str:
         source = self.candidate.review_content["parent_source"]
+        chart = source.get("printed_index_chart")
+        if (
+            self.workload.scope == AQA_BUSINESS_SALES_INDEX_SCOPE
+            and chart
+            and len(chart["series"]) == 2
+        ):
+            # The Business chart pairs market and sales bars. Only the sales
+            # bars carry numeric labels, so keep the other readings private.
+            market, sales = chart["series"]
+            return json.dumps(
+                {
+                    "chart_title": chart["title"],
+                    "chart_labels": chart["years"],
+                    market["label"]: "bars without numeric labels",
+                    sales["label"]: sales["values"],
+                },
+                ensure_ascii=False,
+            )
         return json.dumps(
             {
                 key: source[key]
@@ -6013,7 +6034,10 @@ class _WorkloadPrompt:
                 "task requires both reading the dated figures and calculating a signed "
                 "percentage change. Check that this can fit the three-minute allocation "
                 "and that the wording does not give the result away. "
-                f"{self.instructions}\n\n" + self.worked_question(self.index_chart())
+                f"{self.instructions}\n\n"
+                + self.worked_question(
+                    *_printed_records(printed, "Extract A"), self.index_chart()
+                )
             )
         return None
 

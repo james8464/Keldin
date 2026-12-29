@@ -1353,17 +1353,33 @@ def _render_part(
     )
     minimum_space = 92
     written_bank = _is_written_topic_bank(state.blueprint)
-    if (
-        written_bank
-        and show_answer_space
-        and line_count
-        and not response_is_in_stimulus
-    ):
-        # Avoid putting a prompt on one page and every answer rule on the
-        # next. Preserve normal continuations when at least one rule fits.
+    written_answer = written_bank and show_answer_space
+    trace_table = (
+        written_answer
+        and part.task_operation == "trace"
+        and (
+            len(part.response_slots) == 4
+            or part.response_slots == ["arguments", "returns"]
+        )
+    )
+    graph_task = written_answer and question.style_id == "data_structures_graph"
+    vertices = "ABCD"
+    matrix_rows = ""
+    if graph_task:
+        matrix_rows = "".join(v for v in vertices if f"row-{v}" in part.response_slots)
+    cell = 22
+    matrix_space = (len(matrix_rows) + 1) * cell + LINE_GAP if matrix_rows else 0
+    if written_answer and line_count and not response_is_in_stimulus:
+        # Keep traces and short graph tasks together. Longer prose answers
+        # may continue once at least one rule fits below the prompt.
+        rules = line_count if trace_table or graph_task else 1
         minimum_space = max(
             minimum_space,
-            14 * len(prompt_lines) + 12 + LINE_GAP + ANSWER_RULE_FOOTER_RESERVE,
+            14 * len(prompt_lines)
+            + 12
+            + matrix_space
+            + rules * LINE_GAP
+            + ANSWER_RULE_FOOTER_RESERVE,
         )
     if not show_answer_space:
         # Prompt, choices, inter-part space and the final end label.
@@ -1383,6 +1399,17 @@ def _render_part(
         534, mark_y, f"[{part.marks} mark{'s' if part.marks != 1 else ''}]"
     )
     state.y = mark_y - 26
+    if matrix_rows:
+        _draw_indexed_matrix(
+            pdf,
+            (118 + RIGHT - (len(vertices) + 1) * cell) / 2,
+            state.y,
+            cell,
+            [[""] * len(vertices) for _ in matrix_rows],
+            columns=vertices,
+            row_labels=matrix_rows,
+        )
+        state.y -= matrix_space
     continuation_label = None
     if written_bank:
         reference = f"{question.number:02d}"
@@ -1407,6 +1434,9 @@ def _render_part(
     elif not show_answer_space:
         # The section heading states the response location once.
         state.y -= 20
+    elif trace_table:
+        _draw_trace_table(pdf, state.y, part, (line_count - 1) * LINE_GAP)
+        state.y -= line_count * LINE_GAP
     elif part.answer_unit:
         state = _answer_lines_paginated(
             pdf, state, line_count, continuation_label=continuation_label
@@ -2028,6 +2058,29 @@ def _is_written_topic_bank(blueprint: PaperBlueprint) -> bool:
     )
 
 
+def _draw_trace_table(
+    pdf: canvas.Canvas, top: float, part: QuestionPart, height: float
+) -> None:
+    # The two named-call traces ask for four results. The recursive trace
+    # also has four rows, including the empty list, and awards credit for the
+    # arguments themselves. Leave both columns blank in the writing area.
+    left = "Argument" if "arguments" in part.response_slots else "Function call"
+    header = 24
+    row_height = (height - header) / 4
+    width = (RIGHT - 118) / 2
+    pdf.saveState()
+    pdf.setFont(FONT_BOLD, 11)
+    for column, label in enumerate((left, "Returned value")):
+        x = 118 + column * width
+        pdf.setFillColor(colors.HexColor("#f4f4f4"))
+        pdf.rect(x, top - header, width, header, fill=1)
+        pdf.setFillColor(colors.black)
+        pdf.drawCentredString(x + width / 2, top - 16, label)
+        for row in range(1, 5):
+            pdf.rect(x, top - header - row * row_height, width, row_height)
+    pdf.restoreState()
+
+
 def _answer_lines_paginated(
     pdf: canvas.Canvas,
     state: _QuestionRenderState,
@@ -2361,12 +2414,18 @@ def _full_cell_matrix(part: QuestionPart) -> list[list[str]] | None:
 
 
 def _draw_indexed_matrix(
-    pdf: canvas.Canvas, x: float, top: float, cell: int, values: list[list[str]]
+    pdf: canvas.Canvas,
+    x: float,
+    top: float,
+    cell: int,
+    values: list[list[str]],
+    *,
+    columns: str = "123456",
+    row_labels: str = "123456",
 ) -> None:
-    labels = [str(i) for i in range(1, 7)]
     rows = [
-        ["", *labels],
-        *[[label, *row] for label, row in zip(labels, values, strict=True)],
+        ["", *columns],
+        *[[label, *row] for label, row in zip(row_labels, values, strict=True)],
     ]
     for r, row in enumerate(rows):
         for c, value in enumerate(row):

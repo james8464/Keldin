@@ -145,7 +145,7 @@
       "id": "aqa/economics",
       "checkpoint_namespace": {
         "identity_key": "aqa_economics_source_binding_version",
-        "version": "aqa-economics-index-choices-v7"
+        "version": "aqa-economics-extract-data-v8"
       },
       "board": "aqa",
       "subject": "economics",
@@ -314,7 +314,7 @@
       "id": "aqa/business",
       "checkpoint_namespace": {
         "identity_key": "aqa_business_source_binding_version",
-        "version": "aqa-business-section-review-v6"
+        "version": "aqa-business-chart-review-v7"
       },
       "board": "aqa",
       "subject": "business",
@@ -830,7 +830,7 @@
       "id": "ocr/economics",
       "checkpoint_namespace": {
         "identity_key": "ocr_economics_extract_source_binding_version",
-        "version": "ocr-economics-section-review-v8"
+        "version": "ocr-economics-extract-text-v9"
       },
       "board": "ocr",
       "subject": "economics",
@@ -1003,7 +1003,7 @@
       "backend_subject": "economics",
       "checkpoint_namespace": {
         "identity_key": "economics_source_binding_version",
-        "version": "edexcel-source-paragraphs-v8"
+        "version": "edexcel-chart-tasks-v9"
       },
       "resource_path": "economics/edexcel-a",
       "python_path": "economics/edexcel-a/generator",
