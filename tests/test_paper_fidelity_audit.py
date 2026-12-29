@@ -74,6 +74,75 @@ def test_fidelity_summary_retains_order_evidence_provenance(tmp_path: Path) -> N
     assert path.read_bytes() == original
 
 
+@pytest.mark.parametrize("page_numbers", [[], [2], [1, 1], [2, 1]])
+def test_incomplete_or_misaligned_generated_print_evidence_is_refused(
+    tmp_path: Path, page_numbers: list[int]
+) -> None:
+    path = tmp_path / "generated.pdf"
+    with fitz.open() as document:
+        for _ in range(2):
+            document.new_page().insert_text((42, 72), "Question paper")
+        document.save(path)
+    measured = profile(path)
+    evidence = {"pages": [{"page": i} for i in page_numbers]}
+    with (
+        patch("tools.paper_fidelity_audit.extract_pdf_evidence", return_value=evidence),
+        pytest.raises(ValueError, match="print evidence"),
+    ):
+        _document_result(
+            path,
+            path,
+            {"generated": measured, "reference": measured},
+            perceptual_dpi=0,
+        )
+
+
+def test_missing_matched_print_page_cannot_be_scored(tmp_path: Path) -> None:
+    from tools.paper_fidelity_audit import _matched_print_scores
+
+    path = tmp_path / "paper.pdf"
+    with fitz.open() as document:
+        document.new_page()
+        document.save(path)
+    for index in (-1, 1):
+        match = RoleMatch(0, index, "cover", 1.0, str(path))
+        with pytest.raises(ValueError, match="Missing print evidence"):
+            _matched_print_scores(path, [path], [match], 4.2)
+
+
+def test_reference_print_comparison_uses_the_same_reader_for_both_pages(
+    tmp_path: Path,
+) -> None:
+    from Backend.Core.pdf_validation import extract_pdf_evidence
+
+    paper = tmp_path / "generated.pdf"
+    reference = tmp_path / "reference.pdf"
+    with fitz.open() as document:
+        document.new_page().insert_text((42, 72), "Question paper")
+        document.save(paper)
+    original = paper.read_bytes()
+    reference.write_bytes(original)
+    measured = profile(paper)
+
+    # The generated-document validator may have no page records for public
+    # reference files that the audit reader can display and print.
+    def generated_only(path, **kwargs):
+        return extract_pdf_evidence(path, **kwargs) if path == paper else {"pages": []}
+
+    with patch(
+        "tools.paper_fidelity_audit.extract_pdf_evidence", side_effect=generated_only
+    ):
+        result = _document_result(
+            paper,
+            reference,
+            {"generated": measured, "reference": measured},
+            perceptual_dpi=0,
+        )
+    assert result["page_comparisons"][0]["print_scores"]["baseline"] == 1
+    assert result["print_evidence"]["page_count"] == 1
+    assert paper.read_bytes() == reference.read_bytes() == original
+
+
 def test_comparison_opens_each_reference_once_and_honours_empty_matches(
     tmp_path: Path,
 ) -> None:

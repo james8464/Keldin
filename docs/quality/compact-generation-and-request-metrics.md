@@ -106,3 +106,9 @@ For Papers 1 and 2, checking the same 52 seeds per paper across both contexts fo
 The Business and OCR Economics multiple-choice reviews now include the directions printed above the questions. The recall reviewer selects the appropriate wording for each of the three subjects and boards. For extended Business answers, the worked argument illustrates the required depth. A different well-developed argument can earn credit. The review still requires use of the extract, all required reasoning and any necessary judgement. New checkpoint versions isolate these reviews for AQA Business and both Economics families.
 
 The subsequent full test run exposed two earlier regressions outside the focused sets. The AQA generator now checks for eligible topics before reading the complete syllabus for timing validation. This preserves the explanation for an empty syllabus. The OCR elasticity request once again asks for the whole meaning of the term as well as the precise percentage-change relationship. Both original tests remain in place.
+
+## Print comparisons
+
+The development audit had page roles for all 36 pages of the first Accounting reference but received no page records from the app's document reader. It tried to index the empty list. The comparison now measures both pages in each matched pair with the existing audit reader and the same page metric function. It discards each pair's detailed glyphs after scoring. All 108 official reference files in this checkout opened for printing. A reference that requires a password or cannot be printed is rejected.
+
+The app's own validation still assesses the entire generated file. Missing, duplicated or out-of-order print records stop the comparison. The change is confined to development tools. No new PDF library ships with Keldin. A comparison against preview layouts cannot qualify a live paper.

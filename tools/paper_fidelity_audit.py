@@ -34,6 +34,7 @@ if __package__ in {None, ""}:
 from Backend.Core.pdf_validation import (
     PDF_EVIDENCE_SCHEMA_VERSION,
     PDF_READING_ORDER_BASIS,
+    _page_print_evidence,
     compare_page_evidence,
     extract_pdf_evidence,
 )
@@ -1649,6 +1650,42 @@ def audit(
     return report
 
 
+def _matched_print_scores(
+    generated_path: Path,
+    reference_paths: list[Path],
+    matches: list[RoleMatch],
+    margin_mm: float,
+) -> dict[int, dict[str, float]]:
+    # Page roles and print metrics must address the same pages. A public
+    # reference can open in the audit reader but have no app-import records.
+    # Only compare one pair at a time instead of keeping every reference's
+    # full glyph inventory in memory.
+    def measure(document: fitz.Document, index: int) -> dict[str, Any]:
+        if not 0 <= index < document.page_count:
+            raise ValueError(f"Missing print evidence for page {index + 1}")
+        return _page_print_evidence(
+            document[index], margin_points=margin_mm * 72 / 25.4, maximum_glyphs=2048
+        )
+
+    with fitz.open(generated_path) as generated, ExitStack() as stack:
+        references = {}
+        for path in reference_paths:
+            document = stack.enter_context(fitz.open(path))
+            if document.needs_pass or not document.permissions & fitz.PDF_PERM_PRINT:
+                raise ValueError(
+                    f"Reference is unavailable for print comparison: {path.name}"
+                )
+            references[str(path)] = document
+        scores = {}
+        for match in matches:
+            source = match.reference_source or str(reference_paths[0])
+            scores[match.generated_index] = compare_page_evidence(
+                measure(generated, match.generated_index),
+                measure(references[source], match.reference_index),
+            )
+        return scores
+
+
 def _document_result(
     generated_path: Path,
     reference_path: Path,
@@ -1707,13 +1744,18 @@ def _document_result(
         generated_path,
         non_printable_margin_mm=margin_mm,
     )
-    reference_print = {
-        str(path): extract_pdf_evidence(
-            path,
-            non_printable_margin_mm=margin_mm,
+    # Publication checks still use the app's own complete document evidence.
+    expected_pages = list(range(1, len(generated_roles) + 1))
+    if (
+        not expected_pages
+        or [p.get("page") for p in generated_print["pages"]] != expected_pages
+    ):
+        raise ValueError(
+            f"Incomplete or misaligned print evidence for {generated_path.name}"
         )
-        for path in reference_paths
-    }
+    matched_print = _matched_print_scores(
+        generated_path, reference_paths, matches, margin_mm
+    )
     pages = _page_comparisons(
         profiles["generated"]["geometry"],
         profiles["reference"]["geometry"],
@@ -1744,11 +1786,7 @@ def _document_result(
         page["role"] = reference_role or generated_role or document_role
         page["structural_overall"] = page["overall"]
         if match:
-            source = match.reference_source or str(reference_path)
-            print_scores = compare_page_evidence(
-                generated_print["pages"][index],
-                reference_print[source]["pages"][match.reference_index],
-            )
+            print_scores = matched_print[index]
             page["print_scores"] = print_scores
             page["print_overall"] = round(
                 statistics.mean(print_scores.values()),
