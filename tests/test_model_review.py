@@ -28,20 +28,26 @@ class ReviewClient:
 
 
 @pytest.mark.parametrize("price_direction", ["fall", "rise", "unclear"])
-def test_economics_diagram_checks_each_credited_axis_separately(price_direction):
+@pytest.mark.parametrize("quantity_direction", ["rise", "fall", "unclear"])
+def test_economics_diagram_checks_each_credited_axis_separately(
+    price_direction, quantity_direction
+):
     class Editor(RequestOnlyClient):
         def generate_request(self, request):
+            if request.prompt.startswith(
+                "According to this mark criterion, does quantity"
+            ):
+                assert "raising equilibrium quantity." in request.prompt
+                assert "lowering equilibrium price" not in request.prompt
+                return {"direction": quantity_direction}
+            assert request.prompt.startswith(
+                "According to this mark criterion, does price"
+            )
             assert (
                 "Show a rightward shift of supply, lowering equilibrium price"
                 in request.prompt
             )
-            if request.prompt.startswith(
-                "According to this mark criterion, does quantity"
-            ):
-                return {"direction": "rise"}
-            assert request.prompt.startswith(
-                "According to this mark criterion, does price"
-            )
+            assert "raising equilibrium quantity" not in request.prompt
             return {"direction": price_direction}
 
     result = model_review.review_economics_diagram(
@@ -51,7 +57,28 @@ def test_economics_diagram_checks_each_credited_axis_separately(price_direction)
             "Show a rightward shift of supply, lowering equilibrium price and raising equilibrium quantity."
         ],
     )
-    assert result.approved is (price_direction == "fall")
+    assert result.approved is (
+        price_direction == "fall" and quantity_direction == "rise"
+    )
+
+
+@pytest.mark.parametrize(
+    "criterion",
+    [
+        "Show a rightward shift of demand, raising equilibrium price and quantity.",
+        "Show a fall in price and quantity and raising output.",
+    ],
+)
+def test_shared_or_ambiguous_diagram_effects_keep_the_entire_criterion(criterion):
+    class Editor(RequestOnlyClient):
+        def generate_request(self, request):
+            assert criterion in request.prompt
+            return {"direction": "unclear"}
+
+    result = model_review.review_economics_diagram(
+        Editor(), axes=(("Quantity", "rise"), ("Price", "rise")), marking=[criterion]
+    )
+    assert not result.approved and len(result.marking_issues) == 2
 
 
 def test_scenario_review_sends_a_lossless_stem_override() -> None:

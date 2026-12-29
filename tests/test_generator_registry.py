@@ -254,16 +254,16 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
     assert accounting.version == "aqa-accounting-citations-v6"
     business = policies["business_aqa"]
     assert business.identity_key == "aqa_business_source_binding_version"
-    assert business.version == "aqa-business-research-v11"
+    assert business.version == "aqa-business-forecast-v12"
     policy = policies["economics"]
     assert policy.identity_key == "economics_source_binding_version"
     assert policy.version == "edexcel-source-checks-v10"
     aqa_economics = policies["economics_aqa"]
     assert aqa_economics.identity_key == "aqa_economics_source_binding_version"
-    assert aqa_economics.version == "aqa-economics-judgement-v10"
+    assert aqa_economics.version == "aqa-economics-diagram-review-v11"
     ocr_economics = policies["economics_ocr"]
     assert ocr_economics.identity_key == "ocr_economics_extract_source_binding_version"
-    assert ocr_economics.version == "ocr-economics-recall-v10"
+    assert ocr_economics.version == "ocr-economics-diagram-credit-v11"
     ocr_science = policies["computer_science_ocr"]
     assert ocr_science.identity_key == "ocr_cs_source_binding_version"
     assert ocr_science.version == "ocr-cs-recall-v9"

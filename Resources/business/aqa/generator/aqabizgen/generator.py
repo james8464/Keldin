@@ -1305,7 +1305,16 @@ def _extract(
         )
     if role == 4:
         if research:
-            point = "the time needed to recover the investment"
+            return (
+                f"Extract {index}. Stakeholders disagree about the next stage of {business}'s "
+                f"strategy. Investors want a return within {time_horizon} years through higher "
+                "dividends. Employees favour training and predictable hours. Local residents "
+                "want less traffic and lower emissions. A customer survey reports satisfaction "
+                f"of {rng.randint(63, 91)}%, although only {rng.randint(4, 12)}% of customers "
+                "replied. The managing director favours projects with a short payback period. "
+                "The finance director instead prioritises liquidity and wants to keep enough "
+                "cash to pay suppliers on time."
+            )
         return (
             f"Extract {index}. Stakeholders disagree about the next stage of {business}'s "
             f"strategy. Investors want a return within {time_horizon} years; employees favour "
@@ -1317,7 +1326,16 @@ def _extract(
             "ignored or treated as certain."
         )
     if research:
-        point = "the time needed to install new equipment"
+        return (
+            f"Extract {index}. A scenario analysis for {business} gives three possible "
+            f"outcomes over the next {time_horizon} years. The central forecast puts sales "
+            f"volume in the final year {rng.randint(5, 14)}% above this year's level. The "
+            f"downside case puts it {rng.randint(3, 11)}% below that level. Managers expect "
+            "that under the upside case, capacity becomes a constraint before the period "
+            "ends. Directors are reviewing how long it would take to install new equipment "
+            "and the cost of cancelling an order. None of the scenarios includes an "
+            "unexpected competitor acquisition or a major supply interruption."
+        )
     return (
         f"Extract {index}. A scenario analysis for {business} gives three possible outcomes. "
         f"Under the central forecast, sales rise by {rng.randint(5, 14)}%; under the downside "

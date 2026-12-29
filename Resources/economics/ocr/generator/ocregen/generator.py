@@ -23,9 +23,11 @@ from Backend.Core.exam_blueprints import (
 )
 from Backend.Core.mark_scheme_enrichment import enrich_paper
 from Backend.Core.subjects.economics_contracts import (
-    OCR_ACTIVITY_COMPARISON_PROMPT,
+    OCR_ACTIVITY_POINTS_PROMPT,
     OCR_ECONOMICS_IDENTIFICATION_PROMPT,
     OCR_ECONOMICS_POLICY_EVALUATION_PROMPT,
+    OCR_MACRO_INDEX_CREDIT,
+    OCR_MACRO_INDEX_INSTRUCTION,
     OCR_MARKET_COST_DIAGRAM_PROMPT,
     OCR_SPECIALISATION_POINTS,
     ocr_activity_comparison_work,
@@ -39,6 +41,9 @@ from Backend.Core.subjects.ocr_economics_choices import (
     seeded_calculation_inputs,
 )
 from Backend.Core.subjects.ocr_macro_essays import (
+    DIAGRAM_CREDIT,
+    DIAGRAM_INSTRUCTION,
+    OCR_ESSAY_POLICY,
     MacroEssay,
     build_ocr_macro_essay,
     build_ocr_micro_essay,
@@ -333,6 +338,10 @@ _OCR_ANALYTICAL_TOPICS = {
 }
 
 
+def _activity_title(context: str) -> str:
+    return f"National activity index for {context} (2020 = 100)"
+
+
 def build_paper(
     rule: PaperRule, syllabus: Syllabus, seed: int | None = None, *, live: bool = False
 ) -> GeneratedPaper:
@@ -414,7 +423,9 @@ def build_paper(
         paper,
         syllabus.topics,
         subject="economics",
-        printed_level_policies=_THEMES_LEVEL_POLICIES if rule.id == "paper_3" else None,
+        printed_level_policies=_THEMES_LEVEL_POLICIES
+        if rule.id == "paper_3"
+        else {"essay": OCR_ESSAY_POLICY},
     )
     validate_generated_paper(paper, rule, syllabus.topic_ids)
     return paper
@@ -554,10 +565,12 @@ def _written_option(
                 theme_decision=decision,
                 opening_trend=theme.opening_trend if theme is not None else None,
                 macro=macro,
-                macro_essay=build_ocr_macro_essay(topic.id, case_id)
+                macro_essay=build_ocr_macro_essay(
+                    topic.id, case_id, diagram=section_id == "B"
+                )
                 if paper_rule.id == "paper_2" and rule.kind == "essay"
-                else build_ocr_micro_essay(topic.id, case_id)
-                if paper_rule.id == "paper_1" and live and rule.kind == "essay"
+                else build_ocr_micro_essay(topic.id, case_id, diagram=section_id == "B")
+                if paper_rule.id == "paper_1" and rule.kind == "essay"
                 else None,
             )
         )
@@ -577,6 +590,8 @@ def _written_option(
             if figure_contexts
             else str(macro.figure()["title"])
             if macro is not None
+            else f"Figure 1: {_activity_title(context)}"
+            if extracts
             else f"Figure 1: Index for {context} (base = 100)"
         ),
         chart_labels=(
@@ -678,8 +693,17 @@ def _data_response(
         if not isinstance(raw_figure, dict):
             raise ValueError("Missing comparison figure")
         comparison_figure = raw_figure
-        labels = comparison_figure["labels"]
-        prompt = OCR_ACTIVITY_COMPARISON_PROMPT.format(first=labels[0], last=labels[-1])
+        labels = comparison_figure.get("labels")
+        if (
+            not isinstance(labels, list)
+            or len(labels) < 4
+            or comparison_figure.get("series")
+            != [{"label": "Activity index", "values": question_values}]
+        ):
+            raise ValueError(
+                "The comparison requires two interior Activity index readings"
+            )
+        prompt = OCR_ACTIVITY_POINTS_PROMPT.format(first=labels[1], last=labels[-2])
         source_references.append("Figure 1")
     else:
         verb = "compare" if rule.command_word == "Compare" else "explain"
@@ -739,7 +763,14 @@ def _data_response(
         comparison_work = ocr_activity_comparison_work(prompt, comparison_figure)
         if comparison_work is None:
             raise ValueError("The OCR comparison must use the printed Activity index")
-        scheme = comparison_work
+        authoring_context["item_specific_mark_scheme"] = True
+        authoring_context["observable_mark_points"] = comparison_work
+        scheme = [
+            *comparison_work,
+            "Do not award marks for quoting two readings alone. Award one mark for "
+            "direction and one for size in index points. Accept a correct signed "
+            "change for both marks. A percentage cannot earn the size mark.",
+        ]
     else:
         difference = question_values[-1] - question_values[0]
         direction = "an increase" if difference > 0 else "a decrease"
@@ -962,8 +993,13 @@ def _evaluation_credit(
             raise ValueError(
                 "OCR Economics index evaluation has no public source contract"
             )
+        readings_credit = (
+            OCR_MACRO_INDEX_CREDIT
+            if prompt.endswith(OCR_MACRO_INDEX_INSTRUCTION)
+            else "Use the printed readings to support an argument."
+        )
         scheme = [
-            f"Use the printed readings to support an argument. {work[0]}",
+            f"{readings_credit} {work[0]}",
             f"Develop a chain linking the named factor to an index movement. {work[1]}",
             f"Develop an expectations-based explanation. {work[2]}",
             f"Evaluate what the two extracts can establish about causation. {work[3]}",
@@ -988,8 +1024,9 @@ def _evaluation_credit(
             f"Develop a counter-effect and explain what limits the outcome. {counter_effect}",
             f"Weigh the competing effects under the stated assumptions. {conditions}",
             f"Credit a supported judgement in either direction. One defensible judgement is: {judgement}",
-            *_evaluation_scheme(topic, point, rule.marks)[4:],
         ]
+        if DIAGRAM_INSTRUCTION in prompt:
+            scheme.append(DIAGRAM_CREDIT)
         authoring_context.update(
             {
                 "preserve_prompt": True,
@@ -998,9 +1035,6 @@ def _evaluation_credit(
                 "item_specific_mark_scheme": True,
             }
         )
-    elif rule.kind == "essay":
-        prompt = f"Evaluate, using an appropriate diagram where relevant, the impact of {point} on {topic.title.lower()}."
-        scheme = _evaluation_scheme(topic, point, rule.marks)
     else:
         if rule.id.startswith("extract_"):
             extract_number = int(rule.id.split("_")[1])
@@ -1163,7 +1197,7 @@ def _question_source(
             if macro is not None
             else {
                 "number": "1",
-                "title": f"Index for {context} (base = 100)",
+                "title": _activity_title(context),
                 "labels": [str(2021 + index) for index in range(len(question_values))],
                 "series": [
                     {
@@ -1588,13 +1622,6 @@ def _evaluation_scheme(
         # The shared enrichment path prints the exact board tariff used by validation.
         return indicative
     level_bands = {
-        25: [
-            "Level 5 (21–25): precise knowledge, consistently developed contextual analysis, sustained evaluation and a fully supported judgement.",
-            "Level 4 (16–20): good knowledge, developed analysis, relevant evaluation and a supported judgement, with minor imbalance or omission.",
-            "Level 3 (11–15): sound knowledge and some developed analysis; evaluation is present but partial or not consistently contextual.",
-            "Level 2 (6–10): limited knowledge with short chains of reasoning; evaluation is asserted or weakly supported.",
-            "Level 1 (1–5): isolated relevant points with little economic reasoning and no supported judgement.",
-        ],
         12: [
             "Level 4 (10–12): accurate contextual knowledge, developed analysis, balanced evaluation and a supported judgement.",
             "Level 3 (7–9): good knowledge and linked analysis; evaluation is relevant but may be uneven.",
@@ -1815,8 +1842,11 @@ def _extract(
     measure_label = (
         f"An index of {measure}" if figure is None else f"The {primary_label.lower()}"
     )
+    # The three regional surveys have independent readings and market shares.
+    # Figure 1 describes national activity over the same period.
+    region = f", Region {index}, 2021–2025" if figure is None else ""
     text = (
-        f"Extract {index}: {context.title()}. The available evidence concerns {focus}. "
+        f"Extract {index}: {context.title()}{region}. The available evidence concerns {focus}. "
         f"{measure_label} changed from {start_index:g} to {end_index:g}."
         f"{comparison_sentence} The four largest "
         f"participants accounted for {share}% of recorded activity. Over the same period, households "

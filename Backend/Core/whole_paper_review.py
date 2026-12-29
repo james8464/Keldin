@@ -54,6 +54,7 @@ class ReviewItem:
     marks: int | str | None = None
     printed_label: str | None = None
     accounting_transaction: AccountingStandaloneTransaction | None = None
+    demand_source: tuple[str, ...] = ()
 
 
 def _review_item_content(item: ReviewItem) -> dict:
@@ -61,6 +62,7 @@ def _review_item_content(item: ReviewItem) -> dict:
     row = asdict(item)
     row.pop("printed_label")
     row.pop("accounting_transaction")
+    row.pop("demand_source")
     return row
 
 
@@ -1173,29 +1175,32 @@ def _verify_duplicate_demand(
     client: JSONGenerationClient,
     checkpoint: AssessmentCheckpointStore | None,
 ) -> bool:
-    verdict = _review_cross_item_relation(
-        "Compare the work the two questions ask a student to do. "
-        "Return different_work if the tasks require different results or explanations. "
-        "Return same_work only if the same response would answer both tasks.",
-        {"first": target.prompt, "second": peer.prompt},
-        _DuplicateDemandReview,
-        client,
-        checkpoint,
-        output_budget=48,
-    )
-    if verdict.relationship == "different_work":
-        return False
-    if target.context == peer.context:
-        return True
+    first, second = target.demand_source, peer.demand_source
+    if not first or not second or first == second:
+        verdict = _review_cross_item_relation(
+            "Compare the work the two questions ask a student to do. "
+            "Return different_work if the tasks require different results or explanations. "
+            "Return same_work only if the same response would answer both tasks.",
+            {"first": target.prompt, "second": peer.prompt},
+            _DuplicateDemandReview,
+            client,
+            checkpoint,
+            output_budget=48,
+        )
+        if verdict.relationship == "different_work":
+            return False
+        if target.context == peer.context:
+            return True
+        first, second = target.context, peer.context
     verdict = _review_cross_item_relation(
         "Check whether one answer would earn credit in both questions, given their respective sources. "
         "Return same_work only if both ask for the same specific result or explanation "
         "using the same inputs. Return different_work otherwise.",
         {
             "first_task": target.prompt,
-            "first_source": target.context,
+            "first_source": first,
             "second_task": peer.prompt,
-            "second_source": peer.context,
+            "second_source": second,
         },
         _DuplicateDemandReview,
         client,

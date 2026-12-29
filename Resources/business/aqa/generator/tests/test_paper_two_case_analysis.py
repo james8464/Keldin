@@ -753,6 +753,35 @@ def test_pricing_case_credits_both_reasoned_judgements(revision, cut, hold):
     assert hold in judgement
 
 
+def test_synoptic_investor_returns_and_capacity_use_explicit_timeframes():
+    rule = load_rule("3")
+    case = build_paper(rule, SYLLABUS, 26080107).sections[0].options[0]
+    investors, forecast = case.stimulus[4:6]
+    returns, capacity = (" ".join(q.mark_scheme) for q in case.questions[4:6])
+    assert (
+        "Investors want a return within 2 years through higher dividends" in investors
+    )
+    assert "managing director favours projects with a short payback" in investors
+    assert "dividend" in returns and "initial outlay" in returns
+    assert "over the next 2 years" in forecast
+    assert "sales volume in the final year 13% above this year's level" in forecast
+    assert "downside case puts it 10% below that level" in forecast
+    assert "Credit either conclusion" in capacity
+    assert "level descriptors to the whole response" in capacity
+    assert "Award full credit" not in capacity
+
+    previous = (
+        build_paper(rule, SYLLABUS, 26080107, case_revision=BUSINESS_PAPER_THREE_GRID)
+        .sections[0]
+        .options[0]
+    )
+    assert "higher dividends" not in previous.stimulus[4]
+    assert "sales rise by 13%" in previous.stimulus[5]
+    assert "Award full credit for either conclusion" in " ".join(
+        previous.questions[5].mark_scheme
+    )
+
+
 def test_investor_deadline_drives_the_stakeholder_counterargument():
     paper = build_paper(load_rule("3"), SYLLABUS, 26080107)
     question = next(

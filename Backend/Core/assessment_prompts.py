@@ -24,6 +24,7 @@ from Backend.Core.exam_blueprints import (
     authoring_mark_scheme_locked,
 )
 from Backend.Core.independent_solver import CanonicalSolution
+from Backend.Core.json_io import same_json
 from Backend.Core.model_review import (
     ReviewResult,
     chart_marking_digest,
@@ -1233,6 +1234,25 @@ def task_source(
     task: AssessmentPromptTask, *, include_option_title_without_source: bool = True
 ) -> dict[str, Any]:
     context = task.question.authoring_context
+    if task.paper_code == "H460/01" and task.question.rule_id in {
+        "calculation",
+        "comparison",
+    }:
+        # Both parts of 1(c) use the single chart rendered from the option.
+        option_chart = task.option
+        printed = {
+            "number": "1",
+            "title": option_chart.chart_title.removeprefix("Figure 1: "),
+            "labels": option_chart.chart_labels,
+            "series": [
+                {"label": "Activity index", "values": option_chart.chart_values}
+            ],
+            "units": "index points",
+        }
+        if task.question.source_references != ["Figure 1"] or not same_json(
+            context.get("figure"), printed
+        ):
+            raise ValueError("OCR Economics evidence must match the printed Figure 1")
     # These adapters publish question-owned source contracts instead of the
     # generic option extracts. Authoring metadata (word budgets, AO labels)
     # must not hide a case that the question actually asks the candidate to use.

@@ -777,7 +777,8 @@ def _business_paper_one_section_b_context(
 
 def _business_case_figure_context(
     blueprint: dict[str, Any], item_path: str, paper_number: str
-) -> tuple[str, ...]:
+) -> tuple[tuple[str, ...], ...]:
+    """Group the printed case material by source before comparing tasks."""
     from aqabizgen.source_figures import (
         chart_values,
         printed_index_chart,
@@ -802,27 +803,36 @@ def _business_case_figure_context(
         if section_index == 0:
             chart = printed_index_chart(option, grouped=True)
             return (
-                chart["title"],
-                "Business sales index (labelled), market value index (unlabelled bars)",
-                *(f"{label}: {value}" for label, value in points),
-                *(
-                    f"{label} market bar height represents {value:.1f} (not a printed label)"
-                    for (label, _), value in zip(
-                        points, chart["series"][0]["values"], strict=True
-                    )
+                (
+                    chart["title"],
+                    "Business sales index (labelled), market value index (unlabelled bars)",
+                    *(f"{label}: {value}" for label, value in points),
+                    *(
+                        f"{label} market bar height represents {value:.1f} (not a printed label)"
+                        for (label, _), value in zip(
+                            points, chart["series"][0]["values"], strict=True
+                        )
+                    ),
                 ),
             )
-        return (option.chart_title, *(f"{label}: {value}" for label, value in points))
-    figures = []
-    for extract in range(1, len(option.stimulus) + 1):
-        figures.append(f"Extract {extract} figures")
-        figures.extend(" | ".join(row) for row in source_table_rows(option, extract))
-        figures.append(source_chart_title(option, extract))
-        figures.extend(
-            f"{label}: {value}"
-            for label, value in printed_points(option, chart_values(option, extract))
+        return (
+            (option.chart_title, *(f"{label}: {value}" for label, value in points)),
         )
-    return tuple(figures)
+    return tuple(
+        (
+            text,
+            f"Extract {extract} figures",
+            *(" | ".join(row) for row in source_table_rows(option, extract)),
+            source_chart_title(option, extract),
+            *(
+                f"{label}: {value}"
+                for label, value in printed_points(
+                    option, chart_values(option, extract)
+                )
+            ),
+        )
+        for extract, text in enumerate(option.stimulus, 1)
+    )
 
 
 def _accounting_paper_one_review_context(
@@ -971,6 +981,7 @@ def whole_paper_review_items(
             "Unsupported whole-paper review policy"
         )
     result = []
+    cases: dict[str, tuple[tuple[str, ...], ...]] = {}
     for item in _extract_items(blueprint, subject=subject, paper_number=paper_number):
         raw: Any = blueprint
         item_path = item["id"].rsplit("@", 1)[1]
@@ -1007,6 +1018,7 @@ def whole_paper_review_items(
                 )
             answers.append(f"Correct option: {keyed}")
         context = tuple(item["context"])
+        demand_source: tuple[str, ...] = ()
         if policy == _ACCOUNTING_PAPER_ONE_REVIEW:
             context += _accounting_paper_one_review_context(blueprint, item_path, raw)
         elif policy == _ACCOUNTING_PAPER_TWO_REVIEW:
@@ -1034,7 +1046,25 @@ def whole_paper_review_items(
                 else case_source
             )
         elif policy == _BUSINESS_CASE_REVIEW:
-            context += _business_case_figure_context(blueprint, item_path, paper_number)
+            case_path = item_path.rpartition(".questions.")[0]
+            if case_path not in cases:
+                cases[case_path] = _business_case_figure_context(
+                    blueprint, item_path, paper_number
+                )
+            sources = cases[case_path]
+            if paper_number == "2" and sources:
+                context += sources[0]
+            elif paper_number == "3":
+                # The booklet text already appears in context. Keep every figure
+                # for leakage checks, but compare the tasks on their own inputs.
+                context += tuple(line for source in sources for line in source[1:])
+                for number, source in enumerate(sources, 1):
+                    reference = f"Extract {number}"
+                    if item["prompt"].startswith(f"Using {reference},") and source[
+                        0
+                    ].startswith(f"{reference}. "):
+                        demand_source = source
+                        break
         elif policy == _OCR_MACRO_REVIEW:
             printed = _ocr_macro_review_context(blueprint, item_path, raw)
             if printed is not None:
@@ -1045,6 +1075,7 @@ def whole_paper_review_items(
                 prompt=item["prompt"],
                 mark_scheme="\n".join(answers),
                 context=context,
+                demand_source=demand_source,
                 options=options,
                 marks=item["marks"],
                 printed_label=(

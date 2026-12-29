@@ -264,7 +264,7 @@ def test_synoptic_opportunity_cost_follows_the_authored_transfer(monkeypatch):
 @pytest.mark.parametrize(
     ("paper_id", "seed", "index", "expected"),
     [
-        ("paper_1", 26094615, 3, "It is 24.8 index points higher in 2025."),
+        ("paper_1", 26094615, 3, "The difference is 2.2 index points."),
         (
             "paper_3",
             26094617,
@@ -782,14 +782,83 @@ def test_paper_one_comparison_uses_the_same_named_figure_as_its_scheme() -> None
         for value in (option.chart_values[0], option.chart_values[-1])
     )
     assert "Figure 1" in question.prompt
-    assert option.chart_labels[0] in question.prompt
-    assert option.chart_labels[-1] in question.prompt
+    assert "direction" in question.prompt and "index points" in question.prompt
+    assert option.chart_labels[1] in question.prompt
+    assert option.chart_labels[-2] in question.prompt
+    assert option.chart_labels[0] not in question.prompt
+    assert option.chart_labels[-1] not in question.prompt
     assert "extract" not in question.prompt.casefold()
     assert len(question.authoring_context["observable_mark_points"]) == question.marks
     assert all(
         str(value) in " ".join(question.mark_scheme)
-        for value in (option.chart_values[0], option.chart_values[-1])
+        for value in (option.chart_values[1], option.chart_values[-2])
     )
+    assert "percentage" in question.mark_scheme[2]
+
+
+@pytest.mark.parametrize(
+    ("readings", "movement", "difference"),
+    [
+        ([102.0, 107.2], "rose", "5.2"),
+        ([107.2, 102.0], "fell", "5.2"),
+        ([102.0, 102.0], "unchanged", "0.0"),
+    ],
+)
+def test_activity_comparison_uses_the_printed_interior_years(
+    readings, movement, difference
+):
+    from Backend.Core.subjects.economics_contracts import ocr_activity_comparison_work
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094615)
+    item = paper.sections[0].options[0].questions[3]
+    figure = item.authoring_context["figure"]
+    figure["series"][0]["values"] = [99.0, readings[0], 106.1, readings[1], 121.1]
+    points = ocr_activity_comparison_work(item.prompt, figure)
+    assert points and movement in points[0]
+    assert points[1] == f"The difference is {difference} index points."
+    for bad in (
+        item.prompt.replace("2022", "2021"),
+        item.prompt.replace("2024", "2025"),
+        item.prompt.replace("index points", "percent"),
+    ):
+        assert ocr_activity_comparison_work(bad, figure) is None
+    figure["labels"][2] = "2022"
+    assert ocr_activity_comparison_work(item.prompt, figure) is None
+
+
+def test_activity_comparison_rejects_stale_or_percentage_credit():
+    from Backend.Core import ai_assessment
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094615, live=True)
+    task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
+        3
+    ]
+    for changed in ("The difference is 24.8 index points.", "The difference is 2.2%."):
+        candidate = task.question.model_copy(deep=True)
+        candidate.mark_scheme[1] = changed
+        with pytest.raises(ValueError, match="comparison credit"):
+            ai_assessment._independently_validate_candidate(
+                task, candidate, client=OfflineClient()
+            )
+
+
+@pytest.mark.parametrize("index", [2, 3])
+def test_activity_calculation_and_comparison_require_the_printed_figure(index):
+    from Backend.Core import ai_assessment
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26094615, live=True)
+    task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
+        index
+    ]
+    candidate = task.question.model_copy(deep=True)
+    candidate.authoring_context["figure"]["series"][0]["values"][1] += 1
+    with pytest.raises(ValueError, match="Figure 1"):
+        ai_assessment._independently_validate_candidate(
+            task, candidate, client=OfflineClient()
+        )
+    task.option.chart_values[1] += 1
+    with pytest.raises(ValueError, match="Figure 1"):
+        task_source(task)
 
 
 def test_paper_three_comparisons_bind_named_series_extract_and_credit() -> None:

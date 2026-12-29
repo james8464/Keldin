@@ -1524,9 +1524,27 @@ def review_economics_diagram(
     if not marking:
         issues.append("The diagram mark scheme has no explicit credited outcome.")
     else:
+        # A supply shift can raise one variable and lower the other. Separate
+        # only explicit, independently named effects. Keep shared verbs intact.
+        credit = {}
+        if len(marking) == 1:
+            clauses = re.split(r" and (?=(?:raising|lowering|reducing) )", marking[0])
+            credit = {
+                axis: [
+                    clause for clause in clauses if axis.casefold() in clause.casefold()
+                ]
+                for axis, _ in axes
+            }
+            if sorted(part for group in credit.values() for part in group) != sorted(
+                clauses
+            ):
+                credit.clear()
         for axis, expected in axes:
             direction = _review_credited_direction(
-                client, axis, marking, allow_unchanged=expected == "unchanged"
+                client,
+                axis,
+                credit.get(axis) or marking,
+                allow_unchanged=expected == "unchanged",
             )
             if direction != expected:
                 issues.append(

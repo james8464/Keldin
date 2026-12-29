@@ -45,9 +45,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
 # Seed 123 includes the Paper 2 credit, percentage change and Paper 3 explanation repairs.
 BASELINE = {
-    # Q1(a) now gives one mark for each part of the price discrimination definition.
-    "paper_1": "3e9bec261324d2bb660e14ce9642de19d6a3d75d572fb51dc699f0f9df6f3d4c",
-    "paper_2": "4e6fe0f41e94e19d21f05f6924ee8d85e7da6d2908daf3d9189fa8d3854419ab",
+    # Regional data, distinct intervals and Section B diagram requirements.
+    "paper_1": "b23fa642cc5cb54f25d6babca0ad80d46e7a6a0437ee698e8bb04c2e9ad90940",
+    "paper_2": "fce2f4d6c1089750b52fd42b9cbbda7098dcf34e55617131b5a6e18d6c1a1397",
     # Q9 tests rival responses without supplying the ferry case's reasoning.
     "paper_3": "233c57c741f7429bf168649d4e14e5ebb3b44fd05de2a2ea43405cbf721a2db6",
 }
@@ -55,6 +55,25 @@ BASELINE = {
 
 def _questions(paper):
     return [q for s in paper.sections for o in s.options for q in o.questions]
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_national_activity_is_distinct_from_the_three_regional_surveys(live):
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26080115, live=live)
+    case = paper.sections[0].options[0]
+    assert (
+        case.chart_title
+        == "Figure 1: National activity index for food-delivery platforms (2020 = 100)"
+    )
+    assert case.chart_labels == ["2021", "2022", "2023", "2024", "2025"]
+    assert len(case.stimulus) == 3
+    for index, extract in enumerate(case.stimulus, 1):
+        assert f"Region {index}, 2021–2025" in extract
+    for question in case.questions[2:4]:
+        figure = question.authoring_context["figure"]
+        assert case.chart_title == "Figure 1: " + figure["title"]
+        assert figure["labels"] == case.chart_labels
+        assert figure["series"][0]["values"] == case.chart_values
 
 
 def test_macro_opening_receipts_reconstruct_named_sources_at_export():
@@ -813,6 +832,33 @@ def test_ao_rows_and_actual_pdf_use_exact_validated_allocations(paper_and_pdfs):
         grid = _compact(document[-2].get_text())
     if paper.paper_id == "paper_3":
         assert "1–30157830" in grid
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("live", [False, True])
+def test_quantitative_grid_counts_actual_tasks_across_all_papers(seed, live):
+    from Backend.Core.subjects.economics_contracts import ocr_trade_adjustment_choice
+
+    def credits(paper):
+        rows = renderer._assessment_objectives_page(paper, _questions(paper))[
+            -1
+        ]._cellvalues
+        return [int(row[-1].strip("()") or 0) for row in rows[1:]]
+
+    micro, macro, themes = (
+        build_paper(RULES[key], SYLLABUS, seed, live=live)
+        for key in ("paper_1", "paper_2", "paper_3")
+    )
+    assert credits(themes) == [9, 2, 2, 0, 1, 1, 0, 2, 0, 17]
+    assert sum(credits(p)[-1] for p in (micro, macro, themes)) >= 48
+
+    # A trade question earns its quantitative mark only after the numerical
+    # task is present. A placeholder or a changed distractor is insufficient.
+    trade = _questions(themes)[22]
+    trade.prompt, trade.choices = ocr_trade_adjustment_choice("strong")
+    assert credits(themes)[-1] == 18
+    trade.choices[-1] = "Insufficient information"
+    assert credits(themes)[-1] == 17
 
 
 def test_chart_title_does_not_invent_a_base_year(paper_and_pdfs):

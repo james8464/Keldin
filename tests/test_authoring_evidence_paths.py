@@ -337,8 +337,8 @@ def verify_readings(task, subject, valid, invalid):
             "ocregen",
             1,
             "1(c)(ii)",
+            {"first_year": 2022, "last_year": 2024},
             {"first_year": 2021, "last_year": 2025},
-            {"first_year": 2025, "last_year": 2021},
         ),
         (
             "ocregen",

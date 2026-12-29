@@ -67,7 +67,7 @@ def test_all_current_policies_and_supported_scalings_keep_valid_mark_bands():
     policies = load_level_policies(
         ROOT / "Resources" / "level-of-response-policies.json"
     )
-    assert len(policies) == 18
+    assert len(policies) == 19
     case = policies["aqa-business-9-mark-analysis"]
     standalone = policies["aqa-business-9-mark-standalone"]
     assert case.levels[-1].descriptor != standalone.levels[-1].descriptor

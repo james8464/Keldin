@@ -2095,18 +2095,28 @@ def _verified_solver_sources(
     )
     if _is_aqa_index_calculation(task):
         _aqa_index_endpoints(task, candidate)
-    if _is_ocr_figure_percentage_change(task):
+    percentage = _is_ocr_figure_percentage_change(task)
+    if percentage or (
+        task.paper_code == "H460/01" and task.question.rule_id == "comparison"
+    ):
         context = candidate.authoring_context
-        figure = context.get("figure") or {}
         if (
             candidate.prompt != task.question.prompt
             or candidate.source_references != ["Figure 1"]
-            or figure != task.question.authoring_context.get("figure")
-            or ocr_economics_figure_percentage_work(context, candidate.prompt) is None
-        ):
-            raise ValueError(
-                "OCR Economics calculation must use the printed Figure 1 endpoints"
+            or not same_json(
+                context.get("figure"), task.question.authoring_context.get("figure")
             )
+            or (
+                percentage
+                and ocr_economics_figure_percentage_work(context, candidate.prompt)
+                is None
+            )
+        ):
+            if percentage:
+                raise ValueError(
+                    "OCR Economics calculation must use the printed Figure 1 endpoints"
+                )
+            raise ValueError("OCR Economics comparison must use the printed Figure 1")
     contract_for_question(
         candidate
     )  # Retain full contract validation before model use.

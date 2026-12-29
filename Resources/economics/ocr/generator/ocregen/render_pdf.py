@@ -64,13 +64,29 @@ from Backend.Core.fonts import register_fonts
 from Backend.Core.reportlab_theme import OCRAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
 from Backend.Core.shared_source_scope import bound_extract_scope
-from Backend.Core.subjects.economics_contracts import ocr_economics_activity_readings
+from Backend.Core.subjects.economics_contracts import (
+    OCR_MACRO_INDEX_CREDIT,
+    OCR_MACRO_INDEX_INSTRUCTION,
+    ocr_economics_activity_readings,
+    ocr_economics_activity_work,
+    ocr_elasticity_spending_work,
+    ocr_trade_adjustment_work,
+)
 from Backend.Core.subjects.ocr_economics_choices import ocr_calculation_case
+from Backend.Core.subjects.ocr_macro_essays import (
+    DIAGRAM_CREDIT,
+    DIAGRAM_INSTRUCTION,
+    OCR_ESSAY_POLICY,
+    ocr_economics_essay_for_prompt,
+)
 from Backend.Core.subjects.selected_response import OCR_ECONOMICS_CHOICE_INSTRUCTION
 from Backend.Core.vector_charts import time_series_chart
 from ocregen.investment_scenario import validate_investment_scenario
 from ocregen.market_diagram import MarginalCostChange
-from ocregen.market_structure_scenario import validate_market_structure_scenario
+from ocregen.market_structure_scenario import (
+    MARKET_STRUCTURE_SCENARIO,
+    validate_market_structure_scenario,
+)
 from ocregen.retrieval_choices import validate_retrieval_choices
 from ocregen.themes_cases import FIGURE_READINGS_LAYOUT
 
@@ -1110,6 +1126,27 @@ def _extended_diagram_page(
     ]
 
 
+# Only the marks for reading, comparing or applying the figure count.
+# Exclude the definitions and the stand-alone economic mechanism.
+_THEMES_QUANTITATIVE_MARKS = {
+    "extract_1_explain": 2,
+    "extract_2_compare": 1,
+    "extract_2_identify": 1,
+    "extract_3_compare": 2,
+}
+
+
+def _quantitative_choice(question: GeneratedQuestion) -> bool:
+    context = question.authoring_context
+    return (
+        "selected_response_contract" in context
+        or MARKET_STRUCTURE_SCENARIO in context
+        or context.get("retrieval_competency") == "disinflation"
+        or ocr_elasticity_spending_work(question.prompt, question.choices) is not None
+        or ocr_trade_adjustment_work(question.prompt, question.choices) is not None
+    )
+
+
 def _assessment_objectives_page(
     paper: GeneratedPaper,
     questions: list[GeneratedQuestion],
@@ -1126,7 +1163,34 @@ def _assessment_objectives_page(
         totals = [
             total + value for total, value in zip(totals, allocation, strict=True)
         ]
-        if question.marks >= 20:
+        if question.kind == "multiple_choice":
+            # This row groups the entire section. Inspect each printed question.
+            quantitative = sum(
+                _quantitative_choice(q)
+                for q in questions
+                if q.kind == "multiple_choice"
+            )
+        elif question.rule_id in _THEMES_QUANTITATIVE_MARKS:
+            quantitative = _THEMES_QUANTITATIVE_MARKS[question.rule_id]
+        elif question.authoring_context.get("level_policy_id") == OCR_ESSAY_POLICY:
+            quantitative = 8 if DIAGRAM_CREDIT in question.mark_scheme else 0
+        elif question.rule_id in {"relationship_3", "relationship_4"}:
+            # Q1(c/d) reward the trend and supporting readings. One point
+            # in each tests only the economic explanation of the relationship.
+            quantitative = question.marks - 1
+        elif question.rule_id == "evaluation_12" and question.prompt.endswith(
+            OCR_MACRO_INDEX_INSTRUCTION
+        ):
+            work = ocr_economics_activity_work(
+                question.prompt, paper.sections[0].options[0].stimulus[1:]
+            )
+            if (
+                work is None
+                or f"{OCR_MACRO_INDEX_CREDIT} {work[0]}" not in question.mark_scheme
+            ):
+                raise ValueError("Missing AO3 credit for the printed index changes")
+            quantitative = 2
+        elif question.marks >= 20:
             quantitative = 8 if extended_group_index == 0 else 0
             extended_group_index += 1
         elif (
@@ -1180,6 +1244,26 @@ def _assessment_objectives_page(
     ]
 
 
+def _validate_essay_pair(pair: list[GeneratedQuestion]) -> None:
+    # Older saved schemes predate the diagram-specific marking contract.
+    if not any(
+        q.authoring_context.get("level_policy_id") == OCR_ESSAY_POLICY for q in pair
+    ):
+        return
+    # Both options must supply the work claimed by their shared grid row.
+    for option in pair:
+        required = option.number in {"2", "3"}
+        essay = ocr_economics_essay_for_prompt(option.prompt)
+        if (
+            option.authoring_context.get("level_policy_id") != OCR_ESSAY_POLICY
+            or (DIAGRAM_INSTRUCTION in option.prompt) != required
+            or (DIAGRAM_CREDIT in option.mark_scheme) != required
+            or essay is None
+            or not any(essay.work[1] in row for row in option.mark_scheme)
+        ):
+            raise ValueError(f"Essay {option.number} has inconsistent diagram credit")
+
+
 def _assessment_grid_groups(
     paper: GeneratedPaper,
     questions: list[GeneratedQuestion],
@@ -1219,6 +1303,7 @@ def _assessment_grid_groups(
             and index + 1 < len(questions)
             and questions[index + 1].marks == question.marks
         ):
+            _validate_essay_pair(questions[index : index + 2])
             grouped.append(
                 (f"{question.number}*/{questions[index + 1].number}*", question)
             )
@@ -2128,7 +2213,10 @@ def _question_guidance(question: GeneratedQuestion) -> list[str]:
             "Accept a correctly rounded equivalent answer with working.",
             "Apply error carried forward where the later method remains valid.",
         ]
-    if "diagram" in question.prompt.casefold():
+    if (
+        "diagram" in question.prompt.casefold()
+        and question.authoring_context.get("level_policy_id") != OCR_ESSAY_POLICY
+    ):
         return [
             "Credit correctly labelled axes, curves, shifts and equilibrium.",
             "The diagram must support rather than contradict the written analysis.",

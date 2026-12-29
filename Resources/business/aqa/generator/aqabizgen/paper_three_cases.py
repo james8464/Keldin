@@ -1,5 +1,7 @@
 """Indicative credit for the six decisions in the synoptic source booklet."""
 
+from dataclasses import replace
+
 from aqabizgen.paper_two_cases import CaseAnalysis, CaseEvaluation
 
 SYNOPTIC_ANALYSES = {
@@ -77,7 +79,7 @@ SYNOPTIC_QUESTIONS: dict[str, CaseAnalysis | CaseEvaluation] = {
     **SYNOPTIC_EVALUATIONS,
 }
 
-# Earlier packages keep the original competition and digital service questions.
+# Only the latest revision uses these sources and marking points.
 RESEARCH_QUESTIONS = {
     **SYNOPTIC_QUESTIONS,
     "01": CaseAnalysis(
@@ -133,6 +135,35 @@ RESEARCH_QUESTIONS = {
             "contribution from retained sales outweighs the margin lost on other "
             "orders. Hold prices if one quarter gives little evidence of switching "
             "or buyers value less packaging."
+        ),
+    ),
+    "05": replace(
+        SYNOPTIC_EVALUATIONS["05"],
+        knowledge=(
+            "A dividend distributes profit to shareholders. Payback measures the time "
+            "a project's net cash inflows take to recover its initial outlay."
+        ),
+        facts=(
+            "Investors want higher dividends. The managing director favours a short "
+            "payback, but the finance director needs cash to pay suppliers."
+        ),
+        benefit=(
+            "Meeting the dividend deadline could keep investors willing to finance "
+            "expansion. A project that generates cash early could make those payments "
+            "affordable without delaying payments to suppliers."
+        ),
+    ),
+    "06": replace(
+        SYNOPTIC_EVALUATIONS["06"],
+        facts=(
+            "Spare capacity may absorb the central forecast rise in units sold by "
+            "the final year. Only the upside case explicitly predicts a bottleneck."
+        ),
+        judgement=(
+            "Credit either conclusion supported by a comparison of the scenarios. "
+            "Apply the level descriptors to the whole response. A long installation "
+            "time may justify investing now if the firm can absorb downside costs. "
+            "Otherwise, staging investment until orders approach capacity limits exposure."
         ),
     ),
 }

@@ -2257,9 +2257,10 @@ class _SchemeReview:
                 "OCR Economics relationship credit disagrees with the printed figures",
             )
 
-        if scope == OCR_ACTIVITY_COMPARISON_SCOPE and self.weighted_points != [
-            (text, 1, "AO2") for text in solution.mark_points
-        ]:
+        if scope == OCR_ACTIVITY_COMPARISON_SCOPE and (
+            self.weighted_points != [(text, 1, "AO2") for text in solution.mark_points]
+            or (self.raw.get("mark_scheme") or [])[:2] != solution.mark_points
+        ):
             self.reject(
                 "mark_points",
                 "The OCR comparison credit must match the printed indices and difference",

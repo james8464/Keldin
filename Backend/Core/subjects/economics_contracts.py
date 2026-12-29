@@ -48,6 +48,10 @@ OCR_ECONOMICS_FIGURE_PERCENTAGE_SCOPE = "ocr-economics-figure-percentage-v1"
 OCR_ECONOMICS_FIGURE_RELATIONSHIP_SCOPE = "ocr-economics-figure-relationship-v1"
 OCR_ACTIVITY_COMPARISON_SCOPE = "ocr-economics-activity-comparison-v1"
 OCR_ACTIVITY_COMPARISON_PROMPT = "Using Figure 1, compare the activity index in {first} with the activity index in {last}."
+OCR_ACTIVITY_POINTS_PROMPT = (
+    "Using Figure 1, compare the activity index in {first} and {last}. "
+    "Give the direction and size of the change in index points."
+)
 OCR_VALUE_JUDGEMENT_SCOPE = "ocr-economics-positive-normative-v1"
 OCR_CIRCULAR_FLOW_SCOPE = "ocr-economics-circular-flow-withdrawals-v1"
 OCR_AUTOMATIC_STABILISER_SCOPE = "ocr-economics-automatic-stabilisers-v1"
@@ -1413,12 +1417,22 @@ def ocr_economics_policy_evaluation_work(extract: str) -> list[str]:
     ]
 
 
+OCR_MACRO_INDEX_INSTRUCTION = "Use figures from both extracts to support your analysis."
+OCR_MACRO_INDEX_CREDIT = (
+    "Within AO3, two marks assess how the candidate uses the index changes "
+    "in both extracts to explain the competing effects. A quotation alone is insufficient."
+)
+
+
 def ocr_economics_activity_prompt(topic_id: str) -> str:
     factor, _, _ = _OCR_ACTIVITY_FACTORS[topic_id]
-    return (
+    prompt = (
         f"Using Extracts 2 and 3, evaluate whether {factor} or expectations "
         "better explain the index changes."
     )
+    if topic_id.startswith("macro-"):
+        return f"{prompt} {OCR_MACRO_INDEX_INSTRUCTION}"
+    return prompt
 
 
 def ocr_economics_activity_readings(
@@ -1446,15 +1460,13 @@ def ocr_economics_activity_readings(
 
 
 def ocr_economics_activity_work(prompt: str, extracts: list[str]) -> list[str] | None:
-    topic = next(
-        (
-            key
-            for key in _OCR_ACTIVITY_FACTORS
-            if ocr_economics_activity_prompt(key) == prompt
-        ),
-        None,
-    )
-    if topic is None:
+    for topic in _OCR_ACTIVITY_FACTORS:
+        current = ocr_economics_activity_prompt(topic)
+        # Saved Paper 2 tasks predate the explicit reference to both readings.
+        previous = current.removesuffix(f" {OCR_MACRO_INDEX_INSTRUCTION}")
+        if prompt in (current, previous):
+            break
+    else:
         return None
     _, _, mechanism = _OCR_ACTIVITY_FACTORS[topic]
     pairs = ocr_economics_activity_readings(topic, extracts)
@@ -1641,12 +1653,33 @@ def ocr_activity_comparison_work(prompt: str, figure: dict) -> list[str] | None:
         or len(series) != 1
         or not isinstance(series[0], dict)
         or series[0].get("label") != "Activity index"
-        or prompt
-        != OCR_ACTIVITY_COMPARISON_PROMPT.format(first=labels[0], last=labels[-1])
     ):
         return None
     values = series[0].get("values", [])
     if not _valid_figure_readings(values, len(labels)):
+        return None
+    if len(labels) >= 4 and prompt == OCR_ACTIVITY_POINTS_PROMPT.format(
+        first=labels[1], last=labels[-2]
+    ):
+        if (
+            figure.get("units", "index points") != "index points"
+            or any(not re.fullmatch(r"[0-9]{4}", year) for year in labels)
+            or labels != sorted(set(labels))
+            or any(value <= 0 or round(value, 1) != value for value in values)
+        ):
+            return None
+        start, end = Decimal(str(values[1])), Decimal(str(values[-2]))
+        movement = "rose" if end > start else "fell"
+        return [
+            f"The index was unchanged at {start:.1f} in {labels[1]} and {labels[-2]}."
+            if start == end
+            else f"The index {movement} from {start:.1f} in {labels[1]} to {end:.1f} in {labels[-2]}.",
+            f"The difference is {abs(end - start):.1f} index points.",
+        ]
+    # Earlier packages compared the same endpoints as the percentage question.
+    if prompt != OCR_ACTIVITY_COMPARISON_PROMPT.format(
+        first=labels[0], last=labels[-1]
+    ):
         return None
     change = Decimal(str(values[-1])) - Decimal(str(values[0]))
     if change == 0:
