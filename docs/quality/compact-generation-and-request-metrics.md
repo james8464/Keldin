@@ -128,3 +128,17 @@ Accounting and Edexcel use separate new checkpoint versions for these changes. T
 The writing frame leaves a gutter for the margin warning. The heading and both lines of instructions were centred on the sheet, about 8.5 points to the right of the frame centre. The renderer now uses the existing answer frame for the border, the centre of the text and the white background behind the instructions. The heading sits 23 points below the frame top. This keeps the diagonal clear of the type.
 
 On AQA Business Paper 2, page 22 faces the first extra answer page in a booklet. It tells students that the next two pages provide additional answer space. The earlier transition pages still direct students to turn over for the next question. The warning against writing on the blank page remains on all three.
+
+## Running locally on a smaller Mac
+
+Without a model override, command-line generation starts with the same Qwen 3.5 2B model offered on an 8 GiB Mac. The admission test uses an 8 GiB physical limit, 4 GiB available, normal memory pressure and one worker. Explicit model choices still apply. The Mac application currently targets Apple silicon and macOS 15 or later. A simulated fit cannot establish the performance of a physical 8 GiB machine.
+
+A temporary Qwen 2.5 1.5B installation (986 MB) reached all 21 live routes on revision 0087ebe5. None qualified. In a separate test it approved all 16 deliberately wrong suggestions. With the suggestions hidden and the options rotated between two attempts, it answered 4 of 16 problems correctly in both orders. Qwen 3.5 2B answered 8 of 16 correctly in both. Neither result supports using a small model as the sole check on an answer.
+
+## Removing shortcuts from the printed questions
+
+In AQA Economics Paper 3, choosing the second-smallest number always solved questions 5, 15 and 30. Wrong options now reflect errors in the operation, the base or the percentage conversion. The generator discards duplicate and tied answers at the printed precision. Question 30 starts with a change in index points. Across 756 pairs of readings it produces 224 different answers. The solver recovered the correct answer from all 2,268 sets of options in reverse order with no answer key. A separate 52-seed comparison confirmed that the other questions and the positions of all correct choices stayed the same, apart from revised distractors for questions 6 and 26.
+
+The AQA Computing 4.12 trace now awards one mark for each of four nonempty calls. The previous fourth call copied a value printed in the function definition. An independent calculation matched all 1,512 combinations. The solver rejects a return to the given base case and any mismatched suffix.
+
+Edexcel Economics Paper 3 separates shared extracts into paragraphs in the source booklet and in the review request. Where the source text identifies one paragraph, the reviewer receives its position and the complete extract. The check covered 560 items across all 56 ordered market pairs. The two Economics generators and AQA Computing each use a new checkpoint version to keep earlier reviews separate.

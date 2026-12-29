@@ -132,7 +132,7 @@ def test_whole_paper_repair_keeps_edexcel_extract_and_credit(monkeypatch):
             reason="The command wording is ambiguous.",
         ),
     )
-    expected_extract = " ".join(q.source_text for q in subset.questions)
+    expected_extract = "\n".join(q.source_text for q in subset.questions)
 
     class RepairClient(Client):
         def generate_request(self, request):

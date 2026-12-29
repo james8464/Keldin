@@ -1075,9 +1075,10 @@ def test_hospitality_labour_task_keeps_two_factors_and_both_outcomes():
     spec = _review_specification(topic, question, blueprint)
     assert (
         spec["printed_sources"]["Extract A"]
-        == f"{food.source_text} {question.source_text}"
+        == f"{food.source_text}\n{question.source_text}"
     )
     assert "shared by several questions" in spec["rendered_stimulus"]["placement"]
+    assert "paragraph 2 of 2" in spec["rendered_stimulus"]["placement"]
     prefix = "With reference to Figure 2 and Extract A, examine "
     for altered in (
         "how wage determination influences employment outcomes in tourism and hospitality.",

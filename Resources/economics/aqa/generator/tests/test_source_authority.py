@@ -112,6 +112,10 @@ def test_opportunity_cost_review_binds_the_two_steps_to_printed_output():
 @pytest.mark.parametrize(
     ("index", "answer"),
     [
+        (
+            5,
+            "More of one product must be sacrificed to produce an extra unit of another",
+        ),
         (7, "Using a simple rule of thumb because information is costly"),
         (11, "Total expenditure on the product rises"),
         (15, "Marginal cost crosses average cost at the minimum of average cost"),
@@ -135,6 +139,105 @@ def test_paper_three_concept_solution_uses_options_without_the_key(index, answer
     )
     assert solution is not None
     assert solution.answer == answer
+
+
+@pytest.mark.parametrize(
+    ("elasticity", "verb"), [("elastic", "fall"), ("inelastic", "rise")]
+)
+def test_expenditure_choice_accepts_modal_verb_but_not_two_correct_options(
+    elasticity, verb
+):
+    paper = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
+    item = without_private_answer_keys(
+        paper.sections[0].options[11].questions[0].model_dump(mode="json")
+    )
+    item["prompt"] = item["prompt"].replace("inelastic", elasticity)
+    answer = f"Total expenditure must {verb}"
+    item["choices"] = [
+        answer,
+        "Supply increases",
+        "Quantity demanded rises",
+        "Demand shifts to the left",
+    ]
+    solver = IndependentSolver()
+    solution = solver.solve_if_deterministic({**item, "subject": "economics_aqa"}, [])
+    assert solution is not None and solution.answer == answer
+    item["choices"][1] = f"Total expenditure on the product {verb}s"
+    with pytest.raises(ValueError, match="one correct"):
+        solver.solve_if_deterministic({**item, "subject": "economics_aqa"}, [])
+
+
+@pytest.mark.parametrize(
+    ("number", "alternative"),
+    [
+        (6, "The next extra unit costs more forgone output"),
+        (26, "Inflation-adjusted GDP per person"),
+    ],
+)
+def test_retrieval_rejects_a_second_true_choice(number, alternative):
+    paper = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
+    question = paper.sections[0].options[number - 1].questions[0]
+    public = without_private_answer_keys(question.model_dump(mode="json"))
+    public["choices"][(question.correct_choice + 1) % 4] = alternative
+    with pytest.raises(ValueError, match="distractors"):
+        IndependentSolver().solve_if_deterministic(
+            {**public, "subject": "economics_aqa"}, []
+        )
+
+
+@pytest.mark.parametrize(
+    ("number", "original", "replacement"),
+    [
+        (5, "rises", "falls"),
+        (15, "falls", "rises"),
+        (30, "180.0 to 200.0", "200.0 to 180.0"),
+    ],
+)
+def test_index_choice_rejects_printed_changes_that_contradict_the_source(
+    number, original, replacement
+):
+    paper = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
+    question = paper.sections[0].options[number - 1].questions[0]
+    item = without_private_answer_keys(question.model_dump(mode="json"))
+    solver = IndependentSolver()
+    solution = solver.solve_if_deterministic(item, [])
+    assert (
+        solution is not None
+        and solution.answer == question.choices[question.correct_choice]
+    )
+    assert original in item["prompt"]
+    item["prompt"] = item["prompt"].replace(original, replacement)
+    with pytest.raises(ValueError, match="printed index"):
+        solver.solve_if_deterministic(item, [])
+
+
+def test_index_increase_requires_a_higher_final_reading():
+    paper = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
+    item = without_private_answer_keys(
+        paper.sections[0].options[29].questions[0].model_dump(mode="json")
+    )
+    values = item["authoring_context"]["selected_response_contract"]["inputs"]
+    values["final"] = values["initial"]
+    with pytest.raises(ValueError, match="printed index must rise"):
+        IndependentSolver().solve_if_deterministic(item, [])
+
+
+@pytest.mark.parametrize(
+    ("number", "field", "value"),
+    [(5, "rate_percent", "15.01"), (30, "final", "179.0")],
+)
+def test_fixed_index_rejects_unprinted_precision_and_impossible_rises(
+    number, field, value
+):
+    paper = generator.build_paper(RULES["paper_3"], SYLLABUS, 26080104)
+    question = paper.sections[0].options[number - 1].questions[0]
+    item = without_private_answer_keys(question.model_dump(mode="json"))
+    inputs = item["authoring_context"]["selected_response_contract"]["inputs"]
+    if field == "final":
+        item["prompt"] = item["prompt"].replace(inputs[field], value)
+    inputs[field] = value
+    with pytest.raises(ValueError, match="printed index"):
+        IndependentSolver().solve_if_deterministic(item, [])
 
 
 @pytest.mark.parametrize(

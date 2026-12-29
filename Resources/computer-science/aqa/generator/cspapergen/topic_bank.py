@@ -542,8 +542,11 @@ def _recursive_composition_question(
     topic: str, operands: list[int], first: int, second: int
 ) -> Question:
     a, b, c = operands
-    calls = [f"[{c}]", f"[{b},{c}]", f"[{a},{b},{c}]", "[]"]
-    values = [c, b + 2 * c, a + 2 * (b + 2 * c), 0]
+    # The code gives h [] = 0. Award one mark for each non-empty suffix.
+    calls = [f"[{c}]", f"[{b},{c}]", f"[{a},{b},{c}]", f"[{first},{a},{b},{c}]"]
+    values = [c]
+    for head in (b, a, first):
+        values.append(head + 2 * values[-1])
     return _question(
         4,
         topic,
@@ -554,7 +557,7 @@ def _recursive_composition_question(
             _part(
                 1,
                 4,
-                f"Complete a trace table giving the returned value for h {calls[0]}, h {calls[1]}, h {calls[2]}, and h [].",
+                f"Complete a trace table giving the returned value for h {calls[0]}, h {calls[1]}, h {calls[2]}, and h {calls[3]}.",
                 [
                     f"h {call} = {value}."
                     for call, value in zip(calls, values, strict=True)

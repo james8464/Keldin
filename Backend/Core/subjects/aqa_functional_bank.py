@@ -74,7 +74,7 @@ _WEIGHTED_CODE = (
 _LIST = r"\[(?:-?\d{1,6}(?:,\s*-?\d{1,6}){0,7})?\]"
 _WEIGHTED_PROMPT = re.compile(
     r"Complete a trace table giving the returned value for "
-    r"h \[([1-9])\], h \[([1-9]),\1\], h \[[1-9],\2,\1\], and h \[\]\."
+    r"h \[([1-9])\], h \[([1-9]),\1\], h \[([1-9]),\2,\1\], and h \[[1-9],\3,\2,\1\]\."
 )
 _CODOMAINS = {
     "f: Natural -> Real": "real numbers",

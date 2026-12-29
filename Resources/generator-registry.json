@@ -145,7 +145,7 @@
       "id": "aqa/economics",
       "checkpoint_namespace": {
         "identity_key": "aqa_economics_source_binding_version",
-        "version": "aqa-economics-section-review-v6"
+        "version": "aqa-economics-index-choices-v7"
       },
       "board": "aqa",
       "subject": "economics",
@@ -489,7 +489,7 @@
       "backend_subject": "computer_science",
       "checkpoint_namespace": {
         "identity_key": "aqa_cs_source_binding_version",
-        "version": "aqa-cs-printed-source-v2"
+        "version": "aqa-cs-weighted-trace-v3"
       },
       "resource_path": "computer-science/aqa",
       "python_path": "computer-science/aqa/generator",
@@ -1003,7 +1003,7 @@
       "backend_subject": "economics",
       "checkpoint_namespace": {
         "identity_key": "economics_source_binding_version",
-        "version": "edexcel-neutral-effects-v7"
+        "version": "edexcel-source-paragraphs-v8"
       },
       "resource_path": "economics/edexcel-a",
       "python_path": "economics/edexcel-a/generator",

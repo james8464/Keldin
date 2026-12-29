@@ -1684,16 +1684,22 @@ def _review_specification(
         section = [q for q in blueprint.questions if q.section == question.section]
         if len(section) == 5:
             extracts = paper_three_extracts(
-                question.section, [q.source_text for q in section]
+                question.section, [q.source_text for q in section], paragraphs=True
             )
             for label, text in extracts.items():
                 if label in question.source_reference:
                     printed_sources[label] = text
-                    if text != question.source_text and question.source_text in text:
+                    paragraphs = text.splitlines()
+                    if (
+                        len(paragraphs) > 1
+                        and paragraphs.count(question.source_text) == 1
+                    ):
+                        position = paragraphs.index(question.source_text) + 1
                         placement = (
-                            f"{label} is shared by several questions. printed_sources contains "
-                            "the complete printed extract. source_text is the paragraph for this "
-                            "question within it. Check the paragraph and figure against the full extract."
+                            f"{label} is shared by several questions. For {question.number}, "
+                            f"source_text is paragraph {position} of {len(paragraphs)}. "
+                            "Check this paragraph and any cited figure against the whole "
+                            "extract. Other paragraphs may address different tasks."
                         )
         match = re.search(r"Figure (\d+)", question.source_reference)
         if match and question.source_instance:

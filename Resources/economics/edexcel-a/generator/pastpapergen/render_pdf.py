@@ -697,7 +697,7 @@ def _draw_paper_3_source_page(
     y = min(y, ANSWER_FRAME_Y + ANSWER_FRAME_H - 42)
     case_title = questions[0].source_title if questions else "Economic context"
     printed_extracts = paper_three_extracts(
-        section, [question.source_text for question in questions]
+        section, [question.source_text for question in questions], paragraphs=True
     )
 
     if source_page == 0:

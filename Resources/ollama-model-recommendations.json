@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "researched_at": "2026-11-15",
-  "default_model": "gemma4:12b",
+  "default_model": "qwen3.5:2b-q4_K_M",
   "other_model_warning": "These suggestions concern available memory. The models have not passed a complete paper-quality review. Results may vary with another model or quantisation.",
   "tiers": [
     {

@@ -256,16 +256,16 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
     assert business.version == "aqa-business-section-review-v6"
     policy = policies["economics"]
     assert policy.identity_key == "economics_source_binding_version"
-    assert policy.version == "edexcel-neutral-effects-v7"
+    assert policy.version == "edexcel-source-paragraphs-v8"
     aqa_economics = policies["economics_aqa"]
     assert aqa_economics.identity_key == "aqa_economics_source_binding_version"
-    assert aqa_economics.version == "aqa-economics-section-review-v6"
+    assert aqa_economics.version == "aqa-economics-index-choices-v7"
     ocr_economics = policies["economics_ocr"]
     assert ocr_economics.identity_key == "ocr_economics_extract_source_binding_version"
     assert ocr_economics.version == "ocr-economics-section-review-v8"
     science = policies["computer_science"]
     assert science.identity_key == "aqa_cs_source_binding_version"
-    assert science.version == "aqa-cs-printed-source-v2"
+    assert science.version == "aqa-cs-weighted-trace-v3"
 
 
 @pytest.mark.parametrize(

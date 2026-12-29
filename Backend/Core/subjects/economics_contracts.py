@@ -749,6 +749,7 @@ def aqa_economics_investment_recommendation_steps(
 def solve_aqa_economics_concept_choice(item: dict) -> dict | None:
     if item.get("kind") != "multiple_choice" or item.get("marks") != 1:
         return None
+    distractors: set[str] | None = None
     premise = re.fullmatch(
         r"Demand is price (inelastic|elastic)\. Which outcome follows from a "
         r"(rise|fall) in price, other things equal\?",
@@ -759,11 +760,23 @@ def solve_aqa_economics_concept_choice(item: dict) -> dict | None:
         same_direction = elasticity == "inelastic"
         expenditure_rises = (price_change == "rise") == same_direction
         direction = "rises" if expenditure_rises else "falls"
-        expected = rf"Total expenditure(?: on the product)? (?:must )?{direction}"
+        expected = rf"Total expenditure(?: on the product)? (?:{direction}|must {direction.removesuffix('s')})"
         response = "smaller" if same_direction else "larger"
         steps = [
             f"With price-{elasticity} demand, the percentage quantity change is {response} than the percentage price change.",
             f"Quantity moves against price, so their product, total expenditure, {direction}.",
+        ]
+    elif item["prompt"] == "Which change represents an increase in opportunity cost?":
+        expected = (
+            "More of one product must be sacrificed to produce an extra unit of another"
+        )
+        distractors = {
+            "Less of one product must be sacrificed to produce an extra unit of another",
+            "The money price of one product rises in line with the general price level",
+            "The same output of both products can be produced with fewer resources",
+        }
+        steps = [
+            "An increase in opportunity cost means giving up more of the next best alternative for each extra unit."
         ]
     elif (
         item["prompt"] == "Which behaviour is most consistent with bounded rationality?"
@@ -815,6 +828,11 @@ def solve_aqa_economics_concept_choice(item: dict) -> dict | None:
         == "Which measure is most useful when comparing average material living standards over time?"
     ):
         expected = r"Real GDP per head"
+        distractors = {
+            "Nominal GDP per head",
+            "Total real GDP",
+            "Total nominal GDP",
+        }
         steps = [
             "Compare output in constant prices so inflation does not appear as higher output.",
             "Divide real output by population to compare the average amount per person.",
@@ -850,6 +868,10 @@ def solve_aqa_economics_concept_choice(item: dict) -> dict | None:
         raise ValueError(
             "the printed Economics question requires one correct concept option"
         )
+    if distractors is not None and (
+        len(item["choices"]) != 4 or set(item["choices"]) != {options[0], *distractors}
+    ):
+        raise ValueError("Unexpected distractors in the printed Economics question")
     return {
         "answer": options[0],
         "steps": steps,
@@ -2447,18 +2469,22 @@ def section_b_extract_indices(question_count: int) -> tuple[int, ...]:
     return (0, 1, 3, 4) if question_count >= 5 else tuple(range(question_count))
 
 
-def paper_three_extracts(section: str, texts: list[str]) -> dict[str, str]:
+def paper_three_extracts(
+    section: str, texts: list[str], *, paragraphs: bool = False
+) -> dict[str, str]:
+    # Existing whole-paper receipts hash the space-separated version.
+    separator = "\n" if paragraphs else " "
     first, second, third, fourth, fifth = texts
     if section == "A":
         return {
-            "Extract A": " ".join(dict.fromkeys((first, second))),
+            "Extract A": separator.join(dict.fromkeys((first, second))),
             "Extract B": third,
-            "Extract C": f"{fourth} {fifth}",
+            "Extract C": separator.join((fourth, fifth)),
         }
     if section == "B":
         return {
             "Extract D": first,
-            "Extract E": " ".join(dict.fromkeys((second, third, fourth))),
+            "Extract E": separator.join(dict.fromkeys((second, third, fourth))),
             "Extract F": fifth,
         }
     raise ValueError("unrecognised Edexcel Paper 3 source section")

@@ -829,6 +829,40 @@ def test_actual_tasks_have_explicit_candidate_objective_vectors() -> None:
     assert exported == exact_operations
 
 
+@pytest.mark.parametrize("number", [5, 15, 30])
+def test_index_choices_cannot_be_solved_by_sorting(number: int) -> None:
+    ranks = set()
+    answers = set()
+    for base in range(55, 181):
+        for change in (5, 8, 10, 12, 15, 20):
+            prompt, answer, choices, context = aqa_generator._index_mcq(
+                number, base, change
+            )
+            values = [Decimal(choice.removesuffix("%")) for choice in choices]
+            assert len(set(values)) == 4
+            assert min(values) > 0
+            item = {
+                "kind": "multiple_choice",
+                "marks": 1,
+                "prompt": prompt,
+                "choices": choices[::-1],
+                "authoring_context": context,
+            }
+            assert required(solve_selected_response(item))["answer"] == answer
+            value = Decimal(answer.removesuffix("%"))
+            if number == 30:
+                exact = Decimal(100 * change) / base
+            else:
+                exact = (
+                    Decimal(base) * (100 + (-change if number == 15 else change)) / 100
+                )
+            assert [v for v in values if abs(v - exact) <= Decimal("0.05")] == [value]
+            answers.add(value)
+            ranks.add(sorted(values).index(value))
+    assert len(ranks) >= 3
+    assert len(answers) > 100
+
+
 def test_index_mcqs_have_public_numeric_contract_and_semantically_unique_choices() -> (
     None
 ):
@@ -1694,7 +1728,12 @@ def test_paper_three_mcq_tariffs_and_long_choices_have_clear_geometry(
         blocks = page_six.get_text("blocks")
         note = next(block for block in blocks if "Do not write" in block[4])
         first_tariff = next(block for block in blocks if "[1 mark]" in block[4])
-        first_choice = next(block for block in blocks if block[4].startswith("A\n83.2"))
+        options = paper.sections[0].options
+        first_choice = next(
+            block
+            for block in blocks
+            if block[4].startswith("A\n" + options[4].questions[0].choices[0])
+        )
         frame = max(
             (d["rect"] for d in page_six.get_drawings()), key=lambda r: r.get_area()
         )
@@ -1713,7 +1752,11 @@ def test_paper_three_mcq_tariffs_and_long_choices_have_clear_geometry(
         blocks = page_thirty.get_text("blocks")
         prompt = next(block for block in blocks if "percentage\nchange" in block[4])
         tariff = next(block for block in blocks if "[1 mark]" in block[4])
-        choice = next(block for block in blocks if block[4].startswith("A\n5.0%"))
+        choice = next(
+            block
+            for block in blocks
+            if block[4].startswith("A\n" + options[29].questions[0].choices[0])
+        )
         assert choice[1] - max(prompt[3], tariff[3]) >= 18
 
 

@@ -365,6 +365,26 @@ def solve_selected_response(item: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _check_printed_index(
+    item: dict[str, Any], operation: SelectedOperation, first: Decimal, second: Decimal
+) -> None:
+    # AQA freezes the entire stem. A correct calculation cannot rescue a
+    # question whose words disagree with the operation or the printed values.
+    if not item["authoring_context"].get("preserve_prompt"):
+        return
+    if operation == "index_percentage_change":
+        start, end = f"{first:.1f}", f"{second:.1f}"
+        stem = f"An economic activity index rises from {start} to {end}. What is the percentage change?"
+        if second <= first:
+            raise ValueError("The printed index must rise")
+    else:
+        start, end = f"{first:.0f}", f"{second:.0f}"
+        direction = "rises" if operation == "index_percentage_increase" else "falls"
+        stem = f"An economic activity index is {start} and {direction} by {end}%. What is its new value?"
+    if (Decimal(start), Decimal(end)) != (first, second) or item.get("prompt") != stem:
+        raise ValueError("The printed index question disagrees with the source values")
+
+
 def _solve_index_percentage_increase(
     item: dict[str, Any],
     contract: SelectedResponseContract,
@@ -375,6 +395,7 @@ def _solve_index_percentage_increase(
     rate = _decimal(contract.inputs["rate_percent"])
     if base <= 0 or rate <= 0:
         raise ValueError("index selected response inputs must be finite and positive")
+    _check_printed_index(item, contract.operation, base, rate)
     expected = _round_half_up(
         base * (Decimal(1) + rate / Decimal(100)), contract.decimal_places
     )
@@ -397,6 +418,7 @@ def _solve_index_percentage_decrease(
     rate = _decimal(contract.inputs["rate_percent"])
     if base <= 0 or rate <= 0 or rate >= 100:
         raise ValueError("index selected response inputs must be finite and positive")
+    _check_printed_index(item, contract.operation, base, rate)
     expected = _round_half_up(
         base * (Decimal(1) - rate / Decimal(100)), contract.decimal_places
     )
@@ -419,6 +441,7 @@ def _solve_index_percentage_change(
     final = _decimal(contract.inputs["final"])
     if initial <= 0 or final < 0:
         raise ValueError("index selected response inputs must be finite and positive")
+    _check_printed_index(item, contract.operation, initial, final)
     expected = _round_half_up(
         (final - initial) / initial * Decimal(100), contract.decimal_places
     )

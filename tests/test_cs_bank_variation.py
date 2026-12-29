@@ -61,14 +61,45 @@ def test_bank_answers_vary_but_reconcile_with_printed_tasks(topic):
     assert len(answers) >= 6
 
 
-def test_weighted_trace_rejects_a_mismatched_list_suffix():
+def test_weighted_trace_requires_four_calculations():
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=26080112)
+    question = bank.questions[3]
+    part = question.parts[0]
+    assert "h [] = 0" in question.stimulus.code
+    assert "h []" not in part.prompt
+    assert part.marks == 4
+    task = _part_solver_item(question, part)
+    del task["marking"]
+    solved = solve_aqa_functional_bank(task)
+    assert solved is not None
+    assert solved["answer"] == {
+        "call-1": "6",
+        "call-2": "14",
+        "call-3": "31",
+        "call-4": "66",
+    }
+    assert part.marking.points[-1] == "h [4,3,2,6] = 66."
+    part.marking.closed_answers["call-4"] = ["0"]
+    with pytest.raises(ValueError, match="closed response disagrees at slot call-4"):
+        _solve_and_reconcile_part(
+            object(), part, _part_solver_projection(question, part)
+        )
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        "h [2], h [3,2], h [1,3,2], and h []",
+        "h [2], h [3,9], h [1,3,2], and h [4,1,3,2]",
+        "h [2], h [3,2], h [1,3,2], and h [4,9,3,2]",
+    ],
+)
+def test_weighted_trace_rejects_a_given_answer_or_mismatched_suffix(calls):
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=31)
     question = bank.questions[3]
     task = _part_solver_item(question, question.parts[0])
     assert solve_aqa_functional_bank(task) is not None
-    task["prompt"] = (
-        "Complete a trace table giving the returned value for h [2], h [3,9], h [1,3,2], and h []."
-    )
+    task["prompt"] = f"Complete a trace table giving the returned value for {calls}."
     assert solve_aqa_functional_bank(task) is None
 
 

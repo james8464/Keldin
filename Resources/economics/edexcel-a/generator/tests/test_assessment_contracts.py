@@ -915,6 +915,43 @@ def test_bakery_application_uses_both_wages_and_credits_one_mechanism():
     )
 
 
+@pytest.mark.parametrize(
+    ("label", "positions"),
+    [("Extract A", (0, 1)), ("Extract C", (3, 4)), ("Extract E", (6, 7, 8))],
+)
+def test_shared_extract_identifies_each_paragraph_without_changing_saved_receipts(
+    label, positions
+):
+    from Backend.Core.assessment_package import whole_paper_review_items
+
+    blueprint = paper(3, 26080120)
+    syllabus = load_syllabus(Path(__file__).parents[1] / "data/syllabus_seed.json")
+    items = whole_paper_review_items(blueprint, subject="economics", paper_number="3")
+    paragraphs = [blueprint.questions[i].source_text for i in positions]
+    for number, index in enumerate(positions, 1):
+        question = blueprint.questions[index]
+        spec = _review_specification(
+            syllabus.get_topic(question.topic_id), question, blueprint
+        )
+        assert spec["printed_sources"][label].splitlines() == paragraphs
+        placement = spec["rendered_stimulus"]["placement"]
+        assert f"paragraph {number} of {len(positions)}" in placement
+        # Published whole-paper receipts hash the space-separated source.
+        assert f"{label}: {' '.join(paragraphs)}" in items[index].context
+
+
+def test_shared_extract_starts_the_second_passage_on_a_new_printed_line():
+    questions = paper(3, 26094620).questions[:5]
+    data = BytesIO()
+    canvas = Canvas(data)
+    _draw_paper_3_source_page(canvas, questions, "A", 1, 787)
+    canvas.save()
+    with pymupdf.open(stream=data.getvalue(), filetype="pdf") as document:
+        lines = document[0].get_text().splitlines()
+    start = " ".join(questions[1].source_text.split()[:6])
+    assert any(line.startswith(start) for line in lines)
+
+
 def test_paper_three_review_contains_printed_figure_and_shared_extract():
     blueprint = paper(3, 26080120)
     q, second = blueprint.questions[:2]
@@ -931,7 +968,7 @@ def test_paper_three_review_contains_printed_figure_and_shared_extract():
     ]
     assert sources == {
         "Figure 1: illustrative case information": rows,
-        "Extract A": f"{q.source_text} {second.source_text}",
+        "Extract A": f"{q.source_text}\n{second.source_text}",
     }
     assert "Quoting the bills increase alone earns no mark" in q.mark_scheme[2]
     assert "price gap for equal weights" in q.mark_scheme[2]

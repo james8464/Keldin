@@ -159,6 +159,19 @@ def test_recommendation_registry_is_contiguous_and_owns_cli_default() -> None:
     assert "results" in recommendations.other_model_warning.casefold()
 
 
+def test_cli_default_fits_the_serial_budget_on_an_eight_gib_mac(monkeypatch):
+    from Backend.Core import ollama_admission as admission
+
+    compact = parse_model_recommendations(payload()).tiers[0]
+    assert default_ollama_model() == compact.model
+    monkeypatch.setattr(admission, "_memory_snapshot", lambda: (8 * admission.GIB, 1))
+    monkeypatch.setattr(admission, "_headroom_snapshot", lambda _: 4 * admission.GIB)
+    monkeypatch.setattr(
+        admission, "_installed_model_state", lambda *_: (compact.download_bytes, False)
+    )
+    admission.require_local_ollama_capacity("http://127.0.0.1:11434", compact.model)
+
+
 def test_recommendation_registry_rejects_memory_gaps() -> None:
     value = copy.deepcopy(payload())
     value["tiers"][1]["minimum_memory_gb"] = 13

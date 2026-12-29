@@ -92,7 +92,7 @@ def test_selective_repair_keeps_shared_extract_through_difficulty_review(monkeyp
     config = load_builtin_paper_config("paper_3")
     paper = build_paper_blueprint(config, syllabus, seed=26094620)
     first, second = paper.questions[:2]
-    extract = f"{first.source_text} {second.source_text}"
+    extract = f"{first.source_text}\n{second.source_text}"
     stem = (
         "With reference to Figure 2 and Extract A, examine two labour-market factors "
         "that could affect capacity and costs in healthcare and pharmaceuticals."

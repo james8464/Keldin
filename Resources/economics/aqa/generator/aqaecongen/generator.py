@@ -176,9 +176,9 @@ MCQ_FACTS = {
         "Which change represents an increase in opportunity cost?",
         "More of one product must be sacrificed to produce an extra unit of another",
         [
-            "All resources become unemployed",
-            "The price level falls",
-            "Consumer surplus is unchanged",
+            "Less of one product must be sacrificed to produce an extra unit of another",
+            "The money price of one product rises in line with the general price level",
+            "The same output of both products can be produced with fewer resources",
         ],
     ),
     "4.1.2": (
@@ -248,9 +248,9 @@ MCQ_FACTS = {
         "Which measure is most useful when comparing average material living standards over time?",
         "Real GDP per head",
         [
-            "Nominal GDP alone",
-            "The consumer price index alone",
-            "The money supply alone",
+            "Nominal GDP per head",
+            "Total real GDP",
+            "Total nominal GDP",
         ],
     ),
     "4.2.2": (
@@ -1039,6 +1039,83 @@ def policy_name(topic: Topic, rng: random.Random) -> str:
     )
 
 
+def _index_mcq(
+    number: int, base: int, change: int
+) -> tuple[str, str, list[str], dict[str, object]]:
+    """Calculate from the printed readings, including their rounding."""
+
+    def rounded(value: Decimal) -> Decimal:
+        return value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+    initial = Decimal(base)
+    if number == 30:
+        # Draw a change in index points. Working backwards from a small
+        # menu of percentages made the answer stand out among the options.
+        final = initial + change
+        prompt = (
+            f"An economic activity index rises from {initial:.1f} to {final:.1f}. "
+            "What is the percentage change?"
+        )
+        operation = "index_percentage_change"
+        inputs = {"initial": str(initial), "final": f"{final:.1f}"}
+        unit, suffix = "percent", "%"
+        gain = final - initial
+        result = 100 * gain / initial
+        # Confuse points with a rate, use the wrong base, or misplace a decimal.
+        mistakes = (
+            gain,
+            100 * gain / final,
+            200 * gain / (initial + final),
+            100 * gain / (initial - gain),
+            10 * gain / initial,
+        )
+    else:
+        direction = "rises" if number == 5 else "falls"
+        prompt = (
+            f"An economic activity index is {base} and {direction} by {change}%. "
+            "What is its new value?"
+        )
+        operation = (
+            "index_percentage_increase" if number == 5 else "index_percentage_decrease"
+        )
+        inputs = {"base": str(base), "rate_percent": str(change)}
+        unit, suffix = "index", ""
+        rate = Decimal(-change if number == 15 else change) / 100
+        result = initial * (1 + rate)
+        # Add points, undo a change in the other direction, compound twice,
+        # or convert the percentage with the wrong power of ten.
+        mistakes = (
+            initial + 100 * rate,
+            initial / (1 - rate),
+            initial * (1 + rate) ** 2,
+            initial * (1 + rate / 10),
+        )
+
+    # Different errors can coincide at the printed precision. Keep the paper's
+    # random stream for the final shuffle and all subsequent questions.
+    correct = rounded(result)
+    alternatives = dict.fromkeys(rounded(value) for value in mistakes)
+    # Never offer two options equally close to the exact answer.
+    alternatives = [
+        value for value in alternatives if abs(value - result) > Decimal("0.05")
+    ]
+    picker = random.Random(f"{operation}/{base}/{change}")
+    values = [correct, *picker.sample(alternatives, 3)]
+    choices = [f"{value:.1f}{suffix}" for value in values]
+    context = {
+        "preserve_prompt": True,
+        "preserve_mark_scheme": True,
+        "selected_response_contract": {
+            "version": "selected-response-v1",
+            "operation": operation,
+            "inputs": inputs,
+            "unit": unit,
+            "decimal_places": 1,
+        },
+    }
+    return prompt, choices[0], choices, context
+
+
 def _build_mcq_option(
     number: int,
     topic: Topic,
@@ -1057,64 +1134,9 @@ def _build_mcq_option(
     elif number in {5, 15, 30}:
         base = rng.randint(55, 180)
         change = rng.choice([5, 8, 10, 12, 15, 20])
-        quantum = Decimal("0.1")
-        base_value = Decimal(base)
-        change_rate = Decimal(change) / Decimal(100)
-        if number == 5:
-            operation = "index_percentage_increase"
-            correct = (base_value * (Decimal(1) + change_rate)).quantize(
-                quantum, rounding=ROUND_HALF_UP
-            )
-            prompt = (
-                f"An economic activity index is {base} and rises by {change}%. "
-                "What is its new value?"
-            )
-            inputs = {"base": str(base), "rate_percent": str(change)}
-            unit = "index"
-        elif number == 15:
-            operation = "index_percentage_decrease"
-            correct = (base_value * (Decimal(1) - change_rate)).quantize(
-                quantum, rounding=ROUND_HALF_UP
-            )
-            prompt = (
-                f"An economic activity index is {base} and falls by {change}%. "
-                "What is its new value?"
-            )
-            inputs = {"base": str(base), "rate_percent": str(change)}
-            unit = "index"
-        else:
-            operation = "index_percentage_change"
-            final = (base_value * (Decimal(1) + change_rate)).quantize(
-                quantum, rounding=ROUND_HALF_UP
-            )
-            correct = ((final - base_value) / base_value * Decimal(100)).quantize(
-                quantum, rounding=ROUND_HALF_UP
-            )
-            prompt = (
-                f"An economic activity index rises from {base_value:.1f} to {final:.1f}. "
-                "What is the percentage change?"
-            )
-            inputs = {"initial": str(base_value), "final": str(final)}
-            unit = "percent"
-        # The answer already has one decimal place. Distinct offsets retain
-        # the printed precision and the original order before shuffling.
-        values = [correct + offset for offset in (0, 5, -5, 10)]
-        suffix = "%" if operation == "index_percentage_change" else ""
-        raw_choices = [f"{value:.1f}{suffix}" for value in values]
-        correct_text = f"{correct:.1f}{suffix}"
-        authoring_context = {
-            # Rewording can reverse the direction or swap the two readings
-            # without changing the numbers checked by the general contract.
-            "preserve_prompt": True,
-            "preserve_mark_scheme": True,
-            "selected_response_contract": {
-                "version": "selected-response-v1",
-                "operation": operation,
-                "inputs": inputs,
-                "unit": unit,
-                "decimal_places": 1,
-            },
-        }
+        prompt, correct_text, raw_choices, authoring_context = _index_mcq(
+            number, base, change
+        )
     elif number in APPLIED_TOPIC_BY_NUMBER:
         prompt, correct_text, raw_choices, authoring_context = _applied_mcq(number)
     else:
