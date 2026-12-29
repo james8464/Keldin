@@ -3384,7 +3384,7 @@
       "classification": "maintained-source",
       "status": "reviewed",
       "reason": "Check the empty-syllabus response, seeded observations for duplication, investigation material, unchanged later draws and resolution of timing on fresh rules. Verify the alternatives, index readings, rounding and random sequence.",
-      "source_sha256": "25346dab7d22288d9fee7d2ec4ad77013647b91d4865e7f00a2c16ce2e7d12d9",
+      "source_sha256": "5f6089e9b5209e2887a82f2379d58d96e583c2317e944bd404f1fda83d23c9c8",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
       "review_evidence_sha256": "93375ec90d4d578d7986387bb085e232d84cc9d35a59383d1cd86038130f7c11"
     },

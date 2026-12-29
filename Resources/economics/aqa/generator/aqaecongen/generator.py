@@ -1048,6 +1048,7 @@ def _index_mcq(
         return value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
 
     initial = Decimal(base)
+    mistakes: tuple[Decimal, ...]
     if number == 30:
         # Draw a change in index points. Working backwards from a small
         # menu of percentages made the answer stand out among the options.
@@ -1094,11 +1095,9 @@ def _index_mcq(
     # Different errors can coincide at the printed precision. Keep the paper's
     # random stream for the final shuffle and all subsequent questions.
     correct = rounded(result)
-    alternatives = dict.fromkeys(rounded(value) for value in mistakes)
+    unique = dict.fromkeys(rounded(value) for value in mistakes)
     # Never offer two options equally close to the exact answer.
-    alternatives = [
-        value for value in alternatives if abs(value - result) > Decimal("0.05")
-    ]
+    alternatives = [value for value in unique if abs(value - result) > Decimal("0.05")]
     picker = random.Random(f"{operation}/{base}/{change}")
     values = [correct, *picker.sample(alternatives, 3)]
     choices = [f"{value:.1f}{suffix}" for value in values]
