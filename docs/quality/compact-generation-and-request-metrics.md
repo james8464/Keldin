@@ -158,3 +158,5 @@ The AQA Business reviewer sees the title, years and both series labels with numb
 AQA 4.2 gives students labelled rows for the requested adjacency matrices and keeps the seven working lines. AQA 4.12 gives each trace four rows with blank arguments and returns, including the recursive base case. Across 52 seeds per bank the checks matched all 104 matrices and 156 trace tables against their tasks. No marks or intended answers changed.
 
 The three trace tables span the same vertical space as 15, 10 and 15 writing lines. The bank retains 67 full-width answer rules elsewhere. The PDF tests measure each table from header to final row and check that the end marker clears the last answer and the mark total. They also check the spare pages.
+
+Two separate checks cover unusable index questions. A two-point series has no interior years to rebase. Five distinct interior readings from 100.00 to 100.04 are also unusable because the displayed answers coincide at one decimal place.

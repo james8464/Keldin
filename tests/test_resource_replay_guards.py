@@ -418,17 +418,29 @@ def test_deficit_and_option_collisions():
     flat = record(kind="line_graph", labels=["A", "B"], values=[100, 100])
     with pytest.raises(ValueError, match="colliding"):
         selection.selection_contract(part, flat)
-    with pytest.raises(ValueError, match="collide"):
+
+
+@pytest.mark.parametrize(
+    ("readings", "error"),
+    [
+        (["100", "100"], "five distinct"),
+        # Five distinct interior readings can still coincide after rounding.
+        (["99", "100", "100.01", "100.02", "100.03", "100.04", "101"], "colliding"),
+    ],
+)
+def test_rebased_choices_need_distinct_readings_and_printed_answers(readings, error):
+    source = EconomicsSource(
+        source_id="trade",
+        kind="terms_of_trade_index_chart",
+        values=[Decimal(value) for value in readings],
+        unit="index",
+        labels=[f"Year {year}" for year in range(1, len(readings) + 1)],
+    )
+    with pytest.raises(ValueError, match=error):
         contracts._bind_selection(
-            record(),
-            part,
-            EconomicsSource(
-                source_id="trade",
-                kind="terms_of_trade_index_chart",
-                values=[Decimal(100), Decimal(100)],
-                unit="index",
-                labels=["A", "B"],
-            ),
+            record(source_reference="Figure 1"),
+            record(prompt="Choose", options=[]),
+            source,
             freight=False,
         )
 
