@@ -29,10 +29,10 @@ def test_written_functional_traces_have_four_blank_rows_below_the_prompt(
     render_question_paper(bank, output)
     with pymupdf.open(output) as document:
         assert len(document) == 11
-        for question, page_number, heading in (
-            (1, 2, "Function call"),
-            (2, 4, "Argument"),
-            (4, 7, "Function call"),
+        for question, page_number, heading, rules in (
+            (1, 2, "Function call", 15),
+            (2, 4, "Argument", 10),
+            (4, 7, "Function call", 15),
         ):
             part = bank.questions[question - 1].parts[0]
             page = document[page_number - 1]
@@ -45,14 +45,18 @@ def test_written_functional_traces_have_four_blank_rows_below_the_prompt(
             assert prompt.y1 < header.y0
             assert f"[{part.marks} marks]" in page.get_text()
 
+            rectangles = [item["rect"] for item in page.get_drawings()]
             cells = [
-                item["rect"]
-                for item in page.get_drawings()
-                if item["rect"].y0 > header.y1
-                and item["rect"].width > 150
-                and item["rect"].height >= 30
+                rect
+                for rect in rectangles
+                if rect.y0 > header.y1 and rect.width > 150 and rect.height >= 30
             ]
+            # The table spans the first to last replaced writing rule, 20 pt apart.
+            top = max(rect.y0 for rect in rectangles if rect.contains(header))
             assert len(cells) == 8
+            assert max(cell.y1 for cell in cells) - top == pytest.approx(
+                (rules - 1) * 20, abs=0.1
+            )
             assert len({cell.x0 for cell in cells}) == 2
             assert len({cell.y0 for cell in cells}) == 4
             assert all(

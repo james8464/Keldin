@@ -407,7 +407,8 @@ def test_aqa_cs_topic_bank_has_the_same_distinct_topic_on_both_covers(
     [
         ("4.2", 26080110, 108, True),
         ("4.10", 26080111, 109, False),
-        ("4.12", 26080112, 107, False),
+        # Three trace tables replace 15, 10 and 15 of the original 107 rules.
+        ("4.12", 26080112, 67, False),
     ],
 )
 def test_aqa_cs_bank_end_marker_respects_available_space_after_the_last_answer(
