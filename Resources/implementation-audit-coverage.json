@@ -9008,10 +9008,10 @@
       "path": "tests/test_business_path_admission.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Checked business scheme extraction and candidate routes.",
-      "source_sha256": "ea9b3d27703a176dd1d508bd54a6be13d97fe5fee2417aac4e6a8ff6f4881ead",
-      "review_evidence": "docs/quality/publication-2026-12-26.md",
-      "review_evidence_sha256": "73ff87497703aa85962f004cfc80e0698886420e41aa640e229b339139311d5b"
+      "reason": "Require early refusal of altered calculation credit and exercise the separate render budget with matching oversized conditions.",
+      "source_sha256": "e02d116522600899a0aecadd3fa8376dfebe2b6009d1a92b8486bcdcb844136a",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "acf06774a3097819aa59137389e8514f89d0b89723b6bcacd9c87e6e334c5b48"
     },
     {
       "path": "tests/test_business_scheme_pagination.py",

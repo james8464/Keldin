@@ -197,6 +197,7 @@ def test_independent_credit_reader_detects_ownership_and_marks(
         ("owner", "forged question"),
         ("count", "complete assessed"),
         ("budget", "public-content render budget"),
+        ("altered_credit", "calculation differs from the printed sales series"),
         ("conditions", "public-content render budget"),
     ],
 )
@@ -210,7 +211,7 @@ def test_package_admission_checks_before_render(
         monkeypatch.setattr(scheme, "_MAX_PACKAGE_BYTES", 1)
     elif fault == "budget":
         monkeypatch.setattr(scheme, "_MAX_RENDERED_CHARACTERS", 1)
-    elif fault == "conditions":
+    elif fault in {"conditions", "altered_credit"}:
         business.sections[0].options[0].questions[0].structured_mark_scheme.append(
             MarkSchemePoint(
                 text="Condition",
@@ -219,6 +220,13 @@ def test_package_admission_checks_before_render(
                 depends_on=["x" * 100001],
             )
         )
+        if fault == "conditions":
+            # Only credit that matches the owned calculation reaches the render
+            # budget. A change to the submitted package alone must fail earlier.
+            baseline = business.model_copy(deep=True)
+            monkeypatch.setattr(
+                "aqabizgen.generator.build_paper", lambda *a, **kw: baseline
+            )
     else:
         baseline = business.model_copy(deep=True)
         if fault == "owner":
