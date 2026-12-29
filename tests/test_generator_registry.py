@@ -244,6 +244,7 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
         "accounting_aqa",
         "business_aqa",
         "computer_science",
+        "computer_science_ocr",
         "economics",
         "economics_aqa",
         "economics_ocr",
@@ -263,6 +264,9 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
     ocr_economics = policies["economics_ocr"]
     assert ocr_economics.identity_key == "ocr_economics_extract_source_binding_version"
     assert ocr_economics.version == "ocr-economics-recall-v10"
+    ocr_science = policies["computer_science_ocr"]
+    assert ocr_science.identity_key == "ocr_cs_source_binding_version"
+    assert ocr_science.version == "ocr-cs-recall-v9"
     science = policies["computer_science"]
     assert science.identity_key == "aqa_cs_source_binding_version"
     assert science.version == "aqa-cs-weighted-trace-v3"

@@ -5,6 +5,7 @@ import importlib
 import json
 from argparse import Namespace
 from contextlib import contextmanager
+from dataclasses import replace
 
 import pytest
 
@@ -13,7 +14,7 @@ from Backend.Core.assessment_checkpoints import (
     AssessmentCheckpointStore,
     identity_for_blueprint,
 )
-from Backend.Core.generation import checkpoint_path_for_job
+from Backend.Core.generation import checkpoint_path_for_job, generator_capability
 from Backend.Core.generator_registry import generator_subjects
 from Backend.Core.legacy_migration import output_directory
 
@@ -177,6 +178,19 @@ def test_aqa_accounting_review_upgrade_keeps_old_checkpoint(tmp_path, prior_vers
     assert original.read_bytes() == b"old review evidence"
 
 
+def test_ocr_recall_upgrade_keeps_the_original_checkpoint(tmp_path):
+    args = request("computer_science_ocr")
+    original = historical_path(args, tmp_path)
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"prior recall evidence")
+
+    current = checkpoint_path_for_job(args, tmp_path)
+
+    assert current.name.startswith("ocr-cs-recall-v9.")
+    assert not current.exists()
+    assert original.read_bytes() == b"prior recall evidence"
+
+
 def request(subject="economics"):
     return Namespace(
         subject=subject,
@@ -277,31 +291,20 @@ def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
     assert old_path.read_bytes() == before
 
 
-@pytest.mark.parametrize(
-    "subject",
-    [
-        s
-        for s in generator_subjects()
-        if s
-        not in {
-            "accounting_aqa",
-            "business_aqa",
-            "economics",
-            "economics_aqa",
-            "economics_ocr",
-            "computer_science",
-        }
-    ],
-)
-def test_other_advertised_subject_checkpoint_paths_are_byte_identical(
-    subject, tmp_path
-):
+@pytest.mark.parametrize("subject", generator_subjects())
+def test_unversioned_checkpoint_paths_are_byte_identical(subject, tmp_path):
+    legacy = replace(generator_capability(subject), checkpoint_namespace=None)
     for provider, model in [("ollama", "owned-local"), ("openai", "owned-hosted")]:
         for paper in ["1", "2", "3"]:
             args = request(subject)
             args.provider, args.model, args.paper = provider, model, paper
-            assert checkpoint_path_for_job(args, tmp_path) == historical_path(
-                args, tmp_path
+            original = historical_path(args, tmp_path)
+            assert (
+                checkpoint_path_for_job(args, tmp_path, capability=legacy) == original
+            )
+            current = checkpoint_path_for_job(args, tmp_path)
+            assert (current == original) is (
+                generator_capability(subject).checkpoint_namespace is None
             )
 
 

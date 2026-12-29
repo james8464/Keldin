@@ -1354,25 +1354,35 @@ def test_ocr_recursive_cycle_requires_marking_before_recursion() -> None:
 
 
 @pytest.mark.parametrize(
-    ("index", "aspect", "first", "second"),
+    ("paper_number", "index", "aspect", "first", "second"),
     [
-        (8, "access", "an array", "a record"),
-        (9, "removal", "a stack", "a queue"),
-        (10, "links", "a singly linked list", "a rooted binary tree"),
-        (17, "resource", "time complexity", "space complexity"),
-        (18, "ordering", "binary search", "insertion sort"),
+        (1, 8, "input", "the control unit", "the arithmetic logic unit"),
+        (1, 18, "portability", "assembly language", "a high-level language"),
+        (
+            1,
+            19,
+            "reliability",
+            "the operating system's memory manager",
+            "a backup utility",
+        ),
+        (2, 9, "insertion", "a stack", "a queue"),
+        (2, 8, "access", "an array", "a record"),
+        (2, 9, "removal", "a stack", "a queue"),
+        (2, 10, "links", "a singly linked list", "a rooted binary tree"),
+        (2, 17, "resource", "time complexity", "space complexity"),
+        (2, 18, "ordering", "binary search", "insertion sort"),
     ],
 )
 def test_ocr_structure_recall_binds_both_structures(
-    monkeypatch, index, aspect, first, second
+    monkeypatch, paper_number, index, aspect, first, second
 ):
     from Backend.Core import ai_assessment
     from Backend.Core.assessment_prompts import compact_recall_stem_prompt
     from Backend.Core.independent_solver import reconcile_solution
     from Backend.Core.subjects.ocr_structure_recall import OCR_STRUCTURE_RECALL_SCOPE
 
-    seed = 26094614
-    paper = build_paper(RULES["paper_2"], SYLLABUS, seed)
+    seed = 26080113 if paper_number == 1 else 26094614
+    paper = build_paper(RULES[f"paper_{paper_number}"], SYLLABUS, seed, mode="live")
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[index]
     request = compact_recall_stem_prompt(task, "")
     assert request is not None

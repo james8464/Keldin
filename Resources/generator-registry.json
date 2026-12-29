@@ -712,6 +712,10 @@
       "app_subject": "computer-science",
       "app_board": "ocr",
       "backend_subject": "computer_science_ocr",
+      "checkpoint_namespace": {
+        "identity_key": "ocr_cs_source_binding_version",
+        "version": "ocr-cs-recall-v9"
+      },
       "resource_path": "computer-science/ocr",
       "python_path": "computer-science/ocr/generator",
       "package": "ocrcsgen",
