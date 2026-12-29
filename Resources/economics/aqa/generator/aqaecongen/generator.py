@@ -25,6 +25,7 @@ from Backend.Core.exam_blueprints import (
     QuestionRule,
     resolve_question_rules,
     validate_generated_paper,
+    validate_rule,
 )
 from Backend.Core.mark_scheme_enrichment import enrich_paper
 from Backend.Core.numeric_integrity import (
@@ -33,6 +34,7 @@ from Backend.Core.numeric_integrity import (
     percentage_change_context,
 )
 from Backend.Core.subjects.selected_response import (
+    AQA_ECONOMICS_CHOICE_INSTRUCTION,
     selected_response_contract,
     solve_selected_response,
 )
@@ -366,6 +368,9 @@ def build_paper(
 ) -> GeneratedPaper:
     if seed is not None and type(seed) is not int:
         raise ValueError("Paper seed must be an integer")
+    # Resolve timing before enrichment without changing the caller's rule.
+    rule = rule.model_copy(deep=True)
+    validate_rule(rule, syllabus.topic_ids)
     run_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(run_seed)
     topics = [topic for topic in syllabus.topics if topic.id in rule.allowed_topic_ids]
@@ -484,7 +489,6 @@ def _build_written_option(
             identifier,
             values,
             rng,
-            expanded=rule.id == "paper_3",
             task_profile=task_profile,
             investigation=investigation,
         )
@@ -1364,7 +1368,6 @@ def _stimulus(
     values: list[float],
     rng: random.Random,
     *,
-    expanded: bool,
     task_profile: WrittenTaskProfile,
     investigation: InvestigationEvidence | None = None,
 ) -> list[str]:
@@ -1372,22 +1375,12 @@ def _stimulus(
     support = rng.randint(38, 76)
     expected_cost = rng.randint(2, 9)
     adjustment_years = rng.randint(2, 7)
-    depth_count = 6 if expanded else 2
+    # Keep the four draws even when an investigation replaces Extract B.
     depth = [
-        _evidence_depth(
-            rng,
-            context_name,
-            focus,
-            sentence_count=depth_count,
-        )
-        for focus in (
-            task_profile.focus_terms[0],
-            topic.title.lower(),
-            task_profile.recommendation,
-            "the reliability of the evidence",
-        )
+        _evidence_depth(rng, extract, expanded=investigation is not None)
+        for extract in "ABCD"
     ]
-    if topic.id == "4.2.4" and investigation is None and not expanded:
+    if topic.id == "4.2.4" and investigation is None:
         # Keep the common random draws above so later questions remain seed-stable.
         return [
             (
@@ -1466,72 +1459,74 @@ def _stimulus(
     ]
 
 
-def _evidence_depth(
-    rng: random.Random,
-    context_name: str,
-    focus: str,
-    *,
-    sentence_count: int,
-) -> str:
+def _evidence_depth(rng: random.Random, extract: str, *, expanded: bool) -> str:
+    """Keep each source on one subject and preserve the paper's seeded draw order."""
     sample_size = rng.randrange(850, 4200, 50)
-    household_share = rng.randint(24, 68)
+    share = rng.randint(24, 68)
     lag = rng.randint(2, 8)
     region = rng.choice(
         ["northern region", "coastal region", "capital region", "rural region"]
     )
-    sentences = [
-        (
-            f"A survey of {sample_size:,} households found that {household_share}% had noticed "
-            f"a change connected with {focus}, although reported experiences varied considerably."
-        ),
-        f"The {region} accounted for half of the interviews but a quarter of the population.",
-        (
-            f"One forecast assumed an adjustment period of {lag} years, but a second forecast "
-            "used faster behavioural responses and produced a substantially different result."
-        ),
-        (
-            f"The published average for {context_name} includes households in the highest "
-            "and lowest income groups. Separate results are available only for rural districts."
-        ),
-        (
-            "The first round of interviews took place before a change in bus fares. "
-            "The second round began six weeks after the new fares came into force."
-        ),
-        (
-            "The team collected monthly returns from businesses with more than 20 employees "
-            "and annual returns from smaller businesses."
-        ),
-        (
-            "A second research team used quarterly interviews and reported a smaller "
-            "change than the team using annual returns over the same period."
-        ),
-        (
-            f"A pilot covering {focus} recruited volunteers through a local newspaper. "
-            "Half the applicants came from households with two earners."
-        ),
-        (
-            "Officials published the implementation timetable in January. Several firms "
-            "revised their spending plans in March, three months before the first payment."
-        ),
-        (
-            "A neighbouring country surveyed employers with at least fifty staff. "
-            "Its results include public agencies but exclude the self-employed."
-        ),
-        (
-            "The survey recorded an increase in real income for six households in ten. "
-            "One in ten reported no change and the remaining households recorded a fall."
-        ),
-        (
-            "The finance department has declined requests for extra staff. "
-            "Applications are processed by the same team that handles local grants."
-        ),
-    ]
-    return " ".join(rng.sample(sentences, sentence_count))
+    weeks = rng.sample(range(1, 13), 6 if expanded else 2)
+    if extract == "A":
+        text = (
+            f"The statistics office uses returns from {sample_size:,} employers. "
+            f"Employers in the {region} account for {share}% of the activity recorded "
+            "in the latest estimate."
+        )
+        if expanded:
+            text += (
+                f" Last year the office revised its estimate {lag} weeks after publication. "
+                "Most late returns came from small firms that had taken on extra staff in December. "
+                "The early estimate had assumed their activity was unchanged. "
+                "This year the office has offered firms a shorter form and asked them "
+                "to send in provisional figures before their annual accounts are ready. "
+                "The office will replace these figures when it receives the final accounts."
+            )
+        return text
+    if extract == "B":
+        return (
+            f"The {region} accounted for {share}% of the interviews. "
+            "Researchers assigned each employer to the district of its head office, "
+            "even if most of its staff worked elsewhere."
+        )
+    if extract == "C":
+        text = (
+            f"In the {region}, officials asked employers how long they would need to "
+            f"adjust their plans. Estimates ranged from {min(weeks)} to {max(weeks)} weeks."
+        )
+        if expanded:
+            text += (
+                " Firms with rolling contracts said they could change orders at short notice. "
+                "Others had already agreed prices and delivery dates for the coming year. "
+                f"Officials plan to publish detailed guidance {lag} weeks before the change. "
+                "An employer group has asked for an earlier announcement so its members "
+                "can negotiate new terms with suppliers. The group represents large firms. "
+                "Few small employers took part in the consultation."
+            )
+        return text
+    if extract == "D":
+        text = (
+            f"Of {sample_size:,} households invited to take part in the {region}, "
+            f"{share}% responded. Renters were less likely to reply than homeowners."
+        )
+        if expanded:
+            text += (
+                " Some tenants had moved since the addresses were collected. "
+                "Researchers sent the online questionnaire to the original tenants "
+                "but delivered paper copies to the current occupants. "
+                f"A follow-up visit {lag} weeks later found that some households "
+                "had submitted more than one form. The team could identify duplicate "
+                "returns only where both forms included the same contact details. "
+                "Providing contact details was voluntary."
+            )
+        return text
+    raise ValueError(f"Unknown economics extract {extract!r}")
 
 
 def _section_instructions(paper_id: str, section_id: str, option_count: int) -> str:
     if paper_id == "paper_3" and section_id == "A":
-        return "Answer all 30 questions. For each question, select one answer."
+        return AQA_ECONOMICS_CHOICE_INSTRUCTION
     if paper_id == "paper_3":
         return "Answer all questions in this context."
     noun = "context" if section_id == "A" else "essay"

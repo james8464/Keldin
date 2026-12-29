@@ -61,11 +61,16 @@ def test_contestability_credit_is_specific_and_has_one_consistent_budget():
     assert q.mark_scheme == []  # parent summaries cannot create duplicate credit
 
 
-def test_elasticity_table_explanation_has_one_explicit_income_task_and_all_valid_rows():
-    q = paper(1, 26091719).questions[1]
+@pytest.mark.parametrize("seed", [26080118, 26091719])
+def test_elasticity_table_explanation_has_one_explicit_income_task_and_all_valid_rows(
+    seed,
+):
+    q = paper(1, seed).questions[1]
     part = q.parts[0]
 
     assert q.stimulus_kind == "elasticity_data_table"
+    assert not q.source_instance.printed_givens()
+    assert not candidate_stimulus_data(q)["givens"]
     assert part.prompt == (
         "Using the YED figures in the table, explain why an increase in consumer "
         "income is likely to raise demand for one of the goods shown."

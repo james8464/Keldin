@@ -311,7 +311,10 @@ def source_instance(question, seed: int) -> EconomicsSource:
         )
     if not question.parts and question.number.startswith(("1(", "2(")):
         return _extract_indicators(question, source)
-    if kind in {"pes_data_table", "elasticity_data_table"}:
+    if kind == "pes_data_table" or (
+        kind == "elasticity_data_table"
+        and any(part.command_word == "calculate" for part in question.parts)
+    ):
         name, value = (
             ("quantity_supply_change", "3.6")
             if kind == "pes_data_table"

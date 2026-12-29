@@ -683,7 +683,7 @@ def test_generated_stem_repairs_singular_possessive_article() -> None:
 
 
 @pytest.mark.parametrize("supports_parallel", [False, True])
-def test_generation_rejects_unchanged_template_fallback(supports_parallel) -> None:
+def test_generation_rejects_missing_question_text(supports_parallel) -> None:
     syllabus, full_blueprint = _paper()
     question = next(
         question for question in full_blueprint.questions if not question.parts
@@ -692,7 +692,7 @@ def test_generation_rejects_unchanged_template_fallback(supports_parallel) -> No
 
     client = EmptyClient()
     client.supports_parallel_generation = supports_parallel
-    with pytest.raises(ValueError, match="only a paraphrase"):
+    with pytest.raises(ValueError, match="empty question text"):
         generate_questions_with_ollama(client, blueprint, syllabus)
 
 
@@ -716,7 +716,7 @@ def test_generation_rejects_old_fallback_checkpoint(tmp_path: Path) -> None:
     store.save_payload(key, stale.model_dump(mode="json"))
     client = EmptyClient()
     client.supports_parallel_generation = False
-    with pytest.raises(ValueError, match="only a paraphrase"):
+    with pytest.raises(ValueError, match="empty question text"):
         generate_questions_with_ollama(
             client, blueprint, syllabus, checkpoint_store=store
         )

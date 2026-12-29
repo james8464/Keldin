@@ -22,6 +22,9 @@ from Backend.Core.subjects.ocr_economics_choices import (
 )
 
 SELECTED_RESPONSE_VERSION: Literal["selected-response-v1"] = "selected-response-v1"
+AQA_ECONOMICS_CHOICE_INSTRUCTION = (
+    "Answer all 30 questions. For each question, select one answer."
+)
 AQA_ECONOMIC_SHIFT_SCOPE = "aqa-economics-figure-shift-v1"
 AQA_ECONOMICS_STEM_TRANSFORM_SCOPE = "aqa-economics-choice-transform-v1"
 AQA_ECONOMICS_STEM_ANALYSE_SCOPE = "aqa-economics-choice-analyse-v1"

@@ -770,6 +770,33 @@ def test_ocr_economics_choice_workload_shows_only_printed_options_and_honours_ve
     assert all(step not in public for step in workload.steps)
 
 
+def test_aqa_economics_choices_include_the_printed_section_direction():
+    from aqaecongen.cli import ADAPTER
+
+    syllabus = ADAPTER.load_syllabus(
+        Path("Resources/economics/aqa/generator/data/syllabus.json")
+    )
+    form = ADAPTER.build(ADAPTER.load_rule("3"), syllabus, 26080104)
+    section = form.sections[0]
+    assert "select one answer" in section.instructions
+    scopes = set()
+    for task in _tasks(form, {topic.id: topic for topic in syllabus.topics}):
+        if task.question.kind != "multiple_choice":
+            continue
+        candidate = _difficulty_candidate(task, task.question)
+        workload = review._verified_source_workload(candidate)
+        if workload is None:
+            continue
+        prompt = review._WorkloadPrompt(candidate, workload, TARGET, "Audit.").render()
+        assert prompt.count(section.instructions) == 1
+        scopes.add(workload.scope)
+    assert scopes == {
+        review.AQA_ECONOMIC_SHIFT_SCOPE,
+        review.AQA_ECONOMICS_STEM_TRANSFORM_SCOPE,
+        review.AQA_ECONOMICS_STEM_ANALYSE_SCOPE,
+    }
+
+
 def test_aqa_economics_shift_review_includes_every_printed_option_in_order():
     from aqaecongen.cli import ADAPTER
     from aqaecongen.generator import VISUAL_SPECS

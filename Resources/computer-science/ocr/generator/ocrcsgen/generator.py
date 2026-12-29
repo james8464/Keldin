@@ -889,9 +889,10 @@ def _representation_calculation(
             source,
         )
     if index == 5:
+        # One high bit is set, so overflow depends on the carry from the lower bits.
         left = rng.randint(40, 90)
-        right = rng.randint(20, 70)
-        total = left + right
+        right = rng.randint(165, 215)
+        carry, result = divmod(left + right, 256)
         source = {"kind": "unsigned-sum", "left": left, "right": right}
         prompt = ocr_binary_representation_stem(source)
         assert prompt is not None
@@ -900,9 +901,11 @@ def _representation_calculation(
             [
                 f"Method: align {left:08b} and {right:08b} by place value.",
                 "Add corresponding bits from right to left, carrying where required.",
-                f"8-bit result: {total:08b}.",
-                "Overflow: no.",
-                "The unsigned result is no greater than 255.",
+                f"8-bit result: {result:08b}.",
+                "Overflow: yes." if carry else "Overflow: no.",
+                "The unsigned sum exceeds 255."
+                if carry
+                else "The unsigned sum is no greater than 255.",
             ],
             source,
         )

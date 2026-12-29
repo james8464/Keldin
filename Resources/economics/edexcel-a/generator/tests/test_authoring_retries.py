@@ -9,12 +9,18 @@ from pastpapergen.paper_configs import load_builtin_paper_config
 from pastpapergen.syllabus import load_syllabus
 
 
-@pytest.fixture
-def labour_case():
+@pytest.fixture(scope="module")
+def paper_three():
     syllabus = load_syllabus(Path(__file__).parents[1] / "data" / "syllabus_seed.json")
     paper = build_paper_blueprint(
         load_builtin_paper_config("paper_3"), syllabus, seed=26080120
     )
+    return paper, syllabus
+
+
+@pytest.fixture
+def labour_case(paper_three):
+    paper, syllabus = paper_three
     question = paper.questions[1]
     assert question.number == "1(b)"
     return paper, question, syllabus.get_topic(question.topic_id)
@@ -113,3 +119,68 @@ def test_selective_repair_keeps_shared_extract_through_difficulty_review(monkeyp
     repaired = result.questions[1]
     assert repaired.prompt == stem and repaired.source_text == second.source_text
     assert repaired.difficulty_evidence == {"approved": True}
+
+
+@pytest.mark.parametrize("text", ["", "  ", "(8 marks)"])
+def test_blank_stem_gets_actionable_feedback_instead_of_a_draft_copy(labour_case, text):
+    paper, question, topic = labour_case
+    writer = Mock(spec=["generate_json"])
+    writer.generate_json.return_value = {
+        "question_text": text,
+        "parts": [],
+        "graph_params": {},
+    }
+    with pytest.raises(ValueError, match="empty question text"):
+        _author_question(writer, paper, question, topic, "")
+    assert writer.generate_json.call_count == 3
+    for call in writer.generate_json.call_args_list[1:]:
+        assert "empty question text" in call.args[0]
+        assert "only a paraphrase" not in call.args[0]
+
+
+def test_compact_effect_prompt_keeps_the_task_without_copying_the_stem(paper_three):
+    paper, syllabus = paper_three
+    question = paper.questions[0]
+    topic = syllabus.get_topic(question.topic_id)
+
+    def instructions(item):
+        return ollama_client.build_question_prompt(
+            item, topic, paper.paper_id, compact=True
+        )
+
+    prompt = instructions(question)
+    assert question.prompt not in prompt
+    assert f"With reference to {question.source_reference}, explain" in prompt
+    assert "demand for own-brand food" in prompt
+    assert "a fall in real household incomes" in prompt
+    assert "Leave its direction open." in prompt
+    assert question.prompt in ollama_client.build_question_prompt(
+        question, topic, paper.paper_id
+    )
+    qualified = question.model_copy(
+        update={"prompt": question.prompt[:-1] + " in the short run."}
+    )
+    assert qualified.prompt in instructions(qualified)
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "how a fall in real household incomes could lead to increased demand for own-brand food.",
+        "why demand for own-brand food might fall after a fall in real household incomes.",
+    ],
+)
+def test_open_effect_leaves_the_direction_to_the_candidate(paper_three, ending):
+    paper, _ = paper_three
+    question = paper.questions[0]
+    leading = question.model_copy(
+        update={
+            "prompt": f"With reference to {question.source_reference}, explain {ending}"
+        }
+    )
+    with pytest.raises(ValueError, match="direction"):
+        ollama_client._validate_ai_question(question, leading)
+    stored = leading.model_dump(mode="json")
+    stored["provenance"] = "ai-authored-stem-reviewed-contract"
+    with pytest.raises(ValueError, match="direction"):
+        _resume_question(question, stored)

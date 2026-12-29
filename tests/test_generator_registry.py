@@ -256,10 +256,10 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
     assert business.version == "aqa-business-market-series-v5"
     policy = policies["economics"]
     assert policy.identity_key == "economics_source_binding_version"
-    assert policy.version == "edexcel-compact-credit-v5"
+    assert policy.version == "edexcel-open-effects-v6"
     aqa_economics = policies["economics_aqa"]
     assert aqa_economics.identity_key == "aqa_economics_source_binding_version"
-    assert aqa_economics.version == "aqa-economics-verified-workload-v4"
+    assert aqa_economics.version == "aqa-economics-printed-choices-v5"
     ocr_economics = policies["economics_ocr"]
     assert ocr_economics.identity_key == "ocr_economics_extract_source_binding_version"
     assert ocr_economics.version == "ocr-economics-printed-choices-v7"

@@ -112,7 +112,7 @@ def test_finite_preview_seeds_pass_the_unmodified_duplicate_guard(seed: int) -> 
 @pytest.mark.parametrize(
     ("paper", "expected"),
     [
-        ("1", "bd49275f14f9fea9c171ec4df48b05ff361583a7c01dd5e3128856f74c5ef3b5"),
+        ("1", "4338139c79532a4d872879df327548144f07d98e9ca10a8db39df104e3295f86"),
         ("2", "259017f4ccdb7354f803b200e56410160046e86496314a96dc6666519a6e9804"),
     ],
 )
@@ -121,7 +121,8 @@ def test_noncolliding_seed_preserves_the_complete_blueprint(
     expected: str,
 ) -> None:
     # Includes distinct Q1(a) read and write transfers, the Q1(b) repair and
-    # grouped trace credit with a separate final output mark.
+    # grouped trace credit with a separate final output mark. Paper 1 Q4(e)
+    # uses the new overflow range and asks for 61 + 186 in binary.
     assert (
         _digest(
             build_paper(RULES[f"paper_{paper}"], SYLLABUS, 123).model_dump(mode="json")

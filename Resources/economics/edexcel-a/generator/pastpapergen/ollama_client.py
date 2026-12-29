@@ -58,7 +58,7 @@ from Backend.Core.whole_paper_review import (
     multipart_review_owner,
     repair_evidence,
 )
-from pastpapergen.extended_scenarios import SCENARIOS
+from pastpapergen.extended_scenarios import SCENARIOS, Scenario
 from pastpapergen.models import (
     PaperBlueprint,
     QuestionBlueprint,
@@ -70,10 +70,29 @@ from pastpapergen.render_pdf import candidate_stimulus_data
 from pastpapergen.validation import admit_parent_prompt
 
 
+def _open_effect(question: QuestionBlueprint) -> Scenario | None:
+    """Only the standard five-mark stem leaves the direction entirely open."""
+    scenario = SCENARIOS.get(question.topic_id)
+    if (
+        not scenario
+        or question.parts
+        or question.marks != 5
+        or not question.source_reference
+    ):
+        return None
+    standard = (
+        f"With reference to {question.source_reference}, explain one likely "
+        f"effect of {scenario.event} on {scenario.outcome}."
+    )
+    return scenario if question.prompt == standard else None
+
+
 def build_question_prompt(
     question: QuestionBlueprint,
     topic: SyllabusTopic,
     paper_id: str | None = None,
+    *,
+    compact: bool = False,
 ) -> str:
     points = "\n".join(f"- {point}" for point in topic.points)
     demand_target = ""
@@ -92,6 +111,7 @@ def build_question_prompt(
             "Match each target's cognitive depth, reasoning chain, context use, "
             "and judgement requirement exactly; do not make it easier or harder.\n"
         )
+    intent = question.prompt
     scenario = SCENARIOS.get(question.topic_id)
     if (
         scenario is not None
@@ -103,6 +123,12 @@ def build_question_prompt(
         and "one likely effect" in question.prompt
         and question.topic_id != "2.6"
     ):
+        if compact and _open_effect(question):
+            intent = (
+                f"Using {question.source_reference}, ask how {scenario.outcome} "
+                f"might change. Include this cause verbatim: {scenario.event}. "
+                "Do not suggest an increase or a decrease."
+            )
         demand_target += (
             f"Begin with 'With reference to {question.source_reference}, explain'. "
             f"Put the outcome '{scenario.outcome}' before the cause '{scenario.event}'. "
@@ -161,7 +187,7 @@ Marks: {question.marks}
 Command word: {question.command_word}
 Parts: {_parts_for_prompt(question)}
 Stimulus kind: {question.stimulus_kind or "none"}
-Draft intent: {question.prompt}
+Draft intent: {intent}
 Verified source context: {question.source_text[:1600] or "none"}
 Authoring task: {"Return a new one- or two-sentence fictional scenario context in question_text; do not repeat the multipart wrapper or any part prompt." if question.parts else "Return a materially new question that preserves the command word and source-reference pattern."}
 {demand_target}
@@ -314,15 +340,12 @@ def _author_question(
     topic: SyllabusTopic,
     repair_feedback: str,
 ) -> QuestionBlueprint:
-    bound_stem = (
-        _compact_stem(question)
-        if getattr(client, "compact_local_ollama", False) is True
-        else None
-    )
+    compact = getattr(client, "compact_local_ollama", False) is True
+    bound_stem = _compact_stem(question) if compact else None
     base_prompt = (
         bound_stem.instruction
         if bound_stem is not None
-        else build_question_prompt(question, topic, blueprint.paper_id)
+        else build_question_prompt(question, topic, blueprint.paper_id, compact=compact)
     )
     failure = repair_feedback
     for attempt in range(1, 4):
@@ -1782,12 +1805,28 @@ def _validate_ai_question(
 
 
 def _validate_stem(original: QuestionBlueprint, candidate: QuestionBlueprint) -> None:
+    if not candidate.prompt.strip():
+        raise ValueError(f"question-{original.number} returned empty question text")
     maximum_stem_words = max(12, len(original.prompt.split()) + 2)
     if len(candidate.prompt.split()) > maximum_stem_words:
         raise ValueError(
             f"question-{original.number} exceeds the {maximum_stem_words}-word stem word budget"
         )
     candidate_scope_text = candidate.prompt.casefold().replace("firms'", "firm's")
+    if scenario := _open_effect(original):
+        # A direction in the printed cause (e.g. a fall in income) is required.
+        # A direction supplied for the outcome gives away part of the answer.
+        framing = candidate_scope_text.replace(scenario.event.casefold(), "").replace(
+            scenario.outcome.casefold(), ""
+        )
+        if re.search(
+            r"\b(increas(?:e[sd]?|ing)|decreas(?:e[sd]?|ing)|ris(?:es?|ing)|falls?|falling|higher|lower|grew|declines?|reduced)\b",
+            framing,
+        ):
+            raise ValueError(
+                f"question-{original.number} must leave the direction open. "
+                f"Ask how {scenario.outcome} might change. Include {scenario.event}."
+            )
     if "one chain of effects" in original.prompt and not re.search(
         r"\bone (?:connected |linked |causal )?(?:chain|sequence)\b",
         candidate_scope_text,
@@ -1975,7 +2014,7 @@ def _merge_question_text(
             sentence = re.split(r"(?<=[.!?])\s+", source, maxsplit=1)[0]
             return " ".join(sentence.split()[:50])
         return f"This question concerns {question.source_title or question.topic_id}."
-    cleaned = _clean_prompt(generated or question.prompt, keep_source_labels=True)
+    cleaned = _clean_prompt(generated, keep_source_labels=True)
     restored = _restore_source_reference(cleaned, question.source_reference)
     # Validation needs the actual reply to give useful feedback on rejected attempts.
     if not for_review and not _matches_expected_question_style(question, restored):

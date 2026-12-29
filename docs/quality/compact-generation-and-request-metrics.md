@@ -78,3 +78,21 @@ For a fixed Edexcel question, the compact reviewer receives a single copy of eac
 Reviewers of verified workloads no longer see a general profile flag telling them that shortcuts may be acceptable. The mandatory nine checks, individual vetoes and the general profile itself remain unchanged. The shared checkpoint version was advanced to keep earlier approvals separate.
 
 The OCR Paper 1 preview also has two separate marking points for each of its 18 definitions. Previously the printed guidance could award marks for other points from the same topic. For example, it could reward specialisation in an answer about elasticity. Each point is now worth one AO1 mark. The preview credits stay out of the live author and solver inputs. A comparison of 52 seeds found no changes to live blueprints or to the rest of the preview.
+
+## Checking the data given to the local model
+
+The AQA Economics reviewer reads the Paper 3 instruction to select one answer from the same constant as the renderer. Earlier reviews stay in their own checkpoint namespace. A fresh rule now receives its time allocations before question enrichment, so generating the same seed twice gives the same timing information without mutating the caller's rule.
+
+AQA Economics now gives each extract a specific purpose. The supplementary material covers revisions to the activity index, interviews, the time needed to adjust to the proposal, and possible survey bias. A comparison against the previous generator using validated rules covered seeds 0 to 49 and two additional seeds per paper. Within individual cases the number of exact repeated sentences fell from 922 to zero. The only changes were in the supplementary source text. Question order, marks, schemes, charts, topic choices and the Paper 3 investigation in Extract B stayed unchanged.
+
+On OCR Computing Paper 1, question 4(e) used to ask whether unsigned addition overflowed even though the largest possible sum was 160. Both outcomes now occur. The independent solver checks the result and the overflow flag at 255 and 256. Comparing 32 seeds in each generation mode confined the changes to that part. The seed 123 snapshot includes the new operands.
+
+In Edexcel Economics the price change printed for the price elasticity calculation is irrelevant to the income elasticity question. The latter now uses only the data required. Across 52 seeds, 11 changed only by removing the irrelevant price and updating the corresponding source fingerprints. The calculation cases retained their inputs.
+
+When a compact model writes a standard five-mark effect question, it receives the source, outcome and cause separately. Extra constraints in any other draft stay verbatim. A missing or empty reply now requests question text on the next attempt. An actual copy still fails the originality check. OCR Economics asks for the meaning and percentage-change ratio when the target is price elasticity of demand. The model writes both credit points, with the preview answers kept out of the request.
+
+These checks establish the inputs and rejection behaviour. A release still needs complete generation, independent review and rendered-paper checks on each advertised route.
+
+For a single Edexcel item with only the question wording changed, the compact reviewer receives the new wording, the original question and its shared evidence once. The comparison checks every other JSON value and type first. If any other field differs, both complete versions remain visible. The reviewer can still reject every item. On Paper 3, question 1(a), the review prompt fell from 18,715 to 9,132 bytes. The check for leading language also applies when loading a saved question. It distinguishes a direction already given in the cause from a direction supplied for the answer. Older Edexcel approvals stay separate.
+
+The build cache now hashes a sorted stream of filenames with NUL separators. It retains the separate checks for missing inputs and reads the installed versions together. On the build fixture this reduced checksum process launches from eight to two. All 35 build and packaging tests passed with the same timeouts.

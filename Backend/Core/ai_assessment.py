@@ -1358,18 +1358,24 @@ def _author_free_recall(
             "In a competitive labour market, the wage rate is determined by employers' demand for labour and workers' supply of labour.",
             "The equilibrium wage is the rate at which the quantity of labour demanded equals the quantity supplied.",
         ]
+    guidance = ""
+    if definition:
+        detail = (
+            "Describe the responsiveness measured, then give the ratio of percentage changes in words. "
+            "Avoid examples or predictions. "
+            if point == "price elasticity of demand"
+            else "Give the meaning of the whole phrase, then one detail that develops that meaning. "
+        )
+        guidance = (
+            detail + "State any market condition needed for the detail to hold. "
+            "Use plain sentences without labels or punctuation at the start. "
+        )
     credit = request_json(
         client,
         GenerationRequest(
             f"Write the answer key for this {subject} question. Return {count} "
             "distinct, technically correct answer points. Use short phrases and no examiner instructions. "
-            + (
-                "Give the meaning of the whole phrase, then one detail that develops that meaning. "
-                "State any market condition needed for the detail to hold. "
-                "Use plain sentences without labels or punctuation at the start. "
-                if definition
-                else ""
-            )
+            + guidance
             + 'Return JSON {"points":["first answer point", "next answer point"]}.\nQuestion: '
             + question
             + f"\nSyllabus point: {point}.",

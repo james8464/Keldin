@@ -1609,3 +1609,40 @@ def test_trade_adjustment_review_requires_a_complete_verified_scenario(focus):
     assert "depreciates" in terms and "gdp" not in terms
     changed = candidate.model_copy(update={"choices": choices[:-1]})
     assert review(task, changed) == assessment_prompts.semantic_task_contract(task)
+
+
+def test_elasticity_author_writes_the_meaning_and_ratio_without_preview_answers(
+    monkeypatch,
+):
+    from Backend.Core import ai_assessment
+    from Backend.Core.assessment_prompts import compact_recall_stem_prompt
+
+    seed = 26080115
+    paper = build_paper(RULES["paper_1"], SYLLABUS, seed, live=True)
+    task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
+        0
+    ]
+    prompt = compact_recall_stem_prompt(task, "")
+    assert prompt is not None
+    points = [
+        "Quantity demanded responds to a change in the good's price, other things equal.",
+        "The percentage change in quantity demanded is divided by the percentage change in price.",
+    ]
+
+    def author(_client, request):
+        if "phrase" in request.schema["properties"]:
+            return {"phrase": "the meaning of"}
+        assert "price elasticity of demand" in request.prompt
+        assert "ratio" in request.prompt and "percentage changes" in request.prompt
+        assert "quantity demanded" not in request.prompt
+        return {"points": points}
+
+    monkeypatch.setattr(ai_assessment, "request_json", author)
+    client = SimpleNamespace(provider="ollama", model="test", compact_local_ollama=True)
+    authored = ai_assessment._author_recall_item(
+        task, client, prompt, seed=seed, attempt=1, subject="OCR A-level Economics"
+    )
+    scheme = authored["questions"][0]["mark_scheme"]
+    assert [(entry["marks"], entry["text"]) for entry in scheme if entry["marks"]] == [
+        (1, point) for point in points
+    ]

@@ -504,6 +504,22 @@ def test_distribution_contexts_are_economies_not_unrelated_industries() -> None:
     assert "distribution of disposable income" in diagram_question.prompt.casefold()
 
 
+@pytest.mark.parametrize(
+    "paper_id,seed",
+    [("paper_1", 26080102), ("paper_2", 26080103), ("paper_3", 26080104)],
+)
+def test_each_extract_adds_distinct_evidence_to_its_case(paper_id, seed):
+    paper = build_paper(RULES[paper_id], SYLLABUS, seed=seed)
+    section = paper.sections[1 if paper_id == "paper_3" else 0]
+    for case in section.options:
+        sentences = [
+            sentence
+            for paragraph in case.stimulus
+            for sentence in re.split(r"(?<=\.) ", paragraph)
+        ]
+        assert len(sentences) == len(set(sentences))
+
+
 def test_each_written_source_is_built_around_its_topic_specific_case() -> None:
     for topic in SYLLABUS.topics:
         profile = PROFILES[topic.id]
@@ -513,7 +529,6 @@ def test_each_written_source_is_built_around_its_topic_specific_case() -> None:
             1234,
             [100.0, 102.0, 99.0, 104.0, 106.0],
             random.Random(42),
-            expanded=False,
             task_profile=profile,
         )
         combined = " ".join(extracts)
@@ -1747,6 +1762,35 @@ def test_paper_three_has_no_semantically_repeated_mcq_tasks_across_seeds() -> No
         questions = [option.questions[0] for option in paper.sections[0].options]
         signatures = [_semantic_mcq_signature(question) for question in questions]
         assert len(signatures) == len(set(signatures)) == 30
+
+
+@pytest.mark.parametrize("paper_id", RULES)
+def test_fresh_and_validated_rules_give_the_same_written_timings(paper_id):
+    fresh = RULES[paper_id].model_copy(deep=True)
+    for section in fresh.sections:
+        for rules in [section.questions, *section.question_overrides.values()]:
+            for question in rules:
+                question.expected_minutes = None
+                question.intended_demand = None
+    original = fresh.model_copy(deep=True)
+    validated = fresh.model_copy(deep=True)
+    validate_rule(validated, SYLLABUS.topic_ids)
+
+    paper = build_paper(fresh, SYLLABUS, seed=123)
+    assert paper == build_paper(validated, SYLLABUS, seed=123)
+    assert fresh == original
+    for section in paper.sections:
+        for option in section.options:
+            for question in option.questions:
+                if question.kind != "multiple_choice":
+                    minutes = round(
+                        paper.duration_minutes * question.marks / paper.total_marks, 2
+                    )
+                    assert (
+                        question.authoring_context["completion_time_minutes"]
+                        == question.expected_minutes
+                        == minutes
+                    )
 
 
 def test_each_paper_is_valid_and_seed_changes_content() -> None:

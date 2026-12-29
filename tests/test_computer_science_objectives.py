@@ -397,6 +397,25 @@ def test_ocr_all_ten_closed_items_are_independently_solvable(seed):
 
 
 @pytest.mark.parametrize(
+    "seed,total,result,overflow",
+    [(15, 255, "11111111", "no"), (54, 256, "00000000", "yes")],
+)
+def test_ocr_unsigned_addition_covers_both_sides_of_overflow(
+    seed, total, result, overflow
+):
+    paper = build_paper(load_rule("1"), OCR, seed, mode="live")
+    question = next(
+        q for s in paper.sections for q in s.options[0].questions if q.number == "4(e)"
+    )
+    inputs = question.authoring_context["cs_input_contract"]
+    assert inputs["left"] + inputs["right"] == total
+    assert f"{inputs['left']:08b} and {inputs['right']:08b}" in question.prompt
+    solution = IndependentSolver().solve(question, [])
+    assert solution.answer_slots == {"8-bit-result": result, "overflow": overflow}
+    assert reconcile_solution(solution, question).passed
+
+
+@pytest.mark.parametrize(
     "source,expected",
     [
         (
@@ -470,10 +489,10 @@ def test_cs_closed_templates_recompute_literal_outputs_without_private_key(
     [
         ("4(a)", "Hexadecimal:", "Accept FF.", False),
         ("4(a)", "Hexadecimal:", "Accept 6c.", True),
-        ("4(e)", "Overflow:", "Accept yes.", False),
-        ("4(e)", "Overflow:", "Allow NO.", True),
+        ("4(e)", "Overflow:", "Accept no.", False),
+        ("4(e)", "Overflow:", "Allow YES.", True),
         ("4(e)", "Overflow:", "Accept no or yes.", False),
-        ("4(e)", "Overflow:", "Accept no.\nyes", False),
+        ("4(e)", "Overflow:", "Accept yes.\nno", False),
     ],
 )
 def test_encoded_alternatives_are_verified_at_real_candidate_boundary(
@@ -509,11 +528,11 @@ def test_encoded_alternatives_are_verified_at_real_candidate_boundary(
 @pytest.mark.parametrize(
     "alternative,valid",
     [
-        ("overflow: NO", True),
-        ("Accept no", False),
-        ("overflow: yes", False),
-        ("8-bit-result: 01111011", True),
-        ("overflow: no bytes", False),
+        ("overflow: YES", True),
+        ("Accept yes", False),
+        ("overflow: no", False),
+        ("8-bit-result: 00001100", True),
+        ("overflow: yes bytes", False),
     ],
 )
 def test_multi_output_encoded_alternatives_require_one_named_role(alternative, valid):

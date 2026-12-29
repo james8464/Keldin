@@ -361,6 +361,7 @@ from Backend.Core.subjects.selected_response import (
     AQA_BUSINESS_CHOICE_TRANSFORM_SCOPE,
     AQA_BUSINESS_CONCEPT_CHOICE_SCOPE,
     AQA_ECONOMIC_SHIFT_SCOPE,
+    AQA_ECONOMICS_CHOICE_INSTRUCTION,
     AQA_ECONOMICS_STEM_ANALYSE_SCOPE,
     AQA_ECONOMICS_STEM_ANALYSES,
     AQA_ECONOMICS_STEM_TRANSFORM_SCOPE,
@@ -5895,7 +5896,7 @@ class _WorkloadPrompt:
                 "Audit this one-mark diagram question. Check that the task requires "
                 "reading the shown curve shift and comparing the equilibria on both "
                 "axes, and that this fits the 1.5-minute allocation. "
-                f"{self.instructions}\n\n"
+                f"{self.instructions}\n\n{AQA_ECONOMICS_CHOICE_INSTRUCTION}\n"
                 + part["prompt"]
                 + f"\nThe diagram shifts {inputs['curve']} {inputs['direction']}. "
                 + f"The horizontal axis is {inputs['x_axis']}; the vertical axis is {inputs['y_axis']}."
@@ -5909,7 +5910,8 @@ class _WorkloadPrompt:
             return (
                 "Audit this one-mark Economics question. Check that the printed task "
                 "requires the listed work using the stated figures and fits 1.5 minutes. "
-                f"{self.instructions}\n\n" + self.worked_question()
+                f"{self.instructions}\n\n"
+                + self.worked_question(AQA_ECONOMICS_CHOICE_INSTRUCTION)
             )
         if workload.scope == AQA_ECONOMICS_THEORY_SCOPE:
             return (
@@ -6873,6 +6875,10 @@ def independent_review(
     specification_payload = _serialise(specification)
     representation = {"candidate": revised}
     scenario_instruction = ""
+    compact_edexcel = (
+        subject == "Edexcel A-level Economics A"
+        and getattr(client, "compact_local_ollama", False) is True
+    )
     if candidate_stem_only:
         if (
             not isinstance(original, dict)
@@ -6894,11 +6900,7 @@ def independent_review(
                 "For the candidate, replace the blueprint's stem with candidate_stem. "
                 "All other fields are exactly as given in the blueprint. "
             )
-    elif (
-        subject == "Edexcel A-level Economics A"
-        and getattr(client, "compact_local_ollama", False) is True
-        and same_json(original, revised)
-    ):
+    elif compact_edexcel and same_json(original, revised):
         # A second copy of a fixed question competes with its printed evidence
         # for local context. Keep the complete item and a single explicit binding.
         if isinstance(original, dict) and isinstance(original.get("parts"), list):
@@ -6916,6 +6918,22 @@ def independent_review(
             "Compare printed rows with the source cells. A cell's unit '1' means dimensionless. "
             "Its number or text is the value. Retain decimals and signs. "
             "For charts distinguish signed readings from magnitudes and check the requested units. "
+        )
+    elif (
+        compact_edexcel
+        and isinstance(original, dict)
+        and isinstance(revised, dict)
+        and isinstance(original.get("prompt"), str)
+        and isinstance(prompt_text := revised.get("prompt"), str)
+        and not original.get("parts")
+        and same_json({**original, "prompt": prompt_text}, revised)
+    ):
+        original = _compact_edexcel_credit(original)
+        representation = {"candidate_prompt": prompt_text}
+        scenario_instruction = (
+            "Review the proposed exam question in candidate_prompt. There is no student response. "
+            "Only the wording replaces blueprint.prompt. The sources, marks and credit are unchanged. "
+            "Check the proposed question against that marking and the printed sources. "
         )
     if focused_part:
         scenario_instruction += (

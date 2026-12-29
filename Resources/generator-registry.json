@@ -145,7 +145,7 @@
       "id": "aqa/economics",
       "checkpoint_namespace": {
         "identity_key": "aqa_economics_source_binding_version",
-        "version": "aqa-economics-verified-workload-v4"
+        "version": "aqa-economics-printed-choices-v5"
       },
       "board": "aqa",
       "subject": "economics",
@@ -1003,7 +1003,7 @@
       "backend_subject": "economics",
       "checkpoint_namespace": {
         "identity_key": "economics_source_binding_version",
-        "version": "edexcel-compact-credit-v5"
+        "version": "edexcel-open-effects-v6"
       },
       "resource_path": "economics/edexcel-a",
       "python_path": "economics/edexcel-a/generator",

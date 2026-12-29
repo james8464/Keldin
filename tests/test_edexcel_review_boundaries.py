@@ -277,3 +277,66 @@ def test_reworded_multipart_stem_keeps_each_part_and_its_credit(question):
         update={"prompt": "A factory purchases supplies to produce goods locally."}
     )
     review._validate_ai_question(question, candidate)
+
+
+def test_compact_effect_review_keeps_actual_question_sources_and_veto(syllabus):
+    paper = build_paper_blueprint(
+        load_builtin_paper_config("paper_3"), syllabus, 26080120
+    )
+    original = paper.questions[0]
+    candidate = original.model_copy(
+        update={
+            "prompt": (
+                "With reference to Figure 1 and Extract A, explain how demand for own-brand food "
+                "might change following a fall in real household incomes."
+            )
+        }
+    )
+    spec = review._review_specification(
+        syllabus.get_topic(candidate.topic_id), candidate, paper
+    )
+    client = Examiner(verdict(["Missing reference"]))
+    result = independent_review(
+        client,
+        item_id="1(a)",
+        subject="Edexcel A-level Economics A",
+        blueprint=original,
+        candidate=candidate,
+        specification=spec,
+    )
+    assert not result.approved and result.issues == ["Missing reference"]
+    (prompt,) = client.prompts
+    data = json.loads(prompt.rsplit("\n", 1)[1])
+    assert data["candidate_prompt"] == candidate.prompt
+    assert data["blueprint"]["prompt"] == original.prompt
+    assert data["specification"] == json.loads(json.dumps(spec))
+    assert data["blueprint"]["mark_scheme"] == original.mark_scheme
+    assert data["blueprint"]["assessment_objectives"] == original.assessment_objectives
+    assert data["blueprint"]["source_instance"] == original.source_instance.model_dump(
+        mode="json"
+    )
+    assert "candidate" not in data
+    assert "no student response" in prompt
+
+
+@pytest.mark.parametrize("compact, same_credit", [(True, False), (False, True)])
+def test_changed_credit_or_full_review_includes_both_complete_items(
+    compact, same_credit
+):
+    client = Examiner(verdict([]))
+    client.compact_local_ollama = compact
+    original = {"prompt": "Explain X.", "parts": [], "mark_scheme": ["X."]}
+    candidate = {**original, "prompt": "Explain the meaning of X."}
+    if not same_credit:
+        candidate["mark_scheme"] = ["Y."]
+    independent_review(
+        client,
+        item_id="1(a)",
+        subject="Edexcel A-level Economics A",
+        blueprint=original,
+        candidate=candidate,
+        specification={},
+    )
+    data = json.loads(client.prompts[0].rsplit("\n", 1)[1])
+    assert data["blueprint"] == original
+    assert data["candidate"] == candidate
