@@ -10,14 +10,20 @@ from types import SimpleNamespace
 
 import pymupdf as fitz
 import pytest
-from aqabizgen.cli import generate_package
+from aqabizgen.cli import _select_sales_period, generate_package
 from aqabizgen.configs import RULES, load_rule
 from aqabizgen.financials import (
     FinancialPosition,
     format_number,
     restructuring_printed_rows,
 )
-from aqabizgen.generator import MARKETS, _written_question, build_paper, validate_paper
+from aqabizgen.generator import (
+    MARKETS,
+    _written_question,
+    build_paper,
+    sales_periods,
+    validate_paper,
+)
 from aqabizgen.render_pdf import (
     _chart,
     _cover_profile,
@@ -377,6 +383,92 @@ def test_innovation_analysis_distinguishes_hiring_and_training_credit():
     assert not _checkpointed_review(
         task, changed, editor, "AQA A-level Business", solution, None
     ).approved
+
+
+def test_sales_period_uses_printed_years_and_replays(tmp_path, monkeypatch):
+    class Designer(OfflineClient):
+        compact_local_ollama = True
+        requests = 0
+
+        def generate_request(self, request):
+            assert request.operation == "authoring_component"
+            assert "2022 = 91.8" in request.prompt and "2024 = 106.7" in request.prompt
+            assert "Answer:" not in request.prompt
+            options = request.schema["properties"]["period"]["enum"]
+            assert "2021 to 2025" not in options
+            assert "2022 to 2024" in options
+            self.requests += 1
+            return {"period": "2022 to 2024"}
+
+    class BeforeReview(Exception):
+        pass
+
+    selected = []
+
+    def capture(paper, **kwargs):
+        selected.append(paper)
+        raise BeforeReview
+
+    monkeypatch.setattr("Backend.Core.family_adapter.generate_unique_paper", capture)
+    client = Designer()
+    for _ in range(2):
+        with pytest.raises(BeforeReview):
+            generate_package(
+                paper="2",
+                seed=26080106,
+                output_dir=tmp_path,
+                client=client,
+                dry_run=False,
+                syllabus_path=ROOT / "data" / "syllabus.json",
+                checkpoint_path=tmp_path / "resume.json",
+            )
+    assert client.requests == 1
+    assert selected[0] == selected[1]
+    original = build_paper(RULES["paper_2"], SYLLABUS, 26080106)
+    question = selected[0].sections[1].options[0].questions[0]
+    assert "from 2022 to 2024" in question.prompt
+    assert question.authoring_context["calculation_variables"] == {
+        "start": 91.8,
+        "end": 106.7,
+    }
+    assert question.mark_scheme[1:3] == [
+        "Substitution: (106.7 − 91.8) ÷ 91.8 × 100.",
+        "Answer: 16.2%.",
+    ]
+    assert question.assessment_objectives == {"AO1": 3}
+    assert reconcile_solution(IndependentSolver().solve(question, []), question).passed
+    original.sections[1].options[0].questions[0] = question
+    assert selected[0] == original
+
+
+def test_sales_periods_skip_uninformative_comparisons_and_other_papers():
+    assert sales_periods([92, 92, 100, 92, 104]) == {"2022 to 2023": (92, 100)}
+    client = OfflineClient()
+    for name in ("paper_1", "paper_2", "paper_3"):
+        rule = RULES[name]
+        paper = build_paper(rule, SYLLABUS, 26080106)
+        if name == "paper_2":
+            paper.sections[1].options[0].chart_values = [87.0] * 5
+        assert _select_sales_period(paper, rule, SYLLABUS, client) is paper
+    with pytest.raises(ValueError, match="requires the current"):
+        build_paper(RULES["paper_1"], SYLLABUS, 20, sales_period="2022 to 2023")
+
+
+@pytest.mark.parametrize(
+    "value", [None, [], "2025 to 2022", "2020 to 2022", "2021 to 2025"]
+)
+def test_sales_period_rejects_unknown_or_reversed_years(value):
+    class Designer(OfflineClient):
+        def generate_request(self, request):
+            return {"period": value}
+
+    rule = RULES["paper_2"]
+    paper = build_paper(rule, SYLLABUS, 26080106)
+    with pytest.raises(ValueError, match="listed sales period"):
+        _select_sales_period(paper, rule, SYLLABUS, Designer())
+    if value is not None:
+        with pytest.raises(ValueError, match="Invalid comparison period"):
+            build_paper(rule, SYLLABUS, paper.seed, sales_period=value)
 
 
 def test_fixed_business_calculation_reviewer_receives_its_printed_chart():

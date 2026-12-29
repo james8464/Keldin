@@ -60,16 +60,19 @@ BUSINESS_PAPER_THREE_CASE_MARKING = "business-paper3-synoptic-marking-v2"
 BUSINESS_PAPER_THREE_REGISTERED_MARKING = "business-paper3-synoptic-marking-v3"
 BUSINESS_PAPER_THREE_WRITTEN_CREDIT = "business-paper3-synoptic-marking-v4"
 BUSINESS_PAPER_THREE_GRID = "business-paper3-synoptic-marking-v5"
+BUSINESS_PAPER_THREE_RESEARCH = "business-paper3-research-v6"
 BUSINESS_GRID_REVISIONS = (
     BUSINESS_PAPER_TWO_GRID,
     *BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
     BUSINESS_PAPER_THREE_GRID,
+    BUSINESS_PAPER_THREE_RESEARCH,
 )
 BUSINESS_PAPER_THREE_FULL_MARKING = (
     BUSINESS_PAPER_THREE_CASE_MARKING,
     BUSINESS_PAPER_THREE_REGISTERED_MARKING,
     BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
     BUSINESS_PAPER_THREE_GRID,
+    BUSINESS_PAPER_THREE_RESEARCH,
 )
 BUSINESS_PAPER_THREE_CASE_REVISIONS = (
     BUSINESS_PAPER_THREE_CASE_SOURCE,
@@ -527,6 +530,20 @@ def _verify_business_scheme(
         )
         rule = load_rule(paper_number)
         validate_paper(paper, rule, syllabus)
+        # Early unversioned exports stored their seed only in the blueprint.
+        if ("schema_version" in package or "seed" in package) and (
+            type(package.get("seed")) is not int or package["seed"] != paper.seed
+        ):
+            raise ValueError("Business case seed differs from the assessment package")
+        sales_period = None
+        if case_revision == BUSINESS_PAPER_TWO_VOLUME:
+            calculation = paper.sections[1].options[0].questions[0]
+            sales_period = calculation.authoring_context.get("sales_period")
+            if sales_period is not None and (
+                package.get("preview") is not False
+                or package.get("provider") != "ollama"
+            ):
+                raise ValueError("A chosen sales period requires a live Ollama paper")
         owned = build_paper(
             rule,
             syllabus,
@@ -534,8 +551,9 @@ def _verify_business_scheme(
             legacy_paper_two=legacy_case,
             legacy_paper_three=legacy_case,
             case_revision=case_revision,
+            sales_period=sales_period,
         )
-        owned_slots = set()
+        owned_slots: set[str] = set()
         if not legacy_case:
             owned_slots.update(
                 CASE_ANALYSES if paper_number == "2" else SYNOPTIC_QUESTIONS
@@ -584,6 +602,13 @@ def _verify_business_scheme(
                             else "Business case evaluation differs from the owned case"
                         )
                     if question.kind == "calculation":
+                        if case_revision == BUSINESS_PAPER_TWO_VOLUME and (
+                            _owned_case_content(question)
+                            != _owned_case_content(original)
+                        ):
+                            raise ValueError(
+                                "Business calculation differs from the printed sales series"
+                            )
                         keys = {
                             key
                             for key in original.authoring_context

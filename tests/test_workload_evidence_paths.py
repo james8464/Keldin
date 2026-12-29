@@ -339,16 +339,17 @@ def test_unknown_review_category_is_not_a_pass():
         ("current_ratio", " Missing units ", ["Missing units"]),
     ],
 )
-def test_financial_wording_shows_labels_not_values(quantity, issue, expected):
+def test_financial_wording_preserves_printed_figures(quantity, issue, expected):
     client = Reviewer({"requested_quantity": quantity, "wording_issue": issue})
+    rows = ("£m | £m", "Assets | 7520", "Liabilities | 3000")
     result = review.review_business_financial_wording(
         client,
         stem="Calculate the current ratio.",
         expected_quantity="current_ratio",
-        printed_rows=("Assets | £7520", "Liabilities | £3000"),
+        printed_rows=rows,
     )
-    assert "Assets\nLiabilities" in client.prompt
-    assert "7520" not in client.prompt and "3000" not in client.prompt
+    assert "\n".join(rows) in client.prompt
+    assert "current_ratio" not in client.prompt
     assert result.approved == (not expected)
     assert result.ambiguity_issues == expected
 

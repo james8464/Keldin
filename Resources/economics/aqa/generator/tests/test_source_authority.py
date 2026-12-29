@@ -425,6 +425,8 @@ def test_theory_essay_has_verified_reasoning_without_a_case(
                 assert minutes in prompt
                 return {"verdict": "pass", "failed_checks": []}
             if "Classify judging" in prompt:
+                assert question.prompt in prompt
+                assert "for or against the view" in prompt
                 return {"judging": "open"}
             if "Classify this mark criterion" in prompt:
                 assert self.quote in prompt
@@ -504,6 +506,8 @@ def test_discussion_preserves_proposition_and_reviews_independent_case_reasoning
             if "criterion_number" in prompt:
                 assert f"4. {question.mark_scheme[3]}" in prompt
                 return {"criterion_number": 4}
+            assert question.prompt in prompt
+            assert "for or against the view" in prompt
             return {"judging": self.judgement}
 
     reviewer = Reviewer()

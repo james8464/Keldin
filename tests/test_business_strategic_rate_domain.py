@@ -76,8 +76,26 @@ def test_business_case_charts_and_booklet_tables_are_owned_by_the_case(paper_num
         later_title = paper.sections[1].options[0].chart_title
         assert later_title not in items[0].context
     else:
-        assert "Employee engagement | 55% | 58% | 60%" in items[0].context
-        assert "Capacity utilisation | 70% | 74% | 72%" in items[0].context
+        from aqabizgen.source_figures import (
+            chart_values,
+            printed_points,
+            source_chart_title,
+            source_table_rows,
+        )
+
+        figures = []
+        for index in range(1, 7):
+            figures.append(f"Extract {index} figures")
+            figures.extend(" | ".join(row) for row in source_table_rows(case, index))
+            figures.append(source_chart_title(case, index))
+            figures.extend(
+                f"{year}: {value}"
+                for year, value in printed_points(case, chart_values(case, index))
+            )
+        expected = (" ".join(case.stimulus), *figures)
+        assert all(item.context == expected for item in items)
+        assert any(row.startswith("Employee engagement |") for row in figures)
+        assert any(row.startswith("Capacity utilisation |") for row in figures)
 
 
 def test_business_whole_paper_review_only_receives_its_printed_financial_inputs():

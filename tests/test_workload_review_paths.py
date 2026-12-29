@@ -1045,12 +1045,16 @@ def test_workload_distinguishes_printed_material_from_private_credit_and_step_li
         assert fields["assessment"][name] == target[name]
 
 
-@pytest.mark.parametrize("number", [-1, 0, 1, 3, 100])
+@pytest.mark.parametrize("number", [-1, 0, 1, 2, 3, 100])
 def test_discussion_rejects_missing_invented_or_irrelevant_credit(number):
     client = Reviewer({"criterion_number": number})
     result = review.review_economics_discussion(
         client,
-        marking=["Define a value judgemental error.", "Support the final judgement."],
+        question="Discuss the view that a subsidy should be introduced.",
+        marking=[
+            "Define a value judgemental error.",
+            "A judgement in favour is required.",
+        ],
     )
     assert not result.approved
     assert len(client.requests) == 1

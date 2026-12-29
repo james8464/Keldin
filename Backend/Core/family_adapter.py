@@ -29,7 +29,11 @@ from Backend.Core.family_contracts import ArtifactSpec as ArtifactSpec
 from Backend.Core.family_contracts import BuildResult as BuildResult
 from Backend.Core.family_contracts import FamilyAdapter as FamilyAdapter
 from Backend.Core.family_contracts import ProgressCallback as ProgressCallback
-from Backend.Core.item_stage_checkpoints import discard_stages, whole_paper_repair_stage
+from Backend.Core.item_stage_checkpoints import (
+    checkpoint_stage,
+    discard_stages,
+    whole_paper_repair_stage,
+)
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.numeric_integrity import NUMERIC_INTEGRITY_VERSION
@@ -181,6 +185,19 @@ def run_family_adapter[Syllabus, Rule, Assessment, Context](
                 checkpoint_store,
             )
         else:
+            select = adapter.select_variant
+            if (
+                select is not None
+                and getattr(question_client, "compact_local_ollama", False) is True
+            ):
+                # Freeze the selected source inputs before preflight. Resuming a
+                # paper replays the choice through the same blueprint checks.
+                original = assessment = checkpoint_stage(
+                    checkpoint_store,
+                    "blueprint",
+                    "authoring",
+                    lambda: select(assessment, rule, syllabus, question_client),
+                )
             demand_profile = profile_for(adapter.id, paper)
             assessment = cast(
                 Assessment,

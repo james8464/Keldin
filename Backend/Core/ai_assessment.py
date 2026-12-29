@@ -3752,6 +3752,7 @@ class _SolvedQuestionReview:
         if scope in {AQA_ECONOMICS_DISCUSSION_SCOPE, AQA_ECONOMICS_EVALUATION_SCOPE}:
             return review_economics_discussion(
                 self.client,
+                question=self.candidate.prompt,
                 marking=[
                     point.text
                     for point in self.candidate.structured_mark_scheme

@@ -1,9 +1,11 @@
 """Candidate-visible chart labels and source booklet rows."""
 
+import random
 from dataclasses import dataclass
 
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_THREE_RESEARCH,
     BUSINESS_PAPER_TWO_MARKET_SERIES,
     BUSINESS_PAPER_TWO_VOLUME,
 )
@@ -62,9 +64,59 @@ class BreakEvenFigure:
         )
 
 
+def index_series(rng: random.Random) -> list[float]:
+    values = [float(rng.randint(72, 126))]
+    for _ in range(4):
+        values.append(round(values[-1] * (1 + rng.randint(-8, 14) / 100), 1))
+    return values
+
+
+# Each extract has its own five-year index and two historical percentage
+# measures. No series depends on a conclusion in the marking guidance.
+_SYNOPTIC_FIGURES = {
+    1: ("Advertising spend", ("Online orders", 32, 55), ("Repeat customers", 41, 63)),
+    2: (
+        "Output per hour",
+        ("Employee engagement", 52, 72),
+        ("Capacity utilisation", 65, 85),
+    ),
+    3: ("Retained profit", ("Gearing", 24, 42), ("Fixed-rate debt", 21, 39)),
+    4: (
+        "Market sales volume",
+        ("Market sales online", 23, 44),
+        ("Recycled packaging", 20, 45),
+    ),
+    5: (
+        "Delivery mileage",
+        ("Staff on fixed hours", 45, 65),
+        ("Dividend payout ratio", 15, 40),
+    ),
+    6: ("Orders received", ("Seasonal staff", 8, 18), ("Orders subcontracted", 3, 12)),
+}
+
+
+def _research_case(option: GeneratedOption) -> bool:
+    return bool(option.questions) and (
+        option.questions[0].authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+        == BUSINESS_PAPER_THREE_RESEARCH
+    )
+
+
+def source_chart_title(option: GeneratedOption, extract: int) -> str:
+    if extract and _research_case(option):
+        return f"{_SYNOPTIC_FIGURES[extract][0]} index (2020 = 100)"
+    return option.chart_title
+
+
 def chart_values(option: GeneratedOption, extract: int = 0) -> list[float]:
     if not extract:
         return list(option.chart_values)
+    if _research_case(option):
+        if extract == 1:
+            return list(option.chart_values)
+        # Use only public case inputs so saved packages reproduce every chart.
+        seed = f"chart:{extract}:{option.title}:{option.chart_values}"
+        return index_series(random.Random(seed))
     multiplier = 1 + (extract - 1) * 0.03
     return [round(value * multiplier, 1) for value in option.chart_values]
 
@@ -136,6 +188,16 @@ def printed_index_chart(option: GeneratedOption, *, grouped: bool) -> dict:
 
 def source_table_rows(option: GeneratedOption, index: int) -> list[list[str]]:
     values = chart_values(option, index)
+    if _research_case(option):
+        measure, first, second = _SYNOPTIC_FIGURES[index]
+        rng = random.Random(f"table:{index}:{option.title}:{option.chart_values}")
+        rows = [
+            ["Measure", *option.chart_labels[-3:]],
+            [f"{measure} index", *(f"{value:.1f}" for value in values[-3:])],
+        ]
+        for label, low, high in (first, second):
+            rows.append([label, *(f"{rng.randint(low, high)}%" for _ in range(3))])
+        return rows
     return [
         ["Measure", "2023", "2024", "2025"],
         ["Performance index", *(f"{value:.1f}" for value in values[2:5])],

@@ -192,3 +192,15 @@ Earlier revisions use their original case text, series and credit. A new Busines
 ### OCR recall wording
 
 In the same trial the model selected processor inputs for OCR Computer Science Paper 1. The app turned that permitted choice into 23 words for a 21-word slot. Two more Paper 1 choices and one Paper 2 choice also exceeded their limits. Shorter wording for the four aspects keeps the command, the two named subjects, both credit points and the original length limits. Across 52 paper blueprints all 676 eligible paired recall prompts met their own limits. Regression tests also reconcile the answers and reject repeated credit. OCR Computer Science now has its own checkpoint name so these requests cannot consume earlier review receipts.
+
+### Small-model input selection and review evidence
+
+On AQA Business Paper 2, the single-worker compact Ollama profile can design the period for question 02.1. The model sees five annual index readings and a short list of valid periods. It never supplies the calculation result. The first question already uses the full series, so the second comparison starts later. A flat pair, a base of 100 or a repeat of the full-period operands would make the exercise less useful. With fewer than two alternatives, the generator keeps the standard comparison without spending a model call.
+
+The chosen years determine both operands, the printed substitution and the answer. An explicit choice is replayed before solving and reviewing the question. The saved scheme is checked against the original seed, the selected period and the printed series. A preview cannot claim a live choice. The item still has fixed wording and credit, so a model selection does not qualify as live prose authoring.
+
+In a pilot with Granite 4 Micro, seed 26080106, the model chose 2022 to 2023. Sales increased from 91.8 to 93.6 on the printed index, giving 2.0% to one decimal place. The full-period comparison would have given 20.9%. The pilot finished all 11 items and the paper review. This result covers one paper and one seed.
+
+On Business Paper 1 the financial reviewer now reads the same statement rows as the candidate, including the amounts. The private calculations remain hidden. Paper 3 asks about sampling and advertising in the first question and pricing in the fourth. Each extract has its own named index and two measures. Rendering and review use the same series. Previous source revisions retain their original figures and prompts.
+
+For AQA Economics discussions and evaluations the reviewer must locate the printed criterion permitting a supported judgement on either side. The second review includes the actual question. A one-sided replacement cannot satisfy the first check by mentioning a judgement. Numbered whole-paper citations use the same eligible owners, question pairs and evidence types as text citations. Apple Intelligence retains its integer bounds. All responses still go through the independent reference checks.

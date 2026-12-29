@@ -709,6 +709,67 @@ def test_prompt_only_compact_review_applies_nonempty_numbered_finding(compact_ow
     assert len(prompts) == 2
 
 
+@pytest.mark.parametrize(
+    ("kind", "target", "peer", "wrong_owner"),
+    [
+        ("self_answer_leakage", "C2.5", "K2.1", "K1.1"),
+        ("credit_mismatch", "P2.1", "K2.1", "K1.1"),
+        ("answer_leakage", "C2.5", "K1.1", "K2.1"),
+        ("duplicate_demand", "P2.1", "P1.1", "P2.1"),
+        ("contradiction", "P2.1", "P1.1", "P2.1"),
+    ],
+)
+def test_numbered_schema_restricts_both_citations_to_their_roles(
+    kind, target, peer, wrong_owner
+):
+    from jsonschema import Draft202012Validator
+
+    controller = _controller()
+    items = tuple(
+        controller.ReviewItem(
+            str(i),
+            f"Explain effect {i}.",
+            "Shared marking text.",
+            ("Shared data.",) * 5,
+        )
+        for i in (1, 2)
+    )
+    windows = controller._within_item_windows(items) + controller._cross_item_windows(
+        items
+    )
+    window = next(window for window in windows if kind in window.kinds)
+    ids = {ref: index for index, ref in enumerate(window.references, 1)}
+
+    class Reviewer:
+        def generate_request(self, request):
+            validator = Draft202012Validator(request.schema)
+            finding = {
+                "kind": kind,
+                "target_ref": ids[target],
+                "peer_ref": ids[peer],
+                "reason": "Specific evidence from the packet.",
+            }
+            assert validator.is_valid({"findings": [finding]})
+            for invalid in (
+                {"target_ref": ids[peer]},
+                {"peer_ref": ids[wrong_owner]},
+                {"peer_ref": ids.get("C2.5", 999)},
+            ):
+                assert not validator.is_valid({"findings": [finding | invalid]})
+            return {"findings": [finding]}
+
+    (finding,) = controller._review_staged(
+        window,
+        Reviewer(),
+        french_transport=False,
+        presented={item.id: item for item in items},
+        window_checkpoint=None,
+        numbered_references=True,
+    )
+    assert finding.target_id == window.references[target].item_id
+    assert finding.peer_id == window.references[peer].item_id
+
+
 def test_staged_owner_aliases_restore_both_cross_question_ids():
     from dataclasses import replace
 
@@ -730,10 +791,11 @@ def test_staged_owner_aliases_restore_both_cross_question_ids():
         def generate_request(self, request):
             payload = json.loads(request.prompt.rsplit("\n", 1)[1])
             assert set(payload["marks"]) <= {"Q12", "Q15.2"}
-            stage = request.schema["properties"]["findings"]["items"]["properties"][
-                "kind"
-            ]
-            if "answer_leakage" not in stage["enum"]:
+            forms = request.schema["properties"]["findings"]["items"]["anyOf"]
+            if not any(
+                form["properties"]["kind"]["const"] == "answer_leakage"
+                for form in forms
+            ):
                 return {"findings": []}
             refs = {
                 (owner, field): int(ref)

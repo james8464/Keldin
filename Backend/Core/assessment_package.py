@@ -782,6 +782,7 @@ def _business_case_figure_context(
         chart_values,
         printed_index_chart,
         printed_points,
+        source_chart_title,
         source_table_rows,
     )
 
@@ -816,7 +817,7 @@ def _business_case_figure_context(
     for extract in range(1, len(option.stimulus) + 1):
         figures.append(f"Extract {extract} figures")
         figures.extend(" | ".join(row) for row in source_table_rows(option, extract))
-        figures.append(option.chart_title)
+        figures.append(source_chart_title(option, extract))
         figures.extend(
             f"{label}: {value}"
             for label, value in printed_points(option, chart_values(option, extract))

@@ -48,6 +48,9 @@ class FamilyAdapter[Syllabus, Rule, Assessment, Context]:
     resolve_seed: Callable[[int | None], int | None] | None = None
     seed_message: Callable[[int | None], str] | None = None
     validate: Callable[[Assessment, Rule, Syllabus], None] | None = None
+    select_variant: (
+        Callable[[Assessment, Rule, Syllabus, JSONGenerationClient], Assessment] | None
+    ) = None
     improve: (
         Callable[
             [

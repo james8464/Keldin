@@ -218,6 +218,7 @@ from Backend.Core.subjects.economics_contracts import (
     AQA_ECONOMICS_EVALUATION_SCOPE,
     AQA_ECONOMICS_EXTRACT_SCOPE,
     AQA_ECONOMICS_INVESTMENT_RECOMMENDATION_SCOPE,
+    AQA_ECONOMICS_JUDGEMENT,
     AQA_ECONOMICS_MULTIPLIER_EXPLANATION_SCOPE,
     AQA_ECONOMICS_MULTIPLIER_INVESTIGATION_SCOPE,
     AQA_ECONOMICS_THEORY_SCOPE,
@@ -1326,15 +1327,15 @@ def review_business_financial_wording(
     expected_quantity: str,
     printed_rows: tuple[str, ...],
 ) -> ReviewResult:
-    labels = "\n".join(row.split(" | ", 1)[0] for row in printed_rows)
+    statement = "\n".join(printed_rows)
     review = _FinancialWordingReview.model_validate(
         request_json(
             client,
             GenerationRequest(
                 "Identify the quantity the student is asked to calculate. Report a wording_issue "
                 "only if the wording has two reasonable readings or needs an account that is "
-                "missing from the printed list. The student works out subtotals.\n\n"
-                f"{stem}\nPrinted account labels:\n{labels}",
+                "missing from the statement. The student works out subtotals.\n\n"
+                f"{stem}\nPrinted financial statement:\n{statement}",
                 "review",
                 _FinancialWordingReview.model_json_schema(),
                 temperature=0,
@@ -2087,7 +2088,7 @@ def review_economics_theory(client: JSONClient, *, marking: list[str]) -> Review
 
 
 def review_economics_discussion(
-    client: JSONClient, *, marking: list[str], proposition: str = "the policy"
+    client: JSONClient, *, question: str, marking: list[str]
 ) -> ReviewResult:
     credit = "\n".join(f"{i}. {text}" for i, text in enumerate(marking, 1))
     evidence = _EconomicsDiscussionCriterion.model_validate(
@@ -2105,20 +2106,22 @@ def review_economics_discussion(
         )
     )
     number = evidence.criterion_number
-    if not 1 <= number <= len(marking) or not re.search(
-        r"\b(judgement|conclusion)\b", marking[number - 1], re.IGNORECASE
+    if not 1 <= number <= len(marking) or not marking[number - 1].startswith(
+        AQA_ECONOMICS_JUDGEMENT
     ):
         return ReviewResult(
             approved=False,
             marking_issues=[
-                "The reviewer did not identify a printed judgement criterion."
+                "The reviewer did not identify credit for both sides of the view."
             ],
         )
-    return review_economics_judgement(client, marking=marking, proposition=proposition)
+    return review_economics_judgement(
+        client, marking=marking, proposition="the stated view", question=question
+    )
 
 
 def review_economics_judgement(
-    client: JSONClient, *, marking: list[str], proposition: str
+    client: JSONClient, *, marking: list[str], proposition: str, question: str = ""
 ) -> ReviewResult:
     if not marking:
         return ReviewResult(
@@ -2130,7 +2133,9 @@ def review_economics_judgement(
             GenerationRequest(
                 "Review this marking guidance. Can a student earn full marks with a "
                 f"reasoned conclusion against {proposition}, or is an agreed conclusion "
-                "required? Classify judging as open or fixed.\n\n" + "\n".join(marking),
+                "required? Classify judging as open or fixed.\n\n"
+                + (f"Question:\n{question}\n\nMarking:\n" if question else "")
+                + "\n".join(marking),
                 "review",
                 _EconomicsDiscussionReview.model_json_schema(),
                 temperature=0,

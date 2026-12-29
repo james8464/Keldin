@@ -30,6 +30,7 @@ from aqabizgen.source_figures import (
     BreakEvenFigure,
     chart_values,
     printed_index_chart,
+    source_chart_title,
     source_table_rows,
 )
 from Backend.Core.business_scheme_content import (
@@ -1493,7 +1494,7 @@ def _source_table(option: GeneratedOption, index: int) -> Table:
 
 def _chart(option: GeneratedOption, offset: int = 0) -> Drawing:
     return time_series_chart(
-        option.chart_title,
+        source_chart_title(option, offset),
         option.chart_labels,
         [chart_values(option, offset)],
         height=45 * mm,

@@ -76,3 +76,63 @@ SYNOPTIC_QUESTIONS: dict[str, CaseAnalysis | CaseEvaluation] = {
     **SYNOPTIC_ANALYSES,
     **SYNOPTIC_EVALUATIONS,
 }
+
+# Earlier packages keep the original competition and digital service questions.
+RESEARCH_QUESTIONS = {
+    **SYNOPTIC_QUESTIONS,
+    "01": CaseAnalysis(
+        extract=1,
+        topic_id="business-3",
+        decision="choice of survey respondents",
+        outcome="advertising effectiveness",
+        facts=(
+            "The survey records what matters to repeat buyers. The campaign "
+            "aims to persuade people who have yet to place an order."
+        ),
+        knowledge=(
+            "A sample that excludes part of the target market can give a biased "
+            "estimate of what influences a purchase."
+        ),
+        analysis=(
+            "Repeat buyers have experienced the delivery service. A first-time "
+            "buyer may be more concerned about product quality. If the adverts "
+            "stress delivery and leave that concern unanswered, fewer enquiries "
+            "may turn into first orders."
+        ),
+        limitation=(
+            "New buyers may also need goods by a deadline. Evidence of reliable "
+            "delivery could then reduce the risk of trying an unfamiliar supplier "
+            "and increase first orders."
+        ),
+    ),
+    "04": CaseEvaluation(
+        extract=4,
+        topic_id="business-3",
+        decision="rival's cheaper online offer",
+        objective="justify reducing prices",
+        facts=(
+            "Both prices include delivery, so customers can obtain a comparable "
+            "product for less even after delivery charges."
+        ),
+        knowledge=(
+            "The effect of a price cut on total contribution depends on the "
+            "response of sales volume and the contribution per unit."
+        ),
+        benefit=(
+            "A narrower price gap could keep customers from switching online. "
+            "If enough sales are retained, their contribution can outweigh "
+            "the margin lost on orders that would have been placed anyway."
+        ),
+        drawback=(
+            "Compliance costs could rise, leaving less room for a cut. Reducing "
+            "packaging waste could appeal to buyers without cutting the price "
+            "on every sale."
+        ),
+        judgement=(
+            "Credit a reasoned judgement for or against cutting prices. Cut if the "
+            "contribution from retained sales outweighs the margin lost on other "
+            "orders. Hold prices if one quarter gives little evidence of switching "
+            "or buyers value less packaging."
+        ),
+    ),
+}

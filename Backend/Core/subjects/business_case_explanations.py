@@ -11,6 +11,20 @@ BUSINESS_CASE_EXPLANATION_SCOPES = {
 # These routes bind to the exact public scenario. The generator's mark scheme
 # is never an input here, and the work describes what a candidate must do.
 _EXTENDED_ROUTES = {
+    "aqa-business-synoptic-research-v1": (
+        12,
+        "Extract 1",
+        "choice of survey respondents",
+        "advertising effectiveness",
+        "Only customers who had placed at least three orders were invited",
+        "advertise reliable delivery to attract first-time buyers",
+        (
+            "Compare the customers eligible for the survey with the audience for the adverts.",
+            "Explain why repeat buyers might value reliable delivery more than prospective buyers.",
+            "Trace how advertising the wrong benefit could reduce the number of first orders.",
+            "Consider how the same message could persuade new buyers if they also need dependable delivery.",
+        ),
+    ),
     "aqa-business-synoptic-competition-v1": (
         12,
         "Extract 1",
@@ -51,6 +65,20 @@ _EXTENDED_ROUTES = {
             "Explain how earlier access to additional customers can accelerate sales if those markets show sufficient demand.",
             "Trace the limits of shared control for pricing and investment and explain why organic growth retains discretion.",
             "Judge which route to growth is stronger conditional on demand and acceptable terms for joint decisions.",
+        ),
+    ),
+    "aqa-business-synoptic-online-pricing-v1": (
+        16,
+        "Extract 4",
+        "rival's cheaper online offer",
+        "justify reducing prices",
+        "A rival offers a comparable product online",
+        "the available evidence comes from one quarter",
+        (
+            "Use the gap between the two delivered prices to explain the risk of losing sales.",
+            "Compare the contribution saved by retaining orders with the margin lost by cutting prices.",
+            "Weigh possible regulatory costs and the alternative of reducing packaging waste.",
+            "Judge whether one quarter gives enough evidence of switching to justify the reduction.",
         ),
     ),
     "aqa-business-synoptic-pricing-v1": (

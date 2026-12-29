@@ -7,8 +7,9 @@ import pymupdf
 import pytest
 from aqabizgen.configs import RULES, load_rule
 from aqabizgen.generator import build_paper
-from aqabizgen.paper_two_cases import verified_explanation_credit
+from aqabizgen.paper_two_cases import CASE_PRODUCT_MARKETS, verified_explanation_credit
 from aqabizgen.render_pdf import render_mark_scheme
+from aqabizgen.source_figures import chart_values, source_chart_title, source_table_rows
 from aqabizgen.syllabus import load_syllabus
 
 from Backend.Core.ai_assessment import (
@@ -23,6 +24,9 @@ from Backend.Core.ai_assessment import (
 from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import AssessmentPromptTask, task_source
 from Backend.Core.business_scheme_content import (
+    BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_THREE_GRID,
+    BUSINESS_PAPER_THREE_RESEARCH,
     BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
     BUSINESS_PAPER_TWO_CASE_ANALYSIS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
@@ -34,6 +38,7 @@ from Backend.Core.exam_blueprints import is_level_budget
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 from Backend.Core.model_review import _verified_source_workload
 from Backend.Core.preview_presentation import preview_presentation
+from Backend.Core.subjects.business_case_explanations import business_case_work
 from tests.generator_fixtures import OfflineClient, json_array
 
 SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
@@ -44,8 +49,9 @@ def test_paper_three_binds_all_six_tasks_to_the_printed_case(seed):
     rule = load_rule("3")
     paper = build_paper(rule, SYLLABUS, seed)
     historical = build_paper(rule, SYLLABUS, seed, legacy_paper_three=True)
+    saved = build_paper(rule, SYLLABUS, seed, case_revision=BUSINESS_PAPER_THREE_GRID)
     assert (
-        paper.sections[0].options[0].stimulus
+        saved.sections[0].options[0].stimulus
         == historical.sections[0].options[0].stimulus
     )
     for question in paper.sections[0].options[0].questions:
@@ -80,6 +86,84 @@ def test_paper_three_binds_all_six_tasks_to_the_printed_case(seed):
         assert _verified_source_workload(stored) == _verified_source_workload(
             _difficulty_candidate(task, question)
         )
+
+
+def test_synoptic_marketing_tasks_separate_sampling_from_pricing():
+    rule = load_rule("3")
+    case = build_paper(rule, SYLLABUS, 26080107).sections[0].options[0]
+    previous_paper = build_paper(
+        rule, SYLLABUS, 26080107, case_revision=BUSINESS_PAPER_THREE_GRID
+    )
+    saved = previous_paper.sections[0].options[0]
+
+    for current, previous in zip(case.questions, saved.questions, strict=True):
+        assert (
+            current.authoring_context[BUSINESS_CASE_SOURCE_REVISION]
+            == BUSINESS_PAPER_THREE_RESEARCH
+        )
+        assert current.assessment_objectives == previous.assessment_objectives
+        assert current.marks == previous.marks
+        assert current.topic_id == previous.topic_id
+        assert current.command_word == previous.command_word
+        if current.number not in {"01", "04"}:
+            assert current.prompt == previous.prompt
+
+    research, pricing = case.questions[0], case.questions[3]
+    assert research.topic_id == pricing.topic_id == "business-3"
+    assert "survey respondents" in research.prompt
+    assert "advertising effectiveness" in research.prompt
+    assert "first orders" in " ".join(research.mark_scheme)
+    assert "lower prices" not in case.stimulus[0]
+    assert "cheaper online offer" in pricing.prompt
+    assert "contribution" in " ".join(pricing.mark_scheme)
+    assert "entry of lower-priced rivals" in saved.questions[0].prompt
+    assert "digital service" in saved.questions[3].prompt
+    assert chart_values(saved, 2) != chart_values(saved, 1)
+    first, second = source_table_rows(saved, 1), source_table_rows(saved, 2)
+    assert first[2] == ["Employee engagement", "55%", "58%", "60%"]
+    assert second[3] == ["Capacity utilisation", "70%", "74%", "72%"]
+
+
+@pytest.mark.parametrize(
+    ("number", "scope", "missing_fact"),
+    [
+        (1, "research", "at least three orders"),
+        (4, "online-pricing", "the available evidence comes from one quarter"),
+    ],
+)
+def test_synoptic_routes_require_the_printed_evidence(number, scope, missing_fact):
+    case = build_paper(load_rule("3"), SYLLABUS, 26080107).sections[0].options[0]
+    question = case.questions[number - 1]
+    evidence = {f"Extract {number}": case.stimulus[number - 1]}
+    route = business_case_work(question.prompt, evidence, question.marks)
+    assert route is not None and route[0] == f"aqa-business-synoptic-{scope}-v1"
+    assert len(set(route[2])) == 4
+    evidence[route[1]] = evidence[route[1]].replace(missing_fact, "")
+    assert business_case_work(question.prompt, evidence, question.marks) is None
+
+
+def test_each_product_market_has_six_distinct_consistent_sources():
+    companies = set()
+    for seed in (26080107, 0, 1, 2, 9, 10, 11, 20):
+        case = build_paper(load_rule("3"), SYLLABUS, seed).sections[0].options[0]
+        companies.add(case.title)
+        market = CASE_PRODUCT_MARKETS[case.title]
+        assert market in case.stimulus[0] and market in case.stimulus[3]
+        assert "Both prices include delivery" in case.stimulus[3]
+        assert "January 2026" in case.stimulus[1]
+        labels = set()
+        series = set()
+        for extract in range(1, 7):
+            rows = source_table_rows(case, extract)
+            values = chart_values(case, extract)
+            assert rows[0][1:] == case.chart_labels[-3:]
+            assert rows[1][1:] == [f"{value:.1f}" for value in values[-3:]]
+            assert source_chart_title(case, extract) == f"{rows[1][0]} (2020 = 100)"
+            labels.update(row[0] for row in rows[1:])
+            series.add(tuple(values))
+        assert len(labels) == 18
+        assert len(series) == 6
+    assert companies == set(CASE_PRODUCT_MARKETS)
 
 
 @pytest.mark.parametrize("invented_band", [False, True])
@@ -641,8 +725,23 @@ def test_saved_case_evaluation_prints_and_exports_inline_sixteen_mark_bands(
     )
 
 
-def test_pricing_case_credits_both_reasoned_judgements():
-    paper = build_paper(load_rule("3"), SYLLABUS, 26080107)
+@pytest.mark.parametrize(
+    ("revision", "cut", "hold"),
+    [
+        (
+            BUSINESS_PAPER_THREE_GRID,
+            "retained sales outweigh lost margin",
+            "buyers value repairability",
+        ),
+        (
+            BUSINESS_PAPER_THREE_RESEARCH,
+            "contribution from retained sales outweighs the margin lost on other orders",
+            "buyers value less packaging",
+        ),
+    ],
+)
+def test_pricing_case_credits_both_reasoned_judgements(revision, cut, hold):
+    paper = build_paper(load_rule("3"), SYLLABUS, 26080107, case_revision=revision)
     question = next(
         q for q in paper.sections[0].options[0].questions if q.number == "04"
     )
@@ -650,8 +749,8 @@ def test_pricing_case_credits_both_reasoned_judgements():
         row for row in question.mark_scheme if row.startswith("AO4, judgement:")
     )
     assert "for or against cutting prices" in judgement
-    assert "retained sales outweigh lost margin" in judgement
-    assert "buyers value repairability" in judgement
+    assert cut in judgement
+    assert hold in judgement
 
 
 def test_investor_deadline_drives_the_stakeholder_counterargument():

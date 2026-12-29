@@ -33,6 +33,7 @@ from Backend.Core.numeric_integrity import (
     display,
     percentage_change_context,
 )
+from Backend.Core.subjects.economics_contracts import AQA_ECONOMICS_JUDGEMENT
 from Backend.Core.subjects.selected_response import (
     AQA_ECONOMICS_CHOICE_INSTRUCTION,
     selected_response_contract,
@@ -811,7 +812,7 @@ def _written_question(
         conclusion = (
             f"A justified recommendation on {task_profile.recommendation} must follow from the analysis and evidence."
             if rule.command_word == "Recommend"
-            else "Support the final judgement with the preceding analysis."
+            else AQA_ECONOMICS_JUDGEMENT
         )
         scheme = [
             f"Demonstrate accurate knowledge of {concepts}.",

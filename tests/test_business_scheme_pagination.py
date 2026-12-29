@@ -319,6 +319,32 @@ def _rewrite_package(paths, mutate, *, refresh_items=False):
     return package
 
 
+@pytest.mark.parametrize(
+    "mutation", ["seed", "missing_seed", "period", "prompt", "substitution"]
+)
+def test_sales_period_is_bound_to_the_question_and_credit(paths, mutation):
+    def change(package):
+        q = package["blueprint"]["sections"][1]["options"][0]["questions"][0]
+        if mutation == "seed":
+            package["seed"] += 1
+        elif mutation == "missing_seed":
+            del package["seed"]
+        elif mutation == "period":
+            q["authoring_context"]["sales_period"] = "2022 to 2024"
+        elif mutation == "prompt":
+            q["prompt"] = q["prompt"].replace("2021", "2022")
+        else:
+            q["structured_mark_scheme"][1]["text"] = "Substitute different readings."
+
+    _rewrite_package(paths, change, refresh_items=True)
+    with pytest.raises(
+        LayoutConformanceError, match=r"case seed|live Ollama|printed sales series"
+    ):
+        verify_business_paper_two_scheme(
+            paths["mark_scheme"], paths["assessment_package"], 20
+        )
+
+
 def test_business_public_policy_preserves_reference_and_all_printed_credit(paths):
     package = json.loads(paths["assessment_package"].read_text())
     dates = {

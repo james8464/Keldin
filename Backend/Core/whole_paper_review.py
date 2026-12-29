@@ -4,6 +4,7 @@ import json
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
+from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from itertools import combinations, combinations_with_replacement, product
@@ -904,6 +905,20 @@ def _findings(
     return _prioritise_leakage(tuple(unique.values()))
 
 
+def _numbered_reference_schema(schema: dict, numbers: dict[str, int]) -> dict:
+    """Translate the window's legal citation pairs without changing their owners."""
+    numbered = deepcopy(schema)
+    findings = numbered["properties"]["findings"]
+    for form in findings.get("items", {}).get("anyOf", ()):
+        fields = form["properties"]
+        for role in ("target_ref", "peer_ref"):
+            fields[role] = {
+                "type": "integer",
+                "enum": [numbers[ref] for ref in fields[role]["enum"]],
+            }
+    return numbered
+
+
 def _review_staged(
     window: _ItemReviewWindow,
     client: JSONGenerationClient,
@@ -916,7 +931,8 @@ def _review_staged(
     roles = ", ".join(sorted(window.kinds))
     reference_ids: dict[int, str] = {}
     payload, schema = window.payload, window.schema
-    if numbered_references or getattr(client, "provider", None) == "apple_intelligence":
+    apple = getattr(client, "provider", None) == "apple_intelligence"
+    if numbered_references or apple:
         reference_ids = dict(enumerate(window.references, start=1))
         numbers = {ref: number for number, ref in reference_ids.items()}
         packet = json.loads(payload)
@@ -925,10 +941,15 @@ def _review_staged(
             for field, value, aliases in packet["references"]
         ]
         payload = _compact_json(packet)
+        if not apple:
+            schema = _numbered_reference_schema(schema, numbers)
+    if apple:
+        # Apple's guided decoder supports integer bounds but not integer enums.
+        ref = {"type": "integer", "minimum": 1, "maximum": len(reference_ids)}
         fields = {
             "kind": {"type": "string", "enum": sorted(window.kinds)},
-            "target_ref": {"type": "integer", "minimum": 1, "maximum": len(numbers)},
-            "peer_ref": {"type": "integer", "minimum": 1, "maximum": len(numbers)},
+            "target_ref": ref,
+            "peer_ref": ref,
             "reason": {"type": "string", "maxLength": 320},
         }
         schema = {

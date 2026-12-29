@@ -528,6 +528,7 @@ _OCR_ACTIVITY_FACTORS = {
 }
 AQA_ECONOMICS_DIAGRAM_SCOPE = "aqa-economics-equilibrium-diagram-v1"
 AQA_ECONOMICS_DISCUSSION_SCOPE = "aqa-economics-policy-discussion-v1"
+AQA_ECONOMICS_JUDGEMENT = "A judgement for or against the view earns credit if the preceding analysis supports it."
 AQA_ECONOMICS_THEORY_SCOPE = "aqa-economics-theory-explanation-v1"
 AQA_ECONOMICS_EVALUATION_SCOPE = "aqa-economics-theory-evaluation-v1"
 AQA_ECONOMICS_CONCEPT_CHOICE_SCOPE = "aqa-economics-concept-choice-v1"
