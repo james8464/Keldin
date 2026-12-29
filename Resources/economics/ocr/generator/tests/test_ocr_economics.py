@@ -1611,30 +1611,51 @@ def test_trade_adjustment_review_requires_a_complete_verified_scenario(focus):
     assert review(task, changed) == assessment_prompts.semantic_task_contract(task)
 
 
-def test_elasticity_author_writes_the_meaning_and_ratio_without_preview_answers(
-    monkeypatch,
+@pytest.mark.parametrize(
+    "seed, term, points, private_phrase",
+    [
+        (
+            26080115,
+            "price elasticity of demand",
+            [
+                "Quantity demanded responds to a change in the good's price, other things equal.",
+                "The percentage change in quantity demanded is divided by the percentage change in price.",
+            ],
+            "quantity demanded",
+        ),
+        (
+            3,
+            "scarcity",
+            [
+                "Resources are limited relative to people's wants.",
+                "Meeting one want can therefore mean giving up another.",
+            ],
+            "limited relative",
+        ),
+    ],
+)
+def test_definition_author_receives_only_the_guidance_for_the_named_term(
+    monkeypatch, seed, term, points, private_phrase
 ):
     from Backend.Core import ai_assessment
     from Backend.Core.assessment_prompts import compact_recall_stem_prompt
 
-    seed = 26080115
     paper = build_paper(RULES["paper_1"], SYLLABUS, seed, live=True)
     task = ai_assessment._tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[
         0
     ]
     prompt = compact_recall_stem_prompt(task, "")
     assert prompt is not None
-    points = [
-        "Quantity demanded responds to a change in the good's price, other things equal.",
-        "The percentage change in quantity demanded is divided by the percentage change in price.",
-    ]
 
     def author(_client, request):
         if "phrase" in request.schema["properties"]:
             return {"phrase": "the meaning of"}
-        assert "price elasticity of demand" in request.prompt
-        assert "ratio" in request.prompt and "percentage changes" in request.prompt
-        assert "quantity demanded" not in request.prompt
+        assert term in request.prompt
+        assert "meaning of the whole phrase" in request.prompt
+        assert private_phrase not in request.prompt
+        elasticity = term == "price elasticity of demand"
+        assert ("ratio" in request.prompt) is elasticity
+        assert ("percentage changes" in request.prompt) is elasticity
         return {"points": points}
 
     monkeypatch.setattr(ai_assessment, "request_json", author)

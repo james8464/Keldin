@@ -525,6 +525,11 @@ def test_written_cases_add_distinct_evidence_across_the_paper(paper_id, seed):
     assert len(sentences) == len(set(sentences))
 
 
+def test_unrecognised_extract_cannot_borrow_evidence_from_another_case():
+    with pytest.raises(ValueError, match="Unknown economics extract"):
+        aqa_generator._evidence_depth(random.Random(1), "E", expanded=False)
+
+
 def test_each_written_source_is_built_around_its_topic_specific_case() -> None:
     for topic in SYLLABUS.topics:
         profile = PROFILES[topic.id]

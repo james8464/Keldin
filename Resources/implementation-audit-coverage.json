@@ -3464,8 +3464,8 @@
       "path": "Resources/economics/aqa/generator/tests/test_aqa_economics.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Test both fresh and validated rules, stable timing and distinct supporting evidence within and across cases.",
-      "source_sha256": "6a66c2f30c4fdf478cc88feb1c53757595f31ebbe358e4c1e72662778154aa34",
+      "reason": "Test both fresh and validated rules, stable timing and distinct supporting evidence within and across cases. Reject unrecognised extract labels.",
+      "source_sha256": "825286a68fbea29eab68c52c11da71f5d20b5c1945f91c2f7be3a4d71de98955",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
       "review_evidence_sha256": "97b67f201c4cc68aeac1d4a63bd9a0704ea6d56b47eac29325f060b36ac8c055"
     },
@@ -4076,8 +4076,8 @@
       "path": "Resources/economics/ocr/generator/tests/test_ocr_economics.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Check the elasticity author receives the task and supplies both separate one-mark answers.",
-      "source_sha256": "279f178c13c2354a36ad8f703d448468c40d2c017e6d08da22fba34fcb56cac4",
+      "reason": "Verify that both definitions require two independent credit points. Only the elasticity question requests a percentage-change ratio.",
+      "source_sha256": "0bfdbe27d52f7e654e1291b9de66ee058224172e754944baad3dda6d19165ade",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
       "review_evidence_sha256": "97b67f201c4cc68aeac1d4a63bd9a0704ea6d56b47eac29325f060b36ac8c055"
     },
