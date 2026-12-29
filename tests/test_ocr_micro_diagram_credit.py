@@ -6,7 +6,7 @@ import pytest
 from ocregen.configs import RULES
 from ocregen.generator import build_paper
 from ocregen.render_pdf import (
-    _compact_economics_diagram_pair,
+    _economics_diagram_pair,
     render_mark_scheme,
     render_question_paper,
 )
@@ -72,7 +72,7 @@ def test_printed_curves_and_equilibrium_move_in_the_credited_direction(tmp_path)
         if direction in seen:
             continue
         seen.add(direction)
-        drawing = _compact_economics_diagram_pair([question, question])
+        drawing = _economics_diagram_pair([question, question])
         lines = [shape for shape in drawing.contents if isinstance(shape, Line)]
         initial, shifted = lines[9:11]
         initial_slope = (initial.y2 - initial.y1) / (initial.x2 - initial.x1)
@@ -89,9 +89,13 @@ def test_printed_curves_and_equilibrium_move_in_the_credited_direction(tmp_path)
         supply_labels = [
             label
             for label in drawing.contents
-            if isinstance(label, String) and label.text in {"S", "S1"}
-        ][-2:]
-        assert [label.text for label in supply_labels] == ["S", "S1"]
+            if isinstance(label, String)
+            and label.text in {"S", "S1"}
+            and label.x > lines[6].x1
+        ]
+        # The full-width panels are read across the page in height order.
+        assert sorted(label.text for label in supply_labels) == ["S", "S1"]
+        assert all(label.fontSize >= 7 for label in supply_labels)
         label_bounds = []
         for label in supply_labels:
             ascent, descent = pdfmetrics.getAscentDescent(

@@ -11708,10 +11708,10 @@
       "path": "tests/test_ocr_micro_diagram_credit.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Verified both supply shifts, rubric objective count, intersection geometry, legend clearance and exclusion of hidden hints on question pages.",
-      "source_sha256": "03c8df0739920fd558b81bc885e71a49cbc10a88369444525662e9b715c280d2",
-      "review_evidence": "docs/quality/manual-review-2026-12-20.md",
-      "review_evidence_sha256": "89d818f99ffe7a6ff52e68d291ffd4f1eb43bd1d6a1ac0d35734ccd5b23f4202"
+      "reason": "Check both cost directions on full-width panels, locate supply labels by panel and require legible, non-overlapping labels.",
+      "source_sha256": "1eebfb54847e0e5a6904cd782aa1f2e7832da97a4c544d264a64b46584c9c20f",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "acf06774a3097819aa59137389e8514f89d0b89723b6bcacd9c87e6e334c5b48"
     },
     {
       "path": "tests/test_ocr_preview_uniqueness.py",
