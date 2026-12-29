@@ -145,7 +145,7 @@
       "id": "aqa/economics",
       "checkpoint_namespace": {
         "identity_key": "aqa_economics_source_binding_version",
-        "version": "aqa-economics-printed-choices-v5"
+        "version": "aqa-economics-section-review-v6"
       },
       "board": "aqa",
       "subject": "economics",
@@ -314,7 +314,7 @@
       "id": "aqa/business",
       "checkpoint_namespace": {
         "identity_key": "aqa_business_source_binding_version",
-        "version": "aqa-business-market-series-v5"
+        "version": "aqa-business-section-review-v6"
       },
       "board": "aqa",
       "subject": "business",
@@ -830,7 +830,7 @@
       "id": "ocr/economics",
       "checkpoint_namespace": {
         "identity_key": "ocr_economics_extract_source_binding_version",
-        "version": "ocr-economics-printed-choices-v7"
+        "version": "ocr-economics-section-review-v8"
       },
       "board": "ocr",
       "subject": "economics",

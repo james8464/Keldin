@@ -66,6 +66,7 @@ from Backend.Core.reportlab_theme import themed_table_class
 from Backend.Core.shared_source_scope import bound_extract_scope
 from Backend.Core.subjects.economics_contracts import ocr_economics_activity_readings
 from Backend.Core.subjects.ocr_economics_choices import ocr_calculation_case
+from Backend.Core.subjects.selected_response import OCR_ECONOMICS_CHOICE_INSTRUCTION
 from Backend.Core.vector_charts import time_series_chart
 from ocregen.investment_scenario import validate_investment_scenario
 from ocregen.market_diagram import MarginalCostChange
@@ -1477,10 +1478,7 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
             content.extend(
                 [
                     Paragraph("Section A", STYLES["centre_bold"]),
-                    Paragraph(
-                        "Write your answer to each question in the box provided.",
-                        STYLES["centre"],
-                    ),
+                    Paragraph(OCR_ECONOMICS_CHOICE_INSTRUCTION, STYLES["centre"]),
                     Spacer(1, 4 * mm),
                 ]
             )

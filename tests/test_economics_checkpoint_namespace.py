@@ -66,7 +66,12 @@ def test_aqa_computer_science_review_upgrade_keeps_old_checkpoint(tmp_path):
 
 @pytest.mark.parametrize(
     "prior_version",
-    [None, "aqa-economics-verified-workload-v3", "aqa-economics-verified-workload-v4"],
+    [
+        None,
+        "aqa-economics-verified-workload-v3",
+        "aqa-economics-verified-workload-v4",
+        "aqa-economics-printed-choices-v5",
+    ],
 )
 def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
     args = request("economics_aqa")
@@ -79,14 +84,19 @@ def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versi
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-economics-printed-choices-v5.")
+    assert current.name.startswith("aqa-economics-section-review-v6.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 
 
 @pytest.mark.parametrize(
     "prior_version",
-    [None, "aqa-business-fiscal-review-v3", "aqa-business-case-credit-v4"],
+    [
+        None,
+        "aqa-business-fiscal-review-v3",
+        "aqa-business-case-credit-v4",
+        "aqa-business-market-series-v5",
+    ],
 )
 def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
     args = request("business_aqa")
@@ -100,14 +110,19 @@ def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versio
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-business-market-series-v5.")
+    assert current.name.startswith("aqa-business-section-review-v6.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 
 
 @pytest.mark.parametrize(
     "prior_version",
-    [None, "ocr-economics-extract-review-v5", "ocr-economics-percentage-review-v6"],
+    [
+        None,
+        "ocr-economics-extract-review-v5",
+        "ocr-economics-percentage-review-v6",
+        "ocr-economics-printed-choices-v7",
+    ],
 )
 def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
     args = request("economics_ocr")
@@ -118,7 +133,7 @@ def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versi
     original.write_bytes(b"old review evidence")
     current = checkpoint_path_for_job(args, tmp_path)
     assert current != original and not current.exists()
-    assert current.name.startswith("ocr-economics-printed-choices-v7.")
+    assert current.name.startswith("ocr-economics-section-review-v8.")
     assert original.read_bytes() == b"old review evidence"
 
 

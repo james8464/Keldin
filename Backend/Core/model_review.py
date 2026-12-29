@@ -357,6 +357,7 @@ from Backend.Core.subjects.ocr_structure_recall import (
 )
 from Backend.Core.subjects.selected_response import (
     AQA_BUSINESS_CHOICE_ANALYSE_SCOPE,
+    AQA_BUSINESS_CHOICE_INSTRUCTION,
     AQA_BUSINESS_CHOICE_MODES,
     AQA_BUSINESS_CHOICE_TRANSFORM_SCOPE,
     AQA_BUSINESS_CONCEPT_CHOICE_SCOPE,
@@ -366,6 +367,7 @@ from Backend.Core.subjects.selected_response import (
     AQA_ECONOMICS_STEM_ANALYSES,
     AQA_ECONOMICS_STEM_TRANSFORM_SCOPE,
     AQA_ECONOMICS_STEM_TRANSFORMS,
+    OCR_ECONOMICS_CHOICE_INSTRUCTION,
     SelectedResponseContract,
     business_choice_printed_source,
     solve_selected_response,
@@ -5858,10 +5860,20 @@ class _WorkloadPrompt:
                 "values from the chart, converting the change to a percentage and rounding it, within 3.6 minutes. "
                 f"{self.instructions}\n\n" + self.worked_question(self.index_chart())
             )
-        if (
-            workload.scope in BUSINESS_CASE_EXPLANATION_SCOPES
-            or workload.scope in BUSINESS_CASE_EXTENDED_SCOPES
-        ):
+        if workload.scope in BUSINESS_CASE_EXTENDED_SCOPES:
+            judgement = (
+                " and a supported judgement" if workload.operation == "judge" else ""
+            )
+            return (
+                f"Audit this {workload.marks}-mark Business question. The private solution shows "
+                "one example of a developed argument. Check that the question requires linked "
+                f"reasoning of equivalent depth based on the extract{judgement} "
+                f"within {workload.minutes:g} minutes. Allow other well-developed arguments. "
+                "Reject any shortcut that bypasses the required work. "
+                f"{self.instructions}\n\n"
+                + self.worked_question(*_printed_records(printed))
+            )
+        if workload.scope in BUSINESS_CASE_EXPLANATION_SCOPES:
             return (
                 f"Audit this {workload.marks}-mark Business question. Check that the question requires "
                 f"using the extract and forming the links below in {workload.minutes:g} minutes. "
@@ -5879,10 +5891,13 @@ class _WorkloadPrompt:
                     part["authoring_context"]["selected_response_contract"]
                 ),
             )
+            material = [AQA_BUSINESS_CHOICE_INSTRUCTION]
+            if source:
+                material.append(source)
             return (
                 "Audit this one-mark Business question. Check that the printed task requires "
                 "the listed work using the stated information and fits 1.2 minutes. "
-                f"{self.instructions}\n\n" + self.worked_question(source)
+                f"{self.instructions}\n\n" + self.worked_question(*material)
             )
         return None
 
@@ -6004,7 +6019,10 @@ class _WorkloadPrompt:
 
     def printed_choice(self) -> str:
         part = self.candidate.review_content["part"]
-        return f"{part['prompt']}\n{_labelled_choices(part['choices'])}"
+        return (
+            f"{OCR_ECONOMICS_CHOICE_INSTRUCTION}\n"
+            f"{part['prompt']}\n{_labelled_choices(part['choices'])}"
+        )
 
     def ocr_economics(self) -> str | None:
         printed = self.candidate.review_content
@@ -6043,7 +6061,8 @@ class _WorkloadPrompt:
             return (
                 "Audit this one-mark calculation. Check that the printed task requires choosing "
                 "the relevant inputs and calculating one value in about 1.5 minutes. "
-                f"{self.instructions}\n" + self.worked_question()
+                f"{self.instructions}\n"
+                + self.worked_question(OCR_ECONOMICS_CHOICE_INSTRUCTION)
             )
         if workload.scope == OCR_ACTIVITY_COMPARISON_SCOPE:
             return (
@@ -6587,9 +6606,18 @@ def _workload_review_result(
     )
 
 
+_RECALL_CHOICE_INSTRUCTIONS = {
+    "AQA A-level Economics": AQA_ECONOMICS_CHOICE_INSTRUCTION,
+    "AQA A-level Business": AQA_BUSINESS_CHOICE_INSTRUCTION,
+    "OCR A-level Economics": OCR_ECONOMICS_CHOICE_INSTRUCTION,
+}
+
+
 def _review_one_mark_recall(
     client: JSONClient, part: dict[str, Any], subject: str
 ) -> DifficultyReviewResult:
+    instruction = _RECALL_CHOICE_INSTRUCTIONS.get(subject)
+    subject = subject.rsplit(" ", 1)[-1]
     minutes = 1.2 if subject == "Business" else 1.5
     review = _RecallWorkloadReview.model_validate(
         request_json(
@@ -6602,6 +6630,7 @@ def _review_one_mark_recall(
                 "a task requiring calculation, application or another operation. "
                 "Use verdict pass and failed_checks [] if it fits. "
                 "Otherwise use reject and list checks that actually fail.\n\n"
+                + (f"{instruction}\n" if instruction else "")
                 + part["prompt"]
                 + "\n"
                 + _labelled_choices(part["choices"]),
@@ -7194,8 +7223,7 @@ def require_difficulty_review(
         )
     elif (
         getattr(client, "compact_local_ollama", False) is True
-        and subject
-        in {"AQA A-level Economics", "AQA A-level Business", "OCR A-level Economics"}
+        and subject in _RECALL_CHOICE_INSTRUCTIONS
         and (part.get("rule_id"), part.get("kind"), part.get("marks"))
         == ("mcq", "multiple_choice", 1)
         and (part.get("task_operation"), part.get("source_dependency"))
@@ -7207,7 +7235,7 @@ def require_difficulty_review(
             in {AQA_ECONOMICS_CONCEPT_CHOICE_SCOPE, AQA_BUSINESS_CONCEPT_CHOICE_SCOPE}
         )
     ):
-        result = _review_one_mark_recall(client, part, subject.rsplit(" ", 1)[-1])
+        result = _review_one_mark_recall(client, part, subject)
     else:
         result = difficulty_review(
             client,

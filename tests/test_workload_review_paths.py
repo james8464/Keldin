@@ -763,11 +763,139 @@ def test_ocr_economics_choice_workload_shows_only_printed_options_and_honours_ve
     (request,) = client.requests
     public, _, _ = request.prompt.partition("\nPrivate solution:\n")
     options = "A. North\nB. South\nC. East\nD. West"
-    assert public.endswith(f"{part['prompt']}\n{options}")
+    direction = "Write your answer to each question in the box provided."
+    assert public.endswith(f"{direction}\n{part['prompt']}\n{options}")
+    assert request.prompt.count(direction) == 1
     assert request.prompt.count(options) == 1
     assert "PRIVATE_CREDIT" not in request.prompt
     assert "correct_choice" not in request.prompt
     assert all(step not in public for step in workload.steps)
+
+
+def test_business_choices_include_the_printed_direction_before_any_table_or_figure():
+    from aqabizgen.cli import ADAPTER
+
+    syllabus = ADAPTER.load_syllabus(
+        Path("Resources/business/aqa/generator/data/syllabus.json")
+    )
+    form = ADAPTER.build(ADAPTER.load_rule("1"), syllabus, 26080105)
+    direction = form.sections[0].instructions
+    assert direction == "Answer all 15 questions. Select one answer for each question."
+    scopes = set()
+    for task in _tasks(form, {topic.id: topic for topic in syllabus.topics}):
+        question = task.question
+        if question.kind != "multiple_choice":
+            continue
+        candidate = _difficulty_candidate(task, question)
+        workload = review._verified_source_workload(candidate)
+        if workload is None:
+            continue
+        prompt = review._WorkloadPrompt(candidate, workload, TARGET, "Audit.").render()
+        public, private = prompt.split("\nPrivate solution:\n")
+        assert prompt.count(direction) == 1
+        assert f"Printed material:\n{direction}\n" in public
+        options = "\n".join(
+            f"{label}. {text}"
+            for label, text in zip("ABCD", question.choices, strict=True)
+        )
+        assert public.endswith(f"{question.prompt}\n{options}")
+        if int(question.number) == 5:
+            assert f"{direction}\n{question.prompt}" in public
+        if int(question.number) == 6:
+            assert f"{direction}\nFigure 1 shows" in public
+        assert private.splitlines() == workload.steps
+        scopes.add(workload.scope)
+    assert scopes == {
+        review.AQA_BUSINESS_CHOICE_TRANSFORM_SCOPE,
+        review.AQA_BUSINESS_CHOICE_ANALYSE_SCOPE,
+    }
+
+
+@pytest.mark.parametrize(
+    "subject,direction,minutes",
+    [
+        (
+            "AQA A-level Business",
+            "Answer all 15 questions. Select one answer for each question.",
+            1.2,
+        ),
+        (
+            "AQA A-level Economics",
+            "Answer all 30 questions. For each question, select one answer.",
+            1.5,
+        ),
+        (
+            "OCR A-level Economics",
+            "Write your answer to each question in the box provided.",
+            1.5,
+        ),
+    ],
+)
+def test_recall_review_uses_the_printed_board_direction(subject, direction, minutes):
+    candidate, _ = _sample(review.OCR_VALUE_JUDGEMENT_SCOPE)
+    part = candidate.review_content["part"]
+    part.update(
+        rule_id="mcq",
+        kind="multiple_choice",
+        marks=1,
+        task_operation="retrieve",
+        source_dependency="none",
+        authoring_context={},
+        mark_scheme=["DO_NOT_SEND"],
+    )
+    client = Reviewer({"work": "one_fact", "verdict": "pass", "failed_checks": []})
+    client.compact_local_ollama = True
+    result = review.require_difficulty_review(
+        client,
+        item_id="Q1",
+        subject=subject,
+        target={"demand_band": "low"},
+        candidate=candidate,
+        specification={},
+        canonical_solution={
+            "integrity_version": review.NUMERIC_INTEGRITY_VERSION,
+            "solution_source": "independent-model",
+        },
+    )
+    (request,) = client.requests
+    assert request.prompt.count(direction) == 1
+    assert request.prompt.endswith(
+        f"{direction}\n{part['prompt']}\nA. North\nB. South\nC. East\nD. West"
+    )
+    assert "DO_NOT_SEND" not in request.prompt
+    assert result.estimated_minutes == minutes
+    assert result.approved
+
+
+@pytest.mark.parametrize(
+    "scope",
+    sorted(
+        {
+            *review.BUSINESS_CASE_EXTENDED_SCOPES,
+            *review.BUSINESS_CASE_EXPLANATION_SCOPES,
+        }
+    ),
+)
+def test_business_levels_allow_equivalent_reasoning_but_still_reject_shortcuts(scope):
+    candidate, workload = _sample(scope)
+    part = candidate.review_content["part"]
+    part["source_references"] = ["Extract 1"]
+    candidate.review_content["parent_source"]["evidence"] = [
+        {"id": "Extract 1", "text": "Two new entrants offer lower prices."}
+    ]
+    client = Reviewer({"verdict": "reject", "failed_checks": ["shortcut"]})
+    result = review._review_source_workload(client, "Q1", candidate, workload, TARGET)
+    (request,) = client.requests
+    public, private = request.prompt.split("\nPrivate solution:\n")
+    assert "Two new entrants offer lower prices." in public
+    assert private.splitlines() == workload.steps
+    if scope in review.BUSINESS_CASE_EXTENDED_SCOPES:
+        assert "one example" in public and "equivalent depth" in public
+        assert ("supported judgement" in public) is (workload.operation == "judge")
+        assert "forming the links below" not in public
+    else:
+        assert "forming the links below" in public
+    assert not result.approved and not result.shortcut_resistant
 
 
 def test_aqa_economics_choices_include_the_printed_section_direction():

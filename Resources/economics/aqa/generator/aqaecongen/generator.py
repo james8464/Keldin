@@ -490,6 +490,7 @@ def _build_written_option(
             values,
             rng,
             task_profile=task_profile,
+            second_context=option_index == 2,
             investigation=investigation,
         )
         if is_data
@@ -1369,6 +1370,7 @@ def _stimulus(
     rng: random.Random,
     *,
     task_profile: WrittenTaskProfile,
+    second_context: bool = False,
     investigation: InvestigationEvidence | None = None,
 ) -> list[str]:
     sample_size = rng.randrange(900, 4200, 50)
@@ -1380,15 +1382,18 @@ def _stimulus(
         _evidence_depth(rng, extract, expanded=investigation is not None)
         for extract in "ABCD"
     ]
+    activity = (
+        f"Extract A: Evidence for case {identifier}. The activity index for {context_name} "
+        f"changed from {values[0]:.1f} in 2024 to {values[-1]:.1f} in 2028. It reached "
+        f"{max(values):.1f} at its highest point and {min(values):.1f} at its lowest. "
+        f"The case concerns {topic.title.lower()}. {task_profile.source_evidence} "
+        "The index records relative activity"
+    )
     if topic.id == "4.2.4" and investigation is None:
         # Keep the common random draws above so later questions remain seed-stable.
         return [
             (
-                f"Extract A: Evidence for case {identifier}. The activity index for {context_name} "
-                f"changed from {values[0]:.1f} in 2024 to {values[-1]:.1f} in 2028. It reached "
-                f"{max(values):.1f} at its highest point and {min(values):.1f} at its lowest. "
-                f"The case concerns {topic.title.lower()}. {task_profile.source_evidence} "
-                "The index records relative activity each December against a base year, not productive capacity. "
+                f"{activity} each December against a base year, not productive capacity. "
                 "The bank raised its rate in December 2028."
             ),
             (
@@ -1400,7 +1405,7 @@ def _stimulus(
                 "the recent rise in orders will last."
             ),
             (
-                f"Extract C: Policy proposal. Policymakers are considering {task_profile.recommendation} "
+                f"Extract C: Interest rates. Policymakers are considering {task_profile.recommendation} "
                 "in addition to the December rise. Their objective is to return inflation to target "
                 "within two years while limiting losses of output and employment. The finance ministry "
                 "could instead postpone planned public purchases for a year. The transport ministry has "
@@ -1412,6 +1417,37 @@ def _stimulus(
                 "had variable-rate loans. Many of the remaining borrowers had fixed rates for at least two years. "
                 "Small businesses reported that new equipment orders often required bank finance. "
                 "The survey preceded the December decision and did not measure subsequent spending."
+            ),
+        ]
+    if second_context:
+        # Compare businesses of different sizes in this case. The first context
+        # instead draws on district estimates and a household survey.
+        return [
+            (
+                f"{activity} across employers. The statistics office weights each business "
+                "by its share of employment in the base year. A business that opens later "
+                "enters the index only when the office updates those weights."
+            ),
+            (
+                f"Extract B: Business records. Researchers in {context_name} are investigating "
+                f"whether {task_profile.data_mechanism}. They compared the order books and "
+                "payroll records of employers with fewer than twenty staff with those of larger "
+                "firms. Several large employers had recently outsourced work to smaller suppliers. "
+                "The records show wages paid to employees but exclude payments to contractors."
+            ),
+            (
+                f"Extract C: Employer consultation. The government is considering {task_profile.recommendation}. "
+                f"Of {sample_size:,} businesses responding to a consultation, {support}% supported "
+                "the proposal. The government plans to review the results after one year. "
+                f"Some employers said it would take {adjustment_years} years to change their "
+                "investment plans because they had already signed equipment leases."
+            ),
+            (
+                f"Extract D: Costs in {context_name}. A trade association expects the cost of "
+                f"introducing the proposal to exceed the official estimate by {expected_cost}%. "
+                "Its estimate includes the time managers spend on paperwork. It assumes each "
+                "business employs a specialist, although several smaller firms plan to share one. "
+                "Most of the association's members employ at least fifty people."
             ),
         ]
     extract_b = (
@@ -1429,11 +1465,7 @@ def _stimulus(
     )
     return [
         (
-            f"Extract A: Evidence for case {identifier}. The activity index for {context_name} "
-            f"changed from {values[0]:.1f} in 2024 to {values[-1]:.1f} in 2028. It reached "
-            f"{max(values):.1f} at its highest point and {min(values):.1f} at its lowest. "
-            f"The case concerns {topic.title.lower()}. {task_profile.source_evidence} "
-            "The index records relative activity each December. The final observation "
+            f"{activity} each December. The final observation "
             "is provisional pending returns from two districts. " + depth[0]
         ),
         extract_b,

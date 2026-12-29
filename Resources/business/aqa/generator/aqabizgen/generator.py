@@ -58,6 +58,7 @@ from Backend.Core.subjects.business_analysis import (
     INNOVATION_HR_PROMPT,
     business_evaluation_work,
 )
+from Backend.Core.subjects.selected_response import AQA_BUSINESS_CHOICE_INSTRUCTION
 
 _PRINTED_LEVEL_POLICIES = {
     "paper_1": {
@@ -1271,7 +1272,7 @@ def _extract(
 
 def _instructions(paper_id: str, section_id: str) -> str:
     if paper_id == "paper_1" and section_id == "A":
-        return "Answer all 15 questions. Select one answer for each question."
+        return AQA_BUSINESS_CHOICE_INSTRUCTION
     if paper_id == "paper_1" and section_id in {"C", "D"}:
         return "Answer one question from this section."
     if paper_id == "paper_1" and section_id == "B":

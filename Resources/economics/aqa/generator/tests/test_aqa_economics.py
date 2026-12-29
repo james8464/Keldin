@@ -506,18 +506,23 @@ def test_distribution_contexts_are_economies_not_unrelated_industries() -> None:
 
 @pytest.mark.parametrize(
     "paper_id,seed",
-    [("paper_1", 26080102), ("paper_2", 26080103), ("paper_3", 26080104)],
+    [
+        ("paper_1", 26080102),
+        ("paper_2", 26080103),
+        ("paper_2", 1),
+        ("paper_3", 26080104),
+    ],
 )
-def test_each_extract_adds_distinct_evidence_to_its_case(paper_id, seed):
+def test_written_cases_add_distinct_evidence_across_the_paper(paper_id, seed):
     paper = build_paper(RULES[paper_id], SYLLABUS, seed=seed)
     section = paper.sections[1 if paper_id == "paper_3" else 0]
-    for case in section.options:
-        sentences = [
-            sentence
-            for paragraph in case.stimulus
-            for sentence in re.split(r"(?<=\.) ", paragraph)
-        ]
-        assert len(sentences) == len(set(sentences))
+    sentences = [
+        sentence
+        for case in section.options
+        for paragraph in case.stimulus
+        for sentence in re.split(r"(?<=\.) ", paragraph)
+    ]
+    assert len(sentences) == len(set(sentences))
 
 
 def test_each_written_source_is_built_around_its_topic_specific_case() -> None:

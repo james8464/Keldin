@@ -22,8 +22,15 @@ from Backend.Core.subjects.ocr_economics_choices import (
 )
 
 SELECTED_RESPONSE_VERSION: Literal["selected-response-v1"] = "selected-response-v1"
+AQA_BUSINESS_CHOICE_INSTRUCTION = (
+    "Answer all 15 questions. Select one answer for each question."
+)
 AQA_ECONOMICS_CHOICE_INSTRUCTION = (
     "Answer all 30 questions. For each question, select one answer."
+)
+# OCR prints a response-box direction in place of the generic section text.
+OCR_ECONOMICS_CHOICE_INSTRUCTION = (
+    "Write your answer to each question in the box provided."
 )
 AQA_ECONOMIC_SHIFT_SCOPE = "aqa-economics-figure-shift-v1"
 AQA_ECONOMICS_STEM_TRANSFORM_SCOPE = "aqa-economics-choice-transform-v1"
