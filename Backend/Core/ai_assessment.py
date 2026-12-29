@@ -1361,8 +1361,8 @@ def _author_free_recall(
     guidance = ""
     if definition:
         detail = (
-            "Describe the responsiveness measured, then give the ratio of percentage changes in words. "
-            "Avoid examples or predictions. "
+            "Give the meaning of the whole phrase by describing the responsiveness measured. "
+            "Then give the ratio of percentage changes in words. Avoid examples or predictions. "
             if point == "price elasticity of demand"
             else "Give the meaning of the whole phrase, then one detail that develops that meaning. "
         )

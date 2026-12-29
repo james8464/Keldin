@@ -368,14 +368,14 @@ def build_paper(
 ) -> GeneratedPaper:
     if seed is not None and type(seed) is not int:
         raise ValueError("Paper seed must be an integer")
+    topics = [topic for topic in syllabus.topics if topic.id in rule.allowed_topic_ids]
+    if not topics:
+        raise ValueError("no syllabus topics are available for this paper")
     # Resolve timing before enrichment without changing the caller's rule.
     rule = rule.model_copy(deep=True)
     validate_rule(rule, syllabus.topic_ids)
     run_seed = seed if seed is not None else secrets.randbits(64)
     rng = random.Random(run_seed)
-    topics = [topic for topic in syllabus.topics if topic.id in rule.allowed_topic_ids]
-    if not topics:
-        raise ValueError("no syllabus topics are available for this paper")
     shuffled_topics = topics[:]
     rng.shuffle(shuffled_topics)
 
