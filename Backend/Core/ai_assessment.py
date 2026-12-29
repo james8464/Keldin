@@ -633,8 +633,13 @@ def regenerate_generic_paper_item(
         getattr(client, "compact_local_ollama", False) is True
         and _compact_fixed_task(task)
     ):
+        # Only expose the printed number and checked categories, never the
+        # reviewer's free text or the path into the internal question tree.
+        kinds = sorted({finding.kind.replace("_", " ") for finding in findings})
+        detail = f" ({', '.join(kinds)})" if kinds else ""
         raise ValueError(
-            f"whole-paper review cannot rewrite the fixed question at {item_id}"
+            f"question {task.question.number} failed assessment review: "
+            f"whole-paper review cannot rewrite the fixed question{detail}."
         )
 
     def question_at(key: tuple[int, int, int]) -> GeneratedQuestion:

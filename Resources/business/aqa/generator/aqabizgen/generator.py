@@ -13,6 +13,7 @@ from aqabizgen.paper_two_cases import (
     CASE_EVALUATIONS,
     CASE_EXPLANATIONS,
     CASE_MARKETS,
+    CASE_PRODUCT_MARKETS,
     REGIONAL_DISTRIBUTION,
     CaseAnalysis,
     CaseEvaluation,
@@ -29,7 +30,7 @@ from Backend.Core.business_scheme_content import (
     BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
     BUSINESS_PAPER_TWO_CASE_REVISIONS,
-    BUSINESS_PAPER_TWO_MARKET_SERIES,
+    BUSINESS_PAPER_TWO_VOLUME,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_POLICIES,
@@ -211,11 +212,7 @@ def _apply_case_content(
         case_revision in BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS
         and question.number in CASE_EXPLANATIONS
     ):
-        question = apply_case_explanation(
-            question,
-            business,
-            applied_credit=case_revision in BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
-        )
+        question = apply_case_explanation(question, business, revision=case_revision)
     if with_synoptic_case:
         marking_bands = [
             line for line in question.mark_scheme if line.startswith("Level ")
@@ -271,7 +268,7 @@ def build_paper(
         validate_rule(rule, syllabus.topic_ids)
     if with_case_analysis:
         if case_revision is None:
-            case_revision = BUSINESS_PAPER_TWO_MARKET_SERIES
+            case_revision = BUSINESS_PAPER_TWO_VOLUME
         if case_revision not in BUSINESS_PAPER_TWO_CASE_REVISIONS:
             raise ValueError("Unsupported Business Paper 2 case source revision.")
     elif with_synoptic_case:
@@ -297,8 +294,6 @@ def build_paper(
             question_rules = resolve_question_rules(section_rule, option_index + 1)
             business = _choose_business(rng, rule.id, case_names)
             market = rng.choice(MARKETS)
-            if with_case_analysis:
-                market = CASE_MARKETS[business]
             case_id = rng.randint(1000, 9999)
             values = _values(rng)
             questions: list[GeneratedQuestion] = []
@@ -373,7 +368,7 @@ def build_paper(
                     case_id,
                     rng,
                     index + 1,
-                    paper_two=with_case_analysis,
+                    paper_two_revision=case_revision if with_case_analysis else None,
                     case_number=len(sections) + 1
                     if case_revision in BUSINESS_PAPER_TWO_APPLIED_REVISIONS
                     else None,
@@ -1145,7 +1140,7 @@ def _extract(
     rng: random.Random,
     index: int,
     *,
-    paper_two: bool = False,
+    paper_two_revision: str | None = None,
     case_number: int | None = None,
 ) -> str:
     employee_count = rng.randint(80, 2400)
@@ -1159,14 +1154,22 @@ def _extract(
     investment = rng.randint(2, 18)
     time_horizon = rng.randint(2, 6)
     role = (index - 1) % 6
+    paper_two = paper_two_revision is not None
     if role == 0:
+        sales_measure = ""
+        if paper_two_revision == BUSINESS_PAPER_TWO_VOLUME:
+            market = CASE_PRODUCT_MARKETS[business]
+            sales_measure = "The business sales index tracks the number of units sold. "
+        elif paper_two:
+            market = CASE_MARKETS[business]
         review = "" if paper_two else f"Managers are reviewing {point}. "
         return (
             f"Extract {index}. {business} competes in the {market} market. It employs "
             f"{employee_count} people, holds an estimated {share}% market share and recorded "
             f"revenue growth of {growth}% last year. Its average selling price is £{price}, "
-            f"compared with a unit cost of £{unit_cost}. Demand is strongest among customers "
-            f"who value reliability and transparent pricing, but two new entrants are offering "
+            f"compared with a unit cost of £{unit_cost}. {sales_measure}"
+            "Demand is strongest among customers who value reliability and transparent "
+            "pricing, but two new entrants are offering "
             f"lower prices. {review}The forecast assumes that current "
             "customer preferences continue, although the market-research sample was small and "
             "competitor responses are uncertain."

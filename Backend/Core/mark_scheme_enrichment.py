@@ -8,6 +8,8 @@ from typing import Any
 
 from Backend.Core.assessment_objectives import objective_policy_for
 from Backend.Core.business_scheme_content import (
+    BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_TWO_VOLUME,
     business_ao_summary,
     uses_written_business_credit,
 )
@@ -78,6 +80,16 @@ def marking_boundaries(
     if question.marks < 4:
         return {}, []
     partial = ["Do not award the same developed point twice."]
+    if (
+        written_business
+        and question.number == "02.2"
+        and question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+        == BUSINESS_PAPER_TWO_VOLUME
+    ):
+        partial.append(
+            "Award up to 3 marks for the benefit (2 AO1, 1 AO2) "
+            "and 3 for the drawback (1 AO1, 2 AO2)."
+        )
     follow_through = (
         []
         if written_business

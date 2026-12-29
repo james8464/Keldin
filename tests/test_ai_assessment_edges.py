@@ -449,12 +449,20 @@ def test_regeneration_rejects_invalid_target_before_editing(topic_id, index, mes
     )
     editor = Editor()
     current = paper.model_copy(deep=True)
-    with pytest.raises(ValueError, match=message):
+    finding = ai.PaperFinding(
+        kind="duplicate_demand",
+        target_id="paper@sections.0.options.0.questions.0",
+        peer_id="paper@sections.0.options.0.questions.1",
+        target_quote="private target",
+        peer_quote="private peer",
+        reason="private explanation",
+    )
+    with pytest.raises(ValueError, match=message) as failure:
         ai.regenerate_generic_paper_item(
             paper,
             current,
             item_id=f"paper@sections.0.options.0.questions.{index}",
-            findings=(),
+            findings=(finding,),
             rule=rule,
             syllabus_topics=[SimpleNamespace(id=topic_id)],
             syllabus_topic_ids=[topic_id],
@@ -463,6 +471,11 @@ def test_regeneration_rejects_invalid_target_before_editing(topic_id, index, mes
             policy=ai.GenerationPolicy(),
             demand_profile=None,
             progress=None,
+        )
+    if topic_id == "markets" and index == 0:
+        assert str(failure.value) == (
+            f"question {task.question.number} failed assessment review: "
+            "whole-paper review cannot rewrite the fixed question (duplicate demand)."
         )
     assert not editor.prompts
     assert current == paper

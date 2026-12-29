@@ -107,6 +107,7 @@ def test_aqa_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versi
         "aqa-business-market-series-v5",
         "aqa-business-section-review-v6",
         "aqa-business-chart-review-v7",
+        "aqa-business-recall-v8",
     ],
 )
 def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
@@ -121,7 +122,7 @@ def test_aqa_business_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versio
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-business-recall-v8.")
+    assert current.name.startswith("aqa-business-volume-v9.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 

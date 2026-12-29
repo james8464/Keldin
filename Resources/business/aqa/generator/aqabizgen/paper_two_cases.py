@@ -6,6 +6,7 @@ from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
     BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
     BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
+    BUSINESS_PAPER_TWO_VOLUME,
     uses_written_business_credit,
 )
 from Backend.Core.credit_policy import alternative_permission
@@ -65,10 +66,11 @@ _EXPLANATION_CREDIT = {
 
 
 def _explanation_credit(
-    scope: str, *, applied_credit: bool
-) -> tuple[str, str, tuple[str, ...]]:
+    scope: str, *, revision: str
+) -> tuple[str, str, list[MarkSchemePoint]]:
     topic, extract, credit = _EXPLANATION_CREDIT[scope]
     reference = f"Extract {extract}"
+    applied_credit = revision in BUSINESS_PAPER_TWO_APPLIED_REVISIONS
     if applied_credit and scope == "aqa-business-case-transport-v1":
         credit = (
             *credit[:2],
@@ -81,19 +83,27 @@ def _explanation_credit(
             "An extra absence at the busiest site in Extract 2 puts pressure on colleagues covering peak demand.",
             "If involvement encourages regular attendance there, fewer shifts need emergency cover.",
         )
-    return topic, reference, credit
-
-
-def _explanation_points(credit: tuple[str, ...]) -> list[MarkSchemePoint]:
-    # Both the four- and six-mark tasks split knowledge and application equally.
-    return [
-        MarkSchemePoint(
-            text=text,
-            marks=1,
-            assessment_objective="AO1" if index < len(credit) // 2 else "AO2",
+    half = len(credit) // 2
+    objectives = ["AO1"] * half + ["AO2"] * half
+    if (
+        revision == BUSINESS_PAPER_TWO_VOLUME
+        and scope == "aqa-business-case-partnership-v1"
+    ):
+        # Keep the three marks for each side together in the printed scheme.
+        objectives = ["AO1", "AO1", "AO2", "AO1", "AO2", "AO2"]
+        credit = (
+            "A partnership can give a firm access to its partner's customer base.",
+            "Reaching additional customers can increase sales.",
+            "The larger rival in Extract 3 could introduce the firm to buyers in new regional markets.",
+            "Shared control limits each firm's freedom to make decisions alone.",
+            "Disagreement over joint investment in Extract 3 could delay entry into a new region.",
+            "That delay could give competitors time to win orders from buyers in that region.",
         )
-        for index, text in enumerate(credit)
+    points = [
+        MarkSchemePoint(text=text, marks=1, assessment_objective=objective)
+        for text, objective in zip(credit, objectives, strict=True)
     ]
+    return topic, reference, points
 
 
 def verified_explanation_credit(
@@ -107,11 +117,9 @@ def verified_explanation_credit(
         or revision != context.get(BUSINESS_CASE_SOURCE_REVISION)
     ):
         return None
-    topic, reference, credit = _explanation_credit(
-        scope, applied_credit=revision in BUSINESS_PAPER_TWO_APPLIED_REVISIONS
-    )
-    half = len(credit) // 2
-    expected = list(credit)
+    topic, reference, points = _explanation_credit(scope, revision=revision)
+    half = len(points) // 2
+    expected = [point.text for point in points]
     permissions = alternative_permission("equivalent-assessed-route")
     boundaries, guidance = marking_boundaries(
         question, written_business=uses_written_business_credit(question)
@@ -123,11 +131,11 @@ def verified_explanation_credit(
         or question.topic_id != topic
         or question.source_references != [reference]
         or question.prompt != business_case_explanation_prompt(scope, business)
-        or question.marks != len(credit)
+        or question.marks != len(points)
         or question.assessment_objectives != {"AO1": half, "AO2": half}
-        or question.structured_mark_scheme != _explanation_points(credit)
+        or question.structured_mark_scheme != points
         or question.mark_scheme
-        != [*credit, *permissions["valid_alternatives"], *guidance]
+        != [*expected, *permissions["valid_alternatives"], *guidance]
         or any(context.get(key) != value for key, value in rules.items())
         or context.get("observable_mark_points") != expected
     ):
@@ -136,7 +144,7 @@ def verified_explanation_credit(
 
 
 def apply_case_explanation(
-    question: GeneratedQuestion, business: str, *, applied_credit: bool = False
+    question: GeneratedQuestion, business: str, *, revision: str
 ) -> GeneratedQuestion:
     if question.number == "02.2":
         scope = "aqa-business-case-partnership-v1"
@@ -144,14 +152,14 @@ def apply_case_explanation(
         scope = "aqa-business-case-engagement-v1"
     else:
         scope = "aqa-business-case-transport-v1"
-    topic, reference, credit = _explanation_credit(scope, applied_credit=applied_credit)
+    topic, reference, points = _explanation_credit(scope, revision=revision)
     return question.model_copy(
         update={
             "topic_id": topic,
             "source_references": [reference],
             "prompt": business_case_explanation_prompt(scope, business),
-            "mark_scheme": list(credit),
-            "structured_mark_scheme": _explanation_points(credit),
+            "mark_scheme": [point.text for point in points],
+            "structured_mark_scheme": points,
             "authoring_context": {
                 **question.authoring_context,
                 "item_specific_mark_scheme": True,
@@ -329,6 +337,7 @@ class CaseEvaluation:
     benefit: str
     drawback: str
     judgement: str
+    judgement_check: str = ""
 
     def apply(
         self,
@@ -368,6 +377,10 @@ CASE_EVALUATIONS = {
         extract=2,
         topic_id="business-5",
         decision="30-day trade credit",
+        judgement_check=(
+            "Would larger orders cover the cost of waiting for payment? "
+            "Look for a reason why the decision might change if customers pay late."
+        ),
         objective="improve financial performance",
         facts=(
             "The finance team proposes 30-day trade credit for approved business "
@@ -395,6 +408,10 @@ CASE_EVALUATIONS = {
         extract=1,
         topic_id="business-3",
         decision="introductory discount",
+        judgement_check=(
+            "Does the answer distinguish orders brought forward from repeat purchases "
+            "at full price? What evidence would justify extending the offer?"
+        ),
         objective="improve long-term performance",
         facts=(
             "Managers propose an introductory discount on first orders for six weeks. "
@@ -425,6 +442,10 @@ CASE_EVALUATIONS = {
         extract=3,
         topic_id="business-4",
         decision="addition of a second supplier",
+        judgement_check=(
+            "Would the orders protected during a disruption outweigh the higher price "
+            "and any lost volume discount? How much demand could the backup supplier meet?"
+        ),
         objective="improve operational resilience enough to justify the extra cost",
         facts=(
             "Managers are considering the addition of a second supplier for a critical "
@@ -461,4 +482,17 @@ CASE_MARKETS = {
     "Fjord Outdoor": "accessible tourism",
     "Grove Mobility": "accessible transport",
     "Harbour Analytics": "business analytics software",
+}
+
+# Each unit can be sold for £26 to £165 and delivered to order. Earlier
+# papers retain CASE_MARKETS so their extracts can be reproduced.
+CASE_PRODUCT_MARKETS = {
+    "Aster Cycles": "cargo bike accessories",
+    "Beacon Foods": "plant-based meal kit",
+    "Cobalt Learning": "school science kit",
+    "Driftwood Furniture": "flat-pack furniture",
+    "Elm Health": "home care equipment",
+    "Fjord Outdoor": "hiking equipment",
+    "Grove Mobility": "walking aid",
+    "Harbour Analytics": "energy monitor",
 }

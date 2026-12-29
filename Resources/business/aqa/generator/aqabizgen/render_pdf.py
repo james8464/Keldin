@@ -25,6 +25,7 @@ from reportlab.platypus import (
 )
 
 from aqabizgen.financials import FinancialPosition, restructuring_printed_rows
+from aqabizgen.paper_two_cases import CASE_EVALUATIONS
 from aqabizgen.source_figures import (
     BreakEvenFigure,
     chart_values,
@@ -36,6 +37,7 @@ from Backend.Core.business_scheme_content import (
     BUSINESS_GRID_REVISIONS,
     BUSINESS_PAPER_THREE_FULL_MARKING,
     BUSINESS_PAPER_TWO_FULL_MARKING,
+    BUSINESS_PAPER_TWO_VOLUME,
     business_ao_summary,
     business_level_cells,
     business_printed_credit_lines,
@@ -772,6 +774,15 @@ def _assessment_route_page(
     heading: str,
 ) -> list[Flowable]:
     context = question.authoring_context.get("task_context")
+    if (
+        question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+        == BUSINESS_PAPER_TWO_VOLUME
+        and (case := CASE_EVALUATIONS.get(question.number)) is not None
+    ):
+        context = {
+            f"Extract {case.extract}": case.facts,
+            "judgement_check": case.judgement_check,
+        }
     rows: list[list[object]] = [["Assessment feature", "Question-specific evidence"]]
     if isinstance(context, dict):
         rows.extend(

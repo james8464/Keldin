@@ -1767,15 +1767,26 @@ def test_mark_schemes_print_task_owned_credit_once(tmp_path: Path) -> None:
         output_dir=tmp_path / "paper-2",
         seed=123,
     )
-    paper_two_text = re.sub(
-        r"\s+",
-        " ",
-        " ".join(
-            page.extract_text() or ""
-            for page in PdfReader(paper_two_paths["mark_scheme"]).pages
-        ),
-    )
+    scheme_pages = [
+        " ".join((page.extract_text() or "").split())
+        for page in PdfReader(paper_two_paths["mark_scheme"]).pages
+    ]
+    paper_two_text = " ".join(scheme_pages)
     paper_two = build_paper(RULES["paper_2"], SYLLABUS, 123)
+    pages = [text for text in scheme_pages if "application and judgement" in text]
+    assert len(pages) == 3
+    for page, (number, fact, check) in zip(
+        pages,
+        [
+            ("01.4", "payment within 14 days", "larger orders"),
+            ("02.4", "first orders for six weeks", "full price"),
+            ("03.3", "cover only part of demand", "volume discount"),
+        ],
+        strict=True,
+    ):
+        assert f"Question {number} application and judgement" in page
+        assert fact in page
+        assert check in page.split("Judgement Check")[1]
     for section in paper_two.sections:
         for option in section.options:
             for question in (item for item in option.questions if item.marks == 9):
@@ -1976,3 +1987,34 @@ def test_business_review_exposes_the_printed_multiple_choice_tables():
     assert tables[10][0] == ["Factory", "Output", "Employees"]
     assert tables[12][0] == ["Evidence", "Observed rate of change"]
     assert tables[13][0] == ["Measure of performance", "Target", "Actual"]
+
+
+def test_paper_two_distinguishes_units_sold_from_revenue() -> None:
+    from Backend.Core.business_scheme_content import BUSINESS_PAPER_TWO_MARKET_SERIES
+
+    current = build_paper(RULES["paper_2"], SYLLABUS, 26080106)
+    saved = build_paper(
+        RULES["paper_2"],
+        SYLLABUS,
+        26080106,
+        case_revision=BUSINESS_PAPER_TWO_MARKET_SERIES,
+    )
+    first = current.sections[0].options[0].stimulus[0]
+    assert "Aster Cycles competes in the cargo bike accessories market" in first
+    assert "selling price is £62, compared with a unit cost of £18" in first
+    assert "cargo bicycle market" in saved.sections[0].options[0].stimulus[0]
+    for new, old in zip(current.sections, saved.sections, strict=True):
+        case, prior = new.options[0], old.options[0]
+        assert "revenue growth" in case.stimulus[0]
+        assert (
+            "business sales index tracks the number of units sold" in case.stimulus[0]
+        )
+        assert "units sold" not in prior.stimulus[0]
+        assert (
+            case.chart_title
+            == prior.chart_title
+            == f"Business sales index for {case.title}"
+        )
+        assert case.chart_labels == prior.chart_labels
+        assert case.chart_values == prior.chart_values
+        assert market_chart_values(case) == market_chart_values(prior)

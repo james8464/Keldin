@@ -253,7 +253,7 @@ def test_checkpoint_namespace_is_declared_by_the_family() -> None:
     assert accounting.version == "aqa-accounting-citations-v6"
     business = policies["business_aqa"]
     assert business.identity_key == "aqa_business_source_binding_version"
-    assert business.version == "aqa-business-recall-v8"
+    assert business.version == "aqa-business-volume-v9"
     policy = policies["economics"]
     assert policy.identity_key == "economics_source_binding_version"
     assert policy.version == "edexcel-source-checks-v10"

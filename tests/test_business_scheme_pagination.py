@@ -10,6 +10,7 @@ import pytest
 from aqabizgen.cli import generate_package
 from aqabizgen.configs import load_rule
 from aqabizgen.generator import build_paper
+from aqabizgen.paper_two_cases import verified_explanation_credit
 from aqabizgen.render_pdf import render_mark_scheme
 from aqabizgen.syllabus import load_syllabus
 
@@ -20,9 +21,12 @@ from Backend.Core.business_scheme_content import (
     BUSINESS_PAPER_TWO_CASE_ANALYSIS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
     BUSINESS_PAPER_TWO_CASE_EXPLANATION,
+    BUSINESS_PAPER_TWO_MARKET_SERIES,
+    BUSINESS_PAPER_TWO_VOLUME,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_PAGINATION,
+    business_printed_credit_lines,
     verify_business_paper_three_scheme,
     verify_business_paper_two_scheme,
 )
@@ -37,6 +41,55 @@ from Backend.Core.preview_presentation import preview_presentation
 from tests.support.fixtures import required
 
 SYLLABUS = Path("Resources/business/aqa/generator/data/syllabus.json")
+
+
+def test_partnership_has_three_marks_for_each_side_and_checks_the_cap():
+    syllabus = load_syllabus(SYLLABUS)
+
+    def partnership(revision):
+        paper = build_paper(load_rule("2"), syllabus, 26080106, case_revision=revision)
+        return next(
+            (option.title, q)
+            for section in paper.sections
+            for option in section.options
+            for q in option.questions
+            if q.number == "02.2"
+        )
+
+    owner, question = partnership(BUSINESS_PAPER_TWO_VOLUME)
+    scope = "aqa-business-case-partnership-v1"
+    points = question.structured_mark_scheme
+    assert question.assessment_objectives == {"AO1": 3, "AO2": 3}
+    assert [p.marks for p in points] == [1] * 6
+    assert [p.assessment_objective for p in points[:3]] == ["AO1", "AO1", "AO2"]
+    assert [p.assessment_objective for p in points[3:]] == ["AO1", "AO2", "AO2"]
+    assert "regional markets" in points[2].text
+    assert "investment" in points[4].text
+    assert "delay" in points[5].text
+    printed = business_printed_credit_lines(question)
+    assert printed[1:7] == [point.text for point in points]
+    cap = "3 marks for the benefit (2 AO1, 1 AO2) and 3 for the drawback (1 AO1, 2 AO2)"
+    assert cap in printed[0]
+    assert (
+        verified_explanation_credit(
+            question, scope, owner, revision=BUSINESS_PAPER_TWO_VOLUME
+        )
+        == printed[1:7]
+    )
+    boundaries = question.authoring_context["partial_credit_boundaries"]
+    assert cap in boundaries[-1]
+    boundaries.pop()
+    assert (
+        verified_explanation_credit(
+            question, scope, owner, revision=BUSINESS_PAPER_TWO_VOLUME
+        )
+        is None
+    )
+
+    _, prior = partnership(BUSINESS_PAPER_TWO_MARKET_SERIES)
+    assert prior.prompt == question.prompt
+    assert cap not in " ".join(prior.mark_scheme)
+    assert prior.mark_scheme[2].startswith("Splitting control")
 
 
 @pytest.mark.parametrize("number", ["2", "3"])

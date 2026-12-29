@@ -180,3 +180,11 @@ For the six affected sample papers, a recording reviewer returning no findings n
 The editor gets the result of a separate calculation from the printed source. In the elasticity table, the largest positive income elasticity gives the largest increase in demand following a 1% rise in income. In the current account chart, all readings must be negative and at least one interval must narrow for the deficit answer to be unique. For the written question, a change from −4.2% to −5.1% increases the deficit size by 0.9 percentage points. The calculation must match the mark scheme before the editor sees it.
 
 Across 157 seeds per paper, the checks covered 28 elasticity questions, 93 current account questions and 63 written calculations. All 1,126 altered cases were rejected by the source checks. Independent editing and difficulty review still apply. The five affected generators use new checkpoint versions.
+
+### Business case studies and marking
+
+A local Granite 4 Micro trial at seed 26080106 completed Business Paper 2 on the preceding revision. The model reviewed all 11 fixed questions and the assembled paper. The package records no model-authored items. Review of the printed set found that the sales index could be mistaken for revenue, the price of a cargo bicycle was implausible, and the partnership scheme could award four of six marks for one side alone.
+
+The new Paper 2 revision defines sales in units and uses products consistent with the prices. The printed market series and assessed calculations keep their original numbers. Question 01.1 still requires selecting the sales series from two indices. Question 02.1 uses a single series. The partnership question now allows three marks for each side, preserving three marks each for knowledge and application overall. The three evaluation pages put a relevant passage from the case alongside a question that helps markers assess the reasoning behind a judgement. The preceding credit and level boundaries remain authoritative.
+
+Earlier revisions use their original case text, series and credit. A new Business checkpoint version prevents replay of superseded reviews. When a whole-paper check identifies a problem in a fixed question, the shared UK generator reports the printed question number and issue category. It withholds internal paths and raw reviewer text. The rejection still stands.

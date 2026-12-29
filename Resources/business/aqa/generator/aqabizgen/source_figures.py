@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
     BUSINESS_PAPER_TWO_MARKET_SERIES,
+    BUSINESS_PAPER_TWO_VOLUME,
 )
 from Backend.Core.exam_blueprints import GeneratedOption
 from Backend.Core.subjects.selected_response import SelectedResponseContract
@@ -97,7 +98,7 @@ def market_chart_values(option: GeneratedOption) -> list[float]:
         raise ValueError("Grouped market chart requires a case question")
     revision = option.questions[0].authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
     sales = option.chart_values
-    if revision != BUSINESS_PAPER_TWO_MARKET_SERIES:
+    if revision not in (BUSINESS_PAPER_TWO_MARKET_SERIES, BUSINESS_PAPER_TWO_VOLUME):
         # Historical package evidence includes the original plotted values.
         return [round(value * 5.4, 1) for value in sales]
 

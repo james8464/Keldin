@@ -314,7 +314,7 @@
       "id": "aqa/business",
       "checkpoint_namespace": {
         "identity_key": "aqa_business_source_binding_version",
-        "version": "aqa-business-recall-v8"
+        "version": "aqa-business-volume-v9"
       },
       "board": "aqa",
       "subject": "business",
