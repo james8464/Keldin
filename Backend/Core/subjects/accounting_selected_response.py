@@ -107,6 +107,7 @@ class AccountingChoiceWorking:
     classification_choices: tuple[str, ...] = ()
     paper_one_prompt: str | None = None
     maximum_reasoning_stages: int = 2
+    monetary_distractors: tuple[str, ...] = ()
 
 
 def pounds(value: Decimal) -> str:
@@ -174,6 +175,11 @@ def _carriage(contract: AccountingSelectedResponseContract) -> AccountingChoiceW
         ),
         # Net purchases, cost of sales, then gross profit.
         maximum_reasoning_stages=3,
+        monetary_distractors=(
+            pounds(profit + v["carriage_inwards"]),
+            pounds(profit - v["carriage_outwards"]),
+            pounds(profit - v["purchase_returns"]),
+        ),
     )
 
 
@@ -224,6 +230,12 @@ def _sale_or_return(
         ),
         # Recover cost, correct revenue and inventory, then recompute profit.
         maximum_reasoning_stages=4,
+        # Neither adjustment, revenue only, or inventory only.
+        monetary_distractors=(
+            pounds(v["revenue"] - cost_of_sales - cost),
+            pounds(profit - cost),
+            pounds(v["revenue"] - cost_of_sales),
+        ),
     )
 
 
@@ -298,6 +310,11 @@ def _share_premium(
         ),
         # Convert units, calculate gross premium, then deduct issue costs.
         maximum_reasoning_stages=3,
+        monetary_distractors=(
+            pounds(gross_premium),
+            pounds(shares * issue - v["issue_costs"]),
+            pounds(shares * nominal),
+        ),
     )
 
 
@@ -329,6 +346,11 @@ def _cash_budget(
             f"Deduct payments: closing cash is {pounds(closing)}.",
         ),
         {"closing_cash_balance": float(closing)},
+        monetary_distractors=(
+            pounds(v["receipts"] - v["payments"]),
+            pounds(v["opening_balance"] + v["receipts"]),
+            pounds(v["opening_balance"] + v["receipts"] + v["payments"]),
+        ),
     )
 
 
@@ -344,6 +366,11 @@ def _unit_contribution(
             f"Allocated fixed cost of {pounds(v['allocated_fixed_cost'])} per unit is not deducted when calculating contribution.",
         ),
         {"contribution_per_unit": float(contribution)},
+        monetary_distractors=(
+            pounds(contribution - v["allocated_fixed_cost"]),
+            pounds(v["selling_price"] + v["variable_cost"]),
+            pounds(v["selling_price"]),
+        ),
     )
 
 
@@ -936,10 +963,14 @@ def _checked_accounting_working(item: dict[str, Any]) -> AccountingChoiceWorking
             raise ValueError(
                 "Accounting choices differ from the public classification domain"
             )
-    # The distractors only need a format check. Parsing them as decimals could
-    # expand a short exponent into a very large string during currency formatting.
+    # Compare against formatted public calculations. Never parse option text
+    # as a decimal, since an exponent could expand into a very large string.
     elif any(_WHOLE_POUNDS.fullmatch(choice) is None for choice in choices):
         raise ValueError("Accounting numeric choice has an unsupported currency format")
+    elif working.answer in choices and set(choices) - {working.answer} != set(
+        working.monetary_distractors
+    ):
+        raise ValueError("Accounting distractors differ from the public calculations")
     if choices.count(working.answer) != 1:
         raise ValueError("Accounting choice must contain exactly one derived answer")
     return working

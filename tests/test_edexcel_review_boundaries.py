@@ -279,6 +279,74 @@ def test_reworded_multipart_stem_keeps_each_part_and_its_credit(question):
     review._validate_ai_question(question, candidate)
 
 
+def test_compact_effect_checks_the_link_then_reviews_the_full_question(syllabus):
+    paper = build_paper_blueprint(
+        load_builtin_paper_config("paper_3"), syllabus, seed=26080120
+    )
+    original = paper.questions[0]
+    topic = syllabus.get_topic(original.topic_id)
+
+    def wording(request):
+        assert request.operation == "authoring_component"
+        assert request.schema["required"] == ["focus"]
+        assert request.schema["additionalProperties"] is False
+        assert request.output_budget == 64
+        links = request.schema["properties"]["focus"]["enum"]
+        assert links == ["could be affected by", "might be influenced by"]
+        return {"focus": links[-1]}
+
+    client = Examiner(
+        {"focus": "would increase after"},
+        {"focus": "could be affected by"},
+        verdict(["Check the source"]),
+        wording,
+        verdict([]),
+    )
+    result = review._author_question(client, paper, original, topic, "")
+    first, retry, rejected, repair, accepted = client.prompts
+    assert len(first.encode()) < 512
+    assert original.prompt not in first
+    assert "Previous attempt rejected" in retry
+    assert "could be affected by" in rejected
+    assert "Check the source" in repair
+    assert result.prompt == (
+        "With reference to Figure 1 and Extract A, explain one way demand for own-brand "
+        "food might be influenced by a fall in real household incomes."
+    )
+    data = json.loads(accepted.rsplit("\n", 1)[1])
+    assert data["candidate_prompt"] == result.prompt
+    assert data["blueprint"]["mark_scheme"] == original.mark_scheme
+    assert data["blueprint"]["prompt"] == original.prompt
+    assert data["blueprint"]["source_text"] == original.source_text
+    assert review._resume_question(original, result.model_dump(mode="json")) == result
+
+
+@pytest.mark.parametrize("paper_id,seed", [("paper_1", 13), ("paper_2", 5)])
+def test_compact_effect_keeps_the_existing_source_specific_review(
+    syllabus, paper_id, seed
+):
+    paper = build_paper_blueprint(load_builtin_paper_config(paper_id), syllabus, seed)
+    question = next(q for q in paper.questions if q.number == "6(a)")
+    assert review._open_effect(question)
+    bound = review._bound_source_stem(question)
+    assert bound is not None and bound.review is not None
+    assert review._compact_stem(question) == bound
+
+
+def test_neutral_links_do_not_replace_the_inflation_task(question):
+    scenario = review.SCENARIOS["2.6"]
+    question.topic_id = "2.6"
+    question.marks = 5
+    question.command_word = "explain"
+    question.source_reference = "Extract A"
+    question.prompt = (
+        f"With reference to Extract A, explain one likely effect of {scenario.event} "
+        f"on {scenario.outcome}."
+    )
+    assert review._open_effect(question)
+    assert review._compact_stem(question) is None
+
+
 def test_compact_effect_review_keeps_actual_question_sources_and_veto(syllabus):
     paper = build_paper_blueprint(
         load_builtin_paper_config("paper_3"), syllabus, 26080120

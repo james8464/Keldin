@@ -305,9 +305,39 @@ def test_accounting_distractors_require_canonical_currency(choice):
 
 
 def test_accounting_distractors_accept_zero_and_negative_grouped_pounds():
-    item = item_for(PUBLIC_CASES[0])
-    item["choices"][1:] = ["£0", "-£1,000", "£1"]
-    assert required(solve_selected_response(item))["answer"] == "£99,000"
+    operation, unit, inputs, _, _ = PUBLIC_CASES[0]
+    inputs = inputs | {"revenue": "144000", "carriage_outwards": "3000"}
+    choices = ["£3,000", "£0", "-£1,000", "£6,000"]
+    item = item_for((operation, unit, inputs, choices, "£3,000"))
+    assert required(solve_selected_response(item))["answer"] == "£3,000"
+
+
+@pytest.mark.parametrize(
+    ("paper", "number"),
+    [("1", "06"), ("1", "07"), ("1", "09"), ("2", "04"), ("2", "05")],
+)
+def test_monetary_distractors_must_follow_from_the_printed_amounts(paper, number):
+    question = next(
+        task.question
+        for task in accounting_tasks(
+            f"paper_{paper}", 26080100, live_choice_credit=True
+        )
+        if task.question.number == number
+    )
+    item = question.model_dump(
+        mode="json", exclude={"correct_choice", "mark_scheme", "structured_mark_scheme"}
+    )
+    assert question.correct_choice is not None
+    answer = question.choices[question.correct_choice]
+    item["choices"].reverse()
+    assert required(solve_selected_response(item))["answer"] == answer
+    for index, choice in enumerate(item["choices"]):
+        if choice == answer:
+            continue
+        changed = item["choices"].copy()
+        changed[index] = "£7"
+        with pytest.raises(ValueError, match="distractors"):
+            solve_selected_response(item | {"choices": changed})
 
 
 @pytest.mark.parametrize(

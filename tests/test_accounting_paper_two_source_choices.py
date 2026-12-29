@@ -583,13 +583,20 @@ def test_cash_overdraft_and_changed_fixed_allocation_keep_public_arithmetic():
     item = {
         "kind": "multiple_choice",
         "marks": 1,
-        "choices": ["-£1,000", "£1,000", "£3,000", "£7,000"],
+        "choices": ["-£1,000", "-£2,000", "£3,000", "£7,000"],
         "authoring_context": {"selected_response_contract": contract},
     }
     assert required(solve_selected_response(item))["answer"] == "-£1,000"
     question = selected_task("05").question.model_dump(mode="json")
     before = required(solve_selected_response(question))["answer"]
-    question["authoring_context"]["selected_response_contract"]["inputs"][
-        "allocated_fixed_cost"
-    ] = "9000"
+    inputs = question["authoring_context"]["selected_response_contract"]["inputs"]
+    contribution = int(inputs["selling_price"]) - int(inputs["variable_cost"])
+    old_profit = contribution - int(inputs["allocated_fixed_cost"])
+    inputs["allocated_fixed_cost"] = "9000"
+    question["prompt"] = question["prompt"].replace("£5 per unit", "£9,000 per unit")
+    with pytest.raises(ValueError, match="distractors"):
+        solve_selected_response(question)
+    # The profit distractor changes with the fixed allocation. Contribution does not.
+    choices = question["choices"]
+    choices[choices.index(f"£{old_profit}")] = f"-£{9000 - contribution:,}"
     assert required(solve_selected_response(question))["answer"] == before

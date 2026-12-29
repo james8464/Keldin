@@ -144,6 +144,7 @@ def test_ocr_economics_review_upgrade_keeps_old_checkpoint(tmp_path, prior_versi
         "aqa-accounting-verified-choice-v1",
         "aqa-accounting-distinct-choices-v2",
         "aqa-accounting-client-decisions-v3",
+        "aqa-accounting-workload-v4",
     ],
 )
 def test_aqa_accounting_review_upgrade_keeps_old_checkpoint(tmp_path, prior_version):
@@ -156,7 +157,7 @@ def test_aqa_accounting_review_upgrade_keeps_old_checkpoint(tmp_path, prior_vers
     current = checkpoint_path_for_job(args, tmp_path)
 
     assert current != original
-    assert current.name.startswith("aqa-accounting-workload-v4.")
+    assert current.name.startswith("aqa-accounting-amounts-v5.")
     assert not current.exists()
     assert original.read_bytes() == b"old review evidence"
 
@@ -207,6 +208,7 @@ def historical_path(args, output, source_version=None):
         "edexcel-case-figures-v3",
         "edexcel-source-retries-v4",
         "edexcel-compact-credit-v5",
+        "edexcel-open-effects-v6",
     ],
 )
 def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
@@ -220,7 +222,7 @@ def test_new_economics_namespace_preserves_old_bytes_and_explicit_replay(
     assert new_path != old_path
     if prior_version is not None:
         old_path = old_path.with_name(f"{prior_version}.{old_path.name}")
-    current_version = "edexcel-open-effects-v6"
+    current_version = "edexcel-neutral-effects-v7"
     marked = historical_path(args, tmp_path, source_version=current_version)
     assert new_path == marked.with_name(f"{current_version}.{marked.name}")
     options = {
@@ -308,7 +310,7 @@ def test_explicit_package_checkpoint_path_is_versioned_once(
 
     monkeypatch.setattr(implementation, "run_family_adapter", run)
     old_path = tmp_path / filename
-    current_path = tmp_path / ("edexcel-open-effects-v6." + filename)
+    current_path = tmp_path / ("edexcel-neutral-effects-v7." + filename)
     supplied = current_path if already_namespaced else old_path
     old_path.write_bytes(b"owned legacy recovery sentinel")
 

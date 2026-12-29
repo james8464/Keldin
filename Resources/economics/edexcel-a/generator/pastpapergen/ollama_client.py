@@ -94,6 +94,8 @@ def build_question_prompt(
     *,
     compact: bool = False,
 ) -> str:
+    if compact and (stem := _compact_stem(question)):
+        return stem.instruction
     points = "\n".join(f"- {point}" for point in topic.points)
     demand_target = ""
     if paper_id is not None:
@@ -111,7 +113,6 @@ def build_question_prompt(
             "Match each target's cognitive depth, reasoning chain, context use, "
             "and judgement requirement exactly; do not make it easier or harder.\n"
         )
-    intent = question.prompt
     scenario = SCENARIOS.get(question.topic_id)
     if (
         scenario is not None
@@ -123,12 +124,6 @@ def build_question_prompt(
         and "one likely effect" in question.prompt
         and question.topic_id != "2.6"
     ):
-        if compact and _open_effect(question):
-            intent = (
-                f"Using {question.source_reference}, ask how {scenario.outcome} "
-                f"might change. Include this cause verbatim: {scenario.event}. "
-                "Do not suggest an increase or a decrease."
-            )
         demand_target += (
             f"Begin with 'With reference to {question.source_reference}, explain'. "
             f"Put the outcome '{scenario.outcome}' before the cause '{scenario.event}'. "
@@ -187,7 +182,7 @@ Marks: {question.marks}
 Command word: {question.command_word}
 Parts: {_parts_for_prompt(question)}
 Stimulus kind: {question.stimulus_kind or "none"}
-Draft intent: {intent}
+Draft intent: {question.prompt}
 Verified source context: {question.source_text[:1600] or "none"}
 Authoring task: {"Return a new one- or two-sentence fictional scenario context in question_text; do not repeat the multipart wrapper or any part prompt." if question.parts else "Return a materially new question that preserves the command word and source-reference pattern."}
 {demand_target}
@@ -330,7 +325,20 @@ def _compact_stem(question: QuestionBlueprint) -> _BoundSourceStem | None:
             _review_printed_labour_case,
             feedback="Choose one of the supplied labour-market focuses.",
         )
-    return _bound_source_stem(question)
+    bound = _bound_source_stem(question)
+    if bound is not None or question.topic_id == "2.6":
+        return bound
+    if scenario := _open_effect(question):
+        links = ("could be affected by", "might be influenced by")
+        frame = f"explain one way {scenario.outcome} {{focus}} {scenario.event}."
+        return _BoundSourceStem(
+            f"With reference to {question.source_reference}, {frame.format(focus='___')}\n"
+            f"Leave its direction open. Return focus as '{links[0]}' or '{links[1]}'.",
+            links,
+            frame,
+            review=None,  # Use the full independent review.
+        )
+    return None
 
 
 def _author_question(
@@ -345,7 +353,7 @@ def _author_question(
     base_prompt = (
         bound_stem.instruction
         if bound_stem is not None
-        else build_question_prompt(question, topic, blueprint.paper_id, compact=compact)
+        else build_question_prompt(question, topic, blueprint.paper_id)
     )
     failure = repair_feedback
     for attempt in range(1, 4):
@@ -401,7 +409,7 @@ def _author_question(
         )
         try:
             _validate_ai_question(question, candidate)
-            if bound_stem is not None:
+            if bound_stem is not None and bound_stem.review is not None:
                 bound_stem.review(client, candidate)
             else:
                 require_independent_review(
@@ -1245,7 +1253,7 @@ class _BoundSourceStem:
     instruction: str
     choices: tuple[str, ...]
     frame: str
-    review: Callable[[JSONGenerationClient, QuestionBlueprint], None]
+    review: Callable[[JSONGenerationClient, QuestionBlueprint], None] | None
     field: str = "focus"
     output_budget: int = 64
     feedback: str = "Choose one of the supplied question focuses."

@@ -89,7 +89,7 @@ On OCR Computing Paper 1, question 4(e) used to ask whether unsigned addition ov
 
 In Edexcel Economics the price change printed for the price elasticity calculation is irrelevant to the income elasticity question. The latter now uses only the data required. Across 52 seeds, 11 changed only by removing the irrelevant price and updating the corresponding source fingerprints. The calculation cases retained their inputs.
 
-When a compact model writes a standard five-mark effect question, it receives the source, outcome and cause separately. Extra constraints in any other draft stay verbatim. A missing or empty reply now requests question text on the next attempt. An actual copy still fails the originality check. OCR Economics asks for the meaning and percentage-change ratio when the target is price elasticity of demand. The model writes both credit points, with the preview answers kept out of the request.
+Extra constraints in Edexcel Economics questions stay verbatim. For full question requests, a missing or empty reply now requests question text on the next attempt. An actual copy still fails the originality check. OCR Economics asks for the meaning and percentage-change ratio when the target is price elasticity of demand. The model writes both credit points, with the preview answers kept out of the request.
 
 These checks establish the inputs and rejection behaviour. A release still needs complete generation, independent review and rendered-paper checks on each advertised route.
 
@@ -112,3 +112,13 @@ The subsequent full test run exposed two earlier regressions outside the focused
 The development audit had page roles for all 36 pages of the first Accounting reference but received no page records from the app's document reader. It tried to index the empty list. The comparison now measures both pages in each matched pair with the existing audit reader and the same page metric function. It discards each pair's detailed glyphs after scoring. All 108 official reference files in this checkout opened for printing. A reference that requires a password or cannot be printed is rejected.
 
 The app's own validation still assesses the entire generated file. Missing, duplicated or out-of-order print records stop the comparison. The change is confined to development tools. No new PDF library ships with Keldin. A comparison against preview layouts cannot qualify a live paper.
+
+## Giving small models less work
+
+An Edexcel Economics Paper 3 task asks about the effect of a fall in real household incomes on demand for own-brand food. The local model repeatedly suggested which way demand would change. For this kind of five-mark question Keldin now keeps the cause, outcome and reference fixed. The compact model chooses between two neutral ways to connect them. The authoring request for seed 26080120 fell from 4,384 to 215 bytes. The complete question still goes through independent review. Questions with a more specific task or an existing specialist reviewer keep it.
+
+In a check of 52 seeds per paper, 117 questions across 16 topics used the new wording. Both alternatives passed the local structure, source, resumption and demand projection checks for each question. The independent reviewer was scripted in this check. It does not establish model quality.
+
+Accounting now derives all four amounts in each of the five monetary multiple-choice tasks from the public inputs. An incorrect option has to follow from a specific mistake. For example, closing cash can be confused with net cash flow if the opening balance is ignored. Previously the solver checked that each wrong amount looked like currency. It could accept an unrelated £7 option. The new check uses the printed amounts in any order and needs no private answer key.
+
+Accounting and Edexcel use separate new checkpoint versions for these changes. The app leaves previous checkpoints on disk.

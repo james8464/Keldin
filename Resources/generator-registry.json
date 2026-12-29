@@ -20,7 +20,7 @@
       "id": "aqa/accounting",
       "checkpoint_namespace": {
         "identity_key": "aqa_accounting_source_binding_version",
-        "version": "aqa-accounting-workload-v4"
+        "version": "aqa-accounting-amounts-v5"
       },
       "board": "aqa",
       "subject": "accounting",
@@ -1003,7 +1003,7 @@
       "backend_subject": "economics",
       "checkpoint_namespace": {
         "identity_key": "economics_source_binding_version",
-        "version": "edexcel-open-effects-v6"
+        "version": "edexcel-neutral-effects-v7"
       },
       "resource_path": "economics/edexcel-a",
       "python_path": "economics/edexcel-a/generator",
