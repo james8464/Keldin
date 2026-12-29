@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
-    BUSINESS_PAPER_THREE_RESEARCH,
+    BUSINESS_PAPER_THREE_RESEARCH_REVISIONS,
     BUSINESS_PAPER_TWO_MARKET_SERIES,
     BUSINESS_PAPER_TWO_VOLUME,
 )
@@ -98,7 +98,7 @@ _SYNOPTIC_FIGURES = {
 def _research_case(option: GeneratedOption) -> bool:
     return bool(option.questions) and (
         option.questions[0].authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
-        == BUSINESS_PAPER_THREE_RESEARCH
+        in BUSINESS_PAPER_THREE_RESEARCH_REVISIONS
     )
 
 

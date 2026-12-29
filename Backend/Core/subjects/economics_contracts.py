@@ -1671,9 +1671,9 @@ def ocr_activity_comparison_work(prompt: str, figure: dict) -> list[str] | None:
         start, end = Decimal(str(values[1])), Decimal(str(values[-2]))
         movement = "rose" if end > start else "fell"
         return [
-            f"The index was unchanged at {start:.1f} in {labels[1]} and {labels[-2]}."
+            f"In Figure 1, the index was unchanged at {start:.1f} in {labels[1]} and {labels[-2]}."
             if start == end
-            else f"The index {movement} from {start:.1f} in {labels[1]} to {end:.1f} in {labels[-2]}.",
+            else f"In Figure 1, the index {movement} from {start:.1f} in {labels[1]} to {end:.1f} in {labels[-2]}.",
             f"The difference is {abs(end - start):.1f} index points.",
         ]
     # Earlier packages compared the same endpoints as the percentage question.

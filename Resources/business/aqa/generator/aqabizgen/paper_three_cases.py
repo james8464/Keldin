@@ -137,6 +137,10 @@ RESEARCH_QUESTIONS = {
             "or buyers value less packaging."
         ),
     ),
+}
+
+FORECAST_QUESTIONS = {
+    **RESEARCH_QUESTIONS,
     "05": replace(
         SYNOPTIC_EVALUATIONS["05"],
         knowledge=(

@@ -46,7 +46,7 @@ SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
 # Seed 123 includes the Paper 2 credit, percentage change and Paper 3 explanation repairs.
 BASELINE = {
     # Regional data, distinct intervals and Section B diagram requirements.
-    "paper_1": "b23fa642cc5cb54f25d6babca0ad80d46e7a6a0437ee698e8bb04c2e9ad90940",
+    "paper_1": "d7eaae973e0ee2110c905e5eec042682b3ccb9d02ca86bc49fdc9da186c76036",
     "paper_2": "fce2f4d6c1089750b52fd42b9cbbda7098dcf34e55617131b5a6e18d6c1a1397",
     # Q9 tests rival responses without supplying the ferry case's reasoning.
     "paper_3": "233c57c741f7429bf168649d4e14e5ebb3b44fd05de2a2ea43405cbf721a2db6",
@@ -74,6 +74,29 @@ def test_national_activity_is_distinct_from_the_three_regional_surveys(live):
         assert case.chart_title == "Figure 1: " + figure["title"]
         assert figure["labels"] == case.chart_labels
         assert figure["series"][0]["values"] == case.chart_values
+    items = _extract_items(
+        paper.model_dump(mode="json"), subject="economics_ocr", paper_number="1"
+    )
+    for item in items[2:4]:
+        assert item["evidence_ids"] == ["Figure 1"]
+        validate_mark_scheme_item(item)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 3, 4, 5, 8])
+def test_micro_preview_uses_the_same_policy_and_activity_evidence_as_live(seed):
+    def evaluations(live):
+        paper = build_paper(RULES["paper_1"], SYLLABUS, seed, live=live)
+        return _questions(paper)[4:6]
+
+    policy, activity = evaluations(False)
+    assert policy.source_references == ["Extract 1"]
+    assert activity.source_references == ["Extract 2", "Extract 3"]
+    for preview, live in zip((policy, activity), evaluations(True), strict=True):
+        assert preview.prompt == live.prompt
+        assert preview.mark_scheme == live.mark_scheme
+    guidance = renderer._extended_diagram_page(activity)
+    assert "Question 1(e)" in guidance[0].getPlainText()
+    assert "optional" in guidance[-1].getPlainText()
 
 
 def test_macro_opening_receipts_reconstruct_named_sources_at_export():
@@ -1180,7 +1203,12 @@ def test_shifted_guide_ends_at_actual_drawn_curve_intersection(shifted_diagram):
     lines = [part for part in drawing.contents if isinstance(part, renderer.Line)]
     demand = next(line for line in lines if line.x2 > line.x1 and line.y2 < line.y1)
     supplies = [line for line in lines if line.x2 > line.x1 and line.y2 > line.y1]
-    shifted_supply = max(supplies, key=lambda line: line.x1)
+    # At a given output the social cost curve must sit above private cost.
+    private, shifted_supply = supplies
+    assert shifted_supply.x1 < private.x1
+    assert shifted_supply.y2 > private.y1 + (shifted_supply.x2 - private.x1) * (
+        private.y2 - private.y1
+    ) / (private.x2 - private.x1)
     guide = next(
         line for line in lines if line.x1 == line.x2 and line.x1 != geometry["x0"]
     )

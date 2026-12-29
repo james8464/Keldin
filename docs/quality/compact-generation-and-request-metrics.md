@@ -216,3 +216,9 @@ OCR Economics Paper 1 separates a national activity index from three regional su
 Both alternatives in Section B now require an applied diagram, with eight quantitative marks included in the 25. Section C has no such requirement. The printed grid and marking rules use the same five positive levels. See OCR’s June 2025 [microeconomics](https://www.ocr.org.uk/Images/752430-mark-scheme-microeconomics.pdf#page=19) and [macroeconomics](https://www.ocr.org.uk/Images/752431-mark-scheme-macroeconomics.pdf#page=34) schemes.
 
 The [OCR specification](https://www.ocr.org.uk/Images/536455-specification-accredited-a-level-gce-economics-h460.pdf#page=33) requires at least 20% quantitative marks across the qualification. The three practice papers allocate 16, 16 and at least 17 of 240 marks. Paper 3 counts individual questions before grouping the multiple-choice row. A numerical trade question adds a mark only when the candidate receives the relevant figures and options. This distribution reflects Keldin’s tasks and differs from the [June 2025 Themes grid](https://www.ocr.org.uk/Images/752432-mark-scheme-themes-in-economics.pdf#page=34).
+
+### Saved cases and diagram review
+
+Business Paper 3 records the clarified forecast as revision 7. Revision 6 keeps its original stakeholder and capacity questions, source text, charts and credit. Rebuilding all eight company cases with the previous generator reproduced their revision 6 blueprints and 48 sets of figures.
+
+OCR Paper 1 uses the same policy and activity questions in preview and live mode. The index comparison explicitly names Figure 1 in the exported marking points. The supply diagrams for 1(b) use the width of the marking table. Optional diagram guidance now addresses the activity question in 1(e) and explains what the index alone cannot establish. In the external-cost example, marginal social cost lies above marginal private cost.

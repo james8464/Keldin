@@ -8,7 +8,11 @@ from decimal import Decimal
 from itertools import combinations
 
 from aqabizgen.financials import FinancialPosition, format_number
-from aqabizgen.paper_three_cases import RESEARCH_QUESTIONS, SYNOPTIC_QUESTIONS
+from aqabizgen.paper_three_cases import (
+    FORECAST_QUESTIONS,
+    RESEARCH_QUESTIONS,
+    SYNOPTIC_QUESTIONS,
+)
 from aqabizgen.paper_two_cases import (
     CASE_ANALYSES,
     CASE_EVALUATIONS,
@@ -25,9 +29,11 @@ from aqabizgen.syllabus import Syllabus, Topic
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
     BUSINESS_PAPER_THREE_CASE_REVISIONS,
+    BUSINESS_PAPER_THREE_FORECAST,
     BUSINESS_PAPER_THREE_GRID,
     BUSINESS_PAPER_THREE_REGISTERED_MARKING,
     BUSINESS_PAPER_THREE_RESEARCH,
+    BUSINESS_PAPER_THREE_RESEARCH_REVISIONS,
     BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
     BUSINESS_PAPER_TWO_APPLIED_REVISIONS,
     BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
@@ -220,18 +226,18 @@ def _apply_case_content(
         marking_bands = [
             line for line in question.mark_scheme if line.startswith("Level ")
         ]
-        cases = (
-            RESEARCH_QUESTIONS
-            if case_revision == BUSINESS_PAPER_THREE_RESEARCH
-            else SYNOPTIC_QUESTIONS
-        )
+        cases = SYNOPTIC_QUESTIONS
+        if case_revision == BUSINESS_PAPER_THREE_FORECAST:
+            cases = FORECAST_QUESTIONS
+        elif case_revision == BUSINESS_PAPER_THREE_RESEARCH:
+            cases = RESEARCH_QUESTIONS
         question = cases[question.number].apply(question, business)
         question.authoring_context["preserve_mark_scheme"] = True
         if marking_bands and case_revision in (
             BUSINESS_PAPER_THREE_REGISTERED_MARKING,
             BUSINESS_PAPER_THREE_WRITTEN_CREDIT,
             BUSINESS_PAPER_THREE_GRID,
-            BUSINESS_PAPER_THREE_RESEARCH,
+            *BUSINESS_PAPER_THREE_RESEARCH_REVISIONS,
         ):
             question.mark_scheme.extend(["Levels-based marking", *marking_bands])
     return question
@@ -296,7 +302,7 @@ def build_paper(
             raise ValueError("Unsupported Business Paper 2 case source revision.")
     elif with_synoptic_case:
         if case_revision is None:
-            case_revision = BUSINESS_PAPER_THREE_RESEARCH
+            case_revision = BUSINESS_PAPER_THREE_FORECAST
         if case_revision not in BUSINESS_PAPER_THREE_CASE_REVISIONS:
             raise ValueError("Unsupported Business Paper 3 case source revision.")
     elif case_revision is not None:
@@ -377,7 +383,7 @@ def build_paper(
             stimulus_count = _stimulus_count(rule.id, section_rule.id)
             has_shared_chart = not (rule.id == "paper_1" and section_rule.id == "A")
             chart_title = ""
-            if case_revision == BUSINESS_PAPER_THREE_RESEARCH:
+            if case_revision in BUSINESS_PAPER_THREE_RESEARCH_REVISIONS:
                 chart_title = f"Historical indices for {business} (2020 = 100)"
             elif has_shared_chart:
                 metric = (
@@ -1185,7 +1191,7 @@ def _extract(
     time_horizon = rng.randint(2, 6)
     role = (index - 1) % 6
     paper_two = case_revision in BUSINESS_PAPER_TWO_CASE_REVISIONS
-    research = case_revision == BUSINESS_PAPER_THREE_RESEARCH
+    research = case_revision in BUSINESS_PAPER_THREE_RESEARCH_REVISIONS
     if research:
         market = CASE_PRODUCT_MARKETS[business]
     if role == 0:
@@ -1304,7 +1310,7 @@ def _extract(
             "rival to establish customer loyalty."
         )
     if role == 4:
-        if research:
+        if case_revision == BUSINESS_PAPER_THREE_FORECAST:
             return (
                 f"Extract {index}. Stakeholders disagree about the next stage of {business}'s "
                 f"strategy. Investors want a return within {time_horizon} years through higher "
@@ -1315,6 +1321,8 @@ def _extract(
                 "The finance director instead prioritises liquidity and wants to keep enough "
                 "cash to pay suppliers on time."
             )
+        if case_revision == BUSINESS_PAPER_THREE_RESEARCH:
+            point = "the time needed to recover the investment"
         return (
             f"Extract {index}. Stakeholders disagree about the next stage of {business}'s "
             f"strategy. Investors want a return within {time_horizon} years; employees favour "
@@ -1325,7 +1333,7 @@ def _extract(
             "liquidity and warns that benefits which are difficult to measure should not be "
             "ignored or treated as certain."
         )
-    if research:
+    if case_revision == BUSINESS_PAPER_THREE_FORECAST:
         return (
             f"Extract {index}. A scenario analysis for {business} gives three possible "
             f"outcomes over the next {time_horizon} years. The central forecast puts sales "
@@ -1336,6 +1344,8 @@ def _extract(
             "and the cost of cancelling an order. None of the scenarios includes an "
             "unexpected competitor acquisition or a major supply interruption."
         )
+    if case_revision == BUSINESS_PAPER_THREE_RESEARCH:
+        point = "the time needed to install new equipment"
     return (
         f"Extract {index}. A scenario analysis for {business} gives three possible outcomes. "
         f"Under the central forecast, sales rise by {rng.randint(5, 14)}%; under the downside "

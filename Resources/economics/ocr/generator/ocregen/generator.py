@@ -552,12 +552,11 @@ def _written_option(
                 if rule.id == "identification"
                 else None,
                 policy_extract=extracts[0]
-                if rule.id == "evaluation_8"
-                and (macro is not None or (live and paper_rule.id == "paper_1"))
+                if rule.id == "evaluation_8" and paper_rule.id in {"paper_1", "paper_2"}
                 else None,
                 activity_extracts=[extract.text for extract in extracts[1:]]
                 if rule.id == "evaluation_12"
-                and (macro is not None or (live and paper_rule.id == "paper_1"))
+                and paper_rule.id in {"paper_1", "paper_2"}
                 else None,
                 marginal_cost_change=marginal_cost_change
                 if rule.id == "diagram"

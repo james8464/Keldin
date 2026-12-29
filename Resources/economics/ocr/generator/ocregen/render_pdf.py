@@ -193,15 +193,12 @@ def render_mark_scheme(
     if story and isinstance(story[-1], Spacer):
         story.pop()
     questions = [q for s in paper.sections for o in s.options for q in o.questions]
-    diagram_focuses: set[str] = set()
-    for question in questions:
-        if question.authoring_context.get("case_specific_evaluation") is True:
-            # A topic-level diagram need not explain this particular policy.
-            continue
-        focus = _question_focus(question)
-        if question.marks >= 8 and focus not in diagram_focuses:
-            story.extend([PageBreak(), *_extended_diagram_page(question)])
-            diagram_focuses.add(focus)
+    if paper.paper_id == "paper_1":
+        for question in questions:
+            if question.rule_id == "evaluation_12" and question.authoring_context.get(
+                "case_specific_evaluation"
+            ):
+                story.extend([PageBreak(), *_extended_diagram_page(question)])
     story.extend([PageBreak(), *_assessment_objectives_page(paper, questions)])
     story.extend(
         [
@@ -711,24 +708,6 @@ def _economics_diagram_pair(
     return drawing
 
 
-def _compact_economics_diagram_pair(
-    questions: list[GeneratedQuestion],
-) -> Drawing:
-    drawing = Drawing(98 * mm, 70 * mm)
-    for index, question in enumerate(questions[:2]):
-        _add_economics_diagram(
-            drawing,
-            question,
-            x0=18,
-            y0=107 - index * 89,
-            width=235,
-            height=63,
-            shifted=index == 1,
-            compact=True,
-        )
-    return drawing
-
-
 def _market_axis_labels(focus: str) -> tuple[str, str, str, str]:
     if "labour" in focus:
         return "Wage", "Employment", "DL", "SL"
@@ -882,8 +861,13 @@ def _add_economics_diagram(
         curve_width = width - 2 * inset
         curve_height = height - 2 * inset
         left, right = x0 + inset, x0 + width - inset
-        if marginal_cost_change is not None:
-            shift *= marginal_cost_change.supply_offset_sign
+        # A negative production externality puts MSC above MPC at each output.
+        if up_label == "MPC" or marginal_cost_change is not None:
+            shift *= (
+                -1
+                if marginal_cost_change is None
+                else marginal_cost_change.supply_offset_sign
+            )
             # Keep the shifted curve on the graph without changing its slope.
             left = max(left, x0 + 2 - shift)
             right = min(right, x0 + width - 2 - shift)
@@ -905,7 +889,7 @@ def _add_economics_diagram(
                     - label_padding,
                 ),
                 shifted_curve.y2 + label_padding - descent
-                if marginal_cost_change is MarginalCostChange.RISE
+                if shift < 0
                 else shifted_curve.y2 - label_padding - ascent,
                 shifted_supply_label,
                 fontName=FONT,
@@ -1112,6 +1096,16 @@ def _add_ppf_diagram(
         )
 
 
+_ACTIVITY_DIAGRAM_GUIDANCE = {
+    "micro-1": "Relaxing a resource constraint can shift the frontier outwards. The extra capacity may go unused if firms expect weak demand.",
+    "micro-2": "An increase in supply with demand unchanged lowers the equilibrium price and raises output. A change in expectations could shift demand as well.",
+    "micro-3": "With positive marginal cost, a revenue maximiser produces more than a profit maximiser. A cost change can affect their output decisions differently.",
+    "micro-4": "If lower entry barriers attract new suppliers, market output can rise even as an incumbent loses customers. Expectations about future profits may deter entry.",
+    "micro-5": "An increase in labour supply at unchanged labour demand lowers the competitive wage and raises employment. A change in expected sales could shift labour demand.",
+    "micro-6": "With external costs of production, marginal social cost exceeds marginal private cost. Where private and social benefits coincide, the efficient output is below the market output.",
+}
+
+
 def _extended_diagram_page(
     question: GeneratedQuestion,
 ) -> list[Flowable]:
@@ -1123,6 +1117,14 @@ def _extended_diagram_page(
         Paragraph(escape(question.prompt), STYLES["body"]),
         Spacer(1, 3 * mm),
         _economics_diagram_pair([question, question]),
+        Spacer(1, 3 * mm),
+        Paragraph(_ACTIVITY_DIAGRAM_GUIDANCE[question.topic_id], STYLES["body"]),
+        Spacer(1, 3 * mm),
+        Paragraph(
+            "This illustration is optional. The index changes alone do not establish their cause. "
+            "Credit other valid explanations supported by Extracts 2 and 3.",
+            STYLES["body"],
+        ),
     ]
 
 
@@ -2168,7 +2170,7 @@ def _scheme_block(
                 f"Question {escape(question.number)} diagram guidance",
                 STYLES["heading"],
             ),
-            _compact_economics_diagram_pair([question, question]),
+            _economics_diagram_pair([question, question]),
         ]
         result.extend([KeepTogether(diagram), Spacer(1, 12)])
     return result

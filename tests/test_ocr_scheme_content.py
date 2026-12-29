@@ -206,12 +206,18 @@ def test_ocr_scheme_policy_changes_only_schemes():
     )
 
 
-def test_ocr_scheme_overflow_retains_landscape_pages_and_final_portrait(tmp_path):
+def test_ocr_scheme_overflow_retains_landscape_pages_and_final_portrait(
+    tmp_path, monkeypatch
+):
+    from ocregen import render_pdf as renderer
     from ocregen.cli import generate_package
 
     from Backend.Core.layout_conformance import conform_generated_documents
     from Backend.Core.ocr_scheme_content import verify_ocr_scheme_content
 
+    # Large print forces overflow without depending on the length of a seed's essays.
+    monkeypatch.setattr(renderer.STYLES["scheme"], "fontSize", 15)
+    monkeypatch.setattr(renderer.STYLES["scheme"], "leading", 20)
     paths = generate_package(
         output_dir=tmp_path,
         paper="1",

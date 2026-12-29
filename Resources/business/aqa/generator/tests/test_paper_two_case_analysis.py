@@ -25,6 +25,7 @@ from Backend.Core.assessment_package import _extract_items
 from Backend.Core.assessment_prompts import AssessmentPromptTask, task_source
 from Backend.Core.business_scheme_content import (
     BUSINESS_CASE_SOURCE_REVISION,
+    BUSINESS_PAPER_THREE_FORECAST,
     BUSINESS_PAPER_THREE_GRID,
     BUSINESS_PAPER_THREE_RESEARCH,
     BUSINESS_PAPER_TWO_BOUND_CASE_REVISIONS,
@@ -99,7 +100,7 @@ def test_synoptic_marketing_tasks_separate_sampling_from_pricing():
     for current, previous in zip(case.questions, saved.questions, strict=True):
         assert (
             current.authoring_context[BUSINESS_CASE_SOURCE_REVISION]
-            == BUSINESS_PAPER_THREE_RESEARCH
+            == BUSINESS_PAPER_THREE_FORECAST
         )
         assert current.assessment_objectives == previous.assessment_objectives
         assert current.marks == previous.marks
@@ -780,6 +781,33 @@ def test_synoptic_investor_returns_and_capacity_use_explicit_timeframes():
     assert "Award full credit for either conclusion" in " ".join(
         previous.questions[5].mark_scheme
     )
+
+
+def test_saved_research_paper_replays_its_original_sources_figures_and_credit():
+    rule = load_rule("3")
+    saved = build_paper(
+        rule, SYLLABUS, 26080107, case_revision=BUSINESS_PAPER_THREE_RESEARCH
+    )
+    original = saved.sections[0].options[0]
+    current = build_paper(rule, SYLLABUS, 26080107).sections[0].options[0]
+    assert original.stimulus[:4] == current.stimulus[:4]
+    for index, question in enumerate(original.questions, 1):
+        revision = question.authoring_context[BUSINESS_CASE_SOURCE_REVISION]
+        assert revision == "business-paper3-research-v6"
+        assert source_table_rows(original, index) == source_table_rows(current, index)
+        assert chart_values(original, index) == chart_values(current, index)
+        assert source_chart_title(original, index) == source_chart_title(current, index)
+        if index <= 4:
+            assert question.mark_scheme == current.questions[index - 1].mark_scheme
+
+    investors, forecast = original.stimulus[4:]
+    returns, capacity = (" ".join(q.mark_scheme) for q in original.questions[4:])
+    assert "the time needed to recover the investment" in investors
+    assert "higher dividends" not in investors
+    assert "sales rise by 13%" in forecast
+    assert "the time needed to install new equipment" in forecast
+    assert "Stakeholder objectives can conflict" in returns
+    assert "Award full credit for either conclusion" in capacity
 
 
 def test_investor_deadline_drives_the_stakeholder_counterargument():
