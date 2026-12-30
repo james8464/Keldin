@@ -1,9 +1,10 @@
 # Keldin
 
-Native macOS app and Python backend for unofficial A-level and university
-admissions practice papers.
+Keldin makes unofficial A-level and university admissions practice papers on a Mac. You can print a paper and its mark scheme separately, or work through a timed admissions test in the app.
 
-[First run](#first-run) · [Review a practice set](#reviewing-a-practice-set) · [Classroom packs](#classroom-packs) · [Build checks](#build-checks)
+The example below shows how a two-mark question in the paper lines up with the answers in the mark scheme.
+
+[Run on macOS](#run) · [First run](#first-run) · [Review a practice set](#reviewing-a-practice-set) · [Classroom packs](#classroom-packs) · [Build checks](#build-checks)
 
 ## Follow a question through marking
 
@@ -15,9 +16,14 @@ Name the two missing categories in the software classification diagram.
 | Spreadsheet and image editor | Application software or applications | 1 |
 | Aster Backup and Lumen Scan under system software | Utility software | 1 |
 
-In this unofficial Computer Science Paper 2 example, the spreadsheet and image editor point to **application software**. Backup and scanning point to **utility software**. The first marking row awards one mark for each classification and gives alternatives a marker can accept. This example summarises page 2 of the generated paper and page 6 of its mark scheme from the same December 2026 packaged baseline.
+“Applications” earns the first mark. For the second, the diagram already gives you the heading “system software”. Backup and scanning are the clues to the missing category, *utility software*.
 
-**What improved?** A separate OCR Computer Science preview at seed 270100 repeated a question and its marking points. Keldin now reserves the original syllabus points before selecting alternatives. Eight fixed seeds passed the same duplicate check after the repair. [Reproduction and limits](docs/quality/ocr-computer-science-preview-uniqueness-2026-11-02.md) · [Regression tests](tests/test_ocr_preview_uniqueness.py). This measures preview consistency. Live model output still needs independent review.
+This example comes from page 2 of the Computer Science Paper 2 practice paper and page 6 of its mark scheme in the December 2026 build.
+
+<details>
+<summary>Repeated questions, older installations and app files</summary>
+
+A separate OCR Computer Science preview at seed 270100 repeated a question and its marking points. Keldin now reserves the original syllabus points before selecting alternatives. Eight fixed seeds passed the same duplicate check after the repair. [Reproduction and limits](docs/quality/ocr-computer-science-preview-uniqueness-2026-11-02.md) · [Regression tests](tests/test_ocr_preview_uniqueness.py). This measures preview consistency. Live model output still needs independent review.
 
 The app, build targets, backend helper, bundle identifier and new storage paths
 use Keldin. Earlier settings and local files are imported without replacing newer
@@ -25,6 +31,8 @@ Keldin data. See [migration notes](docs/keldin-migration.md) for sandbox and
 Keychain access limits and the manual import action.
 The editable app icon is `macOS/Keldin/AppIcon.icon`, an Icon Composer
 document with seven separate page shapes.
+
+</details>
 
 ## What it does
 
@@ -265,6 +273,9 @@ matrix. Check generated questions and marking guidance before using them.
 The guide's models, download estimates, warnings, and sources are maintained
 in `Resources/ollama-model-recommendations.json`.
 
+<details>
+<summary>Developer reference, command line and architecture</summary>
+
 ## Development reference corpus
 
 Official A-level PDFs are development references only. They are stored under
@@ -378,6 +389,8 @@ python bridge.py generate --subject accounting_aqa --paper 2 --output ~/Download
 
 Run `graphify query "<question>"` before broad source inspection, and
 `graphify update .` after code changes.
+
+</details>
 
 ## Privacy
 
