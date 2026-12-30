@@ -315,7 +315,7 @@ _question_uses_option_source = _assessment_prompts.question_uses_option_source
 _SEMANTIC_STOPWORDS = _assessment_prompts._SEMANTIC_STOPWORDS
 
 LOGGER = logging.getLogger(__name__)
-ASSESSMENT_REVIEW_VERSION = "assessment-review-v38-source-requirements"
+ASSESSMENT_REVIEW_VERSION = "assessment-review-v39-journal-evidence"
 
 
 class AssessmentLLMClient(JSONGenerationClient, Protocol):

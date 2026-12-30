@@ -369,7 +369,7 @@ def _workshop_design_question(topic: str, length: int, rng: random.Random) -> Qu
             _part(
                 3,
                 2,
-                f"Users A and B both read {capacity} places remaining. A books {first} and B books {last}. A saves the new count first, then B saves theirs. Describe the lost update, giving the final and correct counts.",
+                f"Two concurrent users, A and B, both read {capacity} places remaining. A books {first} and B books {last}. A saves the new count first, then B saves theirs. Describe the lost update, giving the final and correct counts.",
                 [
                     f"The second write overwrites the first, leaving {capacity - last} places because both users read {capacity}.",
                     f"The first booking is lost from the count. The correct number remaining is {capacity - first - last}.",

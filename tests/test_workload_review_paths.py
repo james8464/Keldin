@@ -514,10 +514,13 @@ def test_calculation_requires_the_precise_printed_deliverable(
 def test_sales_ledger_reports_both_wrong_account_and_ambiguous_sources(
     control, account
 ):
-    source = ("Sales journal £400", "Returns journal £70")
+    source = (
+        "Credit sales, year-end total: £400.",
+        "Returns by credit customers, year-end total: £70.",
+    )
     client = Reviewer(
-        {"account": account, "issue": " "},
-        {"account": "other", "issue": " Missing date "},
+        {"account": account, "basis": "year-end total", "issue": "none"},
+        {"account": "other", "basis": "single transaction", "issue": "unclear_period"},
     )
     request = dict(
         stem=f"Prepare the {account}.", public_source=source, control=control
@@ -527,7 +530,8 @@ def test_sales_ledger_reports_both_wrong_account_and_ambiguous_sources(
     rejected = review.review_sales_ledger_scope(client, **request)
     assert not rejected.approved
     assert rejected.ambiguity_issues == [
-        "Missing date",
+        "Ledger review reported: unclear period.",
+        "The editor did not identify the year-end journal totals.",
         "The editor did not identify the requested account.",
     ]
 
@@ -1092,3 +1096,19 @@ def test_verified_workload_always_requires_the_shortcut_check(scope):
     assert '"requires_shortcut_resistance":false' not in prompt
     assert '"shortcut_resistance_required":false' not in prompt
     assert target["requires_shortcut_resistance"] is False
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_both_ledger_rows_must_be_totals_before_request(index):
+    rows = [
+        "Credit sales, year-end total: £400.",
+        "Returns by credit customers, year-end total: £70.",
+    ]
+    rows[index] = rows[index].replace("year-end total", "single transaction")
+    result = review.review_sales_ledger_scope(
+        Reviewer(),
+        stem="Prepare the sales account.",
+        public_source=tuple(rows),
+        control=False,
+    )
+    assert result.source_issues and not result.approved

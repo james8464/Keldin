@@ -334,7 +334,7 @@ def test_booking_count_depends_on_the_last_writer():
     item = dict(kind="database_extended", subject="AQA Computer Science")
     task = " Describe the lost update, giving the final and correct counts."
     current = (
-        "Users A and B both read 60 places remaining. A books 4 and B books 7. "
+        "Two concurrent users, A and B, both read 60 places remaining. A books 4 and B books 7. "
         "A saves the new count first, then B saves theirs."
     )
     previous = (

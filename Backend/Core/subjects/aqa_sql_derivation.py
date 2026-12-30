@@ -372,7 +372,7 @@ _CLIENT_DESIGN = re.compile(
     r"Include one (Phone|Postcode|Organisation) per client\. List attributes, primary keys and foreign keys\."
 )
 _CONCURRENT_BOOKINGS = re.compile(
-    r"Users A and B both read ([2-9]\d) places remaining\. A books ([1-9]) and B books ([1-9])\. "
+    r"Two concurrent users, A and B, both read ([2-9]\d) places remaining\. A books ([1-9]) and B books ([1-9])\. "
     r"A saves the new count first, then B saves theirs\. Describe the lost update, giving the final and correct counts\."
 )
 _LEGACY_CONCURRENT_BOOKINGS = re.compile(

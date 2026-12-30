@@ -2434,17 +2434,29 @@ def _review_asset_extract_wording(
 class _LedgerScopeReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
+    basis: Literal["year-end total", "single transaction", "other"]
     account: Literal["sales ledger control account", "sales account", "other"]
-    issue: str
+    issue: Literal[
+        "none", "missing_input", "unclear_period", "ambiguous_instruction", "other"
+    ]
 
 
 def review_sales_ledger_scope(
     client: JSONClient, *, stem: str, public_source: tuple[str, ...], control: bool
 ) -> ReviewResult:
+    # Both totals must be visible even when the reader reports a clear source.
+    if not all(
+        any(row.startswith(f"{journal}, year-end total: £") for row in public_source)
+        for journal in ("Credit sales", "Returns by credit customers")
+    ):
+        return ReviewResult(
+            approved=False, source_issues=["Both journal totals are required."]
+        )
     prompt = (
-        "Identify the account explicitly named in the question. Use sales ledger control account, sales account or other. "
-        "Check whose books are shown and whether the figures are totals or individual entries. "
-        'In issue give a concrete ambiguity in the question or journals, otherwise return "".\n\n'
+        "Identify the requested account. Copy the words describing the period of the two journal amounts, "
+        "after the comma in the credit sales line, into basis. Is there an ambiguity in the question or source? "
+        "Use issue none only if clear and sufficient to prepare the named account. "
+        "Otherwise choose the defect. Do not solve the question.\n\n"
         + stem
         + "\n\nPrinted source:\n"
         + "\n".join(public_source)
@@ -2462,16 +2474,14 @@ def review_sales_ledger_scope(
         )
     )
     expected = "sales ledger control account" if control else "sales account"
-    issue = response.issue.strip()
-    return ReviewResult(
-        approved=response.account == expected and not issue,
-        ambiguity_issues=([issue] if issue else [])
-        + (
-            ["The editor did not identify the requested account."]
-            if response.account != expected
-            else []
-        ),
-    )
+    issues = []
+    if response.issue != "none":
+        issues.append(f"Ledger review reported: {response.issue.replace('_', ' ')}.")
+    if response.basis != "year-end total":
+        issues.append("The editor did not identify the year-end journal totals.")
+    if response.account != expected:
+        issues.append("The editor did not identify the requested account.")
+    return ReviewResult(approved=not issues, ambiguity_issues=issues)
 
 
 class _SpecialOrderReview(BaseModel):
@@ -2863,8 +2873,8 @@ def review_variance_scope(
         r"(?:calculate (?:the )?)?(?:total )?(?:direct )?material price variance"
         if invoices
         else (
-            r"(?:calculate (?:the )?)?(?:direct )?labour rate(?: variance)?"
-            r"(?: and)? (?:direct labour )?efficiency(?: variances?)?"
+            r"(?:calculate (?:the )?)?(?:direct )?labou?r rate(?: variance)?"
+            r"(?: and)? (?:direct labou?r )?efficiency(?: variances?)?"
             r"(?: and)? (?:the )?(?:fixed )?overhead (?:expenditure(?: variance)?|spending)"
         )
     )

@@ -246,3 +246,11 @@ A local review reached the second question of each Economics essay pair and conf
 The sales ledger editor now sees the introduction above the two journals, including the sole trader and period. The PDF and reviewer share the same wording. Accounting variance checks retain the exact command and still require every variance. The recursive search reviewer keeps a one-sentence question intact when there is no separate description of the fault.
 
 The AQA database exercise names users A and B and gives their write order explicitly. Both still read the same original count. The independent solver checks both the stale write and the correct serial total. It recognises the earlier schedule for saved papers. Reversing the stated order cannot reuse the same solution.
+
+### Journal totals and concurrency
+
+The ledger review separates the requested account, the period covered by the figures and the presence of a defect. In a local trial the model sometimes misread an individual entry as an annual total. Keldin checks both journal lines before sending that request. The model’s account, period and independent ambiguity checks can each block the item.
+
+The printed command still uses “labour”. An editor quoted the complete instruction with “labor”. The private quotation matcher now recognises either spelling while requiring rate, efficiency and overhead expenditure in the same order. A missing variance or a volume variance in place of expenditure still fails.
+
+Naming the booking users alone left their concurrent access implicit. The revised wording retains the explicit concurrency condition and names the first and last writer. The existing reviewed-topic audit runs unchanged.

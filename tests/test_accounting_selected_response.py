@@ -1519,3 +1519,34 @@ def test_live_labour_variances_reconcile_to_combined_costs():
     item["prompt"] = question.prompt.replace("30 minutes", "15 minutes")
     with pytest.raises(ValueError, match="printed variance figures"):
         solve_accounting_calculation(item)
+
+
+@pytest.mark.parametrize(
+    "quote,approved",
+    [
+        (
+            "Calculate the direct-labor rate and efficiency variances and the fixed-overhead expenditure variance.",
+            True,
+        ),
+        ("Calculate the direct-labor rate and efficiency variances.", False),
+        ("Direct labor rate and direct labor efficiency and overhead volume", False),
+    ],
+)
+def test_variance_quote_preserves_every_component_across_spelling_variants(
+    quote, approved
+):
+    from Backend.Core.model_review import review_variance_scope
+
+    class Client(RequestOnlyClient):
+        def generate_request(self, request):
+            assert "direct-labour" in request.prompt
+            return {"requested_variances": quote}
+
+    task = (
+        "Calculate the direct-labour rate and efficiency variances and the fixed-overhead "
+        "expenditure variance for Evergreen Services. Show all workings and state whether "
+        "each variance is favourable or adverse."
+    )
+    assert (
+        review_variance_scope(Client(), stem=task, invoices=False).approved is approved
+    )

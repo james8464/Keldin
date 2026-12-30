@@ -224,15 +224,23 @@ def verify_readings(task, subject, valid, invalid):
             "aqaaccountgen",
             1,
             "13.1",
-            {"account": "sales ledger control account", "issue": ""},
-            {"account": "sales account", "issue": ""},
+            {
+                "account": "sales ledger control account",
+                "basis": "year-end total",
+                "issue": "none",
+            },
+            {"account": "sales account", "basis": "year-end total", "issue": "none"},
         ),
         (
             "aqaaccountgen",
             1,
             "13.2",
-            {"account": "sales account", "issue": ""},
-            {"account": "sales ledger control account", "issue": ""},
+            {"account": "sales account", "basis": "year-end total", "issue": "none"},
+            {
+                "account": "sales ledger control account",
+                "basis": "year-end total",
+                "issue": "none",
+            },
         ),
         (
             "aqaaccountgen",
@@ -927,7 +935,7 @@ def test_ledger_review_sees_the_printed_owner_and_reporting_period(papers, numbe
         item,
         SUBJECTS["aqaaccountgen"],
         solution,
-        {"account": account, "issue": ""},
+        {"account": account, "basis": "year-end total", "issue": "none"},
     )
     assert verdict.approved
     assert f"{task.option.title}, a sole trader" in request.prompt
