@@ -164,6 +164,7 @@ def test_authoring_binds_stems_to_evidence_and_replays(
         (6, 1, "no_table"),
         (6, 1, "swapped_rates"),
         (26080120, 6, "wrong_extract"),
+        (26080120, 6, "unprinted_figure"),
         (26080120, 6, "missing_duration"),
         (26080120, 6, "no_barrier"),
     ],
@@ -184,6 +185,8 @@ def test_worked_answers_reject_mislabelled_or_conflicting_sources(
     source = item["stimulus"]
     if change == "wrong_figure":
         item["prompt"] = item["prompt"].replace("Figure 1", "Figure 3")
+    elif change == "unprinted_figure":
+        item["prompt"] = item["prompt"].replace("Extract E", "Figure 2 and Extract E")
     elif change == "wrong_extract":
         source["source_text"] = (
             source["source_text"]

@@ -9602,8 +9602,8 @@
       "path": "tests/test_edexcel_evidence_paths.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Reject altered credit, mislabelled evidence and repeated rejected wording.",
-      "source_sha256": "aec0a6352546eb52eaf464261a6b33b527fb8db5a92d076775d744995af95b7e",
+      "reason": "Reject altered credit, invented figure references, mislabelled evidence and repeated rejected wording.",
+      "source_sha256": "6a94d6580afdb53da14d02f8a35112d31daff0716983f672b8cde9d009c27eaa",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
       "review_evidence_sha256": "5290c9045c3e05ed74f89ffe57e4511ff7684904283ea6b2e66ee733a7d8bc6d"
     },
