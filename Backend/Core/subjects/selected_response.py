@@ -776,8 +776,9 @@ def _solve_elastic_revenue_change(
         else "Total expenditure is unchanged"
     )
     steps = [
-        "Multiply price by quantity to find expenditure before and after the change.",
-        "Compare the expenditure totals to decide how spending changed.",
+        f"{values['price_before']:f} × {values['quantity_before']:f} = {before:f}. "
+        f"{values['price_after']:f} × {values['quantity_after']:f} = {after:f}.",
+        f"Change = {after - before:+f}.",
     ]
     numeric_results = {
         "expenditure_before": float(before),

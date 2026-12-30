@@ -57,7 +57,7 @@ def test_business_sales_index_editor_reviews_the_printed_rounding_instruction():
 
     class Editor(OfflineAssessmentClient):
         compact_local_ollama = True
-        decimal_places = 1
+        decimal_places = "one"
 
         def generate_request(self, request):
             assert request.operation == "review"
@@ -71,7 +71,7 @@ def test_business_sales_index_editor_reviews_the_printed_rounding_instruction():
     editor = Editor()
     arguments = (task, question, editor, BUSINESS_ADAPTER.subject_label, solution, None)
     assert _checkpointed_review(*arguments).approved
-    editor.decimal_places = 2
+    editor.decimal_places = "two"
     assert not _checkpointed_review(*arguments).approved
 
 

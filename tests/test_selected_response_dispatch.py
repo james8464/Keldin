@@ -85,8 +85,8 @@ STEPS = {
         "Subtract the later quantity of product Y from its earlier quantity.",
     ],
     "elastic_revenue_change": [
-        "Multiply price by quantity to find expenditure before and after the change.",
-        "Compare the expenditure totals to decide how spending changed.",
+        "10 × 10 = 100. 20 × 10 = 200.",
+        "Change = +100.",
     ],
     "income_distribution_change": [
         "Identify the poorest and richest groups' shares at each point in time.",
@@ -623,8 +623,14 @@ def test_remaining_categorical_outcomes(index, updates, answer):
     assert result is not None
     assert result["answer"] == answer
     assert result["mark_points"] == [answer]
-    assert result["steps"] == STEPS[CASES[index][0]]
-    if index == 5:
+    if index != 5:
+        assert result["steps"] == STEPS[CASES[index][0]]
+    else:
+        price = int(updates["price_after"])
+        assert result["steps"] == [
+            f"10 × 10 = 100. {price} × 10 = {price * 10}.",
+            f"Change = {price * 10 - 100:+}.",
+        ]
         assert result["numeric_results"] == {
             "expenditure_before": 100.0,
             "expenditure_after": float(updates["price_after"]) * 10,

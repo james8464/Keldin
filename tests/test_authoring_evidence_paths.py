@@ -439,8 +439,10 @@ def test_review_rejects_wrong_precision_even_with_correct_index_method(
     papers, family, paper, number
 ):
     task = papers(family, paper)[number]
-    valid = {"requested_result": "percentage_change", "decimal_places": 1}
-    verify_readings(task, SUBJECTS[family], [valid], [{**valid, "decimal_places": 2}])
+    valid = {"requested_result": "percentage_change", "decimal_places": "one"}
+    verify_readings(
+        task, SUBJECTS[family], [valid], [{**valid, "decimal_places": "two"}]
+    )
 
 
 @pytest.mark.parametrize(
@@ -855,3 +857,60 @@ def test_business_case_rejects_changed_credit_before_editor(papers, number, dama
     assert not requests
     assert not verdict.approved
     assert verdict.marking_issues
+
+
+@pytest.mark.parametrize(
+    "selection,issue,approved",
+    [
+        ("B", "", True),
+        ("C", "", False),
+        ("multiple", "", False),
+        ("B", "The printed units do not agree.", False),
+    ],
+)
+def test_expenditure_reviewer_must_solve_without_seeing_key(
+    papers, selection, issue, approved
+):
+    task = papers("aqaecongen", 3)["3"]
+    item = task.question
+    solution = ai._independently_validate_candidate(task, item, client=ScriptedEditor())
+    verdict, (request,) = review(
+        task,
+        item,
+        "economics_aqa",
+        solution,
+        {"best_option": selection, "wording_issue": issue},
+    )
+    assert verdict.approved is approved
+    assert item.prompt in request.prompt
+    assert "10 × 100 = 1000. 12 × 88 = 1056. Change = +56." in request.prompt
+    assert request.prompt.count(solution.answer) == 1
+    assert "Verified answer:" not in request.prompt
+    assert "Calculation to check" not in item.prompt
+
+
+@pytest.mark.parametrize("paper", [1, 2])
+def test_standalone_theory_requires_context_fit_and_exact_stem(papers, paper):
+    from Backend.Core import model_review as editor
+
+    task = papers("aqaecongen", paper)["9"]
+    projection = ai._difficulty_candidate(task, task.question)
+    workload = editor._verified_source_workload(projection)
+    assert workload and workload.scope == editor.AQA_ECONOMICS_THEORY_SCOPE
+    checks = dict.fromkeys(editor._compact_workload_schema()["required"], True)
+    client = ScriptedEditor({**checks, "context": False, "verdict": "pass"})
+    client.uses_fixed_workload_checks = True
+    decision = editor._review_source_workload(
+        client, task.id, projection, workload, {"requires_context": False}
+    )
+    assert not decision.approved and not decision.context_fit
+    assert '"source_requirement":"standalone"' in client.requests[0].prompt
+    changed = task.question.model_copy(
+        update={"prompt": "Using Figure 2, " + task.question.prompt}
+    )
+    assert (
+        editor._verified_source_workload(ai._difficulty_candidate(task, changed))
+        is None
+    )
+    with pytest.raises(ValueError, match="printed proposition"):
+        ai._independently_validate_candidate(task, changed, client=ScriptedEditor())

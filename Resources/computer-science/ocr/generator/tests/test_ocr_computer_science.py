@@ -271,7 +271,7 @@ def test_controller_review_requires_waiting_even_when_a_core_is_idle(
     def respond(_client, request):
         assert OCR_PROCESSOR_TABLE_PROMPT in request.prompt
         assert "one independent task is still running" in request.prompt
-        assert "all independent tasks" in request.prompt
+        assert "All independent tasks must have finished" in request.prompt
         return {"choice": choice}
 
     monkeypatch.setattr(model_review, "request_json", respond)

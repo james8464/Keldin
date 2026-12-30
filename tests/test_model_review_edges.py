@@ -325,8 +325,12 @@ def test_trade_examples_must_be_separated_and_factually_correct():
     class Reader(RequestOnlyClient):
         def generate_request(self, request):
             if "Receivables:" in request.prompt:
-                return {"benefit": "receivables", "issue": "Incorrect entry."}
-            return {"benefit": "revenue", "issue": ""}
+                return {
+                    "entry": "debit",
+                    "benefit": "receivables",
+                    "issue": "Incorrect entry.",
+                }
+            return {"entry": "credit", "benefit": "revenue", "issue": ""}
 
     rows = [
         {"text": "Receivables: incorrect entry"},

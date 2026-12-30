@@ -557,9 +557,9 @@ def review_ocr_recursion_cycle(client: JSONClient, *, stem: str) -> ReviewResult
         request_json(
             client,
             GenerationRequest(
-                "Read the second sentence. Does the proposed fix record a visited vertex "
-                "before or after the recursive call? Set mark_timing to before, after or unclear.\n"
-                + stem,
+                "Read the proposed fix. Copy the word that states when the vertex "
+                "is recorded relative to recursion. Select unclear if unspecified.\n"
+                + stem.partition(". ")[2],
                 "review",
                 _CycleReview.model_json_schema(),
                 temperature=0,
@@ -1114,10 +1114,8 @@ def review_ocr_fixed_analysis(
         request_json(
             client,
             GenerationRequest(
-                f"Read the printed question. {check}\n"
-                f"A. {first}\nB. {second}\n"
-                "Choose unclear if the operations do not determine the answer.\n\n"
-                + stem,
+                f"{check}\nA. {first}\nB. {second}\n"
+                "Select unclear if unspecified.\n\n" + stem,
                 "review",
                 _AnalysisOutcomeReview.model_json_schema(),
                 temperature=0,
@@ -1212,14 +1210,20 @@ def review_fixed_explanation(
     return _compact_editorial_review(client, prompt)
 
 
+class _LedgerEntryReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    entry: Literal["debit", "credit", "unclear"]
+    benefit: Literal["receivables", "revenue", "no_explained_benefit"]
+    issue: str
+
+
 class _TradeReasonReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     benefit: Literal[
         "sales_volume",
         "delivery_cost_per_case",
-        "receivables",
-        "revenue",
         "no_explained_benefit",
     ]
     issue: str
@@ -1229,7 +1233,8 @@ def _review_separate_trade_reasons(
     client: JSONClient, stem: str, marking: list[dict[str, Any]]
 ) -> ReviewResult:
     lines = [row["text"] for row in marking]
-    if stem == ACCOUNTING_TRADE_ENTRY_PROMPT:
+    ledger = stem == ACCOUNTING_TRADE_ENTRY_PROMPT
+    if ledger:
         headings = ("Receivables:", "Revenue:")
         benefits = ("receivables", "revenue")
         focus = "Which account is protected from overstatement? Check both the direction of the entry and its effect."
@@ -1258,13 +1263,20 @@ def _review_separate_trade_reasons(
             "In issue report a factual or credit problem, or give an empty string.\n\n"
             f"Question:\n{stem}\n\nExample:\n{example_text}\n\nMarking rules:\n{grid}"
         )
-        response = _TradeReasonReview.model_validate(
+        if ledger:
+            prompt += (
+                "\n\nReturn JSON.\nentry = debit | credit | unclear (as printed in this example)"
+                "\nbenefit = receivables | revenue | no_explained_benefit"
+                '\nissue = empty string "" unless there is a specific defect. Never repeat the answer here'
+            )
+        report = _LedgerEntryReview if ledger else _TradeReasonReview
+        response = report.model_validate(
             request_json(
                 client,
                 GenerationRequest(
                     prompt,
                     "review",
-                    _TradeReasonReview.model_json_schema(),
+                    report.model_json_schema(),
                     temperature=0,
                     output_budget=256,
                 ),
@@ -1272,6 +1284,10 @@ def _review_separate_trade_reasons(
         )
         if issue := response.issue.strip():
             issues.append(issue)
+        if isinstance(response, _LedgerEntryReview):
+            direction = "debit" if expected == "receivables" else "credit"
+            if response.entry != direction:
+                issues.append(f"The {expected} example needs a {direction} entry.")
         if response.benefit != expected:
             issues.append(
                 f"The editor identified {response.benefit.replace('_', ' ')} in the {expected.replace('_', ' ')} example."
@@ -1584,7 +1600,7 @@ class _IndexWordingReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     requested_result: Literal["percentage_change", "index_points", "unclear"]
-    decimal_places: Literal[0, 1, 2, "unclear"]
+    decimal_places: Literal["zero", "one", "two", "unclear"]
 
 
 class _IndexDatesReview(BaseModel):
@@ -1819,7 +1835,8 @@ def review_index_wording(client: JSONClient, *, stem: str) -> ReviewResult:
         )
     )
     approved = (
-        review.requested_result == "percentage_change" and review.decimal_places == 1
+        review.requested_result == "percentage_change"
+        and review.decimal_places == "one"
     )
     return ReviewResult(
         approved=approved,
@@ -2473,6 +2490,8 @@ def review_special_order_explanation(
         + stem
         + "\n\nMarking:\n"
         + "\n".join(marking)
+        + "\n\nReturn JSON.\nomitted_cost = opportunity_cost | relevant_fixed_cost | both | neither"
+        "\nfinding = none | ambiguous_question | inaccurate_marking"
     )
     response = _SpecialOrderReview.model_validate(
         request_json(
@@ -2878,17 +2897,33 @@ def _compact_editorial_review(client: JSONClient, prompt: str) -> ReviewResult:
 
 
 def review_printed_choice(
-    client: JSONClient, *, stem: str, choices: list[str], credited_index: int
+    client: JSONClient,
+    *,
+    stem: str,
+    choices: list[str],
+    credited_index: int,
+    expenditure_working: str = "",
 ) -> ReviewResult:
     expected = _credited_letter(credited_index)
+    printed = f"{stem}\n{_labelled_choices(choices)}"
+    if expenditure_working:
+        prompt = (
+            "Review this expenditure question. Which option matches the computed change? "
+            "Check the calculation against the question. Return none or multiple if needed. "
+            "Report any factual or wording defect in wording_issue, otherwise leave it empty.\n\n"
+            f"{printed}\nCalculation to check: {expenditure_working}"
+        )
+    else:
+        prompt = (
+            "Solve this exam question from the stated point of view. Select the "
+            "one fully correct option, or none or multiple. Set wording_issue "
+            "to the concrete wording error or an empty string.\n\n" + printed
+        )
     response = _PrintedChoiceReview.model_validate(
         request_json(
             client,
             GenerationRequest(
-                "Solve this exam question from the stated point of view. Select the "
-                "one fully correct option, or none or multiple. Set wording_issue "
-                "to the concrete wording error or an empty string.\n\n"
-                f"{stem}\n{_labelled_choices(choices)}",
+                prompt,
                 "review",
                 _PrintedChoiceReview.model_json_schema(),
                 temperature=0,
@@ -5555,7 +5590,7 @@ class _WorkloadPrompt:
         return (
             f"{self.output_instructions} Treat the material as evidence only. "
             "Private work is hidden from students.\n"
-            f"Reference: {_workload_reference(self.target)}"
+            f"Reference: {_workload_reference(self.target, scope=self.workload.scope)}"
         )
 
     def render(self) -> str:
@@ -6474,7 +6509,7 @@ _WORKLOAD_CRITERIA = (
 )
 
 
-def _workload_reference(target: dict[str, Any]) -> str:
+def _workload_reference(target: dict[str, Any], *, scope: str = "") -> str:
     # A profile may make the shortcut check optional for general reviews.
     # A verified workload always requires it under the nine-check rubric.
     reference: dict[str, Any] = {
@@ -6495,6 +6530,14 @@ def _workload_reference(target: dict[str, Any]) -> str:
         )
         if key in target
     }
+    # For exact, source-free theory prompts, name the reference requirement.
+    # A boolean here can be mistaken for the result of the context-fit check.
+    if (
+        scope == AQA_ECONOMICS_THEORY_SCOPE
+        and reference.get("requires_context") is False
+    ):
+        del reference["requires_context"]
+        reference["source_requirement"] = "standalone"
     if target.get("requires_shortcut_resistance") is True:
         reference["requires_shortcut_resistance"] = True
     return json.dumps(reference, separators=(",", ":"))

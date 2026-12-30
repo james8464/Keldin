@@ -228,3 +228,13 @@ OCR Paper 1 uses the same policy and activity questions in preview and live mode
 Paper 3 can place the same pharmaceutical case in either section. Keldin supplies the reference and asks the compact model for the verb or focus. The external cost calculation compares output with efficient output and checks the cost against the named extract. For specialist labour, both sections give vacancy growth, duration, pay growth and turnover in the text. Section A also requires a matching table. Section B cites Extract E alone. The reviewer still checks the amounts and the economic reasoning.
 
 Repeating the same compact question and source after a failed source check keeps the original rejection. A different draft still has to pass review. Version 20 leaves older Edexcel checkpoints on disk and requires a fresh review. The tests cover changed units, swapped rates, missing tables, incorrect labels and an extract that contradicts the proposed explanation.
+
+### Checking the model’s reading against the printed task
+
+A positive verdict was unreliable on its own. In a local probe a 3B model accepted both debit and credit versions of the same receivables example. Asked to read the entry instead, it identified the direction in all four customer and sales variants. The Accounting review now checks the account and the direction separately. Any reported defect still prevents approval.
+
+For AQA Economics expenditure choices the solver provides the two products and their signed difference. The editor sees the printed choices and checks the working without being told the credited option. The model must choose the option independently and may still reject the wording or the calculation. The app compares the choice with the reconciled solution. The private calculations are kept out of the question.
+
+The theory workload reference describes an exact, source-free theory question as standalone. The context criterion still has to pass. The model alone missed references to a missing figure in a probe, so the tests also check that adding such a reference loses the verified workload and fails the independent check against the original proposition.
+
+The index reviewer reads precision as words. The Computing reviewer reads the proposed fix separately from the faulty recursion and checks whether a free core suffices for sequential work. The review version changes with these requests. No earlier review receipt qualifies a revised question. Paired item tests measure these changes separately from live publication of an entire paper.

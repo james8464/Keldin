@@ -1067,7 +1067,8 @@ def test_live_contribution_derives_costs_from_both_printed_observations(seed):
 
 
 @pytest.mark.parametrize("second_benefit", ["revenue", "receivables"])
-def test_live_discount_requires_two_distinct_ledger_effects(second_benefit):
+@pytest.mark.parametrize("entry", ["debit", "credit", "unclear"])
+def test_live_discount_requires_two_distinct_ledger_effects(second_benefit, entry):
     from Backend.Core.ai_assessment import _checkpointed_review
 
     task = next(
@@ -1095,6 +1096,7 @@ def test_live_discount_requires_two_distinct_ledger_effects(second_benefit):
                 prompt.split("Example:\n")[1].split("\n\nMarking rules:")[0]
             )
             return {
+                "entry": "debit" if len(examples) == 1 else entry,
                 "benefit": "receivables" if len(examples) == 1 else second_benefit,
                 "issue": "",
             }
@@ -1105,7 +1107,7 @@ def test_live_discount_requires_two_distinct_ledger_effects(second_benefit):
     assert len(examples) == 2
     assert examples[0].startswith("Receivables:") and "Revenue:" not in examples[0]
     assert examples[1].startswith("Revenue:") and "Receivables:" not in examples[1]
-    assert review.approved is (second_benefit == "revenue")
+    assert review.approved is (second_benefit == "revenue" and entry == "credit")
 
 
 def test_trade_discount_reasoning_checks_the_printed_delivery_capacity():

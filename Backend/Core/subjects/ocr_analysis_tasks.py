@@ -774,9 +774,9 @@ EDITOR_CHECKS = {
         "A",
     ),
     OCR_PROCESSOR_TABLE_SCOPE: (
-        "A core is idle but one independent task is still running. Can the first sequential task start now?",
-        "Yes, because a core is free",
-        "No, it must wait for all independent tasks to finish",
+        "What condition does the printed task give for starting sequential work? Suppose one independent task is still running.",
+        "A free core is sufficient",
+        "All independent tasks must have finished",
         "B",
     ),
     OCR_BUS_WIDTH_SCOPE: (
