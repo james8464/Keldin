@@ -89,8 +89,8 @@ STEPS = {
         "Change = +100.",
     ],
     "income_distribution_change": [
-        "Identify the poorest and richest groups' shares at each point in time.",
-        "Compare the gap between the two shares before and after the change.",
+        "Income share gap in percentage points: 50 − 10 = 40. 50 − 20 = 30.",
+        "Change = -10 percentage points.",
     ],
     "interest_rate_demand_change": [
         "Relate the candidate-visible interest-rate movement to borrowing costs.",
@@ -623,7 +623,15 @@ def test_remaining_categorical_outcomes(index, updates, answer):
     assert result is not None
     assert result["answer"] == answer
     assert result["mark_points"] == [answer]
-    if index != 5:
+    if index == 6:
+        richest = int(updates.get("richest_share_after", "50"))
+        poorest = int(updates.get("poorest_share_after", "20"))
+        gap = richest - poorest
+        assert result["steps"] == [
+            f"Income share gap in percentage points: 50 − 10 = 40. {richest} − {poorest} = {gap}.",
+            f"Change = {gap - 40:+} percentage points.",
+        ]
+    elif index != 5:
         assert result["steps"] == STEPS[CASES[index][0]]
     else:
         price = int(updates["price_after"])

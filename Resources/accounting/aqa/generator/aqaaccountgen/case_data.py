@@ -1571,6 +1571,9 @@ class NonCurrentAssetCase:
 # consistent.
 @dataclass(frozen=True)
 class SalesLedgerCase:
+    INTRODUCTION: ClassVar[str] = (
+        "a sole trader, provided the following extracts from the books of prime entry for the year."
+    )
     SALES_JOURNAL: ClassVar[str] = "Credit sales"
     RETURNS_JOURNAL: ClassVar[str] = "Returns by credit customers"
     JOURNAL_HEADER: ClassVar[tuple[str, str, str]] = ("Date", "Detail", "£")
@@ -1631,6 +1634,7 @@ class SalesLedgerCase:
 
     def candidate_context(self) -> tuple[str, ...]:
         return (
+            f"{self.business}, {self.INTRODUCTION}",
             f"{self.SALES_JOURNAL}, year-end total: £{self.sales_journal_row()[2]}.",
             f"{self.RETURNS_JOURNAL}, year-end total: £{self.returns_journal_row()[2]}.",
             self.balance_information(),

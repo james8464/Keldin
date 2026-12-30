@@ -914,3 +914,39 @@ def test_standalone_theory_requires_context_fit_and_exact_stem(papers, paper):
     )
     with pytest.raises(ValueError, match="printed proposition"):
         ai._independently_validate_candidate(task, changed, client=ScriptedEditor())
+
+
+@pytest.mark.parametrize("number", ["13.1", "13.2"])
+def test_ledger_review_sees_the_printed_owner_and_reporting_period(papers, number):
+    task = papers("aqaaccountgen", 1)[number]
+    item = task.question
+    solution = ai._independently_validate_candidate(task, item, client=ScriptedEditor())
+    account = "sales ledger control account" if number == "13.1" else "sales account"
+    verdict, (request,) = review(
+        task,
+        item,
+        SUBJECTS["aqaaccountgen"],
+        solution,
+        {"account": account, "issue": ""},
+    )
+    assert verdict.approved
+    assert f"{task.option.title}, a sole trader" in request.prompt
+    assert "books of prime entry for the year." in request.prompt
+
+
+def test_income_gap_review_requires_the_correct_option_and_no_issue(papers):
+    task = papers("aqaecongen", 3)["7"]
+    item = task.question
+    solution = ai._independently_validate_candidate(task, item, client=ScriptedEditor())
+    for i, text in enumerate(item.choices):
+        result, (request,) = review(
+            task,
+            item,
+            "economics_aqa",
+            solution,
+            {"best_option": "ABCD"[i], "wording_issue": ""},
+        )
+        assert result.approved is (text == solution.answer)
+        assert request.prompt.count(solution.answer) == 1
+        assert "Income share gap in percentage points" in request.prompt
+        assert "Verified answer:" not in request.prompt

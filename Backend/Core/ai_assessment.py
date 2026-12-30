@@ -315,7 +315,7 @@ _question_uses_option_source = _assessment_prompts.question_uses_option_source
 _SEMANTIC_STOPWORDS = _assessment_prompts._SEMANTIC_STOPWORDS
 
 LOGGER = logging.getLogger(__name__)
-ASSESSMENT_REVIEW_VERSION = "assessment-review-v37-printed-evidence"
+ASSESSMENT_REVIEW_VERSION = "assessment-review-v38-source-requirements"
 
 
 class AssessmentLLMClient(JSONGenerationClient, Protocol):
@@ -3738,13 +3738,16 @@ class _SolvedQuestionReview:
             )
         ):
             printed_source = ""
-            if choice_contract["operation"] == "elastic_revenue_change":
+            if choice_contract["operation"] in {
+                "elastic_revenue_change",
+                "income_distribution_change",
+            }:
                 return review_printed_choice(
                     self.client,
                     stem=self.candidate.prompt,
                     choices=self.candidate.choices,
                     credited_index=self.candidate.choices.index(self.solution.answer),
-                    expenditure_working=" ".join(self.solution.steps),
+                    calculation=" ".join(self.solution.steps),
                 )
             if choice_contract["operation"] == "economic_shift":
                 inputs = choice_contract["inputs"]

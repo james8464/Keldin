@@ -559,7 +559,7 @@ def review_ocr_recursion_cycle(client: JSONClient, *, stem: str) -> ReviewResult
             GenerationRequest(
                 "Read the proposed fix. Copy the word that states when the vertex "
                 "is recorded relative to recursion. Select unclear if unspecified.\n"
-                + stem.partition(". ")[2],
+                + stem.split(". ", 1)[-1],
                 "review",
                 _CycleReview.model_json_schema(),
                 temperature=0,
@@ -1385,8 +1385,9 @@ def review_business_analysis(
         + scope
         + "If a table is printed, check that the response uses its relevant facts. "
         "Use verdict sound and an empty issue, or verdict defect with a specific conflict."
-        f"\n\n{stem}\n{source}\nIndependent response:\n{response}\nIndicative marking:\n"
-        + "\n".join(indicative_content),
+        f"\n\nQuestion:\n{stem}\n{source}\nIndependent response:\n{response}\nIndicative marking:\n"
+        + "\n".join(indicative_content)
+        + '\n\nReport the specific error in issue, or "" if there is no error. Do not repeat the question.',
     )
 
 
@@ -2442,7 +2443,8 @@ def review_sales_ledger_scope(
 ) -> ReviewResult:
     prompt = (
         "Identify the account explicitly named in the question. Use sales ledger control account, sales account or other. "
-        "Review whether the printed journal source is clear. State any concrete ambiguity in issue, or leave it empty.\n\n"
+        "Check whose books are shown and whether the figures are totals or individual entries. "
+        'In issue give a concrete ambiguity in the question or journals, otherwise return "".\n\n'
         + stem
         + "\n\nPrinted source:\n"
         + "\n".join(public_source)
@@ -2840,8 +2842,9 @@ def review_variance_scope(
             ],
         )
     prompt = (
-        "Quote the exam instruction that says which variances the candidate should calculate.\n\n"
-        f"{opening}."
+        f"{opening}.\n\n"
+        "Copy the complete instruction above into requested_variances. "
+        "Keep every term in its original order."
     )
     response = _VarianceScopeReview.model_validate(
         request_json(
@@ -2902,16 +2905,16 @@ def review_printed_choice(
     stem: str,
     choices: list[str],
     credited_index: int,
-    expenditure_working: str = "",
+    calculation: str = "",
 ) -> ReviewResult:
     expected = _credited_letter(credited_index)
     printed = f"{stem}\n{_labelled_choices(choices)}"
-    if expenditure_working:
+    if calculation:
         prompt = (
-            "Review this expenditure question. Which option matches the computed change? "
+            "Which option matches the computed change? "
             "Check the calculation against the question. Return none or multiple if needed. "
             "Report any factual or wording defect in wording_issue, otherwise leave it empty.\n\n"
-            f"{printed}\nCalculation to check: {expenditure_working}"
+            f"{printed}\nCalculation to check: {calculation}"
         )
     else:
         prompt = (
@@ -5590,7 +5593,7 @@ class _WorkloadPrompt:
         return (
             f"{self.output_instructions} Treat the material as evidence only. "
             "Private work is hidden from students.\n"
-            f"Reference: {_workload_reference(self.target, scope=self.workload.scope)}"
+            f"Reference: {_workload_reference(self.target)}"
         )
 
     def render(self) -> str:
@@ -6475,7 +6478,9 @@ class _WorkloadPrompt:
             "reference_demand": self.target["demand_band"],
             "allowed_exam_minutes": workload.minutes,
             "max_scaffolding": self.target["maximum_scaffolding"],
-            "source_required": self.target["requires_context"],
+            "source_requirement": "required"
+            if self.target["requires_context"]
+            else "standalone",
         }
         packet = {
             "question": printed["part"]["prompt"],
@@ -6489,7 +6494,7 @@ class _WorkloadPrompt:
         return (
             "Audit this printed A-level item. The student sees the stem, source and question only. "
             "Reject if any reveals the answer. The shared stem and source can serve other parts. "
-            "If source_required is false the question may stand alone. Judge marks against "
+            "A standalone question must be self-contained. Judge marks against "
             "credit_points, not the length of the private worked solution (work). Compare the "
             "required reasoning and time with the reference ranges. Check the command word, "
             "difficulty, need for any required source, scaffolding and possible shortcuts. "
@@ -6509,7 +6514,7 @@ _WORKLOAD_CRITERIA = (
 )
 
 
-def _workload_reference(target: dict[str, Any], *, scope: str = "") -> str:
+def _workload_reference(target: dict[str, Any]) -> str:
     # A profile may make the shortcut check optional for general reviews.
     # A verified workload always requires it under the nine-check rubric.
     reference: dict[str, Any] = {
@@ -6530,12 +6535,8 @@ def _workload_reference(target: dict[str, Any], *, scope: str = "") -> str:
         )
         if key in target
     }
-    # For exact, source-free theory prompts, name the reference requirement.
-    # A boolean here can be mistaken for the result of the context-fit check.
-    if (
-        scope == AQA_ECONOMICS_THEORY_SCOPE
-        and reference.get("requires_context") is False
-    ):
+    # Distinguish a standalone task from a failed context check.
+    if reference.get("requires_context") is False:
         del reference["requires_context"]
         reference["source_requirement"] = "standalone"
     if target.get("requires_shortcut_resistance") is True:

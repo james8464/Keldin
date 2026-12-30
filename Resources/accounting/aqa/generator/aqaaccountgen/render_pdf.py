@@ -2355,8 +2355,7 @@ def _sales_ledger_case(option: GeneratedOption) -> Table:
         [
             [
                 Paragraph(
-                    f"<b>{escape(option.title)}</b>, a sole trader, provided the following extracts "
-                    "from the books of prime entry for the year.",
+                    f"<b>{escape(case_data.business)}</b>, {case_data.INTRODUCTION}",
                     STYLES["body"],
                 )
             ],

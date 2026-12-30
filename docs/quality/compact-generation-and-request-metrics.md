@@ -238,3 +238,11 @@ For AQA Economics expenditure choices the solver provides the two products and t
 The theory workload reference describes an exact, source-free theory question as standalone. The context criterion still has to pass. The model alone missed references to a missing figure in a probe, so the tests also check that adding such a reference loses the verified workload and fails the independent check against the original proposition.
 
 The index reviewer reads precision as words. The Computing reviewer reads the proposed fix separately from the faulty recursion and checks whether a free core suffices for sequential work. The review version changes with these requests. No earlier review receipt qualifies a revised question. Paired item tests measure these changes separately from live publication of an entire paper.
+
+### Applying the same checks to related tasks
+
+A local review reached the second question of each Economics essay pair and confused the absence of a required external source with a context failure. The workload packet now describes a standalone requirement in words. The nine checks still include whether the supplied question is self-contained. The before and after gaps in income shares use the same blind comparison as expenditure.
+
+The sales ledger editor now sees the introduction above the two journals, including the sole trader and period. The PDF and reviewer share the same wording. Accounting variance checks retain the exact command and still require every variance. The recursive search reviewer keeps a one-sentence question intact when there is no separate description of the fault.
+
+The AQA database exercise names users A and B and gives their write order explicitly. Both still read the same original count. The independent solver checks both the stale write and the correct serial total. It recognises the earlier schedule for saved papers. Reversing the stated order cannot reuse the same solution.

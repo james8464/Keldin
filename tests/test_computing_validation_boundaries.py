@@ -328,3 +328,22 @@ def test_database_bank_includes_delete_error_analysis(syllabus):
     assert solution is not None
     assert solution["verified_scope"] == sql.AQA_SQL_ANALYSE_DELETE_SCOPE
     assert len(solution["mark_points"]) == part.marks
+
+
+def test_booking_count_depends_on_the_last_writer():
+    item = dict(kind="database_extended", subject="AQA Computer Science")
+    task = " Describe the lost update, giving the final and correct counts."
+    current = (
+        "Users A and B both read 60 places remaining. A books 4 and B books 7. "
+        "A saves the new count first, then B saves theirs."
+    )
+    previous = (
+        "Two concurrent users both read 60 places remaining. One books 4 and the other books 7. "
+        "Each saves a new count, in that order."
+    )
+    result = sql.solve_workshop_database(dict(item, prompt=current + task))
+    assert result and "leaving 53 places" in result["answer"]
+    assert "correct number remaining is 49" in result["answer"]
+    assert sql.solve_workshop_database(dict(item, prompt=previous + task)) == result
+    other_order = current.replace("first, then B", "last, after B")
+    assert sql.solve_workshop_database(dict(item, prompt=other_order + task)) is None

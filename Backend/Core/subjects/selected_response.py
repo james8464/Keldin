@@ -817,8 +817,10 @@ def _solve_income_distribution_change(
         else "Income inequality is unchanged"
     )
     steps = [
-        "Identify the poorest and richest groups' shares at each point in time.",
-        "Compare the gap between the two shares before and after the change.",
+        f"Income share gap in percentage points: {values['richest_share_before']:f} − "
+        f"{values['poorest_share_before']:f} = {before:f}. "
+        f"{values['richest_share_after']:f} − {values['poorest_share_after']:f} = {after:f}.",
+        f"Change = {after - before:+f} percentage points.",
     ]
     return _SelectedResult(expected_text, steps)
 

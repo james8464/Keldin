@@ -233,7 +233,11 @@ def test_workload_separates_the_printed_source_from_private_steps(scope, source,
     if fixed:
         assert "standalone tasks are self-contained" in request.prompt
     reference = request.prompt.split("Reference: ", 1)[1].splitlines()[0]
-    assert json.loads(reference) == target
+    expected = target.copy()
+    if not expected["requires_context"]:
+        del expected["requires_context"]
+        expected["source_requirement"] = "standalone"
+    assert json.loads(reference) == expected
     public, private = request.prompt.split("\nPrivate solution:\n")
     assert source in public
     assert "A. North" not in public
