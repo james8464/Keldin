@@ -320,7 +320,7 @@ def _rewrite_package(paths, mutate, *, refresh_items=False):
 
 
 @pytest.mark.parametrize(
-    "mutation", ["seed", "missing_seed", "period", "prompt", "substitution"]
+    "mutation", ["seed", "missing_seed", "period", "provider", "prompt", "substitution"]
 )
 def test_sales_period_is_bound_to_the_question_and_credit(paths, mutation):
     def change(package):
@@ -329,8 +329,10 @@ def test_sales_period_is_bound_to_the_question_and_credit(paths, mutation):
             package["seed"] += 1
         elif mutation == "missing_seed":
             del package["seed"]
-        elif mutation == "period":
+        elif mutation in {"period", "provider"}:
             q["authoring_context"]["sales_period"] = "2022 to 2024"
+            if mutation == "provider":
+                package.update(preview=False, provider="openai")
         elif mutation == "prompt":
             q["prompt"] = q["prompt"].replace("2021", "2022")
         else:
@@ -340,6 +342,27 @@ def test_sales_period_is_bound_to_the_question_and_credit(paths, mutation):
     with pytest.raises(
         LayoutConformanceError, match=r"case seed|live Ollama|printed sales series"
     ):
+        verify_business_paper_two_scheme(
+            paths["mark_scheme"], paths["assessment_package"], 20
+        )
+
+
+def test_saved_market_series_rejects_revised_numeric_credit(paths):
+    paper = build_paper(
+        load_rule("2"),
+        load_syllabus(SYLLABUS),
+        123,
+        case_revision=BUSINESS_PAPER_TWO_MARKET_SERIES,
+    )
+
+    def change(package):
+        package["seed"] = paper.seed
+        package["blueprint"] = paper.model_dump(mode="json")
+        first = package["blueprint"]["sections"][0]["options"][0]["questions"][0]
+        first["mark_scheme"][0] = "Accept a different result."
+
+    _rewrite_package(paths, change, refresh_items=True)
+    with pytest.raises(LayoutConformanceError, match="immutable numeric credit"):
         verify_business_paper_two_scheme(
             paths["mark_scheme"], paths["assessment_package"], 20
         )

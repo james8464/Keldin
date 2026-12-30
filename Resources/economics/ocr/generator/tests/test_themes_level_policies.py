@@ -78,6 +78,19 @@ def test_grid_refuses_unearned_marks_on_second_alternative(fault):
         _assessment_objectives_page(paper, questions)
 
 
+def test_legacy_grid_requires_both_alternatives_to_use_the_old_policy():
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 123)
+    questions = [q for s in paper.sections for o in s.options for q in o.questions]
+    questions[7].authoring_context.pop("level_policy_id")
+    with pytest.raises(ValueError, match="Essay 3 has inconsistent diagram credit"):
+        _assessment_objectives_page(paper, questions)
+
+    for question in questions[6:]:
+        question.authoring_context.pop("level_policy_id", None)
+    rows = _assessment_objectives_page(paper, questions)[-1]._cellvalues
+    assert [row[-1] for row in rows[-3:]] == ["(8)", "", "(16)"]
+
+
 def test_macro_index_marks_require_both_readings_and_explicit_credit():
     paper = build_paper(RULES["paper_2"], SYLLABUS, 26080116)
     questions = [q for s in paper.sections for o in s.options for q in o.questions]

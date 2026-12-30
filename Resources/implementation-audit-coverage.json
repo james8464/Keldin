@@ -4121,8 +4121,8 @@
       "path": "Resources/economics/ocr/generator/tests/test_themes_level_policies.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Check variant-specific diagram work, both essay choices and the macro source requirement in both modes.",
-      "source_sha256": "039294c4fcadc03f2d2a6580716600d56d92a2b4dbee71f7fa8f9bd7f3462ad1",
+      "reason": "Test historical essay grid compatibility and refusal of mixed policies.",
+      "source_sha256": "f218c921f068520c3c51c0f3b7a808666706d5544e5926ad6ed13b481a2a9d15",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
       "review_evidence_sha256": "acf06774a3097819aa59137389e8514f89d0b89723b6bcacd9c87e6e334c5b48"
     },
@@ -9017,8 +9017,8 @@
       "path": "tests/test_business_scheme_pagination.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Reject a forged case seed, model selection in a preview, switched prompt years or altered credit.",
-      "source_sha256": "9a7fdd1fa06bfaef5d29a5c5d9bea213dd6fa33934d1986505d2024b2dc62584",
+      "reason": "Reject provider substitutions and stale numeric credit in saved Business papers.",
+      "source_sha256": "6e1762169d0a6bb0cf97d9984c5c9d95a238f0c35692c208afa085548ccb51b4",
       "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
       "review_evidence_sha256": "acf06774a3097819aa59137389e8514f89d0b89723b6bcacd9c87e6e334c5b48"
     },
@@ -9539,10 +9539,10 @@
       "path": "tests/test_economics_generation_limits.py",
       "classification": "test",
       "status": "reviewed",
-      "reason": "Exercised OCR Economics generator and solver boundaries.",
-      "source_sha256": "5ad862c18662af709fa9d11301850467fe3fcb084910aeca2ed79b97d09c573f",
-      "review_evidence": "docs/quality/generation-limits-2026-12-26.md",
-      "review_evidence_sha256": "76e294ae08fd93b80bb914e23d949e19df87786be8408591d969d99cb7130970"
+      "reason": "Check ambiguous years and mark tariffs for unbound evaluation prompts.",
+      "source_sha256": "2298d125d0892db1e965d0fc17fbd47df354cf6410e414aca12fbce57afe462f",
+      "review_evidence": "docs/quality/compact-generation-and-request-metrics.md",
+      "review_evidence_sha256": "acf06774a3097819aa59137389e8514f89d0b89723b6bcacd9c87e6e334c5b48"
     },
     {
       "path": "tests/test_economics_layout_edges.py",

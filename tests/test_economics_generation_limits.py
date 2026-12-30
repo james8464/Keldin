@@ -78,6 +78,43 @@ def test_comparison_requires_named_activity_series(context: dict[str, object]) -
         )
 
 
+def test_comparison_rejects_ambiguous_interior_years() -> None:
+    readings = [100, 104, 109, 116]
+    chart = {
+        "number": "1",
+        "labels": ["2021", "2022", "2022", "2024"],
+        "series": [{"label": "Activity index", "values": readings}],
+    }
+    with pytest.raises(ValueError, match="printed Activity index"):
+        ocr._data_response(
+            rule("comparison"),
+            "growth",
+            "Figure 1",
+            None,
+            readings,
+            {"figure": chart},
+            [],
+        )
+
+
+@pytest.mark.parametrize(
+    "marks, phrase", [(8, "effectiveness of a policy"), (12, "main influence")]
+)
+def test_unbound_evaluation_uses_the_supplied_context_and_tariff(marks, phrase):
+    evaluation = QuestionRule(
+        id=f"evaluation_{marks}",
+        kind="extended_response",
+        marks=marks,
+        command_word="Evaluate",
+    )
+    question = ocr._question(
+        evaluation, "1(d)", topic(), "housing", 1, [100, 110], random.Random(2)
+    )
+    assert phrase in question.prompt and "extracts about housing" in question.prompt
+    assert not question.source_references
+    assert any(f"–{marks})" in line for line in question.mark_scheme)
+
+
 def test_calculation_and_identification_need_printed_inputs() -> None:
     with pytest.raises(ValueError, match="primary index figure"):
         ocr._calculation_credit(
