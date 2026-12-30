@@ -496,99 +496,126 @@ def _chart_reasoning(
     return None
 
 
-def _extract_reasoning(
-    item: dict, source: dict, source_id: str
-) -> PrintedReasoning | None:
+def _external_cost(stem: str, source: dict, source_id: str) -> PrintedReasoning | None:
+    reference, _, task = stem.partition(", ")
+    if reference not in {
+        "With reference to Figure 1 and Extract A",
+        "With reference to Figure 3 and Extract D",
+    } or not re.fullmatch(
+        r"explain how a negative production externality from (?:discharging|releasing) "
+        r"untreated chemical waste affects market output and economic welfare\.",
+        task,
+    ):
+        return None
+    figure, label = reference.removeprefix("With reference to ").split(" and ")
+    extract = source.get("source_text", "")
     rows = source.get("rows", [])
-    stem = item.get("prompt", "")
     if (
-        item.get("marks") == 5
-        and re.fullmatch(
-            r"With reference to Figure 1 and Extract A, explain how a negative "
-            r"production externality from (?:discharging|releasing) untreated chemical waste "
-            r"affects market output and economic welfare\.",
-            stem,
-        )
-        and len(rows) == 4
-        and all(len(row) == 2 for row in rows)
-        and [row[0] for row in rows]
-        == [
+        len(rows) != 4
+        or any(len(row) != 2 for row in rows)
+        or [row[0] for row in rows]
+        != [
             "Indicator",
             "Market output (million doses)",
             "Socially efficient output (million doses)",
             "External marginal cost per dose",
         ]
     ):
-        _, (_, market), (_, efficient), (_, cost) = rows
-        extract = source.get("source_text", "")
-        if (
-            market.isdecimal()
-            and efficient.isdecimal()
-            and re.fullmatch(r"£[1-9][0-9]*", cost)
-            and "untreated chemical waste" in extract
-            and "Producers did not pay this cost" in extract
-            and all(value in extract for value in (market, efficient, cost))
-            and int(market) > int(efficient) > 0
-        ):
-            return PrintedReasoning(
-                EXTERNAL_COST_SCOPE,
-                [
-                    f"Figure 1 shows output of {market} million doses against the efficient {efficient} million, an excess of {int(market) - int(efficient)} million.",
-                    f"Extract A reports an unpaid third-party clean-up and health cost of {cost} per dose. This makes marginal social cost greater than marginal private cost.",
-                    "Producers use private cost, so beyond the efficient output they produce units whose marginal social cost exceeds marginal social benefit. Those extra units cause a deadweight welfare loss.",
-                ],
-                source_id,
-            )
-    if (
-        item.get("marks") == 8
-        and re.fullmatch(
-            r"With reference to Figure 2 and Extract A, examine two labour-market factors "
-            r"that could affect (?:staffing and operating costs|capacity and costs) "
-            r"in healthcare and pharmaceuticals\.",
-            stem,
-        )
-        and len(rows) == 5
-        and all(len(row) == 2 for row in rows)
-        and [row[0] for row in rows]
-        == [
-            "Indicator",
-            "Vacancy growth",
-            "Median vacancy duration (weeks)",
-            "Pay growth",
-            "Annual staff turnover",
-        ]
+        return None
+    _, (_, market), (_, efficient), (_, cost) = rows
+    if not (
+        re.fullmatch(r"[1-9][0-9]{0,8}", market)
+        and re.fullmatch(r"[1-9][0-9]{0,8}", efficient)
+        and int(market) > int(efficient)
+        and re.fullmatch(r"£[1-9][0-9]*", cost)
+        and extract.startswith(f"{figure} compares pharmaceutical output ")
+        and f"The private market produced {market} million doses." in extract
+        and f"marginal social cost, was {efficient} million doses." in extract
+        and f"{label} reports that some producers discharged untreated chemical waste."
+        in extract
+        and f"health cost of {cost} per dose." in extract
+        and "Producers did not pay this cost" in extract
     ):
-        _, (_, vacancies), (_, weeks), (_, pay), (_, turnover) = rows
-        extract = source.get("source_text", "")
-        if (
-            all(
-                re.fullmatch(r"[1-9][0-9]*%", value)
-                for value in (vacancies, pay, turnover)
-            )
-            and weeks.isdecimal()
-            and int(weeks) > 0
-            and all(
-                cue in extract
-                for cue in (
-                    f"rose by {vacancies}",
-                    f"duration of {weeks} weeks",
-                    f"pay by {pay}",
-                    f"turnover reached {turnover}",
-                    "professional registration",
-                    "overtime also rose",
-                )
-            )
-        ):
-            return PrintedReasoning(
-                LABOUR_MARKET_SCOPE,
-                [
-                    f"Vacancies rose by {vacancies} and remained open for a median of {weeks} weeks. Long training and registration restrict new entrants, so labour supply responds slowly.",
-                    "Unfilled posts reduce treatment capacity and can raise overtime and recruitment costs. Recognising overseas qualifications or funding training can relieve the constraint over time.",
-                    f"Pay rose by {pay} while turnover reached {turnover} and overtime increased. Unsocial hours and workload can impair retention even when pay rises.",
-                    "Higher turnover increases hiring costs and reduces staffed capacity. Flexible staffing may improve retention, depending on employers' capacity to change schedules.",
-                ],
-                source_id,
-            )
+        return None
+    return PrintedReasoning(
+        EXTERNAL_COST_SCOPE,
+        [
+            f"{figure} shows output of {market} million doses against the efficient {efficient} million, an excess of {int(market) - int(efficient)} million.",
+            f"{label} reports an unpaid third-party clean-up and health cost of {cost} per dose. This makes marginal social cost greater than marginal private cost.",
+            "Producers use private cost, so beyond the efficient output they produce units whose marginal social cost exceeds marginal social benefit. Those extra units cause a deadweight welfare loss.",
+        ],
+        source_id,
+    )
+
+
+def specialist_labour_measures(extract: str) -> tuple[str, str, str, str, str] | None:
+    """Read the extract label, vacancy growth, duration, pay growth and turnover."""
+    measures = re.match(
+        r"Extract ([AE]) reports that unfilled specialist vacancies in healthcare and "
+        r"pharmaceuticals rose by ([1-9][0-9]*%), with a median vacancy duration of "
+        r"([1-9][0-9]*) weeks\. Employers increased average pay by ([1-9][0-9]*%), "
+        r"but overtime also rose and annual staff turnover reached ([1-9][0-9]*%)\.",
+        extract,
+    )
+    barrier = (
+        "Training for specialist roles can take several years, and professional "
+        "registration limits how quickly suitably qualified workers can enter."
+    )
+    if not measures or barrier not in extract:
+        return None
+    return measures[1], measures[2], measures[3], measures[4], measures[5]
+
+
+def _specialist_labour(
+    stem: str, source: dict, source_id: str
+) -> PrintedReasoning | None:
+    reference, _, task = stem.partition(", ")
+    if reference not in {
+        "With reference to Figure 2 and Extract A",
+        "With reference to Extract E",
+    } or not re.fullmatch(
+        r"examine two labour-market factors that could affect "
+        r"(?:staffing and operating costs|capacity and costs) in healthcare and pharmaceuticals\.",
+        task,
+    ):
+        return None
+
+    # Both extracts state all four measures. Only Section A also prints a table.
+    measures = specialist_labour_measures(source.get("source_text", ""))
+    if measures is None:
+        return None
+    label, vacancies, weeks, pay, turnover = measures
+    table = [
+        ["Indicator", "Value"],
+        ["Vacancy growth", vacancies],
+        ["Median vacancy duration (weeks)", weeks],
+        ["Pay growth", pay],
+        ["Annual staff turnover", turnover],
+    ]
+    if not reference.endswith(f"Extract {label}") or source.get("rows") != (
+        table if label == "A" else []
+    ):
+        return None
+    return PrintedReasoning(
+        LABOUR_MARKET_SCOPE,
+        [
+            f"Vacancies rose by {vacancies} and remained open for a median of {weeks} weeks. Long training and registration restrict new entrants, so labour supply responds slowly.",
+            "Unfilled posts reduce treatment capacity and can raise overtime and recruitment costs. Recognising overseas qualifications or funding training can relieve the constraint over time.",
+            f"Pay rose by {pay} while turnover reached {turnover} and overtime increased. Unsocial hours and workload can impair retention even when pay rises.",
+            "Higher turnover increases hiring costs and reduces staffed capacity. Flexible staffing may improve retention, depending on employers' capacity to change schedules.",
+        ],
+        source_id,
+    )
+
+
+def _extract_reasoning(
+    item: dict, source: dict, source_id: str
+) -> PrintedReasoning | None:
+    stem = item.get("prompt", "")
+    if item["marks"] == 5:
+        return _external_cost(stem, source, source_id)
+    if item["marks"] == 8:
+        return _specialist_labour(stem, source, source_id)
     if (
         item.get("marks") == 12
         and re.fullmatch(

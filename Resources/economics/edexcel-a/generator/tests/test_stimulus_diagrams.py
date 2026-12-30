@@ -235,6 +235,7 @@ def test_candidate_projection_describes_only_the_printed_diagram_and_keeps_sourc
         "edexcel-economics-v10-solver-source",
         "edexcel-economics-v11-diagram-source",
         "edexcel-economics-v12-macro-geometry",
+        "edexcel-economics-v19-open-effects",
     ],
 )
 def test_old_diagram_review_cache_is_not_rebound_or_deleted(tmp_path, old_version):

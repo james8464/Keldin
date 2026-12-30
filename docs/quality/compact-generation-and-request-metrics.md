@@ -222,3 +222,9 @@ The [OCR specification](https://www.ocr.org.uk/Images/536455-specification-accre
 Business Paper 3 records the clarified forecast as revision 7. Revision 6 keeps its original stakeholder and capacity questions, source text, charts and credit. Rebuilding all eight company cases with the previous generator reproduced their revision 6 blueprints and 48 sets of figures.
 
 OCR Paper 1 uses the same policy and activity questions in preview and live mode. The index comparison explicitly names Figure 1 in the exported marking points. The supply diagrams for 1(b) use the width of the marking table. Optional diagram guidance now addresses the activity question in 1(e) and explains what the index alone cannot establish. In the external-cost example, marginal social cost lies above marginal private cost.
+
+### Edexcel source references and retries
+
+Paper 3 can place the same pharmaceutical case in either section. Keldin supplies the reference and asks the compact model for the verb or focus. The external cost calculation compares output with efficient output and checks the cost against the named extract. For specialist labour, both sections give vacancy growth, duration, pay growth and turnover in the text. Section A also requires a matching table. Section B cites Extract E alone. The reviewer still checks the amounts and the economic reasoning.
+
+Repeating the same compact question and source after a failed source check keeps the original rejection. A different draft still has to pass review. Version 20 leaves older Edexcel checkpoints on disk and requires a fresh review. The tests cover changed units, swapped rates, missing tables, incorrect labels and an extract that contradicts the proposed explanation.

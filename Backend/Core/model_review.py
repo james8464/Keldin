@@ -2990,7 +2990,7 @@ _SOURCE_WORKLOADS = {
         "analyse",
         "standard",
         8,
-        "compare recruitment and retention mechanisms using the figure and extract",
+        "compare recruitment and retention mechanisms using every cited source",
     ),
     NUMERIC_TWO_MARK_SCOPE: (
         "transform",

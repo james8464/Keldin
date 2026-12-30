@@ -39,6 +39,7 @@ def papers(syllabus):
             (3, 1),
             (3, 2),
             (3, 6),
+            (3, 26080120),
         ]
     }
 
@@ -80,6 +81,9 @@ def choice(letter):
         (3, 6, 0, "£6", "£60", "externality credit"),
         (3, 6, 1, "28%", "128%", "vacancy change"),
         (3, 6, 1, "28%", "-28%", "vacancy change"),
+        (3, 26080120, 6, "14 weeks", "114 weeks", "vacancy change"),
+        (3, 26080120, 6, "12%", "9%", "vacancy change"),
+        (3, 26080120, 6, "9% wage", "12% wage", "vacancy change"),
         (3, 6, 5, "7%", "17%", "two figures"),
         (3, 6, 5, "7%", "0.7%", "two figures"),
     ],
@@ -116,6 +120,8 @@ def test_credit_requires_whole_printed_quantities(
         (3, 2, 6, "affect", "two distinct factors"),
         (3, 6, 0, "releasing", "third-party cost"),
         (3, 6, 1, "capacity and costs", "conditions affecting retention"),
+        (3, 26080120, 5, "releasing", "third-party cost"),
+        (3, 26080120, 6, "capacity and costs", "conditions affecting retention"),
         (3, 6, 3, "impact", "top evaluation band"),
         (3, 6, 5, "responds weakly to a price rise", "Fixed capacity"),
     ],
@@ -149,6 +155,85 @@ def test_authoring_binds_stems_to_evidence_and_replays(
 
 
 @pytest.mark.parametrize(
+    "seed,index,change",
+    [
+        (6, 0, "wrong_figure"),
+        (26080120, 5, "truncated_cost"),
+        (26080120, 5, "no_table"),
+        (26080120, 5, "wrong_extract"),
+        (6, 1, "no_table"),
+        (6, 1, "swapped_rates"),
+        (26080120, 6, "wrong_extract"),
+        (26080120, 6, "missing_duration"),
+        (26080120, 6, "no_barrier"),
+    ],
+)
+def test_worked_answers_reject_mislabelled_or_conflicting_sources(
+    papers, seed, index, change
+):
+    from Backend.Core.subjects.edexcel_source_reasoning import printed_reasoning
+
+    question = papers[3, seed].questions[index]
+    bound = review._compact_stem(question)
+    stem = bound.frame.format(focus=bound.choices[0])
+    authored = question.model_copy(
+        update={"prompt": f"With reference to {question.source_reference}, {stem}"}
+    )
+    item = review._question_solver_item(question, authored)
+    assert printed_reasoning(item) is not None
+    source = item["stimulus"]
+    if change == "wrong_figure":
+        item["prompt"] = item["prompt"].replace("Figure 1", "Figure 3")
+    elif change == "wrong_extract":
+        source["source_text"] = (
+            source["source_text"]
+            .replace("Extract D", "Extract A")
+            .replace("Extract E", "Extract A")
+        )
+    elif change == "no_table":
+        source["rows"] = []
+    elif change == "truncated_cost":
+        source["source_text"] = source["source_text"].replace("£6", "£60")
+    elif change == "swapped_rates":
+        source["rows"][3][1], source["rows"][4][1] = (
+            source["rows"][4][1],
+            source["rows"][3][1],
+        )
+    elif change == "no_barrier":
+        source["source_text"] = source["source_text"].replace(
+            "professional registration limits",
+            "professional registration does not limit",
+        )
+    else:
+        source["source_text"] = source["source_text"].replace("14 weeks", "a fortnight")
+    assert printed_reasoning(item) is None
+
+
+def test_missing_vacancy_duration_stops_review_before_a_model_call(papers, monkeypatch):
+    question = papers[3, 26080120].questions[6]
+    data = render.candidate_stimulus_data(question)
+    data["source_text"] = data["source_text"].replace("14 weeks", "several weeks")
+    monkeypatch.setattr(review, "candidate_stimulus_data", lambda _: data)
+    with pytest.raises(ValueError, match="Missing specialist labour figures"):
+        review._review_printed_labour_case(Editor(), question)
+
+
+def test_repeating_a_rejected_verb_cannot_override_a_negative_source_review(
+    papers, syllabus
+):
+    paper = papers[3, 6]
+    question = paper.questions[0]
+    repeated = {"verb": "releasing"}
+    editor = Editor(repeated, {"cost_per_dose": 6}, wrong_answer, repeated, repeated)
+    with pytest.raises(ValueError, match="externality review failed"):
+        review._author_question(
+            editor, paper, question, syllabus.get_topic(question.topic_id), ""
+        )
+    assert not editor.responses
+    assert all("externality review failed" in r.prompt for r in editor.requests[-2:])
+
+
+@pytest.mark.parametrize(
     "number,seed,index,before,diagnostic",
     [
         (1, 13, 5, [], "price-ceiling"),
@@ -158,6 +243,8 @@ def test_authoring_binds_stems_to_evidence_and_replays(
         (3, 1, 7, [], "intervention review"),
         (3, 6, 0, [{"cost_per_dose": 6}], "externality review"),
         (3, 6, 1, [{"vacancies_percent": 28}], "labour-market review"),
+        (3, 26080120, 5, [{"cost_per_dose": 6}], "externality review"),
+        (3, 26080120, 6, [{"vacancies_percent": 28}], "labour-market review"),
         (3, 6, 3, [], "synoptic source"),
         (3, 6, 3, [economic_answer, economic_answer], "synoptic evaluation"),
         (3, 6, 5, [], "short-run supply"),

@@ -55,6 +55,7 @@ from Backend.Core.subjects.economics_contracts import (
     case_figure_title,
     paper_three_extracts,
 )
+from Backend.Core.subjects.edexcel_source_reasoning import specialist_labour_measures
 from Backend.Core.whole_paper_review import (
     PaperFinding,
     multipart_review_owner,
@@ -329,7 +330,12 @@ def _review_immutable_question(
 
 def _compact_stem(question: QuestionBlueprint) -> _BoundSourceStem | None:
     if (
-        (question.section, question.topic_id, question.marks) == ("A", "1.3", 5)
+        (question.topic_id, question.marks) == ("1.3", 5)
+        and (question.section, question.source_reference)
+        in {
+            ("A", "Figure 1 and Extract A"),
+            ("B", "Figure 3 and Extract D"),
+        }
         and not question.parts
         and "negative production externality" in question.prompt
         and "untreated chemical waste" in question.source_text.casefold()
@@ -350,9 +356,15 @@ def _compact_stem(question: QuestionBlueprint) -> _BoundSourceStem | None:
             feedback="Choose discharging or releasing from the supplied extract.",
         )
     if (
-        (question.section, question.topic_id, question.marks) == ("A", "3.5", 8)
-        and question.source_reference.startswith("Figure ")
-        and "unfilled specialist vacancies" in question.source_text.casefold()
+        (question.topic_id, question.marks) == ("3.5", 8)
+        and (question.section, question.source_reference)
+        in {
+            ("A", "Figure 2 and Extract A"),
+            ("B", "Extract E"),
+        }
+        and not question.parts
+        and "unfilled specialist vacancies in healthcare and pharmaceuticals"
+        in question.source_text.casefold()
     ):
         return _BoundSourceStem(
             "Choose a concise focus for a two-factor question about specialist vacancies. "
@@ -476,6 +488,8 @@ def _author_question(
                 rejected[key] = failure
         except ValueError as error:
             failure = str(error)
+            if bound_stem is not None:
+                rejected[key] = failure
     raise ValueError(
         f"question-{question.number} failed after 3 authoring attempts: {failure}"
     )
@@ -1274,18 +1288,27 @@ def _review_printed_labour_case(
     client: JSONGenerationClient, question: QuestionBlueprint
 ) -> None:
     source = candidate_stimulus_data(question)["source_text"]
-    vacancy = re.search(
-        r"vacancies in healthcare and pharmaceuticals rose by (\d+)%", source
-    )
-    if vacancy is None or not _has_printed_quantity(
-        " ".join(question.mark_scheme), f"{vacancy[1]}%"
+    measures = specialist_labour_measures(source)
+    if measures is None:
+        raise ValueError("Missing specialist labour figures in the printed extract")
+    label, vacancies, weeks, pay, turnover = measures
+    credit = " ".join(question.mark_scheme)
+    if not question.source_reference.endswith(f"Extract {label}") or not all(
+        phrase in credit
+        for phrase in (
+            f"Use Extract {label}: vacancies rose by {vacancies},",
+            f"the median vacancy lasted {weeks} weeks,",
+            f"annual staff turnover reached {turnover} despite a {pay} wage rise.",
+        )
     ):
-        raise ValueError("the labour-market credit must use the printed vacancy change")
+        raise ValueError(
+            "the labour-market credit must use the printed vacancy change, duration, pay and turnover"
+        )
     _verify_printed_amounts(
         client,
         "Copy the percentage rise in vacancies into vacancies_percent.\n"
         + source.split(". ", 1)[0],
-        {"vacancies_percent": Decimal(vacancy[1])},
+        {"vacancies_percent": Decimal(vacancies.removesuffix("%"))},
     )
     semantic = _review_contrasts(
         client,

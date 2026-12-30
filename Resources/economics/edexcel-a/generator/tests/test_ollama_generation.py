@@ -92,6 +92,8 @@ def test_compact_source_wording_keeps_the_printed_reference(
         ("paper_2", 26094619, "1", 1, 1),
         ("paper_3", 26094620, "1(a)", 0, 3),
         ("paper_3", 26094620, "1(b)", 0, 4),
+        ("paper_3", 26080120, "2(a)", 0, 3),
+        ("paper_3", 26080120, "2(b)", 0, 4),
     ],
 )
 def test_verified_workload_follows_the_printed_edexcel_source(
@@ -116,14 +118,16 @@ def test_verified_workload_follows_the_printed_edexcel_source(
         question for question in blueprint.questions if question.number == number
     )
     part = question.parts[part_index] if question.parts else question
-    generated_stems = {
-        "1(a)": "With reference to Figure 1 and Extract A, explain how a negative production externality "
-        "from discharging untreated chemical waste affects market output and economic welfare.",
-        "1(b)": "With reference to Figure 2 and Extract A, examine two labour-market factors "
-        "that could affect capacity and costs in healthcare and pharmaceuticals.",
-    }
-    if number in generated_stems:
-        part = part.model_copy(update={"prompt": generated_stems[number]})
+    if paper == "paper_3":
+        action = (
+            "explain how a negative production externality from discharging untreated "
+            "chemical waste affects market output and economic welfare."
+            if number.endswith("(a)")
+            else "examine two labour-market factors that could affect capacity and "
+            "costs in healthcare and pharmaceuticals."
+        )
+        stem = f"With reference to {question.source_reference}, {action}"
+        part = part.model_copy(update={"prompt": stem})
     projection = _question_solver_projection(question, part)
     workload = _verified_source_workload(
         _difficulty_candidate(question, part, solver_item=projection.item)
@@ -137,7 +141,9 @@ def test_verified_workload_follows_the_printed_edexcel_source(
     require_solution_matches_scheme(
         solution, projection.item, expected_choice=projection.expected_choice
     )
-    if number == "1(a)":
+    if number in {"1(a)", "2(a)"}:
+        figure, extract = question.source_reference.split(" and ")
+        assert figure in solution.answer and extract in solution.answer
         assert "an excess of 17 million" in solution.answer
         assert "£6 per dose" in solution.answer
 
