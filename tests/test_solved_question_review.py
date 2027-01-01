@@ -74,9 +74,9 @@ def review(
         ),
         (
             {"kind": "floating-encode"},
-            "Encode using mantissa then exponent.",
-            {"choice": "A"},
-            {"choice": "unclear"},
+            "Encode using mantissa followed by exponent.",
+            {"evidence": "mantissa", "choice": "A"},
+            {"evidence": "mantissa", "choice": "unclear"},
         ),
         (
             {"kind": "bitmap-bytes"},
@@ -335,3 +335,25 @@ def test_valid_generated_numbers_reach_contract_validation(assessment_task):
             client=Editor({}),
             policy=assessment.GenerationPolicy(),
         )
+
+
+@pytest.mark.parametrize(
+    "layout,evidence",
+    [
+        ("mantissa followed by exponent", "exponent"),
+        ("mantissa followed by exponent", ""),
+        ("exponent followed by mantissa", "mantissa"),
+        ("mantissa followed by mantissa", "mantissa"),
+        ("mantissa and exponent", "mantissa"),
+    ],
+)
+def test_field_order_needs_matching_printed_evidence(layout, evidence):
+    editor = Editor({"choice": "A", "evidence": evidence})
+    result = review(
+        editor,
+        "declared-numeric-outputs-only",
+        f"Encode using {layout}.",
+        schema={"kind": "floating-encode"},
+    )
+    assert not result.approved
+    assert len(editor.prompts) == 1

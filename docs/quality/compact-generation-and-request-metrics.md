@@ -254,3 +254,9 @@ The ledger review separates the requested account, the period covered by the fig
 The printed command still uses “labour”. An editor quoted the complete instruction with “labor”. The private quotation matcher now recognises either spelling while requiring rate, efficiency and overhead expenditure in the same order. A missing variance or a volume variance in place of expenditure still fails.
 
 Naming the booking users alone left their concurrent access implicit. The revised wording retains the explicit concurrency condition and names the first and last writer. The existing reviewed-topic audit runs unchanged.
+
+### Floating-point field order
+
+Granite 4 Micro picked B for all three versions of the binary format prompt when asked for a letter alone. Changing the repetition penalty did not change those readings. Asking for a field name first distinguished the original order, a reversed order and a description with no order. This was an item experiment. It cannot qualify a whole paper.
+
+For the OCR floating-point task, the editor now returns the field name and letter in one request. Both must match the expected first field. The printed format must independently put the mantissa before the exponent. The unsigned addition review keeps its existing response type. Assessment review version 40 prevents reuse of the old letter-only result.

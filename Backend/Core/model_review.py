@@ -870,6 +870,13 @@ def review_ocr_media_size(
     )
 
 
+class _FieldOrderReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    evidence: str
+    choice: Literal["A", "B", "unclear"]
+
+
 def review_ocr_binary_representation(
     client: JSONClient, *, stem: str, inputs: dict
 ) -> ReviewResult:
@@ -880,11 +887,36 @@ def review_ocr_binary_representation(
             "B. Overflow only\n" + stem,
             "The editor did not recover both requested outputs.",
         )
-    return _review_ocr_two_way(
-        client,
-        "Which field does the printed format put first?\nA. Mantissa\nB. Exponent\n"
-        + stem.partition("using ")[2].split(". ", 1)[0],
-        "The editor did not identify the order of the printed fields.",
+    layout = stem.partition("using ")[2].split(". ", 1)[0]
+    result = _FieldOrderReview.model_validate(
+        request_json(
+            client,
+            GenerationRequest(
+                "Which field does the printed format put first?\nA. Mantissa\nB. Exponent\n"
+                + layout
+                + "\n\nIn evidence copy the field name immediately before “followed by”, "
+                "or an empty string if absent. Then give its letter in choice, "
+                "or unclear if no order is specified.",
+                "review",
+                _FieldOrderReview.model_json_schema(),
+                temperature=0,
+                output_budget=64,
+            ),
+        )
+    )
+    first, separator, second = layout.casefold().partition(" followed by ")
+    approved = (
+        result.choice == "A"
+        and result.evidence.strip().casefold() == "mantissa"
+        and bool(separator)
+        and first.split()[-1:] == ["mantissa"]
+        and second.rstrip(".").split()[-1:] == ["exponent"]
+    )
+    return ReviewResult(
+        approved=approved,
+        ambiguity_issues=[]
+        if approved
+        else ["The editor did not identify the order of the printed fields."],
     )
 
 
