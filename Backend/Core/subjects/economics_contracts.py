@@ -1901,20 +1901,47 @@ def ocr_economics_relationship_work(
 
 
 def ocr_economics_figure_percentage_work(
-    context: dict, prompt: str
+    context: dict, prompt: str, *, synoptic: bool = False
 ) -> list[str] | None:
-    figure = context.get("figure") or {}
+    figure = context.get("figure")
+    if not isinstance(figure, dict):
+        return None
     labels = figure.get("labels") or []
     series = figure.get("series") or []
-    values = series[0].get("values", []) if series else []
-    years = re.search(r"\bfrom (\d{4}) to (\d{4})\b", prompt)
+    if not isinstance(series, list) or not series or not isinstance(series[0], dict):
+        return None
+    values = series[0].get("values")
+    label = series[0].get("label")
     if (
-        figure.get("number") != "1"
-        or len(values) < 2
+        not isinstance(labels, list)
+        or not isinstance(values, list)
+        or not isinstance(label, str)
+        or not label.strip()
+    ):
+        return None
+    years = re.search(r"\bfrom (\d{4}) to (\d{4})\b", prompt)
+    number = figure.get("number")
+    if synoptic:
+        extract = context.get("extract_text")
+        if (
+            number != "1.1"
+            or context.get("bound_extract_id") != "Extract 1"
+            or not isinstance(extract, str)
+            or "Figure 1.1" not in extract
+            or not prompt.startswith(
+                "Using Figure 1.1 and the information in Extract 1, calculate the "
+                f"percentage change in the {label} from "
+            )
+            or not prompt.endswith("Give a signed percentage to one decimal place.")
+        ):
+            return None
+    elif number != "1" or "Using Figure 1," not in prompt:
+        return None
+    if (
+        len(values) < 2
         or len(values) != len(labels)
         or years is None
         or years.groups() != (str(labels[0]), str(labels[-1]))
-        or "Using Figure 1," not in prompt
         or "one decimal place" not in prompt
         or context.get("calculation_variables")
         != {"start": values[0], "end": values[-1]}
@@ -1923,7 +1950,7 @@ def ocr_economics_figure_percentage_work(
         return None
     return [
         f"Read {values[0]} for {labels[0]} and {values[-1]} for {labels[-1]} "
-        f"from the {series[0]['label']} series in Figure 1.",
+        f"from the {label} series in Figure {number}.",
         "Divide the difference by the starting index, multiply by 100 "
         "and give the signed percentage to one decimal place.",
     ]

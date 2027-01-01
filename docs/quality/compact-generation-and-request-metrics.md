@@ -274,3 +274,9 @@ The activity-based costing reviewer requests a quote including the cost basis. T
 When the evidence scan proposes duplicate demand, the confirmation now asks whether the two tasks require the same result or explanation. A strict Boolean replaces the choice between two similar labels. The separate comparison of source data is unchanged. The request hash covers the instructions and response schema.
 
 Granite 4 Micro 3B distinguished seven Accounting pairs in both directions and recognised seven identical controls in the production comparison. A separate wording experiment also identified two paraphrases as duplicates. These item probes supplement the live review of each paper.
+
+### OCR synoptic percentage changes
+
+Question 31 uses the first extract and its own Figure 1.1. The source check keeps those references and the locked method, guidance and credit intact. It checks the series name, dates, signed precision, calculation inputs and expression before using the index review shared with the other OCR papers. The demand review sees the bound extract and labelled series. The separate wording check identifies the requested quantity and precision without seeing the answer. Review receipts advance to version 42.
+
+Across 25 seeded synoptic papers the independently calculated changes agreed with the table readings and answer keys for 20 increases and five decreases. Tests alter the extract, figure, values, endpoint dates, requested precision and marking to check that mismatched evidence is rejected.

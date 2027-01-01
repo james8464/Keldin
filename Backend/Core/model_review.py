@@ -5013,15 +5013,17 @@ def _ocr_economics_data_workload(
             *_SOURCE_WORKLOADS[OCR_RESOURCE_TRANSFER_SCOPE],
             transfer[1],
         )
+    synoptic = task.get("rule_id") == "extract_1_calc"
     if (
-        task.get("rule_id") == "calculation"
+        task.get("rule_id") in {"calculation", "extract_1_calc"}
         and task.get("kind") == "calculation"
-        and task.get("marks") in {1, 2}
-        and task.get("source_references") == ["Figure 1"]
+        and task.get("marks") in ({2} if synoptic else {1, 2})
+        and task.get("source_references")
+        == (["Extract 1", "Figure 1.1"] if synoptic else ["Figure 1"])
         and task.get("task_operation") == "transform"
         and (
             figure_work := ocr_economics_figure_percentage_work(
-                task.get("authoring_context", {}), task["prompt"]
+                task.get("authoring_context", {}), stem, synoptic=synoptic
             )
         )
     ):
@@ -6266,22 +6268,25 @@ class _WorkloadPrompt:
                 f"{self.instructions}\n" + self.printed_choice()
             )
         if workload.scope == OCR_ECONOMICS_FIGURE_PERCENTAGE_SCOPE:
-            figure = printed["part"]["authoring_context"].get("figure", {})
+            context = printed["part"]["authoring_context"]
+            figure = context.get("figure", {})
             series = [
                 {"label": row["label"], "values": row["values"]}
                 for row in figure.get("series", [])
             ]
             data = {"labels": figure.get("labels", []), "series": series}
+            source = f"Figure {figure.get('number', '1')}: " + json.dumps(
+                data, ensure_ascii=False
+            )
+            if figure.get("number") == "1.1":
+                source = context["extract_text"] + "\n" + source
             return (
                 f"Audit this printed {'one' if workload.marks == 1 else 'two'}-mark calculation against its verified work. "
                 "Reading both values from the figure is one step. Calculating the "
                 "percentage change is one more. The reference allows one to two steps "
                 f"in {workload.minutes:g} minutes. Check that the question needs these steps and clearly "
                 "states the required precision. "
-                f"{self.instructions}\n\n"
-                + self.worked_question(
-                    "Figure 1: " + json.dumps(data, ensure_ascii=False)
-                )
+                f"{self.instructions}\n\n" + self.worked_question(source)
             )
         if workload.scope == OCR_MARKET_COST_DIAGRAM_SCOPE:
             return (

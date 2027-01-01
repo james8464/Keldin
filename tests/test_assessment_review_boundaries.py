@@ -662,3 +662,90 @@ def test_ocr_definition_asks_for_one_concept_from_the_selected_heading(papers):
     for request in editor.requests:
         assert "price elasticity of demand" in request.prompt
         assert "economic welfare" not in request.prompt
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["extract", "source", "figure", "year", "value", "method", "guidance", "result"],
+)
+def test_synoptic_index_binds_printed_sources_and_marking_before_review(
+    papers, mutation
+):
+    task = papers("ocregen", 3)["31"]
+    item = task.question.model_copy(deep=True)
+    context = item.authoring_context
+    if mutation == "extract":
+        context["extract_text"] = "Extract 1: See Figure 1.1 in another paper."
+    elif mutation == "source":
+        item.source_references = ["Figure 1.1"]
+    elif mutation == "figure":
+        context["figure"]["number"] = "2.1"
+    elif mutation == "year":
+        context["figure"]["labels"][-1] = "2099"
+    elif mutation == "value":
+        context["figure"]["series"][0]["values"][0] += 1
+    else:
+        index = ["method", "guidance", "result"].index(mutation)
+        item.structured_mark_scheme[
+            index
+        ].text = "Use the final value as the denominator."
+    with pytest.raises(ValueError, match="OCR Economics calculation"):
+        ai._independently_validate_candidate(task, item, client=ScriptedEditor())
+
+
+def test_synoptic_index_review_uses_bound_figure_and_signed_percentage(papers):
+    from Backend.Core import model_review as editor
+
+    task = papers("ocregen", 3)["31"]
+    item = task.question
+    candidate = ai._difficulty_candidate(task, item)
+    workload = editor._verified_source_workload(candidate)
+    assert workload is not None
+    assert workload.scope == editor.OCR_ECONOMICS_FIGURE_PERCENTAGE_SCOPE
+    assert "Figure 1.1" in workload.steps[0]
+    for precision in ["one", "two"]:
+        client = ScriptedEditor(
+            {"requested_result": "percentage_change", "decimal_places": precision}
+        )
+        solution = ai._independently_validate_candidate(task, item, client=client)
+        checked = ai._checkpointed_review(
+            task, item, client, "economics_ocr", solution, None
+        )
+        assert checked.approved is (precision == "one")
+        assert len(client.requests) == 1
+        assert item.prompt in client.requests[0].prompt
+        assert (
+            solution.answer_slots["percentage_change"] not in client.requests[0].prompt
+        )
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["figure", "series", "label", "precision", "extract", "variables", "number"],
+)
+def test_synoptic_workload_refuses_unbound_figure_evidence(papers, change):
+    from Backend.Core.subjects.economics_contracts import (
+        ocr_economics_figure_percentage_work,
+    )
+
+    item = papers("ocregen", 3)["31"].question.model_copy(deep=True)
+    context = item.authoring_context
+    figure = context["figure"]
+    if change == "figure":
+        context["figure"] = None
+    elif change == "series":
+        figure["series"] = []
+    elif change == "label":
+        figure["series"][0]["label"] = ""
+    elif change == "precision":
+        item.prompt = item.prompt.replace("one decimal place", "two decimal places")
+    elif change == "extract":
+        context["extract_text"] = "Extract 1: a different source."
+    elif change == "variables":
+        context["calculation_variables"]["end"] += 10
+    else:
+        figure["number"] = "1"
+    assert (
+        ocr_economics_figure_percentage_work(context, item.prompt, synoptic=True)
+        is None
+    )

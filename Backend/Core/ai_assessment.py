@@ -315,7 +315,7 @@ _question_uses_option_source = _assessment_prompts.question_uses_option_source
 _SEMANTIC_STOPWORDS = _assessment_prompts._SEMANTIC_STOPWORDS
 
 LOGGER = logging.getLogger(__name__)
-ASSESSMENT_REVIEW_VERSION = "assessment-review-v41-gap-and-timing"
+ASSESSMENT_REVIEW_VERSION = "assessment-review-v42-bound-index"
 
 
 class AssessmentLLMClient(JSONGenerationClient, Protocol):
@@ -2096,25 +2096,30 @@ def _verified_solver_sources(
     if _is_aqa_index_calculation(task):
         _aqa_index_endpoints(task, candidate)
     percentage = _is_ocr_figure_percentage_change(task)
+    if percentage and task.paper_code == "H460/03":
+        _check_synoptic_index(task.question, candidate)
     if percentage or (
         task.paper_code == "H460/01" and task.question.rule_id == "comparison"
     ):
         context = candidate.authoring_context
         if (
             candidate.prompt != task.question.prompt
-            or candidate.source_references != ["Figure 1"]
+            or candidate.source_references
+            != (task.question.source_references if percentage else ["Figure 1"])
             or not same_json(
                 context.get("figure"), task.question.authoring_context.get("figure")
             )
             or (
                 percentage
-                and ocr_economics_figure_percentage_work(context, candidate.prompt)
+                and ocr_economics_figure_percentage_work(
+                    context, candidate.prompt, synoptic=task.paper_code == "H460/03"
+                )
                 is None
             )
         ):
             if percentage:
                 raise ValueError(
-                    "OCR Economics calculation must use the printed Figure 1 endpoints"
+                    f"OCR Economics calculation must use the printed {task.question.source_references[-1]} endpoints"
                 )
             raise ValueError("OCR Economics comparison must use the printed Figure 1")
     contract_for_question(
@@ -2352,7 +2357,30 @@ def _independently_validate_candidate(
     return solution
 
 
+def _check_synoptic_index(
+    original: GeneratedQuestion, candidate: GeneratedQuestion
+) -> None:
+    context = candidate.authoring_context
+    if (
+        context.get("bound_extract_id") != "Extract 1"
+        or context.get("extract_text") != original.authoring_context.get("extract_text")
+        or candidate.structured_mark_scheme != original.structured_mark_scheme
+        or candidate.mark_scheme != original.mark_scheme
+    ):
+        raise ValueError(
+            "OCR Economics calculation changed Extract 1, Figure 1.1 or its locked marking"
+        )
+
+
 def _is_ocr_figure_percentage_change(task: _Task) -> bool:
+    if task.paper_code == "H460/03":
+        return (
+            task.question.rule_id == "extract_1_calc"
+            and task.question.kind == "calculation"
+            and task.question.marks == 2
+            and task.question.source_references == ["Extract 1", "Figure 1.1"]
+            and _fixed_question(task)
+        )
     return (
         task.paper_code in {"H460/01", "H460/02"}
         and task.question.rule_id == "calculation"
