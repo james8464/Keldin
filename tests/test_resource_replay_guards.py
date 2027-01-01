@@ -249,7 +249,10 @@ def test_statistics_and_render_evidence(tmp_path, monkeypatch):
 
 def test_review_limits_and_economics_tariffs():
     assert biz_cli.ADAPTER.staged_paper_review(record()).payload_bytes == 12000
-    assert ocr_cli.ADAPTER.staged_paper_review(record(id="paper_3")) is False
+    review = ocr_cli.ADAPTER.staged_paper_review(ocr_cli.load_rule("3"))
+    assert review.payload_bytes == 12_000 and review.numbered_references
+    assert review.verify_same_item_findings and review.verify_cross_item_findings
+    assert ocr_cli.ADAPTER.staged_paper_review(record(id="unknown")) is False
     with pytest.raises(ValueError, match="tariff"):
         level_policy.level_rows(7)
     with pytest.raises(ValueError, match="profile"):

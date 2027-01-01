@@ -58,7 +58,7 @@ ADAPTER = FamilyAdapter(
             verify_same_item_findings=True,
             verify_cross_item_findings=True,
         )
-        if rule.id in {"paper_1", "paper_2"}
+        if rule.id in {"paper_1", "paper_2", "paper_3"}
         else False
     ),
 )

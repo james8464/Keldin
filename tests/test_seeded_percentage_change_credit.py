@@ -268,3 +268,59 @@ def test_locked_calculation_passes_release_gates_before_model_review(
             progress=None,
             demand_profile=profile_for(adapter.id, paper_number),
         )
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "inverse"),
+    [
+        (111.8, 100.8, True),
+        (113, 98, True),
+        (113, 100, False),
+        (111, 98, False),
+        (112, 100, False),
+        (111, 99, False),
+    ],
+)
+def test_inverse_relationship_uses_the_first_two_printed_observations(
+    left, right, inverse
+):
+    from Backend.Core.assessment_contracts import EvidenceRecord
+    from Backend.Core.independent_solver import _solve_inverse_indices
+
+    prompt = (
+        "Identify what an inverse relationship means. Using Figure 2.1, state whether the "
+        "export volume index and the freight cost index show this relationship from 2019 to 2020. "
+        "Support your answer with figures for both indices."
+    )
+    figure = {
+        "number": "2.1",
+        "labels": ["2019", "2020", "2021"],
+        "series": [
+            {"label": "Export volume index", "values": [112, left, 130]},
+            {"label": "Freight cost index", "values": [99, right, 101]},
+        ],
+    }
+    source = EvidenceRecord(id="Figure 2.1", text=json.dumps(figure))
+    solution = _solve_inverse_indices(prompt, [source])
+    finding = "show" if inverse else "do not show"
+    assert f"These changes {finding} an inverse relationship." in solution["answer"]
+    assert solution["evidence_ids"] == ["Figure 2.1"]
+    assert len(solution["mark_points"]) == 2
+    for sources in ([], [source, source]):
+        with pytest.raises(ValueError, match=r"Figure 2[.]1"):
+            _solve_inverse_indices(prompt, sources)
+    with pytest.raises(ValueError, match=r"Figure 2[.]1"):
+        _solve_inverse_indices(prompt.replace("2020", "2021"), [source])
+
+
+def test_synoptic_inverse_answer_is_independent_of_model_arithmetic():
+    paper = OCR_ADAPTER.build(OCR_ADAPTER.load_rule("3"), OCR, 26080117, live=True)
+    tasks = _tasks(paper, {topic.id: topic for topic in OCR.topics})
+    task = next(t for t in tasks if t.question.number == "35")
+    solution = _independently_validate_candidate(
+        task, task.question, client=OfflineAssessmentClient()
+    )
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert "-0.2 index points" in solution.answer
+    assert "+1.8 index points" in solution.answer
+    assert "These changes show an inverse relationship." in solution.answer

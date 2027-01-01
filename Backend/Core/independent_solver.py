@@ -717,12 +717,76 @@ def _solve_business_case(
     return None
 
 
+def _solve_inverse_indices(
+    prompt: str, sources: Sequence[EvidenceRecord]
+) -> dict[str, Any]:
+    """Compare directions in the printed figure without consulting the proposed key."""
+    charts = [source.text for source in sources if source.id == "Figure 2.1"]
+    try:
+        (chart,) = charts
+        figure = json.loads(chart)
+        first, second = figure["series"]
+        if not all(
+            isinstance(values, list)
+            for values in (figure["labels"], first["values"], second["values"])
+        ):
+            raise ValueError("Expected printed lists")
+        start, end = figure["labels"][:2]
+        left, right = first["label"].lower(), second["label"].lower()
+        a, b = first["values"][:2]
+        c, d = second["values"][:2]
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Expected two series and dates in Figure 2.1") from exc
+    if (
+        figure.get("number") != "2.1"
+        or not left
+        or not right
+        or left == right
+        or start == end
+        or not all(
+            type(x) in (int, float) and Decimal(str(x)).is_finite()
+            for x in (a, b, c, d)
+        )
+        or prompt
+        != (
+            "Identify what an inverse relationship means. "
+            f"Using Figure 2.1, state whether the {left} and the {right} show this relationship from {start} to {end}. "
+            "Support your answer with figures for both indices."
+        )
+    ):
+        raise ValueError("Inverse relationship question does not match Figure 2.1")
+    a, b, c, d = (Decimal(str(x)) for x in (a, b, c, d))
+    opposite = (a < b and c > d) or (a > b and c < d)
+    definition = "An inverse relationship means one variable rises as the other falls."
+    conclusion = "show" if opposite else "do not show"
+    application = (
+        f"From {start} to {end}, the {left} moved from {a:g} to {b:g} "
+        f"({b - a:+g} index points) and the {right} from {c:g} to {d:g} "
+        f"({d - c:+g} index points). These changes {conclusion} an inverse relationship."
+    )
+    return {
+        "answer": f"{definition} {application}",
+        "steps": [definition, application],
+        "mark_points": [definition, application],
+        "evidence_ids": ["Figure 2.1"],
+        "verified_scope": "ocr-inverse-index-directions-v1",
+    }
+
+
 def _solve_printed_economics(
     item_id: str,
     raw_item: dict[str, Any],
     solver_item: dict[str, Any],
     sources: Sequence[EvidenceRecord],
 ) -> dict[str, Any] | None:
+    if raw_item.get("rule_id") == "extract_2_identify":
+        if (
+            raw_item.get("kind"),
+            raw_item.get("marks"),
+            raw_item.get("source_references"),
+        ) != ("short_answer", 2, ["Extract 2", "Figure 2.1"]):
+            raise ValueError("Expected the two-mark Extract 2 question and Figure 2.1")
+        return _solve_inverse_indices(solver_item["prompt"], sources)
     if diagram_work := ocr_market_cost_diagram_work(
         solver_item.get("prompt") or "",
         [source.text for source in sources if source.id == "Extract 1"],
