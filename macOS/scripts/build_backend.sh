@@ -290,6 +290,8 @@ fi
 
 # Install the validated staging bundle without leaving a second backend in DerivedData.
 mv "$DIST_DIR/KeldinBackend" "$BACKEND_DIR"
+# Finder can write metadata while the temporary distribution is open.
+rm -f -- "$DIST_DIR/.DS_Store"
 rmdir "$DIST_DIR"
 
 find "$BACKEND_DIR/_internal/Resources" -type f -exec chmod 0644 {} +

@@ -419,3 +419,33 @@ def test_headless_build_refuses_distribution_signing(signing_setting: str) -> No
     result = _dry_run_make("build", "HEADLESS_BUILD=YES", signing_setting)
     assert result.returncode != 0
     assert "ad-hoc verification only" in result.stderr
+
+
+@pytest.mark.parametrize("unexpected_file", [False, True])
+def test_backend_staging_only_discards_finder_metadata(tmp_path, unexpected_file):
+    source = (SCRIPTS / "build_backend.sh").read_text()
+    start = source.index('mv "$DIST_DIR/KeldinBackend"')
+    commands = source[start : source.index("\n\n", start)]
+    staging = tmp_path / "dist"
+    (staging / "KeldinBackend").mkdir(parents=True)
+    (staging / ".DS_Store").touch()
+    if unexpected_file:
+        (staging / "other").touch()
+    target = tmp_path / "installed"
+    result = subprocess.run(
+        ["/bin/bash", "-eu", "-c", commands],
+        env={
+            "DIST_DIR": str(staging),
+            "BACKEND_DIR": str(target),
+            "PATH": "/usr/bin:/bin",
+        },
+        capture_output=True,
+        timeout=5,
+    )
+    assert target.is_dir()
+    if unexpected_file:
+        assert result.returncode != 0
+        assert (staging / "other").is_file()
+    else:
+        assert result.returncode == 0
+        assert not staging.exists()

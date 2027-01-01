@@ -284,3 +284,7 @@ Across 25 seeded synoptic papers the independently calculated changes agreed wit
 ### Scoped synoptic review
 
 For the bound H460/03 percentage calculation, compact local models review the wording after independent arithmetic and source checks. Other providers retain the full batch review. The v43 receipt invalidates cached decisions from before this split. The dispatch test checks both modes against the same question and keeps the Paper 1, Paper 2 and business controls.
+
+### Finder metadata in the backend staging directory
+
+Finder recreated .DS_Store during two consecutive builds. Remove only this metadata after moving the checked backend. Keep rmdir strict so other files block the build. Both cases are exercised using temporary paths.
