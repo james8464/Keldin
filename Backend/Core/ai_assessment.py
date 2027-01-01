@@ -315,7 +315,7 @@ _question_uses_option_source = _assessment_prompts.question_uses_option_source
 _SEMANTIC_STOPWORDS = _assessment_prompts._SEMANTIC_STOPWORDS
 
 LOGGER = logging.getLogger(__name__)
-ASSESSMENT_REVIEW_VERSION = "assessment-review-v42-bound-index"
+ASSESSMENT_REVIEW_VERSION = "assessment-review-v43-compact-index"
 
 
 class AssessmentLLMClient(JSONGenerationClient, Protocol):
@@ -3611,6 +3611,7 @@ class _SolvedQuestionReview:
         if (
             self.solution.solution_source == "deterministic-candidate-inputs"
             and _is_ocr_figure_percentage_change(self.task)
+            and (self.compact or self.task.paper_code != "H460/03")
         ):
             return review_index_wording(self.client, stem=self.candidate.prompt)
         return None

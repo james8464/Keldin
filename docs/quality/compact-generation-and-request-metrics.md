@@ -280,3 +280,7 @@ Granite 4 Micro 3B distinguished seven Accounting pairs in both directions and r
 Question 31 uses the first extract and its own Figure 1.1. The source check keeps those references and the locked method, guidance and credit intact. It checks the series name, dates, signed precision, calculation inputs and expression before using the index review shared with the other OCR papers. The demand review sees the bound extract and labelled series. The separate wording check identifies the requested quantity and precision without seeing the answer. Review receipts advance to version 42.
 
 Across 25 seeded synoptic papers the independently calculated changes agreed with the table readings and answer keys for 20 increases and five decreases. Tests alter the extract, figure, values, endpoint dates, requested precision and marking to check that mismatched evidence is rejected.
+
+### Scoped synoptic review
+
+For the bound H460/03 percentage calculation, compact local models review the wording after independent arithmetic and source checks. Other providers retain the full batch review. The v43 receipt invalidates cached decisions from before this split. The dispatch test checks both modes against the same question and keeps the Paper 1, Paper 2 and business controls.

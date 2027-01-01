@@ -226,16 +226,17 @@ def test_ocr_printed_scheme_confirms_answer_only_credit(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("subject", "paper_number", "question_number", "review_operation"),
+    ("subject", "paper_number", "question_number", "compact", "review_operation"),
     [
-        ("business_aqa", "2", "01.1", "batch_review"),
-        ("economics_ocr", "1", "1(c)(i)", "review"),
-        ("economics_ocr", "2", "1(b)", "review"),
-        ("economics_ocr", "3", "31", "batch_review"),
+        ("business_aqa", "2", "01.1", False, "batch_review"),
+        ("economics_ocr", "1", "1(c)(i)", False, "review"),
+        ("economics_ocr", "2", "1(b)", False, "review"),
+        ("economics_ocr", "3", "31", False, "batch_review"),
+        ("economics_ocr", "3", "31", True, "review"),
     ],
 )
 def test_locked_calculation_passes_release_gates_before_model_review(
-    subject, paper_number, question_number, review_operation
+    subject, paper_number, question_number, compact, review_operation
 ):
     adapter, syllabus = (
         (BUSINESS_ADAPTER, BUSINESS)
@@ -250,6 +251,8 @@ def test_locked_calculation_passes_release_gates_before_model_review(
         pass
 
     class OfflineClient(OfflineAssessmentClient):
+        compact_local_ollama = compact
+
         def generate_request(self, request):
             raise ReachedReview(request.operation)
 
