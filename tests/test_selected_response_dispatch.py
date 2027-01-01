@@ -1,6 +1,7 @@
 """Characterise public selected-response behavior before a dispatch-only refactor."""
 
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, get_args
 
 import pytest
@@ -93,14 +94,12 @@ STEPS = {
         "Change = -10 percentage points.",
     ],
     "interest_rate_demand_change": [
-        "Relate the candidate-visible interest-rate movement to borrowing costs.",
-        "Apply the change in borrowing costs to credit-financed "
-        "consumption and investment.",
+        "The policy rate moves from 2% to 3% (+1 pp), so borrowing costs tend to rise.",
+        "With 50% of spending credit-financed, higher borrowing costs imply that credit-financed consumption and investment weaken, other things equal.",
     ],
     "trade_elasticity_effect": [
-        "Add the absolute demand elasticities for exports and imports.",
-        "Compare their sum with one to infer the likely trade-balance "
-        "effect of depreciation.",
+        "The absolute elasticities sum to 0.8 + 0.5 = 1.3.",
+        "This exceeds 1, satisfying the Marshall-Lerner condition. Depreciation is therefore likely to improve the trade balance.",
     ],
     "gross_profit": [
         "Identify revenue and the relevant deductions in the stated financial data.",
@@ -631,6 +630,24 @@ def test_remaining_categorical_outcomes(index, updates, answer):
             f"Income share gap in percentage points: 50 − 10 = 40. {richest} − {poorest} = {gap}.",
             f"Change = {gap - 40:+} percentage points.",
         ]
+    elif index == 7:
+        rate = int(updates["interest_rate_after"])
+        movement, cost = (
+            ("fall", "lower") if rate == 1 else ("remain unchanged", "unchanged")
+        )
+        assert result["steps"] == [
+            f"The policy rate moves from 2% to {rate}% ({rate - 2:+} pp), so borrowing costs tend to {movement}.",
+            f"With 50% of spending credit-financed, {cost} borrowing costs imply that {answer.lower()}, other things equal.",
+        ]
+    elif index == 8:
+        export = updates["export_elasticity"]
+        imports, total = ("0.3", "0.5") if export == "0.2" else ("0.5", "1.0")
+        assert result["steps"] == [
+            f"The absolute elasticities sum to {export} + {imports} = {total}.",
+            "This is below 1, so the Marshall-Lerner condition is not satisfied. Depreciation is therefore likely to worsen the trade balance."
+            if export == "0.2"
+            else "This equals 1. The price and volume effects offset each other at the margin.",
+        ]
     elif index != 5:
         assert result["steps"] == STEPS[CASES[index][0]]
     else:
@@ -699,3 +716,38 @@ def test_opportunity_cost_requires_the_public_product_labels():
         ValueError, match="product labels must match product X and product Y"
     ):
         solver.solve_selected_response(item)
+
+
+def test_trade_question_prints_initial_balance_and_absolute_values():
+    from aqaecongen.generator import APPLIED_SOURCE_BY_NUMBER, project_applied_mcq
+
+    item = project_applied_mcq(APPLIED_SOURCE_BY_NUMBER[17])
+    assert "exports and imports are initially equal in value" in item.prompt
+    assert "absolute value" in item.prompt
+    assert (
+        item.choices[item.correct_choice]
+        == "The trade balance is more likely to improve"
+    )
+
+
+def test_recommendation_gives_both_conclusions_access_to_ao4():
+    from aqaecongen.cli import ADAPTER
+
+    syllabus = ADAPTER.load_syllabus(
+        Path("Resources/economics/aqa/generator/data/syllabus.json")
+    )
+    paper = ADAPTER.build(ADAPTER.load_rule("3"), syllabus, 26080103)
+    question = next(
+        q
+        for section in paper.sections
+        for option in section.options
+        for q in option.questions
+        if q.number == "33"
+    )
+    (judgement,) = [
+        point.text
+        for point in question.structured_mark_scheme
+        if point.marks and point.assessment_objective == "AO4"
+    ]
+    assert "must follow from the analysis and evidence" in judgement
+    assert "Either conclusion can earn full marks" in judgement

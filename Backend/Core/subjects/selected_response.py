@@ -839,18 +839,19 @@ def _solve_interest_rate_demand_change(
     share = _decimal(contract.inputs["credit_share_percent"])
     if before < 0 or after < 0 or share <= 0 or share > 100:
         raise ValueError("interest-rate source has an invalid public credit share")
-    expected_text = (
-        "Credit-financed consumption and investment weaken"
-        if after > before
-        else "Credit-financed consumption and investment strengthen"
-        if after < before
-        else "Credit-financed consumption and investment are unchanged"
-    )
+    if after > before:
+        movement, cost, effect = "rise", "higher", "weaken"
+    elif after < before:
+        movement, cost, effect = "fall", "lower", "strengthen"
+    else:
+        movement, cost, effect = "remain unchanged", "unchanged", "are unchanged"
     steps = [
-        "Relate the candidate-visible interest-rate movement to borrowing costs.",
-        "Apply the change in borrowing costs to credit-financed consumption and investment.",
+        f"The policy rate moves from {before:f}% to {after:f}% ({after - before:+f} pp), so borrowing costs tend to {movement}.",
+        f"With {share:f}% of spending credit-financed, {cost} borrowing costs imply that credit-financed consumption and investment {effect}, other things equal.",
     ]
-    return _SelectedResult(expected_text, steps)
+    return _SelectedResult(
+        f"Credit-financed consumption and investment {effect}", steps
+    )
 
 
 def _solve_trade_elasticity_effect(
@@ -870,16 +871,18 @@ def _solve_trade_elasticity_effect(
     if export_elasticity < 0 or import_elasticity < 0:
         raise ValueError("trade-elasticity source has invalid public elasticities")
     total = export_elasticity + import_elasticity
-    expected_text = (
-        "The trade balance is more likely to improve"
-        if total > 1
-        else "The trade balance is more likely to worsen"
-        if total < 1
-        else "The trade balance is unlikely to change from the elasticity condition alone"
-    )
+    if total > 1:
+        expected_text = "The trade balance is more likely to improve"
+        explanation = "This exceeds 1, satisfying the Marshall-Lerner condition. Depreciation is therefore likely to improve the trade balance."
+    elif total < 1:
+        expected_text = "The trade balance is more likely to worsen"
+        explanation = "This is below 1, so the Marshall-Lerner condition is not satisfied. Depreciation is therefore likely to worsen the trade balance."
+    else:
+        expected_text = "The trade balance is unlikely to change from the elasticity condition alone"
+        explanation = "This equals 1. The price and volume effects offset each other at the margin."
     steps = [
-        "Add the absolute demand elasticities for exports and imports.",
-        "Compare their sum with one to infer the likely trade-balance effect of depreciation.",
+        f"The absolute elasticities sum to {export_elasticity:f} + {import_elasticity:f} = {total:f}.",
+        explanation,
     ]
     return _SelectedResult(expected_text, steps)
 

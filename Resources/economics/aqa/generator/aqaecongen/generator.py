@@ -810,7 +810,7 @@ def _written_question(
                 "Support the comparison with case evidence. The activity index alone cannot establish spare capacity."
             )
         conclusion = (
-            f"A justified recommendation on {task_profile.recommendation} must follow from the analysis and evidence."
+            f"A justified recommendation on {task_profile.recommendation} must follow from the analysis and evidence. Either conclusion can earn full marks."
             if rule.command_word == "Recommend"
             else AQA_ECONOMICS_JUDGEMENT
         )
@@ -1333,9 +1333,10 @@ def project_applied_mcq(source: AppliedMCQSource) -> AppliedMCQProjection:
         ]
     elif isinstance(source, TradeElasticitySource):
         prompt = (
-            f"After a currency {source.exchange_rate_direction}, the estimated "
+            "A country's exports and imports are initially equal in value. "
+            f"After a currency {source.exchange_rate_direction}, the absolute value of the "
             f"export-demand elasticity is {_source_number(source.export_elasticity)} "
-            "and the import-demand elasticity is "
+            "and that of the import-demand elasticity is "
             f"{_source_number(source.import_elasticity)}. Which outcome is more likely?"
         )
         choices = [

@@ -294,3 +294,9 @@ Finder recreated .DS_Store during two consecutive builds. Remove only this metad
 Granite transcribed 112 to 111.8 correctly but called it an increase. For the two-mark inverse relationship task, compare the first two observations of each named series independently of the proposed marking. Check the figure number, dates, labels and question wording before deriving the two signed changes. An unchanged series cannot establish opposite movements. Keep the second-pass model review and demand checks in place. Review receipts from before this change are invalidated.
 
 On a live paper, the first pass reported matching answer letters across unrelated questions as disclosures. Paper 3 now uses the same bounded, numbered review as Papers 1 and 2. It checks findings against the actual candidate-facing passages before repair. The existing requirement for a changed, complete repair remains in force.
+
+### AQA Economics interest rates, trade and recommendations
+
+The selected-response solver now shows the change in rates, credit share and expected effect instead of asking the reviewer to reconstruct that calculation. The depreciation question states that exports and imports start equal in value and gives absolute elasticities. The independent calculation shows the sum and explains the above, below and equal cases. Review receipts from prior to this change expire.
+
+A recommendation can earn full marks for either conclusion supported by analysis and evidence. A trial opening with a generic instruction moved the judgement out of the marked AO4 row. The regression test checks the actual marked row, alongside the existing printed page-count check.
