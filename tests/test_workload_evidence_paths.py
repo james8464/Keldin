@@ -55,14 +55,6 @@ class Reviewer(RequestOnlyClient):
             "ambiguity",
         ),
         (
-            review.review_ocr_recursion_cycle,
-            {},
-            "mark_timing",
-            "before",
-            "after",
-            "ambiguity",
-        ),
-        (
             review.review_ocr_fixed_analysis,
             {"scope": review.BINARY_PROGRESS_SCOPE},
             "update",
@@ -698,3 +690,24 @@ def test_spending_review_rejects_incompatible_printed_directions(stem):
     result = review.review_ocr_elasticity_spending(client, stem=stem)
     assert not result.approved
     assert result.ambiguity_issues
+
+
+@pytest.mark.parametrize(
+    "printed,quote,timing,expected",
+    [
+        ("before", "before recursion", "before", True),
+        ("before", "recursion", "before", True),
+        ("before", "after recursion", "before", False),
+        ("before", "before recursion", "after", False),
+        ("before", "", "before", False),
+        ("after", "before recursion", "before", False),
+        ("", "recursion", "before", False),
+    ],
+)
+def test_recursion_review_checks_the_fix_separately(printed, quote, timing, expected):
+    client = Reviewer({"evidence": quote, "mark_timing": timing})
+    stem = f"Record after exploring neighbours. Explain why recording it {printed} recursion prevents that failure."
+    result = review.review_ocr_recursion_cycle(client, stem=stem)
+    assert "after exploring" not in client.prompt
+    assert result.approved is expected
+    assert bool(result.ambiguity_issues) is not expected

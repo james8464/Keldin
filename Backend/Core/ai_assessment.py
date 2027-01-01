@@ -315,7 +315,7 @@ _question_uses_option_source = _assessment_prompts.question_uses_option_source
 _SEMANTIC_STOPWORDS = _assessment_prompts._SEMANTIC_STOPWORDS
 
 LOGGER = logging.getLogger(__name__)
-ASSESSMENT_REVIEW_VERSION = "assessment-review-v40-field-order"
+ASSESSMENT_REVIEW_VERSION = "assessment-review-v41-gap-and-timing"
 
 
 class AssessmentLLMClient(JSONGenerationClient, Protocol):
@@ -3748,6 +3748,8 @@ class _SolvedQuestionReview:
                     choices=self.candidate.choices,
                     credited_index=self.candidate.choices.index(self.solution.answer),
                     calculation=" ".join(self.solution.steps),
+                    income_gap=choice_contract["operation"]
+                    == "income_distribution_change",
                 )
             if choice_contract["operation"] == "economic_shift":
                 inputs = choice_contract["inputs"]

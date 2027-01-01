@@ -419,7 +419,13 @@ def verify_readings(task, subject, valid, invalid):
             {"first_output": "count", "second_output": "last_index"},
             {"first_output": "count", "second_output": "first_index"},
         ),
-        ("ocrcsgen", 2, "3(b)", {"mark_timing": "before"}, {"mark_timing": "after"}),
+        (
+            "ocrcsgen",
+            2,
+            "3(b)",
+            {"evidence": "before recursion", "mark_timing": "before"},
+            {"evidence": "before recursion", "mark_timing": "after"},
+        ),
     ],
 )
 def test_review_compares_the_editors_reading_with_the_verified_task(
@@ -952,9 +958,38 @@ def test_income_gap_review_requires_the_correct_option_and_no_issue(papers):
             item,
             "economics_aqa",
             solution,
-            {"best_option": "ABCD"[i], "wording_issue": ""},
+            {"gap_change": "falls", "best_option": "ABCD"[i], "wording_issue": ""},
         )
         assert result.approved is (text == solution.answer)
         assert request.prompt.count(solution.answer) == 1
         assert "Income share gap in percentage points" in request.prompt
         assert "Verified answer:" not in request.prompt
+
+
+@pytest.mark.parametrize(
+    "gap,issue",
+    [
+        ("rises", ""),
+        ("unchanged", ""),
+        ("unclear", ""),
+        ("falls", "The dates conflict."),
+    ],
+)
+def test_income_gap_rejects_conflicting_reasoning_even_with_correct_letter(
+    papers, gap, issue
+):
+    task = papers("aqaecongen", 3)["7"]
+    item = task.question
+    solution = ai._independently_validate_candidate(task, item, client=ScriptedEditor())
+    letter = "ABCD"[item.choices.index(solution.answer)]
+    result, (request,) = review(
+        task,
+        item,
+        "economics_aqa",
+        solution,
+        {"gap_change": gap, "best_option": letter, "wording_issue": issue},
+    )
+    assert not result.approved
+    assert request.prompt.index("Income share gap") < request.prompt.index("A. ")
+    assert bool(result.ambiguity_issues) is bool(issue)
+    assert bool(result.factual_issues) is not bool(issue)

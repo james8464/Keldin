@@ -2012,11 +2012,7 @@ def test_duplicate_recheck_compares_printed_tasks_before_unshared_sources():
             if "first" in payload:
                 assert payload["first"] == calculation.prompt
                 assert set(payload) == {"first", "second"}
-                return {
-                    "relationship": "different_work"
-                    if payload["second"] == essay.prompt
-                    else "same_work"
-                }
+                return {"same_task": payload["second"] != essay.prompt}
             assert payload["first_source"] == list(calculation.context)
             assert payload["second_source"] == ["The index increased from 95 to 115."]
             return {"relationship": "different_work"}

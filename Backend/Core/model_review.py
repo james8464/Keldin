@@ -431,6 +431,14 @@ class _FocusedReviewRetry(BaseModel):
         return ReviewResult.model_validate(result, strict=True)
 
 
+class _IncomeGapReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    gap_change: Literal["falls", "rises", "unchanged", "unclear"]
+    best_option: Literal["A", "B", "C", "D", "none", "multiple"]
+    wording_issue: str
+
+
 class _PrintedChoiceReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -549,17 +557,19 @@ class _SearchOutputsReview(BaseModel):
 class _CycleReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
+    evidence: str
     mark_timing: Literal["before", "after", "unclear"]
 
 
 def review_ocr_recursion_cycle(client: JSONClient, *, stem: str) -> ReviewResult:
+    fix = stem.split(". ", 1)[-1]
     observation = _CycleReview.model_validate(
         request_json(
             client,
             GenerationRequest(
-                "Read the proposed fix. Copy the word that states when the vertex "
-                "is recorded relative to recursion. Select unclear if unspecified.\n"
-                + stem.split(". ", 1)[-1],
+                "Copy the exact timing phrase from the statement below into evidence "
+                "(one word plus recursion, or an empty string if missing). "
+                "Then classify when the vertex is recorded in mark_timing.\n\n" + fix,
                 "review",
                 _CycleReview.model_json_schema(),
                 temperature=0,
@@ -567,7 +577,11 @@ def review_ocr_recursion_cycle(client: JSONClient, *, stem: str) -> ReviewResult
             ),
         )
     )
-    correct = observation.mark_timing == "before"
+    correct = (
+        observation.mark_timing == "before"
+        and observation.evidence.strip().casefold() in {"recursion", "before recursion"}
+        and "recording it before recursion prevents" in fix.casefold()
+    )
     return ReviewResult(
         approved=correct,
         ambiguity_issues=[]
@@ -2829,7 +2843,8 @@ def review_scoped_accounting_calculation(
         )
     opening = stem.partition(". ")[0]
     prompt = (
-        "Quote what the candidate must prepare or calculate in this instruction.\n\n"
+        "Extract the requested cost measure from the exam instruction below. "
+        "Return requested_result as an exact substring of the instruction including the unit basis.\n\n"
         f"{opening}"
     )
     response = _NamedCalculationReview.model_validate(
@@ -2948,29 +2963,40 @@ def review_printed_choice(
     choices: list[str],
     credited_index: int,
     calculation: str = "",
+    income_gap: bool = False,
 ) -> ReviewResult:
     expected = _credited_letter(credited_index)
-    printed = f"{stem}\n{_labelled_choices(choices)}"
+    options = _labelled_choices(choices)
+    printed = f"{stem}\n{options}"
+    review_type = _IncomeGapReview if income_gap else _PrintedChoiceReview
     if calculation:
-        prompt = (
+        instruction = (
             "Which option matches the computed change? "
             "Check the calculation against the question. Return none or multiple if needed. "
             "Report any factual or wording defect in wording_issue, otherwise leave it empty.\n\n"
-            f"{printed}\nCalculation to check: {calculation}"
         )
+        if income_gap:
+            prompt = (
+                f"{instruction}{stem}\n{calculation}\n"
+                "For this comparison the income share gap measures inequality. "
+                "Does the gap rise, fall or stay unchanged? Check the working and "
+                f"choose the corresponding printed option.\n\n{options}"
+            )
+        else:
+            prompt = f"{instruction}{printed}\nCalculation to check: {calculation}"
     else:
         prompt = (
             "Solve this exam question from the stated point of view. Select the "
             "one fully correct option, or none or multiple. Set wording_issue "
             "to the concrete wording error or an empty string.\n\n" + printed
         )
-    response = _PrintedChoiceReview.model_validate(
+    response = review_type.model_validate(
         request_json(
             client,
             GenerationRequest(
                 prompt,
                 "review",
-                _PrintedChoiceReview.model_json_schema(),
+                review_type.model_json_schema(),
                 temperature=0,
                 output_budget=256,
             ),
@@ -2981,6 +3007,19 @@ def review_printed_choice(
         issue = issue or f"reviewer found {response.best_option} correct options"
     if issue:
         return ReviewResult(approved=False, ambiguity_issues=[issue])
+    if isinstance(response, _IncomeGapReview):
+        direction = (
+            "is unchanged"
+            if response.gap_change == "unchanged"
+            else response.gap_change
+        )
+        if choices[credited_index] != f"Income inequality {direction}":
+            return ReviewResult(
+                approved=False,
+                factual_issues=[
+                    "The reported gap change conflicts with the independently calculated result."
+                ],
+            )
     if response.best_option != expected:
         return ReviewResult(
             approved=False,

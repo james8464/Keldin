@@ -260,3 +260,17 @@ Naming the booking users alone left their concurrent access implicit. The revise
 Granite 4 Micro picked B for all three versions of the binary format prompt when asked for a letter alone. Changing the repetition penalty did not change those readings. Asking for a field name first distinguished the original order, a reversed order and a description with no order. This was an item experiment. It cannot qualify a whole paper.
 
 For the OCR floating-point task, the editor now returns the field name and letter in one request. Both must match the expected first field. The printed format must independently put the mantissa before the exponent. The unsigned addition review keeps its existing response type. Assessment review version 40 prevents reuse of the old letter-only result.
+
+### Direction, unit and timing checks
+
+For income shares, the independent solver computes both differences and the signed change. The editor sees the calculation before the printed options and returns the direction before choosing a letter. The reported direction and the chosen option must separately agree with the solver. A reported wording issue still blocks publication. Expenditure and ordinary choices retain their existing response format.
+
+The serial Granite 4 Micro 3B experiment selected the correct letter in four rotations for both a falling and a rising gap. On deliberately inconsistent signs it sometimes followed the wrong sign without flagging the error. Model feedback cannot replace the independent arithmetic.
+
+The activity-based costing reviewer requests a quote including the cost basis. The graph traversal reviewer reads the proposed correction separately from the faulty behaviour. Its timing and the recursion reference have to agree with the correction. With the timing removed, the model sometimes guessed an order. The printed correction is therefore checked directly as well. The assessment review version changes to 41.
+
+### Duplicate demand across questions
+
+When the evidence scan proposes duplicate demand, the confirmation now asks whether the two tasks require the same result or explanation. A strict Boolean replaces the choice between two similar labels. The separate comparison of source data is unchanged. The request hash covers the instructions and response schema.
+
+Granite 4 Micro 3B distinguished seven Accounting pairs in both directions and recognised seven identical controls in the production comparison. A separate wording experiment also identified two paraphrases as duplicates. These item probes supplement the live review of each paper.

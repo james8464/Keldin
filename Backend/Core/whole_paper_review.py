@@ -94,6 +94,12 @@ class _SameItemFindingReview(BaseModel):
     printed_quote: str = Field(max_length=240)
 
 
+class _TaskComparison(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    same_task: bool
+
+
 class _DuplicateDemandReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -1177,17 +1183,17 @@ def _verify_duplicate_demand(
 ) -> bool:
     first, second = target.demand_source, peer.demand_source
     if not first or not second or first == second:
-        verdict = _review_cross_item_relation(
-            "Compare the work the two questions ask a student to do. "
-            "Return different_work if the tasks require different results or explanations. "
-            "Return same_work only if the same response would answer both tasks.",
+        comparison = _review_cross_item_relation(
+            "Compare the work requested in these two exam questions. "
+            "Is the first question asking for exactly the same result or explanation as the second? "
+            "True for the same demand phrased differently. False for a different task on the same topic.",
             {"first": target.prompt, "second": peer.prompt},
-            _DuplicateDemandReview,
+            _TaskComparison,
             client,
             checkpoint,
             output_budget=48,
         )
-        if verdict.relationship == "different_work":
+        if not comparison.same_task:
             return False
         if target.context == peer.context:
             return True

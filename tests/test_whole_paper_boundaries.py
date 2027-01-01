@@ -426,7 +426,7 @@ def test_staged_cross_task_checks_confirm_duplicate_demand_only_after_review(con
     class Reviewer:
         def generate_json(self, prompt):
             if "Compare the work" in prompt:
-                return {"relationship": "same_work" if confirmed else "different_work"}
+                return {"same_task": confirmed}
             if (
                 "duplicate_demand"
                 not in prompt.split("for these findings only: ")[-1].split(".")[0]
