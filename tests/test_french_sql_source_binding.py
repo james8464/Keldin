@@ -510,6 +510,9 @@ def test_real_pdf_preserves_owned_sql_caption_and_all_public_rows(
     def compact(value):
         return "".join(value.split())
 
+    from Backend.Core.france.nsi import NSITableMaterial
+
+    assert isinstance(exercises[1].materials[0], NSITableMaterial)
     assert compact(sql_caption(exercises[1].materials[0])) in compact(text)
     assert "Claire" in text
     if declares_key:

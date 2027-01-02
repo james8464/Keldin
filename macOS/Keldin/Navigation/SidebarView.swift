@@ -170,7 +170,7 @@ private struct CatalogSidebarSections: View {
         return store.recentConfigurationIDs.compactMap { value in
             let boardID = value.components(separatedBy: "::").first ?? ""
             guard seen.insert(boardID).inserted else { return nil }
-            return ExamCatalog.board(id: boardID)
+            return store.visibleBoard(id: boardID)
         }
     }
 

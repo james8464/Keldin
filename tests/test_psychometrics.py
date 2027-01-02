@@ -145,3 +145,44 @@ def test_response_csv_rejects_scores_above_the_item_maximum(
 
     with pytest.raises(ValueError, match="score range"):
         load_responses(path)
+
+
+@pytest.mark.parametrize("field", ["reviewer", "role", "date"])
+@pytest.mark.parametrize("value", [None, False, 4, "  "])
+def test_manual_approval_needs_nonempty_text(field, value):
+    review = {
+        "approved": True,
+        "reviewer": "Review fixture",
+        "role": "Assessment specialist",
+        "date": "2026-07-29",
+        field: value,
+    }
+    with pytest.raises(ValueError, match="reviewer, role, and date"):
+        calibrate_responses(
+            _responses(candidates=10),
+            family="aqa/economics",
+            paper="1",
+            form_id="form-a",
+            review=review,
+        )
+
+
+def test_manual_approval_requires_an_object():
+    with pytest.raises(ValueError, match="must be an object"):
+        calibrate_responses(
+            _responses(candidates=10),
+            family="aqa/economics",
+            paper="1",
+            form_id="form-a",
+            review=True,
+        )
+
+
+def test_fairness_screen_needs_comparisons_for_every_item():
+    responses = [row for row in _responses() if row.item_id != "q0" or row.group == "A"]
+    result = calibrate_responses(
+        responses, family="aqa/economics", paper="1", form_id="form-a"
+    )
+    assert not result["items"][0]["differential_item_functioning"]
+    assert result["items"][1]["differential_item_functioning"]
+    assert result["checks"]["group_fairness_screen"] is False

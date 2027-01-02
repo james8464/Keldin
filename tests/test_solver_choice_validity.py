@@ -12,6 +12,7 @@ from Backend.Core.generation_requests import make_request
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.providers import HostedLLMClient, _mlx_decoder_schema
 from Backend.Core.solver_prompts import build_solver_prompt, solver_output_contract
+from tests.support.fixtures import RequestOnlyClient
 from tests.support.solver_responses import complete_solver_response
 
 
@@ -56,7 +57,7 @@ def response(**changes):
     )
 
 
-class TypedClient:
+class TypedClient(RequestOnlyClient):
     def __init__(self, result):
         self.result = result
         self.requests = []
@@ -280,4 +281,3 @@ def test_stricter_review_keeps_old_checkpoints_out_of_current_job(
     assert current != old
     assert not current.exists()
     assert old.read_bytes() == b"retained historical checkpoint"
-    assert not current.exists()

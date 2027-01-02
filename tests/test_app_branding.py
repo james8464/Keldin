@@ -357,7 +357,7 @@ def test_external_links_use_the_text_tint_without_retinting_native_controls():
                     == '.foregroundStyle(Color("ForegroundAccent"))'
                 ), path
                 count += 1
-    assert count == 6  # Includes the list of official admissions resources.
+    assert count == 7  # Includes the admissions resources and MLX licence.
 
 
 def test_benchmark_data_stroke_uses_the_foreground_role_not_the_control_fill():

@@ -6,6 +6,7 @@ import hashlib
 import re
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 from cspapergen import ollama_client as subject
@@ -146,7 +147,7 @@ class Client:
                 if self.admitted is not None:
                     assert self.admitted.wait(5)
                 raise self.failure
-            response = {
+            response: dict[str, Any] = {
                 "stem": STEM,
                 "parts": [{"label": "1", "prompt": self.prompts.get(number, COMMON)}],
             }
@@ -189,7 +190,7 @@ def test_colliding_questions_are_not_both_durable_or_reported_accepted(
     client = Client(mode, prompts={SECOND: variant})
     store = store_for(tmp_path / "job.json", paper, client)
     store.save_payload("unrelated", {"retained": True})
-    events = []
+    events: list[dict[str, Any]] = []
     with pytest.raises(ValueError, match="duplicates another prompt"):
         subject.improve_questions_with_ollama(
             client, paper, syllabus, checkpoint_store=store, progress=events.append
@@ -389,3 +390,103 @@ def test_late_hosted_question_stays_deferred_after_another_question_fails(
     assert store.load_payload(f"question-{SECOND}") is None
     assert store.load_payload(f"question-{LATE}") is None
     assert writes == [caller]
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_compact_demand_veto_stops_before_next_question(tmp_path, monkeypatch, resume):
+    from cspapergen.cli import ADAPTER
+
+    syllabus = load_syllabus()
+    full, _ = build_paper1_blueprint(syllabus, seed=26080108)
+    paper = full.model_copy(update={"questions": full.questions[:2]})
+    assert all(subject._uses_review_only_generation(q) for q in paper.questions)
+    calls = []
+
+    def content(client, question, *args):
+        calls.append(("content", question.number))
+        return ReviewResult(approved=True)
+
+    def demand(client, *, item_id, **kwargs):
+        calls.append(("difficulty", item_id))
+        raise ValueError("reference-demand veto")
+
+    monkeypatch.setattr(subject, "_review_fixed_parts", content)
+    monkeypatch.setattr(subject, "require_difficulty_review", demand)
+    client = Client("serial")
+    client.compact_local_ollama = True
+    store = store_for(tmp_path / "review.json", paper, client) if resume else None
+    events = []
+    args = (syllabus, "1", client, events.append, store)
+
+    def run():
+        improved = ADAPTER.improve(paper, *args)
+        return ADAPTER.calibrate_difficulty(improved, *args)
+
+    with pytest.raises(ValueError, match="reference-demand veto"):
+        run()
+    assert calls == [("content", 1), ("difficulty", "question-1-1")]
+    progress = [event for event in events if isinstance(event, GenerationUpdate)]
+    assert progress and progress[0].completed_units == 0
+    assert progress[0].total_units == sum(len(q.parts) for q in paper.questions)
+    if store is not None:
+        assert store.load_payload("question-1") is not None
+        assert store.load_payload("question-2") is None
+        calls.clear()
+        with pytest.raises(ValueError, match="reference-demand veto"):
+            run()
+        assert calls == [("difficulty", "question-1-1")]
+
+
+def test_serial_compact_questions_keep_the_same_workload_evidence(
+    tmp_path, monkeypatch
+):
+    from cspapergen.cli import ADAPTER
+
+    syllabus = load_syllabus()
+    full, _ = build_paper1_blueprint(syllabus, seed=26080108)
+    paper = full.model_copy(
+        update={
+            "questions": [
+                q.model_copy(update={"parts": q.parts[:1]}) for q in full.questions[:2]
+            ]
+        }
+    )
+    client = Client("serial")
+    client.compact_local_ollama = True
+    client.uses_fixed_workload_checks = True
+    calls = []
+
+    def content(client, question, *args):
+        calls.append(("content", question.number))
+        return ReviewResult(approved=True)
+
+    def reply(request):
+        assert request.operation == "difficulty"
+        calls.append(("difficulty", request.prompt))
+        result = {key: True for key in request.schema["required"]}
+        result["verdict"] = "pass"
+        Draft202012Validator(request.schema).validate(result)
+        return result
+
+    monkeypatch.setattr(subject, "_review_fixed_parts", content)
+    monkeypatch.setattr(client, "generate_request", reply)
+    improved = subject.improve_questions_with_ollama(client, paper, syllabus)
+    expected = subject.review_blueprint_difficulty(client, improved, syllabus)
+    first, second, check1, check2 = calls
+    assert first == ("content", 1) and second == ("content", 2)
+    assert check1 != check2
+    calls.clear()
+    store = store_for(tmp_path / "review.json", paper, client)
+    progress = []
+    args = (syllabus, "1", client, progress.append, store)
+
+    def run():
+        return ADAPTER.calibrate_difficulty(ADAPTER.improve(paper, *args), *args)
+
+    assert run() == expected
+    assert calls == [first, check1, second, check2]
+    assert [event.progress for event in progress] == [0, 0, 0, 0.5, 0.5, 0.5]
+    assert [event.stage for event in progress] == ["review", "review", "difficulty"] * 2
+    calls.clear()
+    assert run() == expected
+    assert calls == []

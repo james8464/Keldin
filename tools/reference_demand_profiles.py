@@ -729,9 +729,9 @@ def _distribution(values: Any) -> dict[str, float]:
 
 
 def _weighted_distribution(values: Any) -> dict[str, float]:
-    counts: Counter[str] = Counter()
+    counts: dict[str, float] = {}
     for key, weight in values:
-        counts[str(key)] += float(weight)
+        counts[str(key)] = counts.get(str(key), 0.0) + float(weight)
     return _renormalise(dict(counts))
 
 
@@ -751,7 +751,7 @@ def _renormalise(values: dict[str, float]) -> dict[str, float]:
         raise ValueError("cannot build an empty reference distribution")
     result = {key: round(value / total, 6) for key, value in sorted(values.items())}
     difference = round(1.0 - sum(result.values()), 6)
-    largest = max(result, key=result.get)
+    largest = max(result, key=result.__getitem__)
     result[largest] = round(result[largest] + difference, 6)
     return result
 

@@ -361,7 +361,7 @@ def test_pin_reconciled_hashes_requires_every_document_and_records_duplicates():
         ],
     }
     digest = "a" * 64
-    manifest = {
+    manifest: dict = {
         "complete_archive": True,
         "failures": [],
         "documents": [
@@ -438,3 +438,28 @@ def test_reconciliation_prunes_sources_no_longer_in_the_register(tmp_path):
         assert index.connection.execute("SELECT source_id FROM chunks").fetchall() == [
             ("current",)
         ]
+
+
+def test_cached_reference_cannot_follow_a_symlink(owned_corpus):
+    from Backend.Core.france.corpus import ingest
+
+    register, output, entry, write = owned_corpus
+    write([entry])
+    cached = output / f"{entry['id']}.pdf"
+    outside = cached.rename(output.parent / "other.pdf")
+    cached.symlink_to(outside)
+    report = ingest(register, output)
+    assert not report["documents"]
+    assert [row["id"] for row in report["failures"]] == [entry["id"]]
+    assert cached.is_symlink()
+
+
+def test_cached_reference_read_is_bounded(owned_corpus, monkeypatch):
+    from Backend.Core.france import corpus
+
+    register, output, entry, write = owned_corpus
+    write([entry])
+    monkeypatch.setattr(corpus, "MAX_BYTES", 16)
+    report = corpus.ingest(register, output)
+    assert not report["documents"]
+    assert [row["id"] for row in report["failures"]] == [entry["id"]]

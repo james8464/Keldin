@@ -295,9 +295,11 @@ print(json.dumps({"type": "done", "report": report}))
     assert json.loads(lines[0])["report"]["mark_scheme"]["checked_parts"] == 21
 
 
-def test_missing_quiet_table_support_fails_with_actionable_error(paths, monkeypatch):
-    monkeypatch.delattr(pymupdf, "no_recommend_layout")
-    with pytest.raises(LayoutConformanceError, match="pinned PyMuPDF build"):
+def test_missing_table_support_fails_with_actionable_error(paths, monkeypatch):
+    from Backend.Core import pdf
+
+    monkeypatch.delattr(pdf.Page, "find_tables")
+    with pytest.raises(LayoutConformanceError, match="requires table extraction"):
         conform_generated_documents("accounting_aqa", "1", paths)
 
 

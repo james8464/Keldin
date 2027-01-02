@@ -47,8 +47,12 @@ def test_discovery_queries_custom_port_not_default(monkeypatch, capsys, handler)
     assert handler(argparse.Namespace(ollama_url="http://127.0.0.1:11435/")) == 0
     assert seen == ["http://127.0.0.1:11435/api/tags"]
     event = json.loads(capsys.readouterr().out)
-    assert event.get("running", True) is True
-    assert event.get("models", ["fixture:latest"]) == ["fixture:latest"]
+    if handler is ollama.handle_ollama_status:
+        assert event["type"] == "ollama_status"
+        assert event["running"] is True
+    else:
+        assert event["type"] == "models"
+        assert event["models"] == ["fixture:latest"]
 
 
 @pytest.mark.parametrize(
@@ -163,7 +167,8 @@ def test_discovery_uses_existing_no_proxy_no_redirect_transport(monkeypatch):
 
     def build(*handlers):
         assert any(
-            isinstance(item, network.ProxyHandler) and item.proxies == {}
+            isinstance(item, network.ProxyHandler)
+            and getattr(item, "proxies", None) == {}
             for item in handlers
         )
         assert any(isinstance(item, network.NoRedirects) for item in handlers)
@@ -191,7 +196,7 @@ def test_pull_routes_owned_child_to_selected_local_endpoint(monkeypatch, endpoin
     monkeypatch.setenv("KELDIN_FIXTURE_KEEP", "preserved")
     monkeypatch.setattr(ollama, "ollama_command", lambda: "/fixture/ollama")
     child = FakeChild()
-    child.wait = lambda timeout=None: 0
+    monkeypatch.setattr(child, "wait", lambda timeout=None: 0)
     calls = []
 
     def spawn(command, **kwargs):

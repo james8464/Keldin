@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Iterable
+import tempfile
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
 from Backend.Core.json_io import read_json
+from Backend.Core.temporary_cleanup import remove_failed_temporary
 
 
 class LayoutConformanceError(ValueError):
@@ -23,7 +26,12 @@ class PageCountPolicy:
     maximum: int
 
     def __post_init__(self) -> None:
-        if self.minimum < 1 or self.maximum < self.minimum:
+        if (
+            type(self.minimum) is not int
+            or type(self.maximum) is not int
+            or self.minimum < 1
+            or self.maximum < self.minimum
+        ):
             raise ValueError("invalid page-count policy")
 
     @classmethod
@@ -51,9 +59,11 @@ class Rect:
 
     @classmethod
     def from_value(cls, value: Iterable[float]) -> Rect:
-        values = tuple(float(item) for item in value)
+        values = tuple(float(item) for item in islice(value, 5))
         if len(values) != 4:
             raise ValueError("a rectangle requires four coordinates")
+        if not all(map(math.isfinite, values)):
+            raise ValueError("rectangle coordinates must be finite")
         rect = cls(*values)
         if rect.x1 < rect.x0 or rect.y1 < rect.y0:
             raise ValueError("rectangle coordinates are inverted")
@@ -88,7 +98,7 @@ class TextSlot:
     minimum_font_size: float | None = None
 
     def __post_init__(self) -> None:
-        sizes = (self.font_size, self.leading)
+        sizes: tuple[float, ...] = (self.font_size, self.leading)
         if self.minimum_font_size is not None:
             sizes += (self.minimum_font_size,)
         if any(not math.isfinite(size) or size <= 0 for size in sizes):
@@ -135,7 +145,9 @@ def load_layout_master(path: Path) -> PaperMaster:
             f"unsupported layout-master schema: {payload.get('schema_version')}"
         )
     pages = tuple(_page_from_payload(item) for item in payload["pages"])
-    if tuple(page.number for page in pages) != tuple(range(1, len(pages) + 1)):
+    if not pages or tuple(page.number for page in pages) != tuple(
+        range(1, len(pages) + 1)
+    ):
         raise ValueError("layout-master pages must be sequential")
     return PaperMaster(
         family=str(payload["family"]),
@@ -175,10 +187,11 @@ def wrap_text(text: str, font_name: str, font_size: float, width: float) -> list
         if not words:
             lines.append("")
             continue
-        current = words.pop(0)
+        remaining = iter(words)
+        current = next(remaining)
         if pdfmetrics.stringWidth(current, font_name, font_size) > width:
             raise LayoutConformanceError(f"word does not fit fixed slot: {current!r}")
-        for word in words:
+        for word in remaining:
             candidate = f"{current} {word}"
             if pdfmetrics.stringWidth(candidate, font_name, font_size) <= width:
                 current = candidate
@@ -193,7 +206,7 @@ def wrap_text(text: str, font_name: str, font_size: float, width: float) -> list
     return lines
 
 
-# Draw in a PyMuPDF-style top-origin slot on a ReportLab canvas.
+# Draw in a PDF top-origin slot on a ReportLab canvas.
 #
 # Returns the font size used. Text is never clipped: an impossible fit raises.
 def draw_text_slot(pdf: Any, page_height: float, slot: TextSlot, text: str) -> float:
@@ -225,20 +238,13 @@ def draw_text_slot(pdf: Any, page_height: float, slot: TextSlot, text: str) -> f
         first_exact = Fraction(first_step)
         last = max(0, math.ceil((first_exact - Fraction(minimum)) * 4))
 
-        def candidate_at(index: int) -> float:
-            return (
-                minimum
-                if index == last
-                else round(float(first_exact - Fraction(index, 4)), 2)
-            )
-
         lines = fitting_lines(minimum)
         if lines is not None:
             low, high = 0, last
             size = minimum
             while low < high:
                 middle = (low + high) // 2
-                candidate = candidate_at(middle)
+                candidate = round(float(first_exact - Fraction(middle, 4)), 2)
                 candidate_lines = fitting_lines(candidate)
                 if candidate_lines is None:
                     low = middle + 1
@@ -252,17 +258,19 @@ def draw_text_slot(pdf: Any, page_height: float, slot: TextSlot, text: str) -> f
 
     leading = slot.leading * (size / slot.font_size)
     pdf.saveState()
-    pdf.setFont(slot.font_name, size)
-    baseline = page_height - slot.rect.y0 - size
-    for line in lines:
-        if slot.align == "centre":
-            pdf.drawCentredString((slot.rect.x0 + slot.rect.x1) / 2, baseline, line)
-        elif slot.align == "right":
-            pdf.drawRightString(slot.rect.x1, baseline, line)
-        else:
-            pdf.drawString(slot.rect.x0, baseline, line)
-        baseline -= leading
-    pdf.restoreState()
+    try:
+        pdf.setFont(slot.font_name, size)
+        baseline = page_height - slot.rect.y0 - size
+        for line in lines:
+            if slot.align == "centre":
+                pdf.drawCentredString((slot.rect.x0 + slot.rect.x1) / 2, baseline, line)
+            elif slot.align == "right":
+                pdf.drawRightString(slot.rect.x1, baseline, line)
+            else:
+                pdf.drawString(slot.rect.x0, baseline, line)
+            baseline -= leading
+    finally:
+        pdf.restoreState()
     return size
 
 
@@ -273,12 +281,13 @@ def validate_pdf_geometry(
     tolerance: float = 0.1,
 ) -> list[str]:
     try:
-        import pymupdf as fitz
+        from Backend.Core import pdf as pdf_engine
     except ImportError as error:
-        raise RuntimeError("PyMuPDF is required for layout validation") from error
+        raise RuntimeError(
+            "The PDF engine is required for layout validation"
+        ) from error
 
-    document = fitz.open(pdf_path)
-    try:
+    with pdf_engine.open(pdf_path) as document:
         errors: list[str] = []
         if document.page_count != master.page_count:
             errors.append(
@@ -308,18 +317,16 @@ def validate_pdf_geometry(
                         f"{expected_box}"
                     )
         return errors
-    finally:
-        document.close()
 
 
 def _rect_values(rect: Rect) -> tuple[float, float, float, float]:
     return rect.x0, rect.y0, rect.x1, rect.y1
 
 
-def _clamp_fitz_rect(rect: Any, media: Any) -> Any:
-    import pymupdf as fitz
+def _clamp_rect(rect: Any, media: Any) -> Any:
+    from Backend.Core import pdf as pdf_engine
 
-    return fitz.Rect(
+    return pdf_engine.Rect(
         max(rect.x0, media.x0),
         max(rect.y0, media.y0),
         min(rect.x1, media.x1),
@@ -327,7 +334,7 @@ def _clamp_fitz_rect(rect: Any, media: Any) -> Any:
     )
 
 
-def _fitz_rect_close(actual: Any, expected: Any, tolerance: float = 0.1) -> bool:
+def _rect_close(actual: Any, expected: Any, tolerance: float = 0.1) -> bool:
     return all(
         abs(float(left) - float(right)) <= tolerance
         for left, right in zip(actual, expected, strict=True)
@@ -336,20 +343,20 @@ def _fitz_rect_close(actual: Any, expected: Any, tolerance: float = 0.1) -> bool
 
 def _page_matches_box_set(
     page: Any,
-    boxes: dict[str, Iterable[float]],
+    boxes: Mapping[str, Iterable[float]],
 ) -> bool:
-    import pymupdf as fitz
+    from Backend.Core import pdf as pdf_engine
 
-    media = fitz.Rect(*boxes["media"])
+    media = pdf_engine.Rect(*boxes["media"])
     expected = {
         "media": media,
-        "crop": _clamp_fitz_rect(fitz.Rect(*boxes["crop"]), media),
-        "trim": _clamp_fitz_rect(fitz.Rect(*boxes["trim"]), media),
-        "bleed": _clamp_fitz_rect(fitz.Rect(*boxes["bleed"]), media),
-        "art": _clamp_fitz_rect(fitz.Rect(*boxes["art"]), media),
+        "crop": _clamp_rect(pdf_engine.Rect(*boxes["crop"]), media),
+        "trim": _clamp_rect(pdf_engine.Rect(*boxes["trim"]), media),
+        "bleed": _clamp_rect(pdf_engine.Rect(*boxes["bleed"]), media),
+        "art": _clamp_rect(pdf_engine.Rect(*boxes["art"]), media),
     }
     return all(
-        _fitz_rect_close(actual, expected[name])
+        _rect_close(actual, expected[name])
         for name, actual in (
             ("media", page.mediabox),
             ("crop", page.cropbox),
@@ -360,6 +367,23 @@ def _page_matches_box_set(
     )
 
 
+def _save_layout(document: Any, destination: Path) -> None:
+    # Write through the reserved descriptor, never through an existing sibling.
+    descriptor, name = tempfile.mkstemp(
+        dir=destination.parent, prefix=".layout-", suffix=".pdf"
+    )
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            document.save(stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, destination)
+    except BaseException as error:
+        remove_failed_temporary(temporary, error)
+        raise
+
+
 # Apply measured page boxes without importing any reference artwork or text.
 def conform_pdf_page_boxes(
     pdf_path: Path,
@@ -367,20 +391,8 @@ def conform_pdf_page_boxes(
     *,
     strict_page_count: bool = True,
 ) -> None:
-
-    try:
-        import pymupdf as fitz
-    except ImportError as error:
-        raise RuntimeError("PyMuPDF is required for page-box conformance") from error
-
-    source = fitz.open(pdf_path)
-    actual_page_count = source.page_count
-    if strict_page_count and actual_page_count != master.page_count:
-        source.close()
-        raise LayoutConformanceError(
-            f"{pdf_path.name} has {actual_page_count} pages; expected {master.page_count}"
-        )
-    master_box_sets = [
+    """Fit source artwork to the measured crop, including same-size media."""
+    sequence = [
         {
             "media": _rect_values(page.media_box),
             "crop": _rect_values(page.crop_box),
@@ -390,54 +402,14 @@ def conform_pdf_page_boxes(
         }
         for page in master.pages
     ]
-    if all(
-        _page_matches_box_set(
-            page,
-            master_box_sets[min(index, len(master_box_sets) - 1)],
-        )
-        for index, page in enumerate(source)
-    ):
-        source.close()
-        return
-    rewritten = fitz.open()
-    temporary = pdf_path.with_name(f"{pdf_path.stem}.layout-tmp{pdf_path.suffix}")
-    try:
-        rewritten.set_metadata(source.metadata)
-        for index, source_page in enumerate(source):
-            expected = master.pages[min(index, master.page_count - 1)]
-            media = fitz.Rect(*_rect_values(expected.media_box))
-            crop = fitz.Rect(*_rect_values(expected.crop_box))
-            page = rewritten.new_page(width=media.width, height=media.height)
-            actual_media = page.mediabox
-            actual_crop = _clamp_fitz_rect(crop, actual_media)
-            page.show_pdf_page(actual_crop, source, index, clip=source_page.rect)
-            page.set_cropbox(actual_crop)
-            page.set_trimbox(
-                _clamp_fitz_rect(
-                    fitz.Rect(*_rect_values(expected.trim_box)), actual_media
-                )
-            )
-            page.set_bleedbox(
-                _clamp_fitz_rect(
-                    fitz.Rect(*_rect_values(expected.bleed_box)), actual_media
-                )
-            )
-            page.set_artbox(
-                _clamp_fitz_rect(
-                    fitz.Rect(*_rect_values(expected.art_box)), actual_media
-                )
-            )
-        rewritten.save(temporary, garbage=4, deflate=True)
-    finally:
-        rewritten.close()
-        source.close()
-    os.replace(temporary, pdf_path)
+    _apply_boxes(
+        pdf_path,
+        sequence,
+        master.page_count if strict_page_count else None,
+        fit_artwork=True,
+    )
 
 
-# Apply measured box sets without importing reference artwork or text.
-#
-# A single mapping is repeated. A list follows the reference page sequence;
-# generated overflow pages use the final measured box set.
 def conform_pdf_to_box_template(
     pdf_path: Path,
     boxes: dict[str, Iterable[float]] | list[dict[str, Iterable[float]]],
@@ -445,97 +417,85 @@ def conform_pdf_to_box_template(
     expected_page_count: int | None = None,
     strict_page_count: bool = True,
 ) -> None:
+    """Repeat one template or extend a measured sequence with its last page."""
+    templates = boxes if isinstance(boxes, list) else [boxes]
+    # Values may be generators. Capture them once before comparing or rewriting.
+    sequence = [
+        {
+            key: _rect_values(Rect.from_value(template[key]))
+            for key in ("media", "crop", "trim", "bleed", "art")
+        }
+        for template in templates
+    ]
+    _apply_boxes(
+        pdf_path,
+        sequence,
+        expected_page_count if strict_page_count else None,
+        fit_artwork=False,
+    )
 
-    try:
-        import pymupdf as fitz
-    except ImportError as error:
-        raise RuntimeError("PyMuPDF is required for page-box conformance") from error
 
-    box_sequence = boxes if isinstance(boxes, list) else [boxes]
-    if not box_sequence:
+def _apply_boxes(
+    pdf_path: Path,
+    sequence: list[dict[str, tuple[float, float, float, float]]],
+    expected_count: int | None,
+    *,
+    fit_artwork: bool,
+) -> None:
+    from Backend.Core import pdf as engine
+
+    if not sequence:
         raise LayoutConformanceError("at least one page-box template is required")
 
-    source = fitz.open(pdf_path)
-    actual_page_count = source.page_count
-    if (
-        strict_page_count
-        and expected_page_count is not None
-        and actual_page_count != expected_page_count
-    ):
-        source.close()
-        raise LayoutConformanceError(
-            f"{pdf_path.name} has {actual_page_count} pages; expected {expected_page_count}"
-        )
-    if all(
-        _page_matches_box_set(
-            page,
-            box_sequence[min(index, len(box_sequence) - 1)],
-        )
-        for index, page in enumerate(source)
-    ):
-        source.close()
-        return
-    rewritten = fitz.open()
-    temporary = pdf_path.with_name(f"{pdf_path.stem}.layout-tmp{pdf_path.suffix}")
-    try:
-        direct_update = all(
-            abs(
-                source_page.rect.width
-                - fitz.Rect(
-                    *box_sequence[min(index, len(box_sequence) - 1)]["media"]
-                ).width
+    with engine.open(pdf_path) as source:
+        if expected_count is not None and source.page_count != expected_count:
+            raise LayoutConformanceError(
+                f"{pdf_path.name} has {source.page_count} pages; expected {expected_count}"
             )
-            <= 1
-            and abs(
-                source_page.rect.height
-                - fitz.Rect(
-                    *box_sequence[min(index, len(box_sequence) - 1)]["media"]
-                ).height
-            )
-            <= 1
-            for index, source_page in enumerate(source)
-        )
-        if direct_update:
-            for index, page in enumerate(source):
-                page_boxes = box_sequence[min(index, len(box_sequence) - 1)]
-                media = fitz.Rect(*page_boxes["media"])
-                page.set_mediabox(media)
-                actual_media = page.mediabox
-                page.set_cropbox(
-                    _clamp_fitz_rect(fitz.Rect(*page_boxes["crop"]), actual_media)
-                )
-                page.set_trimbox(
-                    _clamp_fitz_rect(fitz.Rect(*page_boxes["trim"]), actual_media)
-                )
-                page.set_bleedbox(
-                    _clamp_fitz_rect(fitz.Rect(*page_boxes["bleed"]), actual_media)
-                )
-                page.set_artbox(
-                    _clamp_fitz_rect(fitz.Rect(*page_boxes["art"]), actual_media)
-                )
-            source.save(temporary, garbage=4, deflate=True)
-        else:
+        targets = [
+            sequence[min(index, len(sequence) - 1)] for index in range(len(source))
+        ]
+        if all(
+            _page_matches_box_set(page, boxes)
+            for page, boxes in zip(source, targets, strict=True)
+        ):
+            return
+
+        # A template may update page furniture directly, but a measured master
+        # must place the artwork inside its crop even when dimensions agree.
+        if not fit_artwork and all(
+            _same_sheet(page.rect, engine.Rect(*boxes["media"]))
+            for page, boxes in zip(source, targets, strict=True)
+        ):
+            for page, boxes in zip(source, targets, strict=True):
+                page.set_mediabox(engine.Rect(*boxes["media"]))
+                _set_print_boxes(page, boxes)
+            _save_layout(source, pdf_path)
+            return
+
+        with engine.open() as rewritten:
             rewritten.set_metadata(source.metadata)
-            for index, source_page in enumerate(source):
-                page_boxes = box_sequence[min(index, len(box_sequence) - 1)]
-                media = fitz.Rect(*page_boxes["media"])
-                crop = fitz.Rect(*page_boxes["crop"])
+            for index, boxes in enumerate(targets):
+                media = engine.Rect(*boxes["media"])
                 page = rewritten.new_page(width=media.width, height=media.height)
-                actual_media = page.mediabox
-                actual_crop = _clamp_fitz_rect(crop, actual_media)
-                page.show_pdf_page(actual_crop, source, index, clip=source_page.rect)
-                page.set_cropbox(actual_crop)
-                page.set_trimbox(
-                    _clamp_fitz_rect(fitz.Rect(*page_boxes["trim"]), actual_media)
-                )
-                page.set_bleedbox(
-                    _clamp_fitz_rect(fitz.Rect(*page_boxes["bleed"]), actual_media)
-                )
-                page.set_artbox(
-                    _clamp_fitz_rect(fitz.Rect(*page_boxes["art"]), actual_media)
-                )
-            rewritten.save(temporary, garbage=4, deflate=True)
-    finally:
-        rewritten.close()
-        source.close()
-    os.replace(temporary, pdf_path)
+                crop = _clamp_rect(engine.Rect(*boxes["crop"]), page.mediabox)
+                page.show_pdf_page(crop, source, index)
+                _set_print_boxes(page, boxes)
+            _save_layout(rewritten, pdf_path)
+
+
+def _same_sheet(actual: Any, target: Any) -> bool:
+    return (
+        abs(actual.width - target.width) <= 1
+        and abs(actual.height - target.height) <= 1
+    )
+
+
+def _set_print_boxes(page: Any, boxes: Mapping[str, Iterable[float]]) -> None:
+    from Backend.Core import pdf as engine
+
+    media = page.mediabox
+    page.set_cropbox(_clamp_rect(engine.Rect(*boxes["crop"]), media))
+    page.set_trimbox(_clamp_rect(engine.Rect(*boxes["trim"]), media))
+    page.set_bleedbox(_clamp_rect(engine.Rect(*boxes["bleed"]), media))
+    page.set_artbox(_clamp_rect(engine.Rect(*boxes["art"]), media))

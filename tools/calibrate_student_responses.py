@@ -18,11 +18,8 @@ from Backend.Core.calibration_store import (
     ConsentRecord,
 )
 from Backend.Core.legacy_migration import environment_value
-from Backend.Core.psychometrics import (
-    calibrate_responses,
-    load_responses,
-    write_calibration,
-)
+from Backend.Core.psychometrics import calibrate_responses, load_responses
+from tools.atomic_json import write_json_atomically
 
 
 def main() -> int:
@@ -87,7 +84,7 @@ def main() -> int:
         review=review,
         policy_path=args.policy,
     )
-    write_calibration(payload, args.output)
+    write_json_atomically(args.output, payload, sort_keys=True)
     print(
         json.dumps(
             {
@@ -145,7 +142,7 @@ def _run_secure(
         policy_path=args.policy,
     )
     if args.output:
-        write_calibration(payload, args.output)
+        write_json_atomically(args.output, payload, sort_keys=True)
     print(
         json.dumps(
             {
@@ -170,6 +167,29 @@ def _validate_operation(
     action = args.delete or args.export_encrypted is not None
     if args.delete and args.export_encrypted is not None:
         parser.error("choose either --delete or --export-encrypted")
+    # Check destinations before reading a key or importing a dataset.
+    destination = args.output or args.export_encrypted
+    if destination is not None:
+        inputs = (
+            args.responses,
+            args.metadata,
+            args.consents,
+            args.key_file,
+            args.review,
+            args.policy,
+        )
+        if destination.is_symlink() or (
+            destination.exists()
+            and any(p and p.exists() and destination.samefile(p) for p in inputs)
+        ):
+            parser.error("choose a destination separate from the calibration inputs")
+        if (
+            args.output
+            and args.secure_store
+            and destination.suffix.casefold() == ".pcal"
+            and destination.parent.resolve() == args.secure_store.resolve()
+        ):
+            parser.error("a calibration report cannot replace a stored dataset")
     secure_flags = (
         args.dataset_id,
         args.metadata,
@@ -207,13 +227,19 @@ def _load_key(
     parser: argparse.ArgumentParser,
 ) -> bytes:
     if key_file:
-        return key_file.read_bytes().strip()
-    value = environment_value("KELDIN_CALIBRATION_KEY", "").strip()
+        with key_file.open("rb") as stream:
+            raw = stream.read(1025)
+        if len(raw) > 1024 or not raw.strip() or not raw.isascii():
+            parser.error("invalid calibration key file")
+        return raw.strip()
+    value = (environment_value("KELDIN_CALIBRATION_KEY", "") or "").strip()
     if not value:
         parser.error(
             "secure storage needs --key-file or KELDIN_CALIBRATION_KEY; "
             "the macOS app should keep this key in Keychain"
         )
+    if not value.isascii():
+        parser.error("invalid calibration key")
     return value.encode("ascii")
 
 

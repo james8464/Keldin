@@ -5,12 +5,14 @@ import json
 import re
 import signal
 from pathlib import Path
+from typing import Any
 
 import pymupdf
 import pytest
 
 from Backend.Core.cli import build_parser
 from Backend.Core.france import occitanie_case_study as case
+from tests.support.fixtures import required
 
 
 def test_archive_reports_success_and_cancellation(tmp_path, monkeypatch):
@@ -114,7 +116,7 @@ def test_sql_and_python_answers_agree_on_actual_rows():
 
 
 def test_printed_python_solutions_execute_on_the_pinned_rows():
-    namespace = {}
+    namespace: dict[str, Any] = {}
     for code in (case.BAD_INDEX, case.FILTER, case.CORRECTED_FILTER, case.COUNT_CODE):
         exec(code, namespace)
         if code == case.FILTER:
@@ -233,7 +235,7 @@ def test_generation_exports_only_two_verified_pdfs(tmp_path):
             assert len(pdf) == 3
             text = "\n".join(page.get_text() for page in pdf)
             positions = [
-                re.search(rf"^{number}\. ", text, re.MULTILINE).start()
+                required(re.search(rf"^{number}\. ", text, re.MULTILINE)).start()
                 for number in range(1, 9)
             ]
             assert positions == sorted(positions)

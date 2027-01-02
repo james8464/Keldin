@@ -12,6 +12,7 @@ from Backend.Core.france.graph_resilience_contract import (
     build_graph_resilience_contract,
 )
 from Backend.Core.france.graph_resilience_prose import (
+    GraphSelection,
     graph_resilience_catalogue_digest,
     graph_resilience_selection_schema,
     render_graph_resilience_candidate,
@@ -69,12 +70,12 @@ def graph_route_trace_catalogue_digest() -> str:
     ).hexdigest()
 
 
-def graph_route_trace_selection_schema(contract: GraphRouteTraceContract) -> dict:
+def graph_route_trace_selection_schema(contract: GraphSelection) -> dict:
     return graph_resilience_selection_schema(contract)
 
 
 def validate_graph_route_trace_selection(
-    contract: GraphRouteTraceContract, selection: dict
+    contract: GraphSelection, selection: dict
 ) -> dict:
     return validate_graph_resilience_selection(contract, selection)
 

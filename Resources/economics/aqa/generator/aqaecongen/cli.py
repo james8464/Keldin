@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
 from pathlib import Path
 
 from aqaecongen.configs import load_rule
@@ -15,6 +14,7 @@ from aqaecongen.render_pdf import (
 )
 from aqaecongen.syllabus import load_syllabus
 from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_adapter
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.paper_review_contract import BoundedStagedReview
@@ -56,15 +56,15 @@ ADAPTER = FamilyAdapter(
     backend_subject="economics_aqa",
     load_message="Loading AQA Economics specification map",
     build_message="Building syllabus-specific paper blueprint",
-    prompt_version="aqa-economics-verified-workload-v3",
+    prompt_version="aqa-economics-diagram-review-v11",
     load_syllabus=load_syllabus,
     load_rule=load_rule,
     build=lambda rule, syllabus, seed: build_paper(rule, syllabus, seed),
     artifacts=_artifacts,
     stem=lambda _rule, paper: f"aqa-economics-paper-{paper}",
-    staged_paper_review=lambda rule: BoundedStagedReview(
+    staged_paper_review=lambda _rule: BoundedStagedReview(
         payload_bytes=12_000,
-        compact_owner_ids=rule.id == "paper_3",
+        compact_owner_ids=True,
         verify_same_item_findings=True,
         verify_cross_item_findings=True,
     ),
@@ -80,7 +80,7 @@ def generate_package(
     model: str = default_ollama_model(),
     ollama_url: str = "http://localhost:11434",
     dry_run: bool = True,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     client: JSONGenerationClient | None = None,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:

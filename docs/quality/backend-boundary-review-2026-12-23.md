@@ -1,0 +1,88 @@
+# Backend boundaries and regression checks, 23 December 2026
+
+The initial Python source inventory identified 55 routines spanning more than 200 lines. The count includes nested functions, static literals and comments within those spans. The edits separate decisions, validation and output handling while retaining the ordering of random draws, checkpoints and publication.
+
+The implementation ledger records review of the changes listed here. An entry does not represent a new full read of every unchanged line or a statement of complete test coverage. The offline checks use controlled provider replies and seeded comparisons. Live qualification is separate.
+
+## Changes and evidence
+
+- `Backend/Core/accounting_scheme_content.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included _calculation_table.
+- `Backend/Core/ai_assessment.py` — Separated author selection from retries, checked solver input visibility and extracted multiple-choice validation. Checked the optional derived gain against the original AQA inputs during authoring and replay. Original routines included _generate_item_transaction, _independently_validate_candidate, _candidate_question.
+- `Backend/Core/assessment_package.py` — Separated recursive item discovery from package construction and checked inherited provenance. Original routines included _extract_items.
+- `Backend/Core/assessment_prompts.py` — Kept subject-specific evidence distinct from shared source selection and isolated each authoring payload. Original routines included generation_prompt, task_source.
+- `Backend/Core/benchmark.py` — Checked measured and unavailable metrics, simulated system utilities, network errors, cleanup and scoring thresholds. Original routines included emit_final_metrics.
+- `Backend/Core/computer_science_question_content.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included verify_cs_paper1_questions.
+- `Backend/Core/exam_blueprints.py` — Separated the per-question checks while retaining the shared set of prompts and section scope. Original routines included validate_generated_paper.
+- `Backend/Core/family_adapter.py` — Isolated whole-paper repair and publication with the original staging and validation sequence. Original routines included run_family_adapter.
+- `Backend/Core/france/expression_exercise.py` — Checked the extracted French exercise or pipeline stages against the local generation and verification fixtures. Original routines included render_case.
+- `Backend/Core/france/llm_pipeline.py` — Checked the extracted French exercise or pipeline stages against the local generation and verification fixtures. Original routines included exercise_request, generate.
+- `Backend/Core/france/llm_runtime.py` — Checked the extracted French exercise or pipeline stages against the local generation and verification fixtures. Original routines included handle_generate_llm_assessment.
+- `Backend/Core/france/occitanie_case_study.py` — Checked the extracted French exercise or pipeline stages against the local generation and verification fixtures. Original routines included _render.
+- `Backend/Core/france/provider.py` — Checked the extracted French exercise or pipeline stages against the local generation and verification fixtures. Original routines included response_policy.
+- `Backend/Core/france/round_robin_exercise.py` — Checked the extracted French exercise or pipeline stages against the local generation and verification fixtures. Original routines included render_case.
+- `Backend/Core/france/runtime.py` — Checked the extracted French exercise or pipeline stages against the local generation and verification fixtures. Original routines included validate_graph_two_outage_pdf, handle_generate_assessment.
+- `Backend/Core/france/source_identity.py` — Checked file fingerprinting with bounded reads for large inputs.
+- `Backend/Core/france/verification.py` — Checked the extracted French exercise or pipeline stages against the local generation and verification fixtures. Original routines included verify_contract.
+- `Backend/Core/layout_conformance.py` — Split appendix checks and credit matching from the page walk without relaxing printed guidance requirements. Original routines included _aqa_cs_printed_credit.
+- `Backend/Core/model_review.py` — Checked strict timing and stem-only comparisons, opposing routes, unique chart evidence and compact prompt selection. Original routines included difficulty_review.
+- `Backend/Core/providers.py` — Checked envelope types, ambiguous replies, duplicate field diagnostics, HTTP cleanup, local references, output caps and context exceptions. Original routines included HostedLLMClient._ollama.
+- `Backend/Core/reference_demand.py` — Separated reasoning bounds from curriculum overrides, retaining the calculation allowance. Original routines included build_item_demand_target.
+- `Backend/Core/subjects/edexcel_source_reasoning.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included printed_reasoning.
+- `Backend/Core/subjects/ocr_analysis_tasks.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included worked_analysis.
+- `Backend/Core/whole_paper_review.py` — Separated leakage priority from window scanning and unique finding collection. Original routines included _findings.
+- `Resources/accounting/aqa/generator/aqaaccountgen/generator.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included _mcq, _written, _management_calculation.
+- `Resources/accounting/aqa/generator/aqaaccountgen/render_pdf.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included _accounting_marking_guidance_pages.
+- `Resources/business/aqa/generator/aqabizgen/generator.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included build_paper, _mcq, _written_question.
+- `Resources/computer-science/aqa/generator/cspapergen/generator.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included _paper1_program_parts, _build_paper1_questions.
+- `Resources/computer-science/aqa/generator/cspapergen/ollama_client.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included improve_questions_with_ollama.
+- `Resources/computer-science/aqa/generator/cspapergen/topic_bank.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included _data_structure_questions, _database_questions, _functional_questions.
+- `Resources/computer-science/ocr/generator/ocrcsgen/generator.py` — Reviewed extracted question and credit logic against printed source requirements and deterministic generation checks. Original routines included _question.
+- `Resources/economics/aqa/generator/aqaecongen/generator.py` — Reviewed the extracted economics logic for source fidelity, scoring and stable order across seeded cases. Original routines included _written_question.
+- `Resources/economics/aqa/generator/aqaecongen/render_pdf.py` — Reviewed the extracted economics logic for source fidelity, scoring and stable order across seeded cases. Original routines included _economic_diagram.
+- `Resources/economics/edexcel-a/generator/pastpapergen/assessment_contracts.py` — Checked numerical bounds, finite geometry, strict tariffs and unsigned assessment objective budgets. Original routines included source_instance, bind_question.
+- `Resources/economics/edexcel-a/generator/pastpapergen/credit_contracts.py` — Reviewed the extracted economics logic for source fidelity, scoring and stable order across seeded cases. Original routines included extended_credit.
+- `Resources/economics/edexcel-a/generator/pastpapergen/generator.py` — Reviewed the extracted economics logic for source fidelity, scoring and stable order across seeded cases. Original routines included build_paper_blueprint, _question_guidance.
+- `Resources/economics/edexcel-a/generator/pastpapergen/ollama_client.py` — Reviewed the extracted economics logic for source fidelity, scoring and stable order across seeded cases. Rejected ambiguous source JSON and changes to numeric types. Original routines included generate_questions_with_ollama, generate_questions_with_ollama._build_task.
+- `Resources/economics/edexcel-a/generator/pastpapergen/render_pdf.py` — Reviewed the extracted economics logic for source fidelity, scoring and stable order across seeded cases. Original routines included _draw_section_a_question.
+- `Resources/economics/edexcel-a/generator/pastpapergen/selection_contracts.py` — Reviewed the extracted economics logic for source fidelity, scoring and stable order across seeded cases. Original routines included selection_contract.
+- `Resources/economics/edexcel-a/generator/pastpapergen/validation.py` — Reviewed the association of printed responses with their answer keys and validation evidence.
+- `Resources/economics/ocr/generator/ocregen/generator.py` — Reviewed the extracted economics logic for source fidelity, scoring and stable order across seeded cases. Original routines included _question.
+- `Resources/economics/ocr/generator/ocregen/render_pdf.py` — Reviewed the extracted economics logic for source fidelity, scoring and stable order across seeded cases. Original routines included _add_economics_diagram.
+- `tests/test_backend_review_boundaries.py` — Added rejection tests for malformed output, conflicting evidence, timing and private credit changes.
+- `tests/test_benchmark_probes.py` — Exercised local scratch cleanup and controlled platform and network success and failure paths.
+- `tests/test_econ_boundary_paths.py` — Checked seeded economics inputs and rejection of inconsistent choice or review data.
+- `tests/test_french_boundary_paths.py` — Checked French generation and validation boundaries, including malformed inputs and file identity.
+- `tests/test_subject_boundary_paths.py` — Checked printed-source contracts with positive examples and invalid data across subjects.
+- `Backend/Core/assessment_contracts.py` — Checked numerical bounds, finite geometry, strict tariffs and unsigned assessment objective budgets.
+- `Backend/Core/calibration_store.py` — Checked private atomic exports, existing regular files, source identity and refused redirects.
+- `Backend/Core/candidate_paths.py` — Checked metadata shape before accumulating objective counts and preserved the unknown classification.
+- `Backend/Core/france/teacher_review.py` — Checked manifest types, source identity and stale or malformed review records.
+- `Backend/Core/generation.py` — Reproduced secret reflection in plugin errors and debug tracebacks. Checked synthetic credential redaction with diagnostics on and off.
+- `Backend/Core/overlay/humanities.py` — Checked polygon area and applied one common display scale to the two map dimensions.
+- `Backend/Core/overlay/science.py` — Verified wire endpoints at both cell plates and meter circles, including the resistor control.
+- `Backend/Core/pdf/layout.py` — Added cumulative path and image work limits, marked-content nesting checks and empty search handling.
+- `Backend/Core/pdf_validation.py` — Checked trimmed release metadata and inversion counts against exhaustive small permutations and tied block origins.
+- `Backend/Core/response_simulation.py` — Checked live response text and prevented providers from setting the available mark count.
+- `Backend/Core/scoped_references.py` — Checked scope filtering and integer result limits. Closed the transient full-text search connection deterministically.
+- `Backend/Core/subject_contracts.py` — Centralised text, numeric-answer and marking-point checks. Preserved zero and rejected nulls and invalid representations.
+- `Backend/Core/subject_plugins.py` — Checked plugin evidence and required fields with malformed inputs.
+- `Backend/Core/subjects/biology.py` — Checked required subject fields and invalid representations before downstream computation or marking.
+- `Backend/Core/subjects/chemistry.py` — Checked required subject fields and invalid representations before downstream computation or marking.
+- `Backend/Core/subjects/computer_science.py` — Checked required subject fields and invalid representations before downstream computation or marking.
+- `Backend/Core/subjects/essay.py` — Checked required subject fields and invalid representations before downstream computation or marking.
+- `Backend/Core/subjects/mathematics.py` — Checked required subject fields and invalid representations before downstream computation or marking.
+- `Backend/Core/subjects/physics.py` — Checked required subject fields and invalid representations before downstream computation or marking.
+- `Backend/Core/topic_reference_evidence.py` — Matched the source date comment to the November exception in the reference file names.
+- `tests/test_calibration_export.py` — Exercised file identity, atomic replacement and failure cleanup on isolated stores.
+- `tests/test_edexcel_rendering_paths.py` — Checked printed questions and required unique fields, exact types and public data in supporting evidence.
+- `tests/test_french_replay_integrity.py` — Verified malformed teacher evidence, replay checks and continued rejection of source changes.
+- `tests/test_generation_regressions.py` — Checked failure events, retained scheme continuations, graph and timing inputs, reference retrieval, compilation boundaries and renderer limits.
+- `tests/test_pdf_validation_boundaries.py` — Verified exact inversion parity, tie handling and blank or padded metadata rejection.
+- `tests/test_subject_input_limits.py` — Checked required field types, mathematical and formula parser bounds, recursion depth and marking dependencies.
+- `Backend/Core/independent_solver.py` — Preserved decimal literal precision and checked resource limits for calculation and blank reasoning in accounting answers.
+- `tests/test_ai_item_boundaries.py` — Checked terminal capacity failures, repeated validation on replay, contradictory MCQ answers, quantity prefixes and provider attempt types.
+- `tests/test_model_review_boundaries.py` — Checked invalid choice indices, rejection explanations and the full OCR rubric.
+- `tests/test_solver_calculation_guards.py` — Covered precision, arithmetic failures, isolated decimal context and required explanation text.
+- `tests/test_numeric_variance_validation.py` — Supplied the required reviewer in the custom adapter fixture and asserted it is unreachable for both checkpoint policies.
+- `tests/test_accounting_selected_response.py` — Required the precise fallback message on unexplained defects while preserving rejection and the one-call review contract.
+- `Resources/economics/aqa/generator/tests/test_aqa_economics.py` — Exercised all six public opportunity-cost stems through both fresh generation and checkpoint validation.

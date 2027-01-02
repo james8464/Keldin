@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from itertools import combinations, product
-from math import isclose, prod
+from math import comb, isclose, isfinite
 from typing import Any
 
 from Backend.Core.assessment_objectives import objective_policy_for
@@ -16,15 +16,18 @@ def audit_computer_science_blueprint(blueprint: dict[str, Any]) -> dict[str, Any
     marks = blueprint.get("total_marks")
     duration = blueprint.get("duration_minutes")
     if (
-        not isinstance(marks, int)
+        type(marks) is not int
         or marks <= 0
         or not isinstance(duration, (int, float))
+        or isinstance(duration, bool)
+        or not isfinite(duration)
         or duration <= 0
     ):
         raise ValueError("CS needs a declared candidate mark total and allotted time")
     sections = blueprint.get("sections")
     if sections:
         choices = []
+        path_count = 1
         for section in sections:
             options = section["options"]
             for option in options:
@@ -44,15 +47,17 @@ def audit_computer_science_blueprint(blueprint: dict[str, Any]) -> dict[str, Any
                             "CS trace source differs from its typed candidate-input contract"
                         )
             count = section.get("answer_options", 1 if len(options) == 1 else None)
-            if not isinstance(count, int) or not 1 <= count <= len(options):
+            if type(count) is not int or not 1 <= count <= len(options):
                 raise ValueError(
                     "CS optional sections need an explicit candidate selection count"
                 )
+            # Reject excessive candidate paths before allocating the selections.
+            path_count *= comb(len(options), count)
+            if path_count > 64:
+                raise ValueError(
+                    "CS candidate path audit exceeds its bounded path contract"
+                )
             choices.append(list(combinations(options, count)))
-        if prod(map(len, choices)) > 64:
-            raise ValueError(
-                "CS candidate path audit exceeds its bounded path contract"
-            )
         paths = [
             [q for group in selection for option in group for q in option["questions"]]
             for selection in product(*choices)
@@ -87,15 +92,19 @@ def audit_computer_science_blueprint(blueprint: dict[str, Any]) -> dict[str, Any
                 not isinstance(allocation, dict)
                 or not allocation
                 or any(
-                    not isinstance(value, int) or value <= 0
+                    type(value) is not int or value <= 0
                     for value in allocation.values()
                 )
+                or type(tariff) is not int
                 or sum(allocation.values()) != tariff
             ):
                 raise ValueError("CS requires explicit per-item objective credit")
             time = part.get("expected_minutes")
-            if not isinstance(time, (int, float)) or not isclose(
-                time, duration * tariff / marks
+            if (
+                not isinstance(time, (int, float))
+                or isinstance(time, bool)
+                or not isfinite(time)
+                or not isclose(time, duration * tariff / marks)
             ):
                 raise ValueError("CS item timing differs from its declared allowance")
             totals.update(allocation)

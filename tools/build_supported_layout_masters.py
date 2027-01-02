@@ -12,6 +12,7 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from Backend.Core.layout_conformance import runtime_page_count_policy
+from tools.atomic_json import write_json_atomically
 from tools.build_layout_masters import ROOT, write_layout_master
 
 OUTPUT = ROOT / "Reference Corpus" / "derived" / "layout-masters"
@@ -124,7 +125,7 @@ def refresh_question_policies() -> None:
                 question["page_count"],
                 paper=key.rsplit(":", 1)[1],
             )
-    RUNTIME_OUTPUT.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
+    write_json_atomically(RUNTIME_OUTPUT, registry, ensure_ascii=True)
 
 
 def main() -> int:
@@ -182,10 +183,7 @@ def main() -> int:
             },
         }
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    RUNTIME_OUTPUT.write_text(
-        json.dumps(registry, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    write_json_atomically(RUNTIME_OUTPUT, registry, ensure_ascii=True)
     print(f"Wrote {len(REFERENCES) * 2} masters for {len(REFERENCES)} papers.")
     return 0
 

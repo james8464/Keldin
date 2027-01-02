@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import tempfile
-from copy import deepcopy
-from hashlib import sha256
 from pathlib import Path
 
 from Backend.Core.france.database_contract import DatabaseContract
@@ -17,21 +13,15 @@ from Backend.Core.france.database_prose import (
     render_database_candidate,
     validate_database_selection,
 )
-
-
-def _hash(value: object) -> str:
-    return sha256(
-        json.dumps(
-            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode()
-    ).hexdigest()
+from Backend.Core.france.selection_evidence import SelectionSession
+from Backend.Core.france.selection_evidence import selection_hash as _hash
 
 
 def _identity(
     task: dict, contract: DatabaseContract, references: list[dict], run_identity: dict
 ) -> dict:
     if not isinstance(run_identity, dict) or any(
-        not isinstance(run_identity.get(field), str) or not run_identity[field]
+        not isinstance(run_identity.get(field), str) or not run_identity[field].strip()
         for field in ("provider", "model_digest", "implementation_sha256")
     ):
         raise ValueError("Incomplete database run identity")
@@ -68,18 +58,21 @@ def database_selection_prompt(
     )
 
 
-def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(prefix=".nsi-database-", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(data, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(name, path)
-    finally:
-        Path(name).unlink(missing_ok=True)
+def _session(
+    task: dict,
+    contract: DatabaseContract,
+    references: list[dict],
+    *,
+    run_identity: dict,
+) -> SelectionSession:
+    identity = _identity(task, contract, references, run_identity)
+    prompt = database_selection_prompt(task, contract, references)
+
+    def render(response: dict) -> dict:
+        validate_database_selection(contract, response)
+        return render_database_candidate(contract, response, task["question_blueprint"])
+
+    return SelectionSession("Database", identity, prompt, render)
 
 
 def replay_database_selection(
@@ -90,53 +83,9 @@ def replay_database_selection(
     *,
     run_identity: dict,
 ) -> dict:
-    identity = _identity(task, contract, references, run_identity)
-    if not isinstance(evidence, dict) or any(
-        evidence.get(key) != value for key, value in identity.items()
-    ):
-        raise ValueError("Database selection identity mismatch")
-    prompt_hash = _hash(database_selection_prompt(task, contract, references))
-    failures = evidence.get("failed_attempts")
-    if not isinstance(failures, list) or len(failures) > 3:
-        raise ValueError("Invalid database failure evidence")
-    for failure in failures:
-        if (
-            not isinstance(failure, dict)
-            or set(failure)
-            - {
-                "attempt",
-                "error",
-                "prompt_sha256",
-                "response",
-                "response_sha256",
-                "transport_attempts",
-            }
-            or failure.get("prompt_sha256") != prompt_hash
-            or not isinstance(failure.get("error"), str)
-            or not failure["error"]
-            or ("response" in failure) != ("response_sha256" in failure)
-            or (
-                "response" in failure
-                and failure["response_sha256"] != _hash(failure["response"])
-            )
-        ):
-            raise ValueError("Database failed response hash mismatch")
-    accepted = evidence.get("accepted")
-    if (
-        not isinstance(accepted, dict)
-        or set(accepted)
-        != {"response", "response_sha256", "prompt_sha256", "candidate_sha256"}
-        or accepted["prompt_sha256"] != prompt_hash
-        or accepted["response_sha256"] != _hash(accepted["response"])
-    ):
-        raise ValueError("Database accepted response hash mismatch")
-    validate_database_selection(contract, accepted["response"])
-    raw = render_database_candidate(
-        contract, accepted["response"], task["question_blueprint"]
+    return _session(task, contract, references, run_identity=run_identity).replay(
+        evidence
     )
-    if accepted["candidate_sha256"] != _hash(raw):
-        raise ValueError("Database candidate hash mismatch")
-    return raw
 
 
 def author_database_selection(
@@ -148,50 +97,6 @@ def author_database_selection(
     *,
     run_identity: dict,
 ) -> tuple[dict, dict]:
-    identity = _identity(task, contract, references, run_identity)
-    prompt = database_selection_prompt(task, contract, references)
-    prompt_hash = _hash(prompt)
-    if path.exists():
-        state = json.loads(path.read_text(encoding="utf-8"))
-        if any(state.get(key) != value for key, value in identity.items()):
-            raise ValueError("Database selection identity changed")
-        if state.get("accepted") is not None:
-            return replay_database_selection(
-                task, contract, references, state, run_identity=run_identity
-            ), deepcopy(state)
-    else:
-        state = {**identity, "failed_attempts": [], "accepted": None}
-    for attempt in range(len(state["failed_attempts"]) + 1, 4):
-        response = None
-        try:
-            response = client.generate_json(prompt)
-            validate_database_selection(contract, response)
-            raw = render_database_candidate(
-                contract, response, task["question_blueprint"]
-            )
-        except (KeyboardInterrupt, InterruptedError):
-            _save(path, state)
-            raise
-        except (ValueError, TypeError, KeyError) as error:
-            failure = {
-                "attempt": attempt,
-                "error": str(error),
-                "prompt_sha256": prompt_hash,
-            }
-            if response is not None:
-                failure.update(response=response, response_sha256=_hash(response))
-            transport = getattr(client, "last_transport_attempts", None)
-            if transport:
-                failure["transport_attempts"] = deepcopy(transport)
-            state["failed_attempts"].append(failure)
-            _save(path, state)
-            continue
-        state["accepted"] = {
-            "response": deepcopy(response),
-            "response_sha256": _hash(response),
-            "prompt_sha256": prompt_hash,
-            "candidate_sha256": _hash(raw),
-        }
-        _save(path, state)
-        return raw, deepcopy(state)
-    raise ValueError("Database selection rejected after three attempts")
+    return _session(task, contract, references, run_identity=run_identity).author(
+        client, path
+    )

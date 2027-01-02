@@ -41,7 +41,10 @@ def validate_accounting_level_contract(
         == "aqa-accounting-explicit-credit-v1"
     ):
         return
-    policy = accounting_level_policy(raw.get("marks"))
+    marks = raw.get("marks")
+    if type(marks) is not int:
+        raise ValueError("Accounting level tariff has no canonical policy")
+    policy = accounting_level_policy(marks)
     if contract.get("level_policy_id") != policy.id or (
         "level_policy_id" in context and context["level_policy_id"] != policy.id
     ):

@@ -23,6 +23,7 @@ from Backend.Core.assessment_contracts import AssessmentContract, EvidenceRecord
 from Backend.Core.assessment_prompts import task_source
 from Backend.Core.candidate_identity import candidate_review_content
 from Backend.Core.exam_blueprints import GeneratedOption, GeneratedQuestion
+from tests.support.fixtures import OfflineAssessmentClient
 
 
 @pytest.mark.parametrize("seed", [123, 270100, 270101])
@@ -83,7 +84,9 @@ class CapturedSolverPrompt(Exception):
     pass
 
 
-class CaptureSolverClient:
+class CaptureSolverClient(OfflineAssessmentClient):
+    compact_local_ollama: bool
+
     def generate_json(self, prompt):
         raise CapturedSolverPrompt(prompt)
 

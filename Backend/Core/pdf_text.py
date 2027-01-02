@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pymupdf as fitz
-
-TEXT_DICT_WITHOUT_IMAGES = fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES
+from Backend.Core import pdf as pdf_engine
 
 
 # Extract stable reading-order text without a Poppler CLI dependency.
@@ -17,7 +15,7 @@ def extract_pdf_text(
     last_page: int | None = None,
 ) -> str:
 
-    document = fitz.open(path)
+    document = pdf_engine.open(path)
     try:
         start = max(0, first_page - 1)
         stop = min(
@@ -34,14 +32,12 @@ def extract_pdf_text(
 # Return the font families actually used by visible text spans.
 def pdf_font_names(path: Path) -> set[str]:
 
-    document = fitz.open(path)
+    document = pdf_engine.open(path)
     try:
         return {
             str(span.get("font", ""))
             for page in document
-            for block in page.get_text("dict", flags=TEXT_DICT_WITHOUT_IMAGES).get(
-                "blocks", []
-            )
+            for block in page.get_text("dict").get("blocks", [])
             for line in block.get("lines", [])
             for span in line.get("spans", [])
             if span.get("text", "").strip()

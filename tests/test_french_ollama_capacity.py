@@ -1,5 +1,6 @@
 import io
 import json
+from email.message import Message
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler
 
@@ -35,13 +36,13 @@ def chat_transport_only(monkeypatch):
 def closed_opener(monkeypatch, send):
     from Backend.Core.france import network
 
-    captured = []
+    captured: list[object] = []
 
     def build(*handlers):
         captured.extend(handlers)
         assert len(handlers) == 2
         assert isinstance(handlers[0], ProxyHandler)
-        assert handlers[0].proxies == {}
+        assert vars(handlers[0])["proxies"] == {}
         assert isinstance(handlers[1], network.NoRedirects)
 
         class Opener:
@@ -159,7 +160,7 @@ def test_public_french_transport_failures_never_add_a_physical_retry(
     def send(item, *, timeout, redirect):
         calls.append(timeout)
         if failure == "busy":
-            raise HTTPError(item.full_url, 503, "Busy", {}, io.BytesIO(b"busy"))
+            raise HTTPError(item.full_url, 503, "Busy", Message(), io.BytesIO(b"busy"))
         if failure == "connection":
             raise URLError("unavailable")
         raise TimeoutError("fixture timeout")
@@ -224,7 +225,7 @@ def test_neutral_repetition_penalty_is_exclusive_to_french_nsi(monkeypatch):
     assert "truncate" not in legacy and "shift" not in legacy
     assert [options for _, options in calls] == [
         {"attempts": 1, "timeout_seconds": 600, "direct_ollama": True},
-        {"attempts": 2},
+        {"attempts": 2, "direct_ollama": True},
     ]
 
 
@@ -267,11 +268,14 @@ def test_unverified_or_over_capacity_french_response_never_becomes_candidate_or_
     monkeypatch, counts
 ):
     calls = []
+
+    def record_calls(*args, **kwargs):
+        calls.append(1)
+        return io.BytesIO(json.dumps(reply(**counts)).encode())
+
     monkeypatch.setattr(
         "Backend.Core.providers.urllib_request",
-        lambda *args, **kwargs: (
-            calls.append(1) or io.BytesIO(json.dumps(reply(**counts)).encode())
-        ),
+        record_calls,
     )
     client = HostedLLMClient(provider="ollama", model="fixture", api_key="")
     with pytest.raises(GenerationEvidenceError) as failure:
@@ -281,7 +285,7 @@ def test_unverified_or_over_capacity_french_response_never_becomes_candidate_or_
     assert failure.value.details["context_window"] == 16384
 
 
-def test_legacy_ollama_keeps_transport_and_does_not_require_counts(monkeypatch):
+def test_legacy_ollama_uses_direct_transport_and_does_not_require_counts(monkeypatch):
     calls = []
 
     def transport(url, data, headers, **kwargs):
@@ -296,7 +300,7 @@ def test_legacy_ollama_keeps_transport_and_does_not_require_counts(monkeypatch):
     ).generate_json("prompt") == {"answer": "ready"}
     assert "truncate" not in calls[0][0] and "shift" not in calls[0][0]
     assert calls[0][0]["think"] is False
-    assert calls[0][1] == {"attempts": 2}
+    assert calls[0][1] == {"attempts": 2, "direct_ollama": True}
 
 
 def test_historical_french_client_keeps_fixed_context_with_an_8k_model(monkeypatch):
@@ -323,9 +327,14 @@ def test_historical_french_client_keeps_fixed_context_with_an_8k_model(monkeypat
 
 def test_scoped_urllib_timeout_is_forwarded_without_network(monkeypatch):
     seen = []
+
+    def record_seen(request, *, timeout):
+        seen.append(timeout)
+        return io.BytesIO()
+
     monkeypatch.setattr(
         "urllib.request.urlopen",
-        lambda request, *, timeout: seen.append(timeout) or io.BytesIO(),
+        record_seen,
     )
     urllib_request(
         "http://localhost:11434/api/chat", b"{}", {}, attempts=1, timeout_seconds=600
@@ -356,7 +365,7 @@ def test_native_context_http_refusal_is_distinct_from_question_failure(
             request.full_url,
             400,
             "Bad Request",
-            {},
+            Message(),
             io.BytesIO(json.dumps({"error": message}).encode()),
         )
 
@@ -374,16 +383,18 @@ def test_native_context_http_refusal_is_distinct_from_question_failure(
 
 def test_french_refuses_json_salvage_after_valid_capacity_counts(monkeypatch):
     calls = []
+
+    def send_reply(*args, **kwargs):
+        calls.append(1)
+        return io.BytesIO(
+            json.dumps(
+                reply(message={"content": 'comment {"answer":"ready"} tail'})
+            ).encode()
+        )
+
     monkeypatch.setattr(
         "Backend.Core.providers.urllib_request",
-        lambda *args, **kwargs: (
-            calls.append(1)
-            or io.BytesIO(
-                json.dumps(
-                    reply(message={"content": 'comment {"answer":"ready"} tail'})
-                ).encode()
-            )
-        ),
+        send_reply,
     )
     client = HostedLLMClient(provider="ollama", model="fixture", api_key="")
     with pytest.raises(GenerationEvidenceError, match="invalid structured output"):

@@ -1,5 +1,6 @@
 import re
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -7,6 +8,7 @@ from Backend.Core.france.expression_stack import compile_tree, execute
 from Backend.Core.france.expression_synthesis import build_case
 from Backend.Core.france.nsi import NSIExercise
 from Backend.Core.france.postfix_exercise import render_case
+from tests.support.fixtures import required
 
 
 @pytest.mark.parametrize("total", ["5.5", "6", "6.5"])
@@ -36,10 +38,10 @@ def test_complete_postfix_exercise_and_printed_algorithms(seed):
     rows = case["public"]["rows"]
     nodes = {r[0]: r[1:] for r in rows}
     program = compile_tree(rows, "n0")
-    namespace = {}
+    namespace: dict[str, Any] = {}
     for index in (6, 7, 8):
-        source = re.search(
-            r"```python\n(.*?)\n```", raw["questions"][index]["answer"], re.S
+        source = required(
+            re.search(r"```python\n(.*?)\n```", raw["questions"][index]["answer"], re.S)
         )[1]
         # Fixed app-owned reference solutions only, never model-authored code.
         exec(compile(source, "<postfix-reference>", "exec"), namespace)
@@ -106,7 +108,7 @@ def test_evaluation_scaffold_fills_to_the_checked_program():
     }.items():
         assert source.count(marker) == 1
         source = source.replace(marker, value)
-    namespace = {}
+    namespace: dict[str, Any] = {}
     exec(compile(source, "<completed-app-owned-scaffold>", "exec"), namespace)
     for seed in range(30):
         case = build_case(seed)

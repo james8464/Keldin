@@ -6,6 +6,7 @@ enum BackendClientError: LocalizedError {
     case backendMissing
     case pythonMissing
     case pythonVenvUnreadable(String)
+    case invalidProviderKey
     case shuttingDown
 
     var errorDescription: String? {
@@ -14,6 +15,8 @@ enum BackendClientError: LocalizedError {
             "Keldin’s generation service is missing. Reinstall the app."
         case .pythonMissing:
             "Could not find a Python interpreter."
+        case .invalidProviderKey:
+            String(localized: "Check the provider API key and try again.")
         case .shuttingDown:
             String(localized: "Keldin is closing. No new generation tasks can start.")
         case let .pythonVenvUnreadable(path):
@@ -40,31 +43,6 @@ protocol BackendRunning: Sendable {
 extension BackendRunning {
     // Injected backends can supply their own ownership-aware cancellation.
     func cancel(_ process: Process) { process.terminate() }
-}
-
-struct BackendEventLineBuffer {
-    private var buffer = Data()
-
-    mutating func append(_ data: Data) -> [String] {
-        buffer.append(data)
-        var lines: [String] = []
-        while let newline = buffer.firstIndex(of: 0x0A) {
-            lines.append(decode(buffer[..<newline]))
-            buffer.removeSubrange(...newline)
-        }
-        return lines
-    }
-
-    mutating func finish() -> String {
-        defer { buffer.removeAll(keepingCapacity: true) }
-        return decode(buffer)
-    }
-
-    private func decode(_ data: Data) -> String {
-        // A pipe read may split a character. Decode only complete lines; invalid
-        // UTF-8 becomes an unreadable event, never silently discarded content.
-        String(data: data, encoding: .utf8) ?? "\u{FFFD}"
-    }
 }
 
 final class BackendClient: BackendRunning, @unchecked Sendable {
@@ -112,8 +90,15 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
 
         process.executableURL = launch.executable
         process.currentDirectoryURL = launch.workingDirectory
+        var launchValues = launchEnvironment(command: arguments.first, overrides: environment)
+        let key = launchValues.removeValue(forKey: "KELDIN_API_KEY") ?? ""
+        let hasProviderKey = !key.isEmpty && !arguments.contains("--dry-run")
+        process.environment = launchValues
         process.arguments = launch.arguments
-        process.environment = launchEnvironment(command: arguments.first, overrides: environment)
+        if hasProviderKey {
+            process.standardInput = try Self.credentialPipe(key)
+            process.arguments = launch.arguments + ["--api-key-stdin"]
+        }
         let errorPipe = Pipe()
         process.standardOutput = pipe
         process.standardError = errorPipe
@@ -122,8 +107,7 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
 
         Task.detached(priority: .userInitiated) {
             let errorTask = Task.detached {
-                let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
-                return String(data: data, encoding: .utf8) ?? ""
+                Self.readDiagnostic(errorPipe.fileHandleForReading)
             }
 
             let handle = pipe.fileHandleForReading
@@ -133,21 +117,25 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
                 let data = handle.availableData
                 if data.isEmpty { break }
                 for line in buffer.append(data) {
-                    if await Self.emitLine(line, onEvent: onEvent) {
+                    if await Self.emitLine(line, key: key, onEvent: onEvent) {
                         reportedStructuredFailure = true
                     }
                 }
             }
-            if await Self.emitLine(buffer.finish(), onEvent: onEvent) {
+            if await Self.emitLine(buffer.finish(), key: key, onEvent: onEvent) {
                 reportedStructuredFailure = true
             }
 
             process.waitUntilExit()
             self.lifecycle.finished(process)
-            let stderr = await errorTask.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stderr = await errorTask.value
             // Stderr is a fallback, not a second error that replaces a coded failure.
             if process.terminationStatus != 0, !reportedStructuredFailure, !stderr.isEmpty {
-                await onEvent(.error(message: Self.displayMessage(forBackendError: stderr)))
+                // A provider library can include credentials or prompts in its traceback.
+                let message = hasProviderKey
+                    ? "The generation service stopped (exit code \(process.terminationStatus))."
+                    : Self.displayMessage(forBackendError: stderr)
+                await onEvent(.error(message: message))
             }
             await onFinish(.success(process.terminationStatus))
         }
@@ -155,12 +143,25 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
         return process
     }
 
+    // Pre-fill a bounded pipe before launch. The child sees only the read end,
+    // and launch failures never leave a writer waiting for a consumer.
+    private static func credentialPipe(_ key: String) throws -> Pipe {
+        guard ProviderKey.isValid(key) else {
+            throw BackendClientError.invalidProviderKey
+        }
+        let pipe = Pipe()
+        try pipe.fileHandleForWriting.write(contentsOf: Data(key.utf8))
+        try pipe.fileHandleForWriting.close()
+        return pipe
+    }
+
     private func launchEnvironment(command: String?, overrides: [String: String] = [:]) -> [String: String] {
         BackendEnvironment.launch(
             command: command,
             inherited: ProcessInfo.processInfo.environment,
             overrides: overrides,
-            offline: defaults.bool(forKey: AppStorageKey.offlineMode)
+            offline: defaults.bool(forKey: AppStorageKey.offlineMode),
+            distributionMode: distributionMode
         )
     }
 
@@ -183,31 +184,28 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
             // Drain both pipes while the helper is running. Reading them one after
             // another can deadlock if the helper fills stderr before stdout closes.
             let outputTask = Task.detached {
-                pipe.fileHandleForReading.readDataToEndOfFile()
+                Self.readBounded(pipe.fileHandleForReading, limit: 16 * 1024 * 1024)
             }
             let errorTask = Task.detached {
-                errorPipe.fileHandleForReading.readDataToEndOfFile()
+                Self.readDiagnostic(errorPipe.fileHandleForReading)
             }
             process.waitUntilExit()
             self.lifecycle.finished(process)
-            let data = await outputTask.value
-            let errorData = await errorTask.value
+            let output = await outputTask.value
+            let stderr = await errorTask.value
+            guard !output.truncated else {
+                return [BackendEvent.error(message: "Backend returned unreadable output.")]
+            }
+            let data = output.data
 
             var buffer = BackendEventLineBuffer()
             let lines = buffer.append(data) + [buffer.finish()]
             var events = lines.compactMap(Self.event)
-            if process.terminationStatus != 0 {
-                let stderr = String(data: errorData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if !stderr.isEmpty {
-                    events.append(.error(message: Self.displayMessage(forBackendError: stderr)))
-                } else if !events.contains(where: {
-                    switch $0 {
-                    case .error, .cancelledAfterSave: true
-                    default: false
-                    }
-                }) {
-                    events.append(.error(message: "The generation service stopped (exit code \(process.terminationStatus))."))
-                }
+            if process.terminationStatus != 0, !events.contains(where: Self.isFailure) {
+                let message = stderr.isEmpty
+                    ? "The generation service stopped (exit code \(process.terminationStatus))."
+                    : Self.displayMessage(forBackendError: stderr)
+                events.append(.error(message: message))
             }
             return events
         }.value
@@ -248,12 +246,40 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
     @MainActor
     private static func emitLine(
         _ line: String,
+        key: String,
         onEvent: @escaping @Sendable @MainActor (BackendEvent) -> Void
     ) -> Bool {
+        if !key.isEmpty && containsCredential(line, key: key) {
+            onEvent(.error(message: "Backend returned unreadable output."))
+            return true
+        }
         guard let event = event(from: line) else { return false }
         onEvent(event)
-        if case let .error(_, code?) = event { return !code.isEmpty }
-        return false
+        return isFailure(event)
+    }
+
+    private static func containsCredential(_ line: String, key: String) -> Bool {
+        if line.contains(key) { return true }
+        // A JSON writer can escape quotes, slashes or Unicode scalars in a secret.
+        // Screen decoded strings before any event can reach UI or diagnostics.
+        guard line.contains("\\") else { return false }
+        guard let payload = try? JSONSerialization.jsonObject(with: Data(line.utf8)) else { return true }
+        func containsKey(_ value: Any) -> Bool {
+            if let text = value as? String { return text.contains(key) }
+            if let array = value as? [Any] { return array.contains(where: containsKey) }
+            if let object = value as? [String: Any] {
+                return object.contains { $0.key.contains(key) || containsKey($0.value) }
+            }
+            return false
+        }
+        return containsKey(payload)
+    }
+
+    private static func isFailure(_ event: BackendEvent) -> Bool {
+        switch event {
+        case .error, .cancelledAfterSave: true
+        default: false
+        }
     }
 
     private static func event(from line: String) -> BackendEvent? {
@@ -331,6 +357,25 @@ final class BackendClient: BackendRunning, @unchecked Sendable {
         }
 
         return nil
+    }
+
+    // Keep draining after the limit so the helper can finish. Diagnostics
+    // can use the prefix, but incomplete command responses must be rejected.
+    private static func readBounded(_ handle: FileHandle, limit: Int) -> (data: Data, truncated: Bool) {
+        var data = Data()
+        var truncated = false
+        while true {
+            let chunk = handle.availableData
+            if chunk.isEmpty { return (data, truncated) }
+            let available = limit - data.count
+            if chunk.count > available { truncated = true }
+            data.append(chunk.prefix(available))
+        }
+    }
+
+    private static func readDiagnostic(_ handle: FileHandle) -> String {
+        let prefix = readBounded(handle, limit: 8 * 1024).data
+        return String(decoding: prefix, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func displayMessage(forBackendError error: String) -> String {

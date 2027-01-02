@@ -1,11 +1,26 @@
 pyinstaller>=6.17,<7
-pymupdf==1.28.2
-cryptography>=46,<47
+pypdf==7.4.2
+pypdfium2==5.15.2
+pdfplumber==0.11.11
+pdfminer.six==20260107
+cryptography>=51.0.1,<52
 sympy>=1.14,<2
 jsonschema==4.26.0
 pydantic>=2.12,<3
-mlx-lm==0.30.2; platform_system == "Darwin" and platform_machine == "arm64"
-mlx==0.29.3; platform_system == "Darwin" and platform_machine == "arm64"
-mlx-metal==0.29.3; platform_system == "Darwin" and platform_machine == "arm64"
+mlx-lm==0.32.2; platform_system == "Darwin" and platform_machine == "arm64"
+mlx==0.33.0; platform_system == "Darwin" and platform_machine == "arm64"
+mlx-metal==0.33.0; platform_system == "Darwin" and platform_machine == "arm64"
 outlines==1.3.3; platform_system == "Darwin" and platform_machine == "arm64"
 llguidance==1.9.1; platform_system == "Darwin" and platform_machine == "arm64"
+pillow>=13,<14
+certifi>=2026.10.18,<2027
+urllib3>=2.8,<3
+filelock>=4.3,<5
+diskcache==5.6.4; platform_system == "Darwin" and platform_machine == "arm64"
+transformers==5.27.1; platform_system == "Darwin" and platform_machine == "arm64"
+
+# Keep the deployment target at macOS 15 even on newer build hosts.
+mlx @ https://files.pythonhosted.org/packages/93/85/b4b7cafdd942c355a47ca8a595bba35d457d6a38c27a6a711c10d3cb13ab/mlx-0.33.0-cp311-cp311-macosx_15_0_arm64.whl#sha256=26b22faf16237c31e9e51298bcbf9f5b79d528388be51d59754868327fe62867 ; platform_system == "Darwin" and platform_machine == "arm64" and python_version == "3.11"
+mlx @ https://files.pythonhosted.org/packages/8a/c0/3a36d97dac560ffd1fb7d36d4ffd702c1808881fb0a2b9dedeede2f2aadb/mlx-0.33.0-cp312-cp312-macosx_15_0_arm64.whl#sha256=974ab0b9e187299e15bae3d12faf7978d6980e062e4df0bceb66fdb7981144ce ; platform_system == "Darwin" and platform_machine == "arm64" and python_version == "3.12"
+mlx @ https://files.pythonhosted.org/packages/a1/b5/56551309f232b4bae141f2fffa01d4dca0d0056d10f7b59c33cc4f0f1fb9/mlx-0.33.0-cp313-cp313-macosx_15_0_arm64.whl#sha256=f4880c399eeec894697e3a5a38e66759bdf7296c3a33ac070fbb27eab85b7d63 ; platform_system == "Darwin" and platform_machine == "arm64" and python_version == "3.13"
+mlx-metal @ https://files.pythonhosted.org/packages/40/38/cf323af2368b4475c7d61fec941e39c7d70f5c0f1d2908abbb3ee32209a7/mlx_metal-0.33.0-py3-none-macosx_15_0_arm64.whl#sha256=fa23fed91f314ab5582aafc3aef731d16b4f0ac311322363fa604817cdbaa193 ; platform_system == "Darwin" and platform_machine == "arm64"

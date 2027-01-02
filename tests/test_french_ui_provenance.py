@@ -57,7 +57,8 @@ def test_french_review_discloses_model_and_contract_limits_with_question_warning
     assert 'package["checks"]' in report
     assert 'package["reviews"]' in report
     assert 'package["warnings"]' in report
-    assert "expected.subtracting(checked)" in report
+    assert "for (key, finding) in expected where !checked.contains(key)" in report
+    assert "notChecked.append(finding)" in report
     assert '"sql", "python_trace", "shortest_path"' in report
     assert 'findings("Not checked", report.notChecked)' in source
 
@@ -87,7 +88,7 @@ def test_model_draft_statuses_and_parallel_limits_have_bilingual_copy():
     assert "Brouillon NSI généré par le modèle." in presentation
     settings = (ROOT / "Features/Settings/SettingsPane.swift").read_text()
     for key in (
-        "For supported UK papers, generate and review two independent question groups at once. Requires Ollama configured for two parallel requests and uses more memory.",
+        "For supported UK papers, work on two question groups at once. Ollama must allow two parallel requests. Leave this off to use less memory and enable compact mode for small models.",
         "For supported UK papers, run up to two MLX tasks together with one model. Uses more memory; unsupported models run one task at a time.",
     ):
         assert key in settings

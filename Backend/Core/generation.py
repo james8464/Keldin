@@ -8,6 +8,7 @@ import json
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import tomllib
 import traceback
@@ -102,6 +103,11 @@ def handle_generate(args: argparse.Namespace) -> int:
 
     args.api_key = args.api_key.strip()
     args.model = args.model.strip()
+
+    def public_message(message: str) -> str:
+        # Plugin exceptions and chained tracebacks can contain transport details.
+        return message.replace(args.api_key, "[redacted]") if args.api_key else message
+
     capability = generator_capability(args.subject)
     validation_error = _validate_request(args, capability)
     if validation_error:
@@ -182,10 +188,10 @@ def handle_generate(args: argparse.Namespace) -> int:
             emit_generated_files(published)
         return 0
     except CheckpointBusy as error:
-        emit("error", message=str(error), code="checkpoint_busy")
+        emit("error", message=public_message(str(error)), code="checkpoint_busy")
         return 1
     except OutputPublicationError as error:
-        emit("error", message=str(error), code=error.code)
+        emit("error", message=public_message(str(error)), code=error.code)
         return 1
     except GenerationCancelled:
         emit_progress("Creation cancelled", stage="cancel", progress=0.0)
@@ -217,14 +223,14 @@ def handle_generate(args: argparse.Namespace) -> int:
             )
             if report is not None:
                 fields["diagnostic_path"] = str(report)
-        emit("error", message=str(error), code=code, **fields)
+        emit("error", message=public_message(str(error)), code=code, **fields)
         return 1
     except (
         MLXModelSetupRequired,
         MLXRuntimeError,
         ProviderServiceUnavailable,
     ) as error:
-        emit("error", message=str(error), code=error.code)
+        emit("error", message=public_message(str(error)), code=error.code)
         return 1
     except Exception as error:
         diagnostic_path = save_failure_diagnostic(
@@ -247,7 +253,12 @@ def handle_generate(args: argparse.Namespace) -> int:
             message += f"\nA private diagnostic report was saved to {diagnostic_path}"
         if environment_value("KELDIN_DEBUG") == "1":
             message += f"\n{traceback.format_exc()}"
-        emit("error", message=message, code="generation_failed", **diagnostic_fields)
+        emit(
+            "error",
+            message=public_message(message),
+            code="generation_failed",
+            **diagnostic_fields,
+        )
         return 1
     finally:
         # Restore process signal handling even when generation is interrupted.
@@ -402,20 +413,20 @@ def finalize_generated_documents(
             f"{args.subject} paper {args.paper} produced roles {sorted(actual)}; "
             f"expected {sorted(expected)}"
         )
-    missing = [str(path) for path in paths.values() if not path.is_file()]
-    if missing:
-        raise RuntimeError(
-            "generator reported files that do not exist: " + ", ".join(missing)
-        )
     outside_staging = [
         str(path)
         for path in paths.values()
-        if path.parent.absolute() != staging_dir.absolute()
+        if path.parent.absolute() != staging_dir.absolute() or path.is_symlink()
     ]
     if outside_staging:
         raise RuntimeError(
             "generator wrote outside its transaction directory: "
             + ", ".join(outside_staging)
+        )
+    missing = [str(path) for path in paths.values() if not path.is_file()]
+    if missing:
+        raise RuntimeError(
+            "generator reported files that do not exist: " + ", ".join(missing)
         )
 
     assessment_path = paths.get("assessment_package")
@@ -598,10 +609,11 @@ def _write_package_manifest(
     manifest_path = staging_dir / (
         f"{args.subject.replace('_', '-')}-paper-{args.paper}-package.json"
     )
-    manifest_path.write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    # Each job stages in a fresh directory. Never overwrite a plugin output
+    # or follow a symlink at the reserved manifest name.
+    with manifest_path.open("x", encoding="utf-8") as stream:
+        json.dump(manifest, stream, indent=2, sort_keys=True)
+        stream.write("\n")
     return manifest_path
 
 
@@ -671,9 +683,17 @@ def _sha256(path: Path) -> str:
 
 
 def _repository_commit() -> str | None:
+    # A packaged build has no checkout. Never probe its parent directories
+    # or launch a developer tool from inside the application sandbox.
+    if getattr(sys, "frozen", False) or not (REPO_ROOT / ".git").exists():
+        return None
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
+            [
+                "/usr/bin/git" if sys.platform == "darwin" else "git",
+                "rev-parse",
+                "HEAD",
+            ],
             cwd=REPO_ROOT,
             check=True,
             capture_output=True,

@@ -67,6 +67,8 @@ def test_reasoning_counts_unicode_codepoints_without_normalisation(schema):
 
 def test_mark_points_keep_the_original_short_text_limit(schema):
     marking = schema["properties"]["mark_points"]
+    valid: str | list[str]
+    invalid: str | list[str]
     if marking["type"] == "object":
         marking = marking["properties"]["a"]
         valid, invalid = "x" * 240, "x" * 241

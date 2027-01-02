@@ -3,6 +3,7 @@
 import pymupdf as fitz
 import pytest
 
+from Backend.Core import pdf as runtime_pdf
 from Backend.Core.pdf_validation import (
     compare_page_evidence,
     extract_pdf_evidence,
@@ -159,13 +160,13 @@ def test_malformed_reported_image_geometry_is_refused(tmp_path, monkeypatch, bou
     path = tmp_path / "invalid-image.pdf"
     image_pdf(path, (20, 50, 180, 150))
     original = path.read_bytes()
-    real = fitz.Page.get_image_info
+    real = runtime_pdf.Page.get_image_info
 
     def malformed(page, *args, **kwargs):
         images = real(page, *args, **kwargs)
         return [{**image, "bbox": bounds} for image in images]
 
-    monkeypatch.setattr(fitz.Page, "get_image_info", malformed)
+    monkeypatch.setattr(runtime_pdf.Page, "get_image_info", malformed)
     with pytest.raises(ValueError, match="invalid image geometry"):
         validate_pdf_for_release(path, subject="business", role="mark_scheme")
     assert path.read_bytes() == original
@@ -179,12 +180,12 @@ def test_invalid_pixel_dimensions_are_refused_before_dpi(
     path = tmp_path / "invalid-pixels.pdf"
     image_pdf(path, (20, 50, 180, 150))
     original = path.read_bytes()
-    real = fitz.Page.get_image_info
+    real = runtime_pdf.Page.get_image_info
 
     def malformed(page, *args, **kwargs):
         return [{**image, dimension: value} for image in real(page, *args, **kwargs)]
 
-    monkeypatch.setattr(fitz.Page, "get_image_info", malformed)
+    monkeypatch.setattr(runtime_pdf.Page, "get_image_info", malformed)
     with pytest.raises(ValueError, match="invalid image geometry"):
         validate_pdf_for_release(path, subject="business", role="mark_scheme")
     assert path.read_bytes() == original

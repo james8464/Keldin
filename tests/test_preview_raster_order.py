@@ -3,6 +3,7 @@
 import pymupdf as fitz
 import pytest
 
+from Backend.Core import pdf as runtime_pdf
 from Backend.Core.preview_presentation import (
     PREVIEW_NOTICE,
     PREVIEW_PRESENTATION,
@@ -69,7 +70,7 @@ def test_only_relevant_raster_geometry_must_be_verifiable(
 ):
     path = tmp_path / "geometry.pdf"
     fixture(path, position)
-    original_log = fitz.Page.get_bboxlog
+    original_log = runtime_pdf.Page.get_bboxlog
 
     def malformed_raster(page):
         return [
@@ -77,7 +78,7 @@ def test_only_relevant_raster_geometry_must_be_verifiable(
             for kind, rectangle in original_log(page)
         ]
 
-    monkeypatch.setattr(fitz.Page, "get_bboxlog", malformed_raster)
+    monkeypatch.setattr(runtime_pdf.Page, "get_bboxlog", malformed_raster)
     if position == "later":
         with pytest.raises(ValueError, match="notice visibility cannot be verified"):
             validate_preview_pdf(path)
@@ -100,7 +101,7 @@ def test_unknown_notice_sequence_cannot_certify_overlapping_raster(tmp_path, seq
 def test_unsupported_artwork_is_a_controlled_refusal(tmp_path, monkeypatch, artwork):
     path = tmp_path / "unsupported.pdf"
     fixture(path, "later")
-    monkeypatch.setattr(fitz.Page, "get_bboxlog", lambda _page: artwork)
+    monkeypatch.setattr(runtime_pdf.Page, "get_bboxlog", lambda _page: artwork)
     with pytest.raises(ValueError, match="notice visibility cannot be verified"):
         validate_preview_pdf(path)
 
@@ -110,7 +111,9 @@ def test_raster_order_analysis_has_an_event_limit(tmp_path, monkeypatch):
     fixture(path, "before")
     original = path.read_bytes()
     monkeypatch.setattr(
-        fitz.Page, "get_bboxlog", lambda _page: [("fill-image", (1, 1, 2, 2))] * 10_001
+        runtime_pdf.Page,
+        "get_bboxlog",
+        lambda _page: [("fill-image", (1, 1, 2, 2))] * 10_001,
     )
     with pytest.raises(ValueError, match="notice visibility cannot be verified"):
         validate_preview_pdf(path)

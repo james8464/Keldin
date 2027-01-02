@@ -69,13 +69,8 @@ def test_every_dynamic_entrypoint_keeps_typed_client_boundary():
     from Backend.Core.json_client import JSONGenerationClient
     from Backend.Core.paths import REPO_ROOT
 
-    request_hints = get_type_hints(
-        FamilyGenerationRequest,
-        localns={
-            "ProgressCallback": ProgressCallback,
-            "JSONGenerationClient": JSONGenerationClient,
-        },
-    )
+    request_hints = get_type_hints(FamilyGenerationRequest)
+    assert request_hints["progress"] == ProgressCallback | None
     assert request_hints["client"] == JSONGenerationClient | None
 
     for capability in generator_capabilities().values():
@@ -106,7 +101,11 @@ def test_adapter_passes_the_same_minimal_client_without_requiring_metadata(
         observed.append((actual, checkpoint))
         return assessment
 
-    adapter = FamilyAdapter(
+    def record_observed(assessment, _syllabus, _rule, actual, _progress, store):
+        observed.append((actual, store))
+        return assessment
+
+    adapter: FamilyAdapter[None, None, dict, None] = FamilyAdapter(
         id="fixture",
         subject_label="Fixture",
         backend_subject="fixture",
@@ -130,9 +129,7 @@ def test_adapter_passes_the_same_minimal_client_without_requiring_metadata(
         artifacts=lambda *_: (),
         stem=lambda *_: "fixture",
         improve=improve,
-        calibrate_difficulty=lambda assessment, _syllabus, _rule, actual, _progress, store: (
-            observed.append((actual, store)) or assessment
-        ),
+        calibrate_difficulty=record_observed,
         client_factory=factory,
     )
 

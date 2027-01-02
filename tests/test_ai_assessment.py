@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+from decimal import Decimal
 
 import pytest
 
@@ -42,6 +43,7 @@ from Backend.Core.exam_blueprints import (
     GeneratedOption,
     GeneratedQuestion,
     MarkSchemePoint,
+    is_level_budget,
 )
 from Backend.Core.generation_diagnostics import (
     GenerationEvidenceError,
@@ -55,6 +57,7 @@ from Backend.Core.subjects.selected_response import (
     selected_response_contract,
     solve_selected_response,
 )
+from tests.support.fixtures import OfflineAssessmentClient, required
 from tests.support.solver_responses import complete_solver_response
 
 
@@ -182,7 +185,7 @@ def test_local_precision_drift_cannot_export_the_seeded_draft(
         )(),
     )
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         provider = "ollama"
         model = "test"
 
@@ -202,7 +205,9 @@ def test_local_precision_drift_cannot_export_the_seeded_draft(
             )
 
         def generate_json(self, _prompt: str) -> dict[str, object]:
-            return next(self.responses)
+            response = next(self.responses)
+            assert isinstance(response, dict)
+            return response
 
     client = Client()
     client.provider = provider
@@ -225,7 +230,9 @@ def test_local_precision_drift_cannot_export_the_seeded_draft(
         )
 
 
-class _Client:
+class _Client(OfflineAssessmentClient):
+    parallel_generation_workers: int
+
     def __init__(self, *, parallel: bool) -> None:
         self.supports_parallel_generation = parallel
 
@@ -409,6 +416,14 @@ def test_model_choice_moves_to_blueprint_position_without_changing_credit() -> N
     _validate_checkpoint_item(task, candidate)
 
 
+@pytest.mark.parametrize("marks", [True, "1", 1.0])
+def test_authored_credit_requires_integer_marks(marks) -> None:
+    task, raw = _position_owned_choice()
+    raw["mark_scheme"][0]["marks"] = marks
+    with pytest.raises(ValueError, match="valid integer"):
+        _positioned_candidate(task, raw)
+
+
 @pytest.mark.parametrize(
     "part",
     [
@@ -539,10 +554,10 @@ def test_candidate_question_preserves_selected_response_choices_owned_by_contrac
             "selected_response_contract": selected_response_contract(
                 "opportunity_cost_change",
                 inputs={
-                    "primary_before": 20,
-                    "secondary_before": 80,
-                    "primary_after": 30,
-                    "secondary_after": 68,
+                    "primary_before": Decimal(20),
+                    "secondary_before": Decimal(80),
+                    "primary_after": Decimal(30),
+                    "secondary_after": Decimal(68),
                 },
             ),
         },
@@ -585,7 +600,7 @@ def test_candidate_question_preserves_selected_response_choices_owned_by_contrac
     assert candidate.mark_scheme == question.mark_scheme
     assert candidate.structured_mark_scheme == question.structured_mark_scheme
     assert (
-        solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+        required(solve_selected_response(candidate.model_dump(mode="json")))["answer"]
         == choices[0]
     )
 
@@ -753,7 +768,7 @@ def test_content_approval_cannot_bypass_separate_difficulty_rejection() -> None:
         )(),
     )
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         provider = "openai"
         model = "test"
 
@@ -787,7 +802,9 @@ def test_content_approval_cannot_bypass_separate_difficulty_rejection() -> None:
 
         def generate_json(self, prompt: str) -> dict[str, object]:
             self.prompts.append(prompt)
-            return next(self.responses)
+            response = next(self.responses)
+            assert isinstance(response, dict)
+            return response
 
     client = Client()
     result = _generate_item_transaction(
@@ -1090,7 +1107,7 @@ def test_blueprint_owns_single_choice_marks_but_not_the_proposed_key(
             _candidate_question(
                 task,
                 raw,
-                client=object(),
+                client=OfflineAssessmentClient(),
                 policy=GenerationPolicy(),
             )
         return
@@ -1125,7 +1142,7 @@ def test_app_owned_credit_writer_and_repair_use_the_same_empty_schema(
     task, raw = app_owned_choice_case
     writing_attempts = []
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         provider = "test"
         model = "fixture"
 
@@ -1177,7 +1194,7 @@ def test_saved_app_owned_credit_must_match_the_exact_derived_row(
 ) -> None:
     task, raw = app_owned_choice_case
     candidate = _candidate_question(
-        task, raw, client=object(), policy=GenerationPolicy()
+        task, raw, client=OfflineAssessmentClient(), policy=GenerationPolicy()
     )
     _validate_checkpoint_item(task, candidate)
     changed = candidate.model_copy(
@@ -1199,7 +1216,7 @@ def test_saved_app_owned_choice_cannot_reintroduce_a_conflicting_label(
 ) -> None:
     task, raw = app_owned_choice_case
     candidate = _candidate_question(
-        task, raw, client=object(), policy=GenerationPolicy()
+        task, raw, client=OfflineAssessmentClient(), policy=GenerationPolicy()
     )
     changed = candidate.model_copy(
         update={"choices": ["(C) Cash book", *candidate.choices[1:]]}
@@ -1214,7 +1231,7 @@ def test_saved_choices_require_four_nonempty_options(
 ) -> None:
     task, raw = app_owned_choice_case
     candidate = _candidate_question(
-        task, raw, client=object(), policy=GenerationPolicy()
+        task, raw, client=OfflineAssessmentClient(), policy=GenerationPolicy()
     )
     options = [candidate.choices[2], *remaining_options]
     changed = candidate.model_copy(update={"choices": options, "correct_choice": 0})
@@ -1229,7 +1246,7 @@ def test_retry_does_not_pair_a_previous_review_with_a_new_failure(
     task, raw = app_owned_choice_case
     authoring = []
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         def generate_request(self, request):
             if request.operation == "authoring":
                 authoring.append(request.prompt)
@@ -1338,11 +1355,11 @@ def test_app_owned_credit_does_not_make_a_wrong_model_key_pass_solving(
     task, raw = app_owned_choice_case
     raw["correct_choice"] = 0
     candidate = _candidate_question(
-        task, raw, client=object(), policy=GenerationPolicy()
+        task, raw, client=OfflineAssessmentClient(), policy=GenerationPolicy()
     )
     assert candidate.mark_scheme == ["Cash book"]
 
-    class IndependentClient:
+    class IndependentClient(OfflineAssessmentClient):
         def generate_request(self, request):
             assert request.operation == "solver"
             data = json.loads(request.prompt.split("\n", 1)[1])
@@ -1715,7 +1732,8 @@ def test_checkpointed_item_must_still_meet_release_quality_gate() -> None:
         {"preserve_mark_scheme": True},
         {
             "selected_response_contract": selected_response_contract(
-                "index_percentage_increase", inputs={"base": 176, "rate": 15}
+                "index_percentage_increase",
+                inputs={"base": Decimal(176), "rate": Decimal(15)},
             )
         },
     ],
@@ -2023,7 +2041,7 @@ def test_verified_contract_item_bypasses_model_generation() -> None:
         topic=object(),
     )
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         provider = "ollama"
         model = "test"
 
@@ -2086,43 +2104,49 @@ def test_live_verified_contract_is_solved_and_difficulty_reviewed(
     )
     calls: list[str] = []
 
+    def record_calls(*_args, **_kwargs):
+        calls.append("solve")
+        return CanonicalSolution(
+            item_id="verified",
+            answer="Balance",
+            steps=["calculate the balance"],
+            mark_points=[point.text],
+            assessment_objectives={"AO2": 1},
+        )
+
     monkeypatch.setattr(
         "Backend.Core.ai_assessment._independently_validate_candidate",
-        lambda *_args, **_kwargs: (
-            calls.append("solve")
-            or CanonicalSolution(
-                item_id="verified",
-                answer="Balance",
-                steps=["calculate the balance"],
-                mark_points=[point.text],
-                assessment_objectives={"AO2": 1},
-            )
-        ),
-    )
-    monkeypatch.setattr(
-        "Backend.Core.ai_assessment._review_batch",
-        lambda *_args, **_kwargs: (
-            calls.append("review") or {task.id: ReviewResult(approved=True)}
-        ),
-    )
-    monkeypatch.setattr(
-        "Backend.Core.ai_assessment.require_difficulty_review",
-        lambda *_args, **_kwargs: (
-            calls.append("difficulty")
-            or DifficultyReviewResult(
-                approved=True,
-                estimated_demand="low",
-                reasoning_steps=2,
-                tariff_fit=True,
-                command_word_fit=True,
-                context_fit=True,
-                profile_fit=True,
-                observed_cognitive_operations=["apply", "transform", "contextualise"],
-            )
-        ),
+        record_calls,
     )
 
-    class Client:
+    def review_batch(*_args, **_kwargs):
+        calls.append("review")
+        return {task.id: ReviewResult(approved=True)}
+
+    monkeypatch.setattr(
+        "Backend.Core.ai_assessment._review_batch",
+        review_batch,
+    )
+
+    def review_difficulty(*_args, **_kwargs):
+        calls.append("difficulty")
+        return DifficultyReviewResult(
+            approved=True,
+            estimated_demand="low",
+            reasoning_steps=2,
+            tariff_fit=True,
+            command_word_fit=True,
+            context_fit=True,
+            profile_fit=True,
+            observed_cognitive_operations=["apply", "transform", "contextualise"],
+        )
+
+    monkeypatch.setattr(
+        "Backend.Core.ai_assessment.require_difficulty_review",
+        review_difficulty,
+    )
+
+    class Client(OfflineAssessmentClient):
         provider = "ollama"
         model = "test"
 
@@ -2190,7 +2214,7 @@ def test_locked_contract_cannot_skip_editor_rejection_when_difficulty_is_disable
         topic=type("Topic", (), {"title": "Economics", "points": []})(),
     )
 
-    class Editor:
+    class Editor(OfflineAssessmentClient):
         def generate_json(self, prompt):
             assert "REVIEW_DATA=" in prompt
             return {
@@ -2283,7 +2307,9 @@ def test_rejected_second_item_does_not_regenerate_accepted_first_item() -> None:
             )
 
         def generate_json(self, _prompt: str) -> dict[str, object]:
-            return next(self.responses)
+            response = next(self.responses)
+            assert isinstance(response, dict)
+            return response
 
     generated = _generate_batch(
         tasks,
@@ -2371,7 +2397,7 @@ def test_retry_uses_current_failure_not_stale_review(second_failure) -> None:
     choices = ["Cash book", "Returns journal", "Purchases journal", "Sales journal"]
     authoring = []
 
-    class Client:
+    class Client(OfflineAssessmentClient):
         def generate_request(self, request):
             if request.operation == "authoring":
                 authoring.append(request.prompt)
@@ -2662,7 +2688,8 @@ def test_review_prompt_labels_multiple_choice_keys_without_index_ambiguity() -> 
     [
         {},
         selected_response_contract(
-            "index_percentage_increase", inputs={"base": 176, "rate": 15}
+            "index_percentage_increase",
+            inputs={"base": Decimal(176), "rate": Decimal(15)},
         ),
     ],
 )
@@ -2705,6 +2732,7 @@ def test_points_scheme_prompt_requires_enough_distinct_awarded_rows() -> None:
     )
 
     entries = _required_awarded_entries(question)
+    assert all(isinstance(entry["marks"], int) for entry in entries)
 
     assert len(entries) == 7
     assert {entry["marks"] for entry in entries} == {1}
@@ -2725,13 +2753,14 @@ def test_high_mark_points_scheme_caps_rows_without_losing_ao_marks() -> None:
     )
 
     entries = _required_awarded_entries(question)
+    assert all(isinstance(entry["marks"], int) for entry in entries)
 
     assert len(entries) == 8
-    assert sum(int(entry["marks"]) for entry in entries) == 12
+    assert sum(int(str(entry["marks"])) for entry in entries) == 12
     for objective, marks in question.assessment_objectives.items():
         assert (
             sum(
-                int(entry["marks"])
+                int(str(entry["marks"]))
                 for entry in entries
                 if entry["assessment_objective"] == objective
             )
@@ -2945,6 +2974,7 @@ def test_levels_scheme_normalises_model_arithmetic_to_blueprint() -> None:
         0,
         0,
     ]
+    assert all(is_level_budget(point) for point in normalised if point.marks)
     assert sum(point.marks for point in normalised) == 12
     _validate_mark_points(question, normalised)
 

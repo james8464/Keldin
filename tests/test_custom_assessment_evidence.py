@@ -174,7 +174,7 @@ def test_intake_limits(
 def test_password_protected_pdf_requires_an_unlocked_copy() -> None:
     with pymupdf.open(stream=pdf("Protected"), filetype="pdf") as document:
         locked = document.tobytes(
-            encryption=pymupdf.PDF_ENCRYPT_AES_256,
+            encryption=vars(pymupdf)["PDF_ENCRYPT_AES_256"],
             owner_pw="fixture-owner",
             user_pw="fixture-user",
         )
@@ -234,3 +234,24 @@ def test_file_inspection_accepts_only_selected_regular_files(tmp_path: Path) -> 
     for path in (symlink, fifo, tmp_path):
         with pytest.raises(ValueError, match=r"Could not read source 1\."):
             limits.inspect_custom_files([("question-paper", path)] * 3)
+
+
+@pytest.mark.parametrize(
+    "target,key",
+    [("page", "AA"), ("page", "AF"), ("catalog", "AF"), ("catalog", "AcroForm/XFA")],
+)
+def test_private_import_refuses_page_actions_and_associated_files(target, key):
+    with pymupdf.open(stream=pdf("Private paper"), filetype="pdf") as document:
+        xref = document[0].xref if target == "page" else document.pdf_catalog()
+        document.xref_set_key(xref, key, "<<>>")
+        source = LocalSource("question-paper", document.tobytes())
+    with pytest.raises(ValueError, match="automatic actions"):
+        limits._extract_pages(source, limits.MAX_TOTAL_CHARACTERS)
+
+
+def test_private_import_refuses_reconstructed_cross_reference(monkeypatch):
+    from Backend.Core.pdf import document
+
+    monkeypatch.setattr(document, "has_valid_cross_reference", lambda content: False)
+    with pytest.raises(ValueError, match="readable PDF"):
+        limits._extract_pages(paper("Question"), limits.MAX_TOTAL_CHARACTERS)

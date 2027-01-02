@@ -22,7 +22,7 @@ struct FrenchDraftQualityReport: Equatable {
     let notChecked: [Finding]
 
     static func load(from url: URL) -> Self? {
-        guard let data = try? Data(contentsOf: url),
+        guard let data = try? BoundedFileReader.read(url, maxBytes: FrenchAssessmentRequest.maximumPackageBytes),
               let package = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let identity = package["identity"] as? [String: Any],
               identity["prompt_version"] as? String == FrenchLLMAssessmentRequest.promptVersion,
@@ -33,13 +33,17 @@ struct FrenchDraftQualityReport: Equatable {
         let reviews = package["reviews"] as? [[String: Any]] ?? []
         var notChecked: [Finding] = []
         var issues: [Finding] = []
-        var expected = Set<String>()
+        var expected: [String: Finding] = [:]
         for exercise in exercises {
             guard let exerciseID = exercise["id"] as? String,
+                  !exerciseID.isEmpty, !exerciseID.contains("/"),
                   let questions = exercise["questions"] as? [[String: Any]] else { return nil }
             for question in questions {
-                guard let questionID = question["id"] as? String else { return nil }
-                expected.insert("\(exerciseID)/\(questionID)")
+                guard let questionID = question["id"] as? String,
+                      !questionID.isEmpty, !questionID.contains("/") else { return nil }
+                let key = "\(exerciseID)/\(questionID)"
+                guard expected[key] == nil else { return nil }
+                expected[key] = Finding(exerciseID: exerciseID, questionID: questionID, detail: "")
             }
         }
         var checked = Set<String>()
@@ -48,7 +52,8 @@ struct FrenchDraftQualityReport: Equatable {
             guard let exerciseID = check["exercise_id"] as? String,
                   let questionID = check["question_id"] as? String else { continue }
             let key = "\(exerciseID)/\(questionID)"
-            guard expected.contains(key), checked.insert(key).inserted else { continue }
+            guard expected[key] != nil else { continue }
+            guard checked.insert(key).inserted else { return nil }
             let finding = Finding(exerciseID: exerciseID, questionID: questionID,
                                   detail: check["reason"] as? String ?? check["state"] as? String ?? "")
             if check["passed"] as? Bool == false { issues.append(finding) }
@@ -57,9 +62,8 @@ struct FrenchDraftQualityReport: Equatable {
                 contracts.insert(key)
             } else { notChecked.append(finding) }
         }
-        for key in expected.subtracting(checked).sorted() {
-            let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
-            notChecked.append(Finding(exerciseID: parts[0], questionID: parts[1], detail: ""))
+        for (key, finding) in expected where !checked.contains(key) {
+            notChecked.append(finding)
         }
         var reviewed = Set<String>()
         for (exercise, review) in zip(exercises, reviews) {
@@ -68,7 +72,7 @@ struct FrenchDraftQualityReport: Equatable {
                   let questions = review["question_review"] as? [String: [String: Any]] else { continue }
             for (questionID, questionReview) in questions {
                 let key = "\(exerciseID)/\(questionID)"
-                guard expected.contains(key) else { continue }
+                guard expected[key] != nil else { continue }
                 reviewed.insert(key)
                 for field in ["correct", "answer_complete", "rubric_consistent", "curriculum_aligned", "french", "self_contained"]
                     where questionReview[field] as? Bool == false {

@@ -165,7 +165,7 @@ STYLE_CHAINS = {
         "Higher export prices can raise receipts when demand is inelastic, but lower export volumes can offset this; the current-account effect is therefore conditional.",
     ),
     "labour_inactivity_context": (
-        "More working-age people leave the labour force.",
+        "A larger share of working-age people are outside the labour force.",
         "Effective labour supply and productive potential can fall, worsening recruitment constraints; inactivity is not the same as unemployment.",
     ),
     "wage_rate_table": (
@@ -173,6 +173,27 @@ STYLE_CHAINS = {
         "Participation or hours supplied may increase through substitution towards work, although income effects or non-wage barriers may limit the response.",
     ),
 }
+
+
+def objective_budget(marks: int, command: str) -> dict[str, int]:
+    if command == "mcq":
+        return {
+            "AO2": 1
+        }  # Generated contextual selection; this is not official MCQ metadata.
+    if command == "calculate":
+        return {"AO2": 2} if marks == 2 else {"AO1": 2, "AO2": 2}
+    if command == "draw":
+        return {"AO1": 2, "AO2": 2}
+    return {
+        2: {"AO1": 1, "AO3": 1},
+        4: {"AO1": 2, "AO2": 1, "AO3": 1},
+        5: {"AO1": 2, "AO2": 2, "AO3": 1},
+        8: {"AO1": 2, "AO2": 2, "AO3": 2, "AO4": 2},
+        10: {"AO1": 2, "AO2": 2, "AO3": 2, "AO4": 4},
+        12: {"AO1": 2, "AO2": 2, "AO3": 4, "AO4": 4},
+        15: {"AO1": 3, "AO2": 3, "AO3": 3, "AO4": 6},
+        25: {"AO1": 4, "AO2": 4, "AO3": 8, "AO4": 9},
+    }[marks]
 
 
 def drawing_contract(question, part):
@@ -339,28 +360,7 @@ def short_credit(question, part, source) -> list[str]:
     existing = part.mark_scheme
     generic = any("Correctly identifies or defines" in p for p in existing)
     if part.command_word == "draw":
-        if not generic:
-            return existing
-        if question.stimulus_kind == "business_objective_context":
-            return [
-                "AO1 (1 mark): Correct downward-sloping AR and lower MR curves on costs/revenues and output axes.",
-                "AO1 (1 mark): Appropriate MC and AC curves.",
-                "AO2 (1 mark): Profit-maximising output at MC = MR and its price on AR.",
-                "AO2 (1 mark): Distinct revenue-maximising output at MR = 0 and its price on AR.",
-            ]
-        if question.stimulus_kind == "minimum_wage_context":
-            return [
-                "AO1 (1 mark): Wage and employment axes with upward labour supply and downward labour demand.",
-                "AO1 (1 mark): Correct original labour-market equilibrium.",
-                "AO2 (1 mark): Minimum wage shown above the equilibrium wage.",
-                "AO2 (1 mark): Lower quantity of labour demanded and excess labour supply at the minimum wage.",
-            ]
-        return [
-            "AO1 (1 mark): Correctly label both axes for the economic model required by the stated task.",
-            "AO1 (1 mark): Draw and label the relevant original curves and equilibrium.",
-            f"AO2 (1 mark): Represent the specified change: {TOPIC_CHAINS[question.topic_id][0]}",
-            f"AO2 (1 mark): Show the corresponding new outcome: {TOPIC_CHAINS[question.topic_id][1]}",
-        ]
+        return drawing_contract(question, part)[1]
     if not generic and part.marks == 2:
         points = clean_points(existing)
         if source.kind == "terms_of_trade_index_chart":
@@ -368,9 +368,23 @@ def short_credit(question, part, source) -> list[str]:
                 f"Recognise that the increase from {source.values[0]} to {source.values[-1]} means average export prices rose relative to average import prices.",
                 "Export receipts may rise if overseas demand is sufficiently price inelastic, but lower export volumes may offset this; link the mechanism to the current account.",
             ]
+        if len(points) < 2:
+            raise ValueError(
+                "Two-mark credit requires knowledge and a distinct consequence"
+            )
         return [f"AO1 (1 mark): {points[0]}", f"AO3 (1 mark): {points[1]}"]
+    if (
+        source.kind == "shutdown_cost_table"
+        and part.command_word == "explain"
+        and part.marks == 4
+    ):
+        return list(existing)
     if not generic and part.marks == 4:
         points = clean_points(existing)
+        if len(points) < 3:
+            raise ValueError(
+                "Four-mark credit requires knowledge, application and analysis"
+            )
         if source.kind == "ped_data_table":
             return [
                 f"AO1 (1 mark): {points[0]}",
@@ -387,7 +401,7 @@ def short_credit(question, part, source) -> list[str]:
             f"AO3 (1 mark): {' '.join(points[2:])}",
             "Accept an equivalent relevant factor with its own source application and developed link, within the same tariff.",
         ]
-    cause, mechanism = STYLE_CHAINS.get(source.kind, TOPIC_CHAINS[question.topic_id])
+    cause, mechanism = STYLE_CHAINS.get(source.kind) or TOPIC_CHAINS[question.topic_id]
     if part.marks == 2:
         return [f"AO1 (1 mark): {cause}", f"AO3 (1 mark): {mechanism}"]
     evidence = source.context
@@ -407,6 +421,68 @@ def short_credit(question, part, source) -> list[str]:
         evidence = "; ".join(
             f"{source.labels[i]}: {source.values[i]} {source.y_label}" for i in indices
         )
+    if (
+        source.kind in {"line_graph", "index_number_chart"}
+        and question.topic_id == "3.1"
+        and part.command_word == "explain"
+        and part.marks == 4
+    ):
+        change = source.values[-1] - source.values[0]
+        return [
+            "AO1 (1 mark): Identify organic growth as expansion through the firm's own operations without a merger or acquisition.",
+            "AO1 (1 mark): Explain the growth motive: internal economies of scale mean that long-run average cost falls as output expands. A label alone earns no mark.",
+            f"AO2 (1 mark): Apply the output increase ({evidence}, a change of {change} index points) to a saving from expanding the firm's own factory. Accept another accurate comparison showing expansion or an equivalent calculated change. A quotation alone earns no credit.",
+            "AO3 (1 mark): Expanding its own production line enables greater specialisation, raising output per worker and cutting unit labour cost at unchanged wages. Alternatively, own expansion can spread fixed costs over more units, cutting average fixed cost and hence average cost, other unit costs unchanged.",
+            "Accept one equivalent chain linking organic expansion to lower unit costs. Neither price competitiveness nor evaluation is required.",
+        ]
+    if (
+        source.kind == "context_extract"
+        and question.topic_id == "4.3"
+        and "distribution costs" in source.context
+        and part.command_word == "explain"
+        and part.marks == 4
+    ):
+        return [
+            "AO1 (1 mark): Transport infrastructure is physical capital used to move people or goods, such as roads.",
+            "AO1 (1 mark): Economic development means improving living standards, including health or education, beyond output growth alone.",
+            "AO2 (1 mark): Link shorter road journeys for crops to lower distribution costs, enabling farmers to reach more distant customers profitably. Quoting the cost reduction alone earns no credit.",
+            "AO3 (1 mark): Wider market access can raise sales and employment, enabling households to afford schooling or healthcare. Accept an equivalent developed link to living standards.",
+        ]
+    if (
+        source.kind == "labour_inactivity_context"
+        and part.command_word == "explain"
+        and part.marks == 4
+    ):
+        return [
+            "AO1 (1 mark): Inactive people are outside the labour force, unlike unemployed people actively seeking and available for work.",
+            "AO1 (1 mark): Productive potential is the maximum sustainable output with available resources and technology.",
+            f"AO2 (1 mark): {evidence} Apply this rise in the inactive share to a smaller proportion available for work. Do not credit copying the definition or inferring a headcount change from a rate alone.",
+            "AO3 (1 mark): With working-age population and productivity unchanged, fewer available labour hours constrain production, so productive potential can fall. Accept another valid causal chain.",
+        ]
+    if (
+        source.kind == "investment_line_chart"
+        and part.command_word == "explain"
+        and part.marks == 4
+    ):
+        fall = source.values[3] - source.values[6]
+        return [
+            f"AO1 (1 mark): {cause}",
+            "AO1 (1 mark): Investment is spending on capital goods, such as new machinery.",
+            f"AO2 (1 mark): Use both observations ({evidence}) or the fall of {fall} percentage points in the investment share. One observation alone earns no application mark.",
+            "AO3 (1 mark): At unchanged GDP a lower investment share means lower investment spending. Link this to less planned expenditure at each price level and a leftward shift in aggregate demand, other components unchanged. Accept equivalent reasoning. Withhold AO3 for the ratio change alone.",
+        ]
+    if (
+        source.kind == "minimum_wage_context"
+        and part.command_word == "explain"
+        and part.marks == 4
+    ):
+        return [
+            "AO1 (1 mark): A minimum wage is a legal floor on hourly pay.",
+            "AO1 (1 mark): A binding increase raises the cost of employing affected workers.",
+            "AO2 (1 mark): Apply the £11 to £12 rise to the bakery’s packers, for example £1 extra per packing hour. A generic wage rise is insufficient.",
+            "AO3 (1 mark): Link the higher relative cost of packing labour to an incentive to automate packing and reduce labour demand.",
+            "Accept another developed effect, such as a lower profit margin if prices stay fixed. No counterargument is required.",
+        ]
     if source.kind == "financial_market_context":
         return [
             "AO1 (1 mark): Market rigging means deliberately manipulating a market price or the information used to set it.",
@@ -516,6 +592,11 @@ KNOWLEDGE_FACTS = {
 
 
 def _knowledge_pair(topic_id, *, prompt=""):
+    if topic_id == "1.2.2" and "own-brand food" in prompt:
+        return (
+            KNOWLEDGE_FACTS[topic_id][0],
+            "Income changes shift demand at each price, unlike a movement along demand. Accept instead the inverse income response of an inferior good or a correct definition of income elasticity. Award once.",
+        )
     if topic_id == "4.1" and "trade barriers" in prompt:
         return (
             "A trade barrier restricts cross-border exchange, unlike a domestic transaction cost.",
@@ -524,14 +605,22 @@ def _knowledge_pair(topic_id, *, prompt=""):
     return KNOWLEDGE_FACTS[topic_id]
 
 
-def extended_credit(
-    question, budget: dict[str, int], source=None
-) -> tuple[list[str], dict]:
+def _extended_points(question, source) -> list[str]:
     points = clean_points(question.mark_scheme)
     if source and question.number.startswith(("1(", "2(")):
         selected_points = source_bound_points(question, source)
         if selected_points is not None:
             points = selected_points
+        elif source.rows and question.topic_id == "3.3":
+            points[1] = (
+                f"Use {question.source_reference} to apply the higher price per bag to "
+                "monthly flour purchases. The monthly lease is unchanged."
+            )
+        elif source.rows and question.topic_id == "3.4":
+            points[1] = (
+                f"Use {question.source_reference} to explain the risk of paying the sunk "
+                "cost per game before securing access to distribution."
+            )
     generic = any(
         "Correctly identifies or defines" in p or "syllabus alignment" in p
         for p in question.mark_scheme
@@ -573,74 +662,174 @@ def extended_credit(
             f"Apply the stated source evidence to this task: {question.prompt}",
             "Test the mechanism against the assumptions, affected groups and time period in the source.",
         ]
-    if question.marks < 8:
-        if question.topic_id == "3.1" and question.marks == 5:
-            scheme = [
-                "AO1 (1 mark): Economies of scale arise when expansion lowers long-run average cost.",
-                "AO1 (1 mark): The long run permits all factors of production to vary; short-run spare-capacity use alone is not an economy of scale.",
-                "AO2 (1 mark): From Extract A: An expanding manufacturer negotiates bulk-input discounts.",
-                "AO2 (1 mark): From Extract A: Specialist production lines can reduce unit labour costs.",
-                "AO3 (1 mark): These cost savings lower long-run average cost and, if passed on, can lower prices for consumers.",
-                "Alternatively, accept one coherent source-linked diseconomy route to higher average costs and higher consumer prices within the same five-mark tariff.",
-            ]
-            return scheme, {"scheme_mode": "points", "credit": scheme}
-        if question.topic_id == "2.6" and "higher Bank Rate" in question.prompt:
-            points = [
-                points[0],
-                points[1],
-                "Apply the extract's mortgage or business-loan exposure to the affected households or firms.",
-                "Higher debt-servicing costs reduce interest-sensitive consumption or investment; weaker aggregate demand reduces demand-pull inflation. One developed transmission route is sufficient.",
-            ]
-        knowledge_name, knowledge_meaning = _knowledge_pair(
-            question.topic_id, prompt=question.prompt
-        )
+    return points
+
+
+def _short_extended_credit(
+    question, points: list[str], source
+) -> tuple[list[str], dict]:
+    if question.topic_id == "3.1" and question.marks == 5:
         scheme = [
-            f"AO1 (1 mark): {knowledge_name}",
-            f"AO1 (1 mark): {knowledge_meaning}",
-            f"AO2 (1 mark): From {question.source_reference or 'the supplied source'}: {points[1]}",
-            f"AO2 (1 mark): From {question.source_reference or 'the supplied source'}: {points[2]}",
-            f"AO3 (1 mark): {' '.join(points[3:])}",
+            "AO1 (1 mark): Economies of scale arise when expansion lowers long-run average cost.",
+            "AO1 (1 mark): The long run permits all factors of production to vary; short-run spare-capacity use alone is not an economy of scale.",
+            "AO2 (1 mark): From Extract A: An expanding manufacturer negotiates bulk-input discounts.",
+            "AO2 (1 mark): From Extract A: Specialist production lines can reduce unit labour costs.",
+            "AO3 (1 mark): These cost savings lower long-run average cost and, if passed on, can lower prices for consumers.",
+            "Alternatively, accept one coherent source-linked diseconomy route to higher average costs and higher consumer prices within the same five-mark tariff.",
         ]
         return scheme, {"scheme_mode": "points", "credit": scheme}
+    if (
+        question.topic_id == "4.1"
+        and question.marks == 5
+        and "trade barriers" in question.prompt
+        and source
+        and "tariffs on manufactured products and components" in source.context
+    ):
+        points[1:] = [
+            "Link lower component tariffs to a fall in unit costs for manufacturers using imported parts.",
+            "Use stronger foreign competition to explain why firms may pass these savings on to buyers. Award one mark per distinct application to Extract A, not for quotation alone.",
+            "Credit one chain covering all three groups: lower unit costs allow firms to cut prices, raising consumers' real purchasing power and potentially easing inflationary pressure across the economy. Accept another source-supported chain covering firms, consumers and the wider economy. An isolated effect on one group is insufficient.",
+        ]
+    if (
+        question.topic_id == "1.2.4"
+        and question.marks == 5
+        and source
+        and "vegetable harvest" in source.context
+        and "Protected growers" in source.context
+        and "consumers and producers" in question.prompt
+    ):
+        points[1:] = [
+            "Link the weather-damaged harvest to less supply at each price while vegetable demand is unchanged.",
+            "Use protected growers' smaller crop losses to explain why they have more of their usual harvest left to sell at the higher market price.",
+            "One linked effect on both groups: the shortage raises price, reducing consumer surplus and increasing receipts per unit for growers still selling. Both groups are required for this mark. One valid producer effect suffices.",
+        ]
+        if "draw down stocks" in source.context:
+            points[2] += (
+                " Alternatively, use retailers' stocks or replacement deliveries to explain why the initial price rise facing buyers and growers may be smaller."
+            )
+        points[2] += (
+            " Accept any two distinct applications to this market, one mark each. Quotation alone earns neither mark."
+        )
+    if (
+        question.topic_id == "1.2.2"
+        and "own-brand food" in question.prompt
+        and source
+        and "essential bills rise" in source.context
+        and "ranges as substitutes" in source.context
+    ):
+        points[1:] = [
+            "Apply the squeeze on purchasing power after essential bills rise to the affordability of premium food. Quoting the bills increase alone earns no mark.",
+            "Use shoppers’ view of the ranges as substitutes to explain why the cheaper own-brand range is a feasible replacement. A quotation alone earns no mark.",
+            "Falling real income encourages switching from premium products, raising demand for own-brand food at each price. Accept another source-supported chain only if it explains this rightward shift, not just a movement along demand.",
+        ]
+        if source.rows:
+            points[1] = (
+                "Use the fall in real income and the price gap for equal weights to "
+                "explain why premium food is harder to afford as essential bills rise. "
+                "Quoting the bills increase alone earns no mark."
+            )
+    if question.topic_id == "2.6" and "higher Bank Rate" in question.prompt:
+        points = [
+            points[0],
+            points[1],
+            "Apply the extract's mortgage or business-loan exposure to the affected households or firms.",
+            "Higher debt-servicing costs reduce interest-sensitive consumption or investment; weaker aggregate demand reduces demand-pull inflation. One developed transmission route is sufficient.",
+        ]
+    if len(points) < 4:
+        raise ValueError("Five-mark credit requires two applications and analysis")
+    knowledge_name, knowledge_meaning = _knowledge_pair(
+        question.topic_id, prompt=question.prompt
+    )
+    scheme = [
+        f"AO1 (1 mark): {knowledge_name}",
+        f"AO1 (1 mark): {knowledge_meaning}",
+        f"AO2 (1 mark): From {question.source_reference or 'the supplied source'}: {points[1]}",
+        f"AO2 (1 mark): From {question.source_reference or 'the supplied source'}: {points[2]}",
+        f"AO3 (1 mark): {' '.join(points[3:])}",
+    ]
+    return scheme, {"scheme_mode": "points", "credit": scheme}
+
+
+def _eight_mark_credit(question, points: list[str]) -> tuple[list[str], dict]:
+    if len(points) == 8:
+        knowledge, application, analysis, limits = (
+            [points[i] for i in indexes] for indexes in ([0, 4], [1, 5], [2, 6], [3, 7])
+        )
+    elif len(points) == 7:
+        knowledge = list(_knowledge_pair(question.topic_id, prompt=question.prompt))
+        application, analysis, limits = points[1:3], points[3:5], points[5:7]
+    else:
+        raise ValueError(
+            "Eight-mark task needs two complete source-linked credit routes"
+        )
+    harvest = (
+        question.topic_id == "1.2.4" and "vegetable harvest" in question.source_text
+    )
+    evaluation_rule = (
+        "Award 1 for one relevant qualification applied to the market. Award 2 for two distinct applied qualifications or one developed by explaining how the condition changes the relative effects on consumers and producers. No separate conclusion required."
+        if harvest
+        else "Award 2 for one developed relevant qualification, or 1 each for two distinct relevant qualifications. An overall conclusion is not required."
+    )
+    scheme = [
+        "Point-based credit: up to 6 KAA marks plus up to 2 evaluation marks; no level bands.",
+        *[
+            f"{ao} (1 mark): {point}"
+            for ao, group in (
+                ("AO1", knowledge),
+                ("AO2", application),
+                ("AO3", analysis),
+            )
+            for point in group
+        ],
+        f"AO4 (up to 2 marks): {evaluation_rule}",
+        *[
+            f"Evaluation example (within the same 2-mark budget): {point}"
+            for point in limits
+        ],
+        "Accept equivalent source-linked factors and reasoning within these budgets; no credit twice for the same point.",
+    ]
+    if harvest:
+        scheme[0] += (
+            " Require two distinct factors for full credit, each worth up to one AO1, one AO2 and one AO3 mark. "
+            "Apply each factor to the vegetable market and cover both consumers and producers across the answer."
+        )
+    if (
+        question.topic_id == "3.5"
+        and "chef and hospitality-supervisor vacancies" in question.source_text
+    ):
+        scheme[0] += (
+            " Require two distinct labour-market factors for full credit. "
+            "Award up to one AO1, one AO2 and one AO3 mark per factor. "
+            "Apply the vacancy or pay data to staffing and costs, rather than quoting figures alone."
+        )
+    return scheme, {
+        "scheme_mode": "points",
+        "credit": scheme,
+        "kaa_marks": 6,
+        "evaluation_marks": 2,
+    }
+
+
+def extended_credit(
+    question, budget: dict[str, int], source=None
+) -> tuple[list[str], dict]:
+    if type(question.marks) is not int or question.marks not in {5, 8, 10, 12, 15, 25}:
+        raise ValueError("Unsupported extended question tariff")
+    if question.marks == 8 and budget.get("AO4") != 2:
+        raise ValueError("Eight-mark task requires two evaluation marks")
+    if any(
+        type(value) is not int for value in budget.values()
+    ) or budget != objective_budget(question.marks, question.command_word):
+        raise ValueError(
+            "Assessment objectives do not match the extended question tariff"
+        )
+    points = _extended_points(question, source)
+    if question.marks < 8:
+        return _short_extended_credit(question, points, source)
+    if question.marks == 8:
+        return _eight_mark_credit(question, points)
     evaluation = budget["AO4"]
     kaa = question.marks - evaluation
-    if question.marks == 8:
-        if len(points) == 8:
-            knowledge, application, analysis, limits = (
-                [points[i] for i in indexes]
-                for indexes in ([0, 4], [1, 5], [2, 6], [3, 7])
-            )
-        elif len(points) == 7:
-            knowledge = list(_knowledge_pair(question.topic_id, prompt=question.prompt))
-            application, analysis, limits = points[1:3], points[3:5], points[5:7]
-        else:
-            raise ValueError(
-                "Eight-mark task needs two complete source-linked credit routes"
-            )
-        scheme = [
-            "Point-based credit: up to 6 KAA marks plus up to 2 evaluation marks; no level bands.",
-            *[
-                f"{ao} (1 mark): {point}"
-                for ao, group in (
-                    ("AO1", knowledge),
-                    ("AO2", application),
-                    ("AO3", analysis),
-                )
-                for point in group
-            ],
-            "AO4 (up to 2 marks): Award 2 for one developed relevant qualification, or 1 each for two distinct relevant qualifications. An overall conclusion is not required.",
-            *[
-                f"Evaluation example (within the same 2-mark budget): {point}"
-                for point in limits
-            ],
-            "Accept equivalent source-linked factors and reasoning within these budgets; no credit twice for the same point.",
-        ]
-        return scheme, {
-            "scheme_mode": "points",
-            "credit": scheme,
-            "kaa_marks": 6,
-            "evaluation_marks": 2,
-        }
     bands = {
         10: [(1, 2), (3, 4), (5, 6)],
         12: [(1, 2), (3, 5), (6, 8)],

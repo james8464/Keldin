@@ -13,8 +13,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -500,7 +498,7 @@ def _save_matrix_report(
     passed_count = sum(bool(result["passed"]) for result in results)
     report = {
         "schema_version": 1,
-        "complete": len(results) == len(jobs),
+        "complete": bool(jobs) and not excluded_jobs and len(results) == len(jobs),
         "expected_jobs": len(jobs),
         "excluded_jobs": excluded_jobs,
         "generated_at_unix": round(time.time()),
@@ -531,14 +529,24 @@ def _save_matrix_report(
 
 
 def matrix_markdown(report: dict[str, Any]) -> str:
+    # Older reports counted only dispatchable jobs when deciding completeness.
+    excluded = report.get("excluded_jobs", [])
+    completed = len(report["results"])
+    requested = report.get("expected_jobs", completed) + len(excluded)
+    complete = (
+        completed > 0
+        and completed == requested
+        and not excluded
+        and report.get("complete", True)
+    )
     rows = [
         "# Live generation matrix",
         "",
         f"Model: `{report['model'] or 'preview mode'}`",
-        f"Scope: {len(report['results'])}/{report.get('expected_jobs', len(report['results']))} routes completed; "
-        + ("complete run." if report.get("complete", True) else "INCOMPLETE run."),
+        f"{completed}/{requested} requested routes completed. "
+        + ("Complete run." if complete else "INCOMPLETE run."),
     ]
-    if excluded := report.get("excluded_jobs"):
+    if excluded:
         rows.extend(
             [
                 "",
@@ -546,6 +554,8 @@ def matrix_markdown(report: dict[str, Any]) -> str:
                 + ", ".join(f"`{job_id}`" for job_id in excluded),
             ]
         )
+    if not completed:
+        return "\n".join([*rows, "", "**No papers ran.**", ""])
     rows.extend(
         ["", "| Generator | Paper | Result | Time | Error |", "|---|---:|---|---:|---|"]
     )
@@ -560,7 +570,7 @@ def matrix_markdown(report: dict[str, Any]) -> str:
     rows.extend(
         [
             "",
-            f"**{summary['passed']}/{summary['papers']} papers passed.**",
+            f"**{summary['passed']}/{requested} papers passed.**",
             "",
         ]
     )
@@ -689,7 +699,7 @@ def _publication_error(
     family_id: str | None,
 ) -> str | None:
     """Confirm the receipt describes this invocation and these actual bytes."""
-    import pymupdf
+    from Backend.Core import pdf as pdf_engine
 
     manifest = _read_package_manifest(files["package_manifest"])
     request = manifest.get("request")
@@ -747,7 +757,7 @@ def _publication_error(
                     return (
                         f"backend publication manifest has no PDF evidence for {role}"
                     )
-                with pymupdf.open(path) as pdf:
+                with pdf_engine.open(path) as pdf:
                     if (
                         not pdf.is_pdf
                         or pdf.is_repaired
@@ -849,16 +859,18 @@ def _model_digest(provider: str, model: str, ollama_url: str) -> str | None:
         return _mlx_model_digest(model)
     if provider != "ollama":
         return None
+    from Backend.Core.france.network import validate_endpoint
+    from Backend.Core.ollama_admission import _model_metadata
+
     try:
-        with urllib.request.urlopen(
-            ollama_url.rstrip("/") + "/api/tags", timeout=5
-        ) as response:
-            payload = json.load(response)
-        for entry in payload.get("models", []):
+        validate_endpoint(ollama_url, allow_remote=True)
+        for entry in _model_metadata(ollama_url, "tags"):
+            if not isinstance(entry, dict):
+                continue
             if entry.get("name") == model or entry.get("model") == model:
                 value = entry.get("digest")
                 return value if isinstance(value, str) else None
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, RuntimeError):
         pass
     return None
 
@@ -908,11 +920,16 @@ def _resumable_result(
         return None
     if (
         result.get("errors")
+        or result.get("generation_passed", True) is not True
+        or result.get("reference_demand_passed", True) is not True
         or result.get("return_code", 0) != 0
         or result.get("timed_out")
     ):
         return None
-    if result.get("request_identity") != request_identity:
+    # Python equality equates booleans with integers and integers with floats.
+    if json.dumps(result.get("request_identity"), sort_keys=True) != json.dumps(
+        request_identity, sort_keys=True
+    ):
         return None
     generation_dir = path.parent
     attempt = result.get("generation_attempt")
@@ -990,9 +1007,54 @@ def _resumable_result(
             events, provider=request_identity["provider"], retained=True
         )
     result["run_origin"] = "retained_run"
-    result["generation_passed"] = True
-    result["reference_demand_passed"] = True
+    result.setdefault("generation_passed", True)
+    result.setdefault("reference_demand_passed", True)
     return result
+
+
+def _clean_completion(row: dict[str, Any]) -> bool:
+    return (
+        row.get("status") == "completed"
+        and row.get("passed") is True
+        and row.get("generation_passed") is True
+        and row.get("reference_demand_passed") is True
+        and type(row.get("return_code")) is int
+        and row["return_code"] == 0
+        and row.get("timed_out") is False
+        and all(
+            row.get(key) == [] for key in ("errors", "missing_files", "missing_roles")
+        )
+    )
+
+
+def _release_configuration(job: MatrixJob, identity: dict[str, Any]) -> tuple[Any, ...]:
+    """Reconstruct settings that must be common to all rows, including resumed jobs."""
+    workers = identity.get("local_generation_workers")
+    command = identity.get("command")
+    if (
+        type(workers) is not int
+        or workers not in (1, 2)
+        or not isinstance(command, list)
+        or not command
+        or not all(isinstance(arg, str) for arg in command)
+        or not command[0].strip()
+    ):
+        raise ValueError(f"{job.id}: invalid backend command or worker count")
+    for key in ("endpoint_sha256", "executable_sha256"):
+        digest = identity.get(key)
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)
+        ):
+            raise ValueError(f"{job.id}: invalid {key}")
+    return (
+        identity["seed"] - job.seed_offset,
+        workers,
+        tuple(command),
+        identity["endpoint_sha256"],
+        identity["executable_sha256"],
+    )
 
 
 def verify_release_matrix(path: Path) -> str:
@@ -1007,19 +1069,31 @@ def verify_release_matrix(path: Path) -> str:
     ):
         raise ValueError("release qualification requires a live generation matrix")
     provider, model = report.get("provider"), report.get("model")
-    if provider not in ("ollama", "apple") or not isinstance(model, str) or not model:
+    if (
+        provider not in ("ollama", "apple")
+        or not isinstance(model, str)
+        or not model.strip()
+    ):
         raise ValueError("release qualification requires a pinned local model matrix")
     jobs = matrix_jobs(json.loads(REGISTRY_PATH.read_text(encoding="utf-8")))
     results = report.get("results")
+    summary = report.get("summary")
     if (
-        report.get("complete") is not True
+        not jobs
+        or report.get("complete") is not True
+        or type(report.get("expected_jobs")) is not int
         or report.get("expected_jobs") != len(jobs)
         or report.get("excluded_jobs") != []
         or not isinstance(results, list)
         or len(results) != len(jobs)
     ):
         raise ValueError("release qualification requires every advertised route")
+    if summary != {"papers": len(jobs), "passed": len(jobs), "failed": 0} or any(
+        type(count) is not int for count in summary.values()
+    ):
+        raise ValueError("release matrix must report a pass for every route")
     runtime = _runtime_sha256()
+    configuration = None
     pinned_digest = None
     for job, row in zip(jobs, results, strict=True):
         if not isinstance(row, dict) or row.get("id") != job.id:
@@ -1035,7 +1109,9 @@ def verify_release_matrix(path: Path) -> str:
         )
         if (
             identity.get("job") != job.id
+            or type(identity.get("version")) is not int
             or identity.get("version") != 3
+            or type(row.get("seed")) is not int
             or type(identity.get("seed")) is not int
             or row.get("seed") != identity["seed"]
             or row.get("preview") is not False
@@ -1043,10 +1119,7 @@ def verify_release_matrix(path: Path) -> str:
             or row.get("family_id") != job.family_id
             or row.get("backend_subject") != job.backend_subject
             or row.get("paper") != job.paper
-            or row.get("status") != "completed"
-            or row.get("passed") is not True
-            or row.get("generation_passed") is not True
-            or row.get("reference_demand_passed") is not True
+            or not _clean_completion(row)
             or row.get("provider") != provider
             or row.get("model") != model
             or identity.get("provider") != provider
@@ -1064,6 +1137,12 @@ def verify_release_matrix(path: Path) -> str:
         ):
             raise ValueError(f"{job.id}: missing or changed local model pin")
         pinned_digest = digest_hex
+        current = _release_configuration(job, identity)
+        if configuration is not None and configuration != current:
+            raise ValueError(
+                f"{job.id}: seed sequence or backend configuration changed"
+            )
+        configuration = current
         result_path = (
             path.parent
             / job.backend_subject
@@ -1071,15 +1150,27 @@ def verify_release_matrix(path: Path) -> str:
             / "matrix-result.json"
         )
         retained = _resumable_result(result_path, request_identity=identity)
-        if retained is None or any(
-            retained.get(key) != row.get(key)
-            for key in (
-                "id",
-                "status",
-                "files",
-                "artifact_sha256",
-                "events_sha256",
-                "generation_attempt",
+        if (
+            retained is None
+            or not _clean_completion(retained)
+            or any(
+                type(retained.get(key)) is not type(row.get(key))
+                or retained.get(key) != row.get(key)
+                for key in (
+                    "id",
+                    "family_id",
+                    "backend_subject",
+                    "paper",
+                    "seed",
+                    "preview",
+                    "model",
+                    "provider",
+                    "model_digest",
+                    "files",
+                    "artifact_sha256",
+                    "events_sha256",
+                    "generation_attempt",
+                )
             )
         ):
             raise ValueError(
@@ -1174,8 +1265,11 @@ def _qualification_manifest(
             "within_paper_duplicates",
             "originality_against_history",
         ):
+            state = checks.get(gate)
+            if not isinstance(state, str):
+                continue
             try:
-                saved_checks[gate] = GateState(checks.get(gate))
+                saved_checks[gate] = GateState(state)
             except ValueError:
                 continue
     # A fixture-profile comparison is not evidence that a live form matches
@@ -1360,7 +1454,7 @@ def _read_package_manifest(value: Any) -> dict[str, Any]:
         return {}
     try:
         payload = json.loads(Path(str(value)).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, dict) else {}
 
@@ -1477,7 +1571,16 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         resume=args.resume,
     )
-    return 0 if report["expected_jobs"] and report["summary"]["failed"] == 0 else 1
+    return (
+        0
+        if (
+            report["complete"]
+            and not report["excluded_jobs"]
+            and report["summary"]["passed"] == len(jobs)
+            and report["summary"]["failed"] == 0
+        )
+        else 1
+    )
 
 
 if __name__ == "__main__":

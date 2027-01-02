@@ -14,6 +14,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from Backend.Core.json_io import same_json
+
 PATH_POLICY_ID = "candidate-paths-v1"
 MAX_PATHS = 256
 # These generation policies were established by the E/F/H1 audits. They do
@@ -47,13 +49,17 @@ def identity(value: Any) -> str:
 
 
 class PathOption(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(
+        extra="forbid", strict=True, revalidate_instances="always"
+    )
     id: str = Field(min_length=1)
     item_ids: list[str] = Field(min_length=1)
 
 
 class PathSection(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(
+        extra="forbid", strict=True, revalidate_instances="always"
+    )
     id: str = Field(min_length=1)
     answer_options: int = Field(gt=0)
     candidate_marks: int = Field(gt=0)
@@ -69,7 +75,9 @@ class PathSection(BaseModel):
 
 
 class CandidateTopology(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(
+        extra="forbid", strict=True, revalidate_instances="always"
+    )
     schema_version: Literal[1] = 1
     policy_id: str = Field(min_length=1)
     total_marks: int = Field(gt=0)
@@ -187,7 +195,7 @@ def topology_from_blueprint(
                     "bundle_id": option["id"],
                     "question_ids": [q["number"] for q in option["questions"]],
                 }
-                if option.get("selection_context") != expected:
+                if not same_json(option.get("selection_context"), expected):
                     raise ValueError("saved option selection context is stale")
             options = [
                 PathOption(
@@ -223,7 +231,9 @@ def topology_from_blueprint(
                     "groups": rule["choice_groups"],
                     "question_ids": [q["number"] for _, q in questions],
                 }
-                if question.get("choice_selection_context") != expected_context:
+                if not same_json(
+                    question.get("choice_selection_context"), expected_context
+                ):
                     raise ValueError("Edexcel saved selection context is stale")
                 keys = members(f"questions.{i}.")
                 # Standalone question's own path has no trailing dot.
@@ -294,8 +304,6 @@ def topology_from_blueprint(
 
 def path_metrics(items: list[dict[str, Any]]) -> dict[str, Any]:
     objectives: Counter[str] = Counter()
-    for item in items:
-        objectives.update(item.get("assessment_objectives") or {})
     time_known = all(
         isinstance(i.get("expected_minutes"), (int, float))
         and not isinstance(i.get("expected_minutes"), bool)
@@ -309,6 +317,9 @@ def path_metrics(items: list[dict[str, Any]]) -> dict[str, Any]:
         and sum(i["assessment_objectives"].values()) == i["marks"]
         for i in items
     )
+    if ao_known:
+        for item in items:
+            objectives.update(item["assessment_objectives"])
     return {
         "marks": sum(i["marks"] for i in items),
         "allocated_minutes": round(sum(i["expected_minutes"] for i in items), 3)

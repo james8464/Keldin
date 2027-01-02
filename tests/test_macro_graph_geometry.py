@@ -19,17 +19,19 @@ assert Path(render_pdf.__file__).resolve() == (
 
 
 def capture(monkeypatch, function, **kwargs):
-    result = {}
+    result: dict[str, object] = {}
 
     def inspect(*_args, **_kwargs):
         ax = plt.gca()
         result["lines"] = {
-            line.get_label(): line.get_xydata().copy()
+            str(line.get_label()): np.array(line.get_xydata(), copy=True)
             for line in ax.lines
-            if not line.get_label().startswith("_")
+            if not str(line.get_label()).startswith("_")
         }
         result["markers"] = [
-            line.get_xydata().copy() for line in ax.lines if line.get_marker() == "o"
+            np.array(line.get_xydata(), copy=True)
+            for line in ax.lines
+            if line.get_marker() == "o"
         ]
         result["areas"] = {
             patch.get_label(): patch.get_xy().copy()
@@ -160,10 +162,15 @@ def test_numeric_source_parameters_survive_an_empty_optional_kind(
     image = tmp_path / "figure.png"
     image.touch()
     calls = []
+
+    def record_calls(params=None):
+        calls.append(params)
+        return str(image)
+
     monkeypatch.setitem(
         render_pdf._GRAPH_FUNCS,
         "ad_as_diagram",
-        lambda params=None: calls.append(params) or str(image),
+        record_calls,
     )
     parameters = GraphParams(eq_price=80, eq_quantity=120)
     render_pdf._draw_economics_graph(

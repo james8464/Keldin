@@ -64,6 +64,8 @@ def _validated_rows(tables: object) -> dict[str, list[list]]:
             raise ValueError("Invalid primary key")
         if len(set(keys)) != len(keys):
             raise ValueError("Duplicate primary key")
+        if name == "incident" and keys != sorted(keys):
+            raise ValueError("Incident rows must follow the printed SQL order")
         rows_by_table[name] = rows
 
     for row in rows_by_table["agent"]:
@@ -82,7 +84,7 @@ def _validated_rows(tables: object) -> dict[str, list[list]]:
             raise ValueError("Broken agent foreign key")
         if type(row[2]) is not int or row[2] not in category_ids:
             raise ValueError("Broken category foreign key")
-        if row[3] not in {"ouvert", "clos"}:
+        if row[3] not in ("ouvert", "clos"):
             raise ValueError("Invalid incident status")
     return rows_by_table
 
@@ -162,7 +164,8 @@ class DatabaseContract:
         }:
             raise ValueError("Unexpected database contract field")
         if (
-            data.get("version") != 1
+            type(data.get("version")) is not int
+            or data.get("version") != 1
             or type(data.get("seed")) is not int
             or data.get("exercise_id") != "2"
             or data.get("task_ids") != list(_TASK_IDS)
@@ -179,11 +182,11 @@ class DatabaseContract:
         if data.get("update_sql") != update_sql:
             raise ValueError("Invalid bounded update SQL")
         expected = _expected(rows, update_sql)
-        if "expected" in data and data["expected"] != expected:
+        if "expected" in data and json.dumps(
+            data["expected"], sort_keys=True
+        ) != json.dumps(expected, sort_keys=True):
             raise ValueError("Canonical expected result mismatch")
         canonical = {**data, "expected": expected}
-        if len(canonical) != 12:
-            raise ValueError("Missing database contract field")
         return cls(
             json.dumps(
                 canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")

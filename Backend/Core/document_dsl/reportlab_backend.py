@@ -10,10 +10,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import pymupdf as fitz
 from reportlab.lib import colors
 from reportlab.pdfgen.canvas import Canvas
 
+from Backend.Core import pdf as pdf_engine
 from Backend.Core.document_dsl.components import (
     AnswerSpace,
     BlankPage,
@@ -71,7 +71,7 @@ class ReportLabBackend:
                     )
             pdf.save()
             data = temporary.read_bytes()
-            with fitz.open(temporary) as document:
+            with pdf_engine.open(temporary) as document:
                 if not document.is_pdf or document.page_count < 1:
                     raise ValueError(
                         "document renderer produced an empty or non-PDF document"
@@ -151,17 +151,18 @@ class ReportLabBackend:
             self._wrapped_text(
                 pdf,
                 component.prompt,
-                x + 42,
+                x + component.prompt_inset(profile),
                 y + height - body.leading.pt,
-                width - 115,
+                component.prompt_width(profile, width),
                 body,
             )
-            pdf.drawRightString(x + width, y + 4, f"[{component.marks} marks]")
+            if not component.continues:
+                pdf.drawRightString(x + width, y + 4, f"[{component.marks} marks]")
         elif isinstance(component, (AnswerSpace, RuleSet)):
             line_height = (component.line_height or profile.answer_line_height).pt
             pdf.setLineWidth(profile.rules.hairline.width.pt)
-            for line in range(component.lines):
-                rule_y = y + height - (line + 1) * line_height
+            for line_index in range(component.lines):
+                rule_y = y + height - (line_index + 1) * line_height
                 pdf.line(x, rule_y, x + width, rule_y)
         elif isinstance(component, MarkBox):
             pdf.rect(x, y, width, height, stroke=1, fill=0)
@@ -208,12 +209,12 @@ class ReportLabBackend:
             pdf.setFont(bold.name, bold.size.pt)
             pdf.drawCentredString(x + width / 2, y + height - 18, component.heading)
             spacing = max(12, (height - 36) / max(1, component.lines))
-            for line in range(component.lines):
+            for line_index in range(component.lines):
                 pdf.line(
                     x,
-                    y + height - 36 - line * spacing,
+                    y + height - 36 - line_index * spacing,
                     x + width,
-                    y + height - 36 - line * spacing,
+                    y + height - 36 - line_index * spacing,
                 )
         elif isinstance(component, BlankPage):
             pdf.setFont(bold.name, 11)
@@ -328,12 +329,13 @@ class ReportLabBackend:
         if len(graph.series) >= 2:
             xs = [point[0] for point in graph.series]
             ys = [point[1] for point in graph.series]
-            x_span = max(xs) - min(xs) or 1
-            y_span = max(ys) - min(ys) or 1
+            x_min, y_min = min(xs), min(ys)
+            x_span = max(xs) - x_min or 1
+            y_span = max(ys) - y_min or 1
             path = pdf.beginPath()
             for index, (x_value, y_value) in enumerate(graph.series):
-                px = left + (x_value - min(xs)) / x_span * (right - left)
-                py = bottom + (y_value - min(ys)) / y_span * (top - bottom)
+                px = left + (x_value - x_min) / x_span * (right - left)
+                py = bottom + (y_value - y_min) / y_span * (top - bottom)
                 (path.moveTo if index == 0 else path.lineTo)(px, py)
             pdf.drawPath(path, stroke=1, fill=0)
 
@@ -350,22 +352,35 @@ class ReportLabBackend:
         if not diagram.nodes:
             return
         step = width / len(diagram.nodes)
-        positions = []
+        half_width = max(
+            18.0, max(pdf.stringWidth(node, font, 8) for node in diagram.nodes) / 2 + 4
+        )
+        if step < 2 * half_width + 4 or height < 32:
+            raise ValueError("diagram labels and links cannot fit the available space")
+        centres = [x + step * (index + 0.5) for index in range(len(diagram.nodes))]
+        cy = y + height / 2
         pdf.setFont(font, 8)
-        for index, node in enumerate(diagram.nodes):
-            cx = x + step * (index + 0.5)
-            cy = y + height / 2
-            pdf.rect(cx - 18, cy - 10, 36, 20, stroke=1, fill=0)
+        for cx, node in zip(centres, diagram.nodes, strict=True):
+            pdf.rect(cx - half_width, cy - 10, 2 * half_width, 20, stroke=1, fill=0)
             pdf.drawCentredString(cx, cy - 3, node)
-            positions.append((cx, cy))
+
         for source, target in diagram.edges:
-            if 0 <= source < len(positions) and 0 <= target < len(positions):
-                pdf.line(
-                    positions[source][0] + 18,
-                    positions[source][1],
-                    positions[target][0] - 18,
-                    positions[target][1],
-                )
+            if not (0 <= source < len(centres) and 0 <= target < len(centres)):
+                raise ValueError("diagram edge references a missing node")
+            left, right = sorted((centres[source], centres[target]))
+            distance = abs(source - target)
+            if distance == 1:
+                pdf.line(left + half_width, cy, right - half_width, cy)
+                continue
+            # Route links over intervening labels and loop self-links above the box.
+            if distance == 0:
+                left -= 8
+                right += 8
+            top = cy + 10
+            route = top + (height / 2 - 10) * (distance + 1) / (len(centres) + 1)
+            pdf.line(left, top, left, route)
+            pdf.line(left, route, right, route)
+            pdf.line(right, route, right, top)
 
     @staticmethod
     def _draw_furniture(pdf: Canvas, plan: LayoutPlan, page_number: int) -> None:

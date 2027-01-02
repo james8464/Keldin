@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from hashlib import sha256
@@ -171,7 +172,12 @@ class ReferenceIndex:
     ) -> list[ReferenceHit]:
         if not isinstance(context, EducationContext) or not curriculum.strip():
             raise ValueError("Complete reference scope is required")
-        if not categories or set(categories) - CATEGORIES or not 1 <= limit <= 20:
+        if (
+            not categories
+            or set(categories) - CATEGORIES
+            or type(limit) is not int
+            or not 1 <= limit <= 20
+        ):
             raise ValueError("Invalid reference categories or limit")
         tokens = sorted(set(re.findall(r"[^\W_]+", query.casefold())))
         if not tokens:
@@ -182,7 +188,7 @@ class ReferenceIndex:
             f"SELECT c.id,c.page,c.text,s.metadata FROM chunks c JOIN sources s ON s.id=c.source_id WHERE s.scope=? AND s.curriculum=? AND s.split='reference' AND s.category IN ({','.join('?' for _ in categories)})",
             (self._json(context.to_dict()), curriculum, *categories),
         ).fetchall()
-        with sqlite3.connect(":memory:") as ranking:
+        with closing(sqlite3.connect(":memory:")) as ranking:
             ranking.execute("CREATE VIRTUAL TABLE ranked USING fts5(text)")
             ranking.executemany(
                 "INSERT INTO ranked(rowid,text) VALUES (?,?)",

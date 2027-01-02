@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -91,7 +92,7 @@ def test_complete_original_schema_and_local_identity_are_preserved(transport):
     client = HostedLLMClient(
         provider=service.PROVIDER, model=service.MODEL, api_key="not-sent"
     )
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
         "required": ["answer"],
@@ -126,8 +127,8 @@ def test_explicit_system_model_caps_are_recorded_not_unbounded(
     operation, cap, transport
 ):
     client = HostedLLMClient(provider=service.PROVIDER, model=service.MODEL, api_key="")
-    schema = {"type": "object"}
-    expected_ids = ()
+    schema: dict[str, Any] = {"type": "object"}
+    expected_ids: tuple[str, ...] = ()
     if operation in {"authoring", "batch_review"}:
         field = "questions" if operation == "authoring" else "reviews"
         schema.update(
@@ -138,6 +139,7 @@ def test_explicit_system_model_caps_are_recorded_not_unbounded(
                     "maxItems": 1,
                     "items": {
                         "type": "object",
+                        "required": ["id"],
                         "properties": {"id": {"type": "string", "enum": ["1/1/1"]}},
                     },
                 }
@@ -190,7 +192,7 @@ def test_original_schema_patterns_and_required_values_are_checked_after_generati
     monkeypatch.setattr(
         service, "roundtrip", lambda payload: reply(payload, '{"answer":"wrong"}')
     )
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "required": ["answer"],
         "properties": {"answer": {"type": "string", "pattern": "^correct$"}},
@@ -228,9 +230,12 @@ def test_wrong_model_is_not_reinterpreted_as_mlx(transport):
 def test_legacy_apple_still_routes_to_mlx(monkeypatch):
     client = HostedLLMClient(provider="apple", model="cached-mlx-model", api_key="")
     seen = []
-    monkeypatch.setattr(
-        client, "_apple", lambda prompt, **kwargs: seen.append(kwargs) or {"answer": 4}
-    )
+
+    def record_seen(prompt, **kwargs):
+        seen.append(kwargs)
+        return {"answer": 4}
+
+    monkeypatch.setattr(client, "_apple", record_seen)
     assert client.generate_request(
         GenerationRequest("Original", "solver", {"type": "object"})
     ) == {"answer": 4}
@@ -323,7 +328,7 @@ def test_cli_accepts_system_provider_for_shared_and_french_routes():
 
 
 def test_exact_embedded_schema_is_not_duplicated_or_reformatted():
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "properties": {"answer": {"type": "integer"}},
         "required": ["answer"],
@@ -347,7 +352,7 @@ def test_exact_embedded_schema_is_not_duplicated_or_reformatted():
     ],
 )
 def test_marker_or_partial_json_cannot_skip_binding_the_complete_owned_schema(suffix):
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "required": ["answer"],
         "properties": {"answer": {"type": "integer"}},
@@ -473,8 +478,10 @@ def test_helper_errors_do_not_require_success_capability_fields(
     with pytest.raises(expected, match=message) as error:
         service.roundtrip({"request_id": "owned"})
     if is_interruption:
+        assert isinstance(error.value, service.ProviderServiceUnavailable)
         assert error.value.code == f"apple_intelligence_{code}"
     else:
+        assert isinstance(error.value, GenerationEvidenceError)
         assert error.value.details["code"] == "generation_failed"
     assert "private helper details" not in str(error.value)
 
@@ -553,7 +560,7 @@ def test_full_french_pipeline_and_registry_do_not_claim_system_model_support(
 def test_compatible_solver_selects_guidance_before_inference_with_full_schema(
     monkeypatch,
 ):
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
         "required": ["answer"],
@@ -609,7 +616,7 @@ def test_written_authoring_guides_without_model_owned_choice_fields(
             mark_schemes_locked=mutation in {"locked_marking", "extra_locked_marking"},
         ),
     )
-    item = {
+    item: dict[str, Any] = {
         "id": "1/1/1",
         "prompt": "Explain one effect.",
         "mark_scheme": [{"text": "One effect.", "marks": 1, "credit_type": "point"}],
@@ -649,7 +656,9 @@ def test_written_authoring_guides_without_model_owned_choice_fields(
         ):
             client.generate_request(request)
     else:
-        (result,) = client.generate_request(request)["questions"]
+        questions = client.generate_request(request)["questions"]
+        assert isinstance(questions, list)
+        (result,) = questions
         assert result["choices"] == [] and result["correct_choice"] is None
         if mutation == "locked_marking":
             assert result["mark_scheme"] == []
@@ -718,7 +727,9 @@ def test_single_choice_authoring_guides_but_preserves_the_original_contract(
     monkeypatch.setattr(service, "roundtrip", guided)
     client = HostedLLMClient(provider=service.PROVIDER, model=service.MODEL, api_key="")
     if valid:
-        (result,) = client.generate_request(request)["questions"]
+        questions = client.generate_request(request)["questions"]
+        assert isinstance(questions, list)
+        (result,) = questions
         assert result["choices"] == choices
         assert result["correct_choice"] == key
         assert result["mark_scheme"][0]["assessment_objective"] is None
@@ -798,7 +809,7 @@ def test_actual_uk_review_contract_selects_guidance_with_unchanged_640_token_bud
     ],
 )
 def test_known_uk_operations_use_existing_guided_schema_gate(operation):
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
         "required": ["result"],
@@ -1073,7 +1084,7 @@ def test_guided_overlong_string_still_refuses_original_schema_without_retry(
     monkeypatch,
     answer,
 ):
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
         "required": ["answer"],
@@ -1111,7 +1122,7 @@ def test_guided_overlong_string_still_refuses_original_schema_without_retry(
     ],
 )
 def test_unprojected_constraints_do_not_silently_enter_guided_mode(extra):
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
         "required": ["answer"],
@@ -1174,7 +1185,7 @@ def test_guided_solver_keeps_original_nonempty_answer_gate(monkeypatch, answer):
     ],
 )
 def test_nonrepresentable_types_and_bounds_choose_text_without_crashing(child):
-    schema = {
+    schema: dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
         "required": ["answer"],

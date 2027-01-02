@@ -96,3 +96,15 @@ def test_truth_table_accepts_trailing_whitespace():
     assert truth_table("A AND B  ", variables=("A", "B")) == truth_table(
         "A AND B", variables=("A", "B")
     )
+
+
+def test_truth_table_limits_materialised_rows():
+    variables = tuple(f"x{i}" for i in range(12))
+    assert len(truth_table("x0", variables=variables)) == 4096
+    with pytest.raises(ValueError, match="at most 12 variables"):
+        truth_table("x0", variables=(*variables, "x12"))
+
+
+def test_truth_table_reserves_the_result_column():
+    with pytest.raises(ValueError, match="reserved"):
+        truth_table("NOT result", variables=("result",))

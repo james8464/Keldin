@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
-from Backend.Core.subject_contracts import SubjectValidation
+from Backend.Core.subject_contracts import SubjectValidation, has_text
 
 _EVIDENCE_FIELDS = {
     "psychology": ("study",),
@@ -24,7 +25,7 @@ class EssaySubjectPlugin:
         if not isinstance(item, dict):
             return SubjectValidation(False, ("item must be an object",))
         diagnostics: list[str] = []
-        if not str(item.get("question", "")).strip():
+        if not has_text(item.get("question")):
             diagnostics.append("question text is required")
         marks = item.get("marks")
         if not isinstance(marks, int) or isinstance(marks, bool) or marks <= 0:
@@ -37,24 +38,19 @@ class EssaySubjectPlugin:
         if evidence_present:
             diagnostics.extend(_validate_provenance(item.get("source_provenance")))
 
-        if not str(item.get("answer", "")).strip():
+        if not has_text(item.get("answer")):
             diagnostics.append("indicative content is required")
         if (
             type(marks) is int
             and marks >= 12
-            and not str(item.get("level_policy_id", "")).strip()
+            and not has_text(item.get("level_policy_id"))
         ):
             diagnostics.append("extended responses require a level policy ID")
-        if (
-            self.id == "english-literature"
-            and not str(item.get("option_route", "")).strip()
-        ):
+        if self.id == "english-literature" and not has_text(item.get("option_route")):
             diagnostics.append("English Literature items require an option route")
         if self.id == "history":
             chronology = item.get("chronology")
-            if chronology is not None and (
-                not isinstance(chronology, list) or chronology != sorted(chronology)
-            ):
+            if chronology is not None and not _chronological(chronology):
                 diagnostics.append("history chronology must be in chronological order")
         return SubjectValidation(not diagnostics, tuple(diagnostics))
 
@@ -72,9 +68,8 @@ class EssaySubjectPlugin:
             "history": {"source-panel", "timeline"},
             "english-literature": {"extract-panel", "text-comparison"},
         }
-        if not isinstance(specification, dict) or specification.get(
-            "kind"
-        ) not in allowed.get(self.id, set()):
+        kind = specification.get("kind") if isinstance(specification, dict) else None
+        if not isinstance(kind, str) or kind not in allowed.get(self.id, set()):
             raise ValueError(f"unsupported {self.id} visual kind")
         return specification
 
@@ -82,12 +77,22 @@ class EssaySubjectPlugin:
         if not isinstance(scheme, dict):
             return SubjectValidation(False, ("mark scheme must be an object",))
         diagnostics: list[str] = []
-        if not scheme.get("indicative_content"):
+        content = scheme.get("indicative_content")
+        if not has_text(content) and not (
+            isinstance(content, list)
+            and content
+            and all(has_text(point) for point in content)
+        ):
             diagnostics.append("mark scheme requires indicative content")
-        if int(item.get("marks", 0)) >= 12:
-            if scheme.get("level_policy_id") != item.get("level_policy_id"):
+        marks = item.get("marks") if isinstance(item, dict) else None
+        if type(marks) is not int or marks <= 0:
+            diagnostics.append("marks must be a positive integer")
+        elif marks >= 12:
+            if not has_text(item.get("level_policy_id")) or scheme.get(
+                "level_policy_id"
+            ) != item.get("level_policy_id"):
                 diagnostics.append("mark scheme level policy does not match the item")
-            if not scheme.get("levels"):
+            if not _has_descriptors(scheme.get("levels")):
                 diagnostics.append(
                     "extended response scheme requires level descriptors"
                 )
@@ -103,11 +108,40 @@ class EssaySubjectPlugin:
         }
 
 
+def _chronological(entries: Any) -> bool:
+    if not isinstance(entries, list):
+        return False
+    if all(type(entry) is int for entry in entries):
+        return entries == sorted(entries)
+    if not all(has_text(entry) for entry in entries):
+        return False
+    # Compare year strings numerically, preserving lexical ordering for ISO dates.
+    if all(entry.strip().removeprefix("-").isdecimal() for entry in entries):
+        years = [Decimal(entry) for entry in entries]
+        return years == sorted(years)
+    return entries == sorted(entries)
+
+
+def _has_descriptors(levels: Any) -> bool:
+    if isinstance(levels, dict):
+        levels = [levels] if "descriptor" in levels else list(levels.values())
+    if not isinstance(levels, (list, tuple)):
+        return has_text(levels)
+    return bool(levels) and all(
+        has_text(
+            level.get("descriptor")
+            if isinstance(level, dict)
+            else getattr(level, "descriptor", level)
+        )
+        for level in levels
+    )
+
+
 def _validate_provenance(value: Any) -> list[str]:
     if not isinstance(value, dict):
         return ["quoted, study, case, or source evidence requires provenance"]
     required = ("source_id", "rights_basis", "verification_hash")
-    missing = [field for field in required if not str(value.get(field, "")).strip()]
+    missing = [field for field in required if not has_text(value.get(field))]
     if missing:
         return [f"source provenance is missing {', '.join(missing)}"]
     if value["rights_basis"] not in {"licensed", "public-domain", "user-supplied"}:

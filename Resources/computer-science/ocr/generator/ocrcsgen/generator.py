@@ -24,6 +24,10 @@ from Backend.Core.subjects.computer_science_contracts import (
 )
 from Backend.Core.subjects.ocr_analysis_tasks import (
     ANALYSIS_TASKS,
+    OCR_BUS_WIDTH_DRAFT,
+    OCR_BUS_WIDTH_PROMPT,
+    OCR_CIRCULAR_QUEUE_DRAFT,
+    OCR_CIRCULAR_QUEUE_PROMPT,
     OCR_PROCESSOR_DESIGN_PROMPT,
     OCR_PROCESSOR_TABLE_PROMPT,
     OCR_SHORT_CIRCUIT_DRAFT,
@@ -33,7 +37,6 @@ from Backend.Core.subjects.ocr_analysis_tasks import (
 from Backend.Core.subjects.ocr_case_discussion import (
     OCR_CONTACT_RECORDS_CASE,
     OCR_CONTACT_RECORDS_STEM,
-    OCR_CONTACT_RECORDS_WORK,
     delayed_record_discussion_example,
     discussion_instruction,
     discussion_subject,
@@ -51,6 +54,10 @@ from Backend.Core.subjects.ocr_structure_recall import (
     structure_recall_stem,
 )
 from ocrcsgen.configs import SECTION_TOPICS
+from ocrcsgen.discussion_marking import (
+    contact_discussion_levels,
+    record_discussion_levels,
+)
 from ocrcsgen.syllabus import Syllabus, Topic
 from ocrcsgen.task_calibration import calibrated_task
 
@@ -84,6 +91,8 @@ def _short_answer_content(
     index: int,
     point: str,
     evidence: str,
+    *,
+    standalone: bool = False,
 ) -> tuple[str, list[str], bool]:
     if rule.marks == 1:
         aspect = SHORT_ANSWER_ASPECTS[(index - 1) % len(SHORT_ANSWER_ASPECTS)]
@@ -101,19 +110,34 @@ def _short_answer_content(
                 True,
             )
         prompt = (
-            f"State one {aspect} associated with {point} when it is used in {evidence}."
+            f"State one technical {aspect} associated with {point} in a computer system."
+            if standalone
+            else f"State one {aspect} associated with {point} when it is used in {evidence}."
         )
+    elif standalone:
+        # No service requirements are supplied for these AO1 recall items.
+        if point == "processor performance and parallel processing" and rule.marks == 2:
+            prompt = (
+                "State 2 facts about the effect of parallel processing on processor performance. "
+                "Cover how work is distributed and a constraint on the speed gained."
+            )
+        else:
+            prompt = (
+                f"{rule.command_word} {rule.marks} distinct technical features of {point}. "
+                "Identify a different function or characteristic for each feature."
+            )
     else:
         prompt = (
             f"{rule.command_word} {rule.marks} distinct features of {point} "
-            "that should be "
-            f"considered when developing {evidence}, with particular reference to {_technical_focus(point)}."
+            f"that should be considered when developing {evidence}, with particular reference to {_technical_focus(point)}."
         )
     return (
         prompt,
         [
             f"One mark for each accurate, distinct point about {point}.",
-            f"Accept a technically equivalent answer applied to {evidence}.",
+            "Accept equivalent technical terminology for the requested facts."
+            if standalone
+            else f"Accept a technically equivalent answer applied to {evidence}.",
         ],
         False,
     )
@@ -246,12 +270,15 @@ def _analysis_prompt(point: str, evidence: str, index: int) -> str:
     return f"Explain how {point} affects the technical operation of {evidence}. Use the supplied evidence."
 
 
-def _programming_prompt(point: str, evidence: str) -> str:
-    value = point.casefold()
-    if any(
-        term in value
+def _processor_design(point: str) -> bool:
+    return any(
+        term in point.casefold()
         for term in ("processor components", "fetch-decode", "processor performance")
-    ):
+    )
+
+
+def _programming_prompt(point: str, evidence: str) -> str:
+    if _processor_design(point):
         return (
             "Develop a clearly labelled technical design showing how an input request is "
             "processed and stored. Include the processor, main memory, relevant registers, "
@@ -265,11 +292,7 @@ def _programming_prompt(point: str, evidence: str) -> str:
 
 
 def _programming_scheme(point: str, evidence: str) -> list[str]:
-    value = point.casefold()
-    if any(
-        term in value
-        for term in ("processor components", "fetch-decode", "processor performance")
-    ):
+    if _processor_design(point):
         return [
             "The processor and main memory are identified and connected correctly.",
             "Relevant registers, such as the program counter, memory address register and memory data register, are labelled and used consistently.",
@@ -339,10 +362,11 @@ def _preview_questions(sections: list[GeneratedSection], rng: random.Random) -> 
                     prompt, option.stimulus[0]
                 ):
                     question.prompt = prompt
-                    question.mark_scheme = [
-                        "Indicative content: other justified solutions are valid.",
-                        *example,
-                        *question.mark_scheme[2:],
+                    method, risk, alternative, test = example
+                    question.mark_scheme[:3] = [
+                        f"Indicative content (AO1). {method}",
+                        f"Application (AO2). {risk}",
+                        f"(AO3) {alternative} {test}",
                     ]
                 continue
             if question.kind != "short_answer" or context.get("preserve_prompt"):
@@ -350,6 +374,7 @@ def _preview_questions(sections: list[GeneratedSection], rng: random.Random) -> 
             point = context["authoring_syllabus_point"]
             marks = question.marks
             terms = RECALL_TERMS_BY_POINT.get((point, marks))
+            answers: list[str] | None
             if point in _OPEN_RECALL and marks == 2:
                 prompt, answers = _OPEN_RECALL[point]
             elif terms:
@@ -418,14 +443,14 @@ def build_paper(
                 else "add-qualifying"
             ),
         )
-        values = [float(value) for value in trace.values]
+        chart_values = [float(value) for value in trace.values]
         option = GeneratedOption(
             id=f"Q{section_rule.id}",
             title=f"Question {section_rule.id}",
             stimulus=_stimulus(topic, context, case_id, rng, trace),
             chart_title="Array values (zero-based)",
             chart_labels=[str(index) for index in range(len(values))],
-            chart_values=values,
+            chart_values=chart_values,
             questions=[
                 _question(
                     question_rule,
@@ -443,6 +468,11 @@ def build_paper(
                 )
             ],
         )
+        if mode == "live" and rule.id == "paper_1":
+            for question in option.questions:
+                if question.kind == "trace":
+                    # The loop operates on an array even in a processor section.
+                    question.topic_id = "systems-4"
         if mode != "draft" and rule.id == "paper_1" and section_rule.id == "7":
             option.stimulus[0] = OCR_CONTACT_RECORDS_CASE
         if rule.id == "paper_2":
@@ -468,6 +498,18 @@ def build_paper(
             )
         )
     _distinct_short_answer_points(short_tasks)
+    if mode == "live":
+        for question, *_ in short_tasks:
+            if (
+                question.marks == 2
+                and question.authoring_context.get("authoring_syllabus_point")
+                == "stacks and queues"
+            ):
+                question.prompt = "State 2 features of the removal order, one for a stack and one for a queue."
+                question.authoring_context["authoring_requirement"] = (
+                    "Ask explicitly for one fact per structure about the same operation. "
+                    "Give separate credit for the stack and queue."
+                )
     if mode == "preview":
         _preview_questions(sections, rng)
     paper = GeneratedPaper(
@@ -480,8 +522,51 @@ def build_paper(
         sections=sections,
     )
     paper = enrich_paper(paper, syllabus.topics, subject="computer science")
+    for section in paper.sections:
+        for option in section.options:
+            for question in option.questions:
+                if question.kind == "trace":
+                    _allocate_trace_marks(question)
     validate_generated_paper(paper, rule, syllabus.topic_ids)
     return paper
+
+
+def _trace_groups(iterations: int, marks: int) -> list[range]:
+    # Reserve the last mark for output. Each other mark covers a complete
+    # interval of iteration results in both the printed and structured keys.
+    count = marks - 1
+    if not 1 <= count <= iterations:
+        raise ValueError("Trace credit must cover every iteration and the output")
+    return [
+        range(1 + i * iterations // count, 1 + (i + 1) * iterations // count)
+        for i in range(count)
+    ]
+
+
+def _allocate_trace_marks(question: GeneratedQuestion) -> None:
+    trace = SumTrace.model_validate(question.authoring_context["cs_input_contract"])
+    size = len(trace.values)
+    lines = question.mark_scheme
+    groups = _trace_groups(size, question.marks)
+    question.structured_mark_scheme = (
+        [
+            MarkSchemePoint(text=text, marks=0, credit_type="answer")
+            for text in lines[:size]
+        ]
+        + [
+            MarkSchemePoint(
+                text=f"Correct totals for iterations {', '.join(map(str, group))}.",
+                marks=1,
+                assessment_objective="AO2",
+            )
+            for group in groups
+        ]
+        + [MarkSchemePoint(text=lines[size], marks=1, assessment_objective="AO2")]
+        + [
+            MarkSchemePoint(text=text, marks=0, credit_type="guidance")
+            for text in lines[size + 1 :]
+        ]
+    )
 
 
 def _stimulus(
@@ -498,6 +583,73 @@ def _stimulus(
     )
     code = trace.code()
     return [paragraph, code]
+
+
+def _boolean_calculation(index: int) -> tuple[str, list[str], dict]:
+    boolean_tasks = {
+        2: (
+            "Calculate the output Q when A = 0 and B = 1 for Q = A OR B.",
+            ["Case 1 output: 1."],
+        ),
+        3: (
+            "Calculate the output R when A = 1 and B = 0 for R = (NOT A) AND B.",
+            ["NOT A = 0.", "Case 1 output: 0."],
+        ),
+        4: (
+            "Calculate the output of Q = A XOR B for A = 0, B = 0 and for A = 1, B = 1.",
+            [
+                "Case 1 output: 0.",
+                "Case 2 output: 0.",
+            ],
+        ),
+    }
+    if index not in boolean_tasks:
+        raise ValueError(f"Unsupported Boolean calculation index {index}")
+    prompt, scheme = boolean_tasks[index]
+    expression, inputs = {
+        2: ("A OR B", [{"A": 0, "B": 1}]),
+        3: ("(NOT A) AND B", [{"A": 1, "B": 0}]),
+        4: ("A XOR B", [{"A": 0, "B": 0}, {"A": 1, "B": 1}]),
+    }[index]
+    return (
+        prompt,
+        scheme,
+        {
+            "kind": "boolean-evaluation",
+            "expression": expression,
+            "inputs": inputs,
+        },
+    )
+
+
+def _trace_content(trace: SumTrace, marks: int) -> tuple[str, list[str], dict]:
+    iterations = len(trace.values)
+    prompt = trace.prompt()
+    totals = trace.totals()
+    total = totals[-1]
+    scheme = [
+        f"After iteration {position}, total: {value:,}."
+        for position, value in enumerate(totals, 1)
+    ]
+    groups = _trace_groups(iterations, marks)
+    credit = "; ".join(
+        f"1 mark for correct totals in iterations {','.join(map(str, group))}"
+        for group in groups
+    )
+    scheme.extend(
+        [
+            f"Final output: {total:,}.",
+            f"Credit: {credit}; 1 mark for the single final output. Total {marks} marks.",
+            "Allow follow-through from one arithmetic error when subsequent control flow is correct.",
+        ]
+    )
+    return (
+        prompt,
+        scheme,
+        trace.model_dump(
+            mode="json", exclude={"mode"} if trace.mode == "add-qualifying" else None
+        ),
+    )
 
 
 def _question(
@@ -540,7 +692,15 @@ def _question(
         )
     if rule.kind == "short_answer":
         # A short mark budget does not make an indicative draft a verified key.
-        prompt, scheme, verified = _short_answer_content(rule, index, point, evidence)
+        prompt, scheme, verified = _short_answer_content(
+            rule,
+            index,
+            point,
+            evidence,
+            standalone=live
+            and topic.id.startswith("systems-")
+            and rule.assessment_objectives == {"AO1": rule.marks},
+        )
         authoring_context.update(
             preserve_prompt=verified,
             preserve_mark_scheme=verified,
@@ -554,85 +714,17 @@ def _question(
             f"Application to the constraints and data for {evidence}.",
             "Credit a correct trace, calculation, diagram or equivalent reasoning.",
         ]
-    elif rule.kind == "calculation":
-        authoring_context.update(
-            {
-                "preserve_prompt": True,
-                "preserve_mark_scheme": True,
-            }
-        )
-        if topic.id == "systems-5":
-            boolean_tasks = {
-                2: (
-                    "Calculate the output Q when A = 0 and B = 1 for Q = A OR B.",
-                    ["Case 1 output: 1."],
-                ),
-                3: (
-                    "Calculate the output R when A = 1 and B = 0 for R = (NOT A) AND B.",
-                    ["NOT A = 0.", "Case 1 output: 0."],
-                ),
-                4: (
-                    "Calculate the output of Q = A XOR B for A = 0, B = 0 and for A = 1, B = 1.",
-                    [
-                        "Case 1 output: 0.",
-                        "Case 2 output: 0.",
-                    ],
-                ),
-            }
-            prompt, scheme = boolean_tasks[index]
-            expression, inputs = {
-                2: ("A OR B", [{"A": 0, "B": 1}]),
-                3: ("(NOT A) AND B", [{"A": 1, "B": 0}]),
-                4: ("A XOR B", [{"A": 0, "B": 0}, {"A": 1, "B": 1}]),
-            }[index]
-            authoring_context["cs_input_contract"] = {
-                "kind": "boolean-evaluation",
-                "expression": expression,
-                "inputs": inputs,
-            }
+    elif rule.kind in {"calculation", "trace"}:
+        if rule.kind == "trace":
+            prompt, scheme, source = _trace_content(trace, rule.marks)
+        elif topic.id == "systems-5":
+            prompt, scheme, source = _boolean_calculation(index)
         else:
             prompt, scheme, source = _representation_calculation(
                 index, marks=rule.marks, rng=rng
             )
-            authoring_context["cs_input_contract"] = source
-    elif rule.kind == "trace":
-        iterations = len(trace.values)
-        prompt = trace.prompt()
-        totals = trace.totals()
-        total = totals[-1]
-        scheme = [
-            f"After iteration {position}, total: {value:,}."
-            for position, value in enumerate(totals, 1)
-        ]
-        sequence_groups = rule.marks - 1
-        groups = [
-            list(range(1, iterations + 1))[
-                i * iterations // sequence_groups : (i + 1)
-                * iterations
-                // sequence_groups
-            ]
-            for i in range(sequence_groups)
-        ]
-        credit = "; ".join(
-            f"1 mark for correct totals in iterations {','.join(map(str, group))}"
-            for group in groups
-        )
-        scheme.extend(
-            [
-                f"Final output: {total:,}.",
-                f"Credit: {credit}; 1 mark for the single final output. Total {rule.marks} marks.",
-                "Allow follow-through from one arithmetic error when subsequent control flow is correct.",
-            ]
-        )
         authoring_context.update(
-            {
-                "preserve_prompt": True,
-                "preserve_mark_scheme": True,
-                "cs_input_contract": trace.model_dump(
-                    mode="json",
-                    exclude={"mode"} if trace.mode == "add-qualifying" else None,
-                ),
-            }
+            preserve_prompt=True, preserve_mark_scheme=True, cs_input_contract=source
         )
     elif rule.kind == "diagram":
         prompt = (
@@ -677,35 +769,43 @@ def _question(
     elif rule.kind == "programming":
         prompt = _programming_prompt(point, evidence)
         scheme = _programming_scheme(point, evidence)
-        if live and prompt == OCR_PROCESSOR_DESIGN_PROMPT:
+        if live and _processor_design(point):
+            prompt = OCR_PROCESSOR_DESIGN_PROMPT
+            scheme = [
+                *ANALYSIS_TASKS[prompt].points,
+                "Credit an equivalent valid register-transfer trace with all required directions.",
+            ]
             authoring_context.update(preserve_prompt=True, preserve_mark_scheme=True)
     elif rule.kind == "extended_response":
-        prompt = (
-            f"Discuss the consequences of using {point} in {evidence}, focusing on {focus}. "
-            "Consider technical operation, users, risks, alternatives and the evidence "
-            "needed before deployment."
-        )
-        scheme = _levels(rule.marks, topic, point, evidence)
+        if live and topic.id == "systems-6" and group == "7":
+            prompt = OCR_CONTACT_RECORDS_STEM
+            scheme = contact_discussion_levels()
+            authoring_context.update(preserve_prompt=True, preserve_mark_scheme=True)
+        else:
+            prompt = (
+                f"Discuss the consequences of using {point} in {evidence}, focusing on {focus}. "
+                "Consider technical operation, users, risks, alternatives and the evidence "
+                "needed before deployment."
+            )
+            scheme = (
+                record_discussion_levels(rule.marks, point, evidence, focus)
+                if live
+                else _levels(rule.marks, topic, point, evidence)
+            )
     else:
         raise ValueError(f"unsupported OCR H446 question kind: {rule.kind}")
-    if (
-        live
-        and topic.id == "systems-6"
-        and group == "7"
-        and rule.kind == "extended_response"
-    ):
-        prompt = OCR_CONTACT_RECORDS_STEM
-        scheme = [
-            "Indicative content: examples of scope, not fixed required answers.",
-            *OCR_CONTACT_RECORDS_WORK,
-            *scheme[2:],
-        ]
-        authoring_context.update(preserve_prompt=True, preserve_mark_scheme=True)
     calibrated = calibrated_task(topic.id, group, index)
     if calibrated:
         prompt, scheme = calibrated
-        if live and prompt == OCR_SHORT_CIRCUIT_DRAFT:
-            prompt = OCR_SHORT_CIRCUIT_PROMPT
+        if live:
+            revised = {
+                OCR_BUS_WIDTH_DRAFT: OCR_BUS_WIDTH_PROMPT,
+                OCR_CIRCULAR_QUEUE_DRAFT: OCR_CIRCULAR_QUEUE_PROMPT,
+                OCR_SHORT_CIRCUIT_DRAFT: OCR_SHORT_CIRCUIT_PROMPT,
+            }
+            if prompt in revised:
+                prompt = revised[prompt]
+                scheme = list(ANALYSIS_TASKS[prompt].points)
         authoring_context.update(
             {"preserve_prompt": True, "preserve_mark_scheme": True}
         )
@@ -789,9 +889,10 @@ def _representation_calculation(
             source,
         )
     if index == 5:
+        # One high bit is set, so overflow depends on the carry from the lower bits.
         left = rng.randint(40, 90)
-        right = rng.randint(20, 70)
-        total = left + right
+        right = rng.randint(165, 215)
+        carry, result = divmod(left + right, 256)
         source = {"kind": "unsigned-sum", "left": left, "right": right}
         prompt = ocr_binary_representation_stem(source)
         assert prompt is not None
@@ -800,9 +901,11 @@ def _representation_calculation(
             [
                 f"Method: align {left:08b} and {right:08b} by place value.",
                 "Add corresponding bits from right to left, carrying where required.",
-                f"8-bit result: {total:08b}.",
-                "Overflow: no.",
-                "The unsigned result is no greater than 255.",
+                f"8-bit result: {result:08b}.",
+                "Overflow: yes." if carry else "Overflow: no.",
+                "The unsigned sum exceeds 255."
+                if carry
+                else "The unsigned sum is no greater than 255.",
             ],
             source,
         )

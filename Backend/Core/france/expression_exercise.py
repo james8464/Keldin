@@ -33,15 +33,9 @@ def _values(values, order):
     return "; ".join(f"{node} = {values[node]}" for node in order)
 
 
-def render_case(seed, *, total="6"):
-    if type(total) is not str or total not in {"5.5", "6", "6.5"}:
-        raise ValueError("Unsupported synthesized expression allocation")
-    case = build_case(seed)
-    public, expected = case["public"], case["expected"]
+def _expression_items(public, expected, rows, internal):
     states = expected["states"]
     initial = states[0]
-    rows = {row[0]: row[1:] for row in public["rows"]}
-    internal = [node for node, row in rows.items() if row[1] is not None]
     leaf, operator = public["changes"]
     invalidated = expected["invalidated"]
     unaffected = sorted(set(rows) - set(invalidated))
@@ -72,7 +66,7 @@ def render_case(seed, *, total="6"):
 
     branches("n0")
 
-    items = [
+    return [
         (
             "Dessiner l'arbre initial en distinguant les fils gauches et droits. Donner sa taille et sa hauteur, comptée en arêtes, puis identifier ses feuilles.",
             "Arbre initial : G désigne le fils gauche, D le fils droit ; la valeur du nœud est entre parenthèses.\n```\n"
@@ -182,6 +176,16 @@ def render_case(seed, *, total="6"):
             "design",
         ),
     ]
+
+
+def render_case(seed, *, total="6"):
+    if type(total) is not str or total not in {"5.5", "6", "6.5"}:
+        raise ValueError("Unsupported synthesized expression allocation")
+    case = build_case(seed)
+    public, expected = case["public"], case["expected"]
+    rows = {row[0]: row[1:] for row in public["rows"]}
+    internal = [node for node, row in rows.items() if row[1] is not None]
+    items = _expression_items(public, expected, rows, internal)
     questions = []
     for index, (prompt, answer, criteria, operation) in enumerate(items):
         if total == "5.5" and index in (0, 1):
@@ -201,7 +205,9 @@ def render_case(seed, *, total="6"):
                 prompt=prompt,
                 answer=answer,
                 points=str(
-                    sum(Decimal(item["points"]) for item in marking).normalize()
+                    sum(
+                        (Decimal(item["points"]) for item in marking), Decimal(0)
+                    ).normalize()
                 ),
                 marking=marking,
                 material_ids=["tree_nodes"] + (["tree_states"] if index == 4 else []),

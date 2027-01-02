@@ -1,18 +1,18 @@
 {
   "counts": {
-    "build-release-configuration": 37,
+    "build-release-configuration": 38,
     "development-configuration": 10,
-    "documentation": 365,
+    "documentation": 411,
     "durable-derived-configuration": 1,
     "durable-derived-metadata": 15,
-    "runtime-resource": 153,
-    "runtime-source": 360,
-    "test": 450,
+    "runtime-resource": 154,
+    "runtime-source": 371,
+    "test": 546,
     "test-configuration": 2,
     "tooling": 37
   },
   "forbidden": [],
   "schema_version": 1,
-  "tracked_files": 1430,
+  "tracked_files": 1585,
   "unclassified": []
 }

@@ -1,8 +1,11 @@
 # Whole E2 cases must differ in reasoning, not just names or numbers.
 
 from decimal import Decimal
+from typing import Any
 
 import pytest
+
+from tests.support.fixtures import required
 
 
 @pytest.mark.parametrize("seed", range(270100, 270103))
@@ -20,6 +23,9 @@ def test_complete_case_has_balanced_credit_time_and_bound_sources(seed):
     assert exercise.materials[-1].id == "case_states"
     assert "case_states" in exercise.questions[8].material_ids
     assert all("case_states" not in q.material_ids for q in exercise.questions[:8])
+    from Backend.Core.france.nsi import NSITableMaterial
+
+    assert isinstance(exercise.materials[-1], NSITableMaterial)
     assert [row[0] for row in exercise.materials[-1].rows] == (
         ["S0", "S1", "S2"]
         if seed == 270100
@@ -44,7 +50,7 @@ def test_whole_cases_pass_unchanged_pairwise_originality_screen():
     from Backend.Core.france.database_case_prose import render_case
     from Backend.Core.france.originality import screen_originality
 
-    previous = []
+    previous: list[str] = []
     for seed in range(270100, 270103):
         exercise = render_case(seed)
         text = "\n".join(
@@ -154,7 +160,7 @@ def test_solutions_are_derived_from_tested_application_algorithms():
     ):
         answer = render_case(seed)["questions"][7]["answer"]
         code = answer.split("```python\n", 1)[1].split("```", 1)[0]
-        namespace = {}
+        namespace: dict[str, Any] = {}
         # Only deterministic application-owned solution text; never model output.
         exec(compile(code, "<application-solution>", "exec"), namespace)
         assert namespace[function.__name__](*args) == function(*args)
@@ -181,8 +187,10 @@ def test_printed_sql_queries_and_state_transitions_execute_as_described(seed):
 
         def sql(index):
             # Only fixed app-owned corrections, never arbitrary model SQL.
-            return re.search(
-                r"```sql\n(.*?)\n```", exercise["questions"][index]["answer"], re.S
+            return required(
+                re.search(
+                    r"```sql\n(.*?)\n```", exercise["questions"][index]["answer"], re.S
+                )
             )[1]
 
         query = sql(5)

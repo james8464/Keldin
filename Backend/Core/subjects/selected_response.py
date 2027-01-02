@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, DecimalException, InvalidOperation
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,7 +21,17 @@ from Backend.Core.subjects.ocr_economics_choices import (
     ocr_calculation_case,
 )
 
-SELECTED_RESPONSE_VERSION = "selected-response-v1"
+SELECTED_RESPONSE_VERSION: Literal["selected-response-v1"] = "selected-response-v1"
+AQA_BUSINESS_CHOICE_INSTRUCTION = (
+    "Answer all 15 questions. Select one answer for each question."
+)
+AQA_ECONOMICS_CHOICE_INSTRUCTION = (
+    "Answer all 30 questions. For each question, select one answer."
+)
+# OCR prints a response-box direction in place of the generic section text.
+OCR_ECONOMICS_CHOICE_INSTRUCTION = (
+    "Write your answer to each question in the box provided."
+)
 AQA_ECONOMIC_SHIFT_SCOPE = "aqa-economics-figure-shift-v1"
 AQA_ECONOMICS_STEM_TRANSFORM_SCOPE = "aqa-economics-choice-transform-v1"
 AQA_ECONOMICS_STEM_ANALYSE_SCOPE = "aqa-economics-choice-analyse-v1"
@@ -81,7 +91,7 @@ SelectedUnit = Literal[
     "index", "percent", "effect", "GBPm", "quantity", "classification"
 ]
 
-_OPERATION_FORMAT_POLICY: dict[str, tuple[str, int]] = {
+_OPERATION_FORMAT_POLICY: dict[str, tuple[SelectedUnit, int]] = {
     **{
         operation: ("quantity", places)
         for operation, places in CALCULATION_PLACES.items()
@@ -123,7 +133,7 @@ class SelectedResponseContract(BaseModel):
     inputs: dict[str, Decimal | str] = Field(default_factory=dict)
     rows: list[SelectedResponseRow] = Field(default_factory=list)
     unit: SelectedUnit
-    decimal_places: int = Field(ge=0, le=4)
+    decimal_places: int = Field(ge=0, le=4, strict=True)
 
 
 def business_selected_response_printed_table(
@@ -218,7 +228,11 @@ def choice_identity(choice: str) -> tuple[str, ...]:
 
 
 def solve_business_concept_choice(item: dict[str, Any]) -> dict[str, Any] | None:
-    if item.get("kind") != "multiple_choice" or item.get("marks") != 1:
+    if (
+        item.get("kind") != "multiple_choice"
+        or type(item.get("marks")) is not int
+        or item.get("marks") != 1
+    ):
         return None
     premise = re.fullmatch(
         r"Which Ansoff option combines (new|existing) products with (new|existing) markets\?",
@@ -227,12 +241,11 @@ def solve_business_concept_choice(item: dict[str, Any]) -> dict[str, Any] | None
     if premise is None:
         return None
     products, markets = premise.groups()
-    expected = {
-        ("existing", "existing"): "Market penetration",
-        ("existing", "new"): "Market development",
-        ("new", "existing"): "Product development",
-        ("new", "new"): "Diversification",
-    }[(products, markets)]
+    strategies = {
+        "existing": {"existing": "Market penetration", "new": "Market development"},
+        "new": {"existing": "Product development", "new": "Diversification"},
+    }[products]
+    expected = strategies[markets]
     options = [
         choice for choice in item["choices"] if choice.casefold() == expected.casefold()
     ]
@@ -243,8 +256,10 @@ def solve_business_concept_choice(item: dict[str, Any]) -> dict[str, Any] | None
     return {
         "answer": options[0],
         "steps": [
-            f"Identify the product and market as {products} and {markets}, respectively.",
-            "Match the pair to its quadrant in the Ansoff matrix.",
+            f"For {products} products, the Ansoff matrix gives "
+            f"{strategies['existing']} in existing markets and "
+            f"{strategies['new']} in new markets.",
+            f"The question specifies {markets} markets, so the strategy is {expected}.",
         ],
         "mark_points": options,
         "evidence_ids": [],
@@ -263,7 +278,7 @@ def selected_response_contract(
     return SelectedResponseContract(
         operation=operation,
         inputs=inputs or {},
-        rows=rows or [],
+        rows=[SelectedResponseRow.model_validate(row) for row in rows or []],
         unit=unit,
         decimal_places=decimal_places,
     ).model_dump(mode="json")
@@ -289,7 +304,11 @@ def solve_selected_response(item: dict[str, Any]) -> dict[str, Any] | None:
         and raw_contract.get("version") == ACCOUNTING_SELECTED_RESPONSE_VERSION
     ):
         return solve_accounting_selected_response(item)
-    if item.get("kind") != "multiple_choice" or item.get("marks") != 1:
+    if (
+        item.get("kind") != "multiple_choice"
+        or type(item.get("marks")) is not int
+        or item.get("marks") != 1
+    ):
         raise ValueError("selected-response contract requires a one-mark choice item")
     contract = SelectedResponseContract.model_validate(raw_contract)
     if (contract.unit, contract.decimal_places) != _OPERATION_FORMAT_POLICY[
@@ -319,7 +338,12 @@ def solve_selected_response(item: dict[str, Any]) -> dict[str, Any] | None:
         handler = _OPERATION_HANDLERS[contract.operation]
     except KeyError as error:
         raise ValueError("unsupported selected-response operation") from error
-    result = handler(item, contract, choices)
+    try:
+        result = handler(item, contract, choices)
+    except DecimalException as error:
+        raise ValueError(
+            "selected response arithmetic exceeds supported precision"
+        ) from error
 
     matches = [
         index
@@ -341,6 +365,26 @@ def solve_selected_response(item: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _check_printed_index(
+    item: dict[str, Any], operation: SelectedOperation, first: Decimal, second: Decimal
+) -> None:
+    # AQA freezes the entire stem. A correct calculation cannot rescue a
+    # question whose words disagree with the operation or the printed values.
+    if not item["authoring_context"].get("preserve_prompt"):
+        return
+    if operation == "index_percentage_change":
+        start, end = f"{first:.1f}", f"{second:.1f}"
+        stem = f"An economic activity index rises from {start} to {end}. What is the percentage change?"
+        if second <= first:
+            raise ValueError("The printed index must rise")
+    else:
+        start, end = f"{first:.0f}", f"{second:.0f}"
+        direction = "rises" if operation == "index_percentage_increase" else "falls"
+        stem = f"An economic activity index is {start} and {direction} by {end}%. What is its new value?"
+    if (Decimal(start), Decimal(end)) != (first, second) or item.get("prompt") != stem:
+        raise ValueError("The printed index question disagrees with the source values")
+
+
 def _solve_index_percentage_increase(
     item: dict[str, Any],
     contract: SelectedResponseContract,
@@ -351,6 +395,7 @@ def _solve_index_percentage_increase(
     rate = _decimal(contract.inputs["rate_percent"])
     if base <= 0 or rate <= 0:
         raise ValueError("index selected response inputs must be finite and positive")
+    _check_printed_index(item, contract.operation, base, rate)
     expected = _round_half_up(
         base * (Decimal(1) + rate / Decimal(100)), contract.decimal_places
     )
@@ -373,6 +418,7 @@ def _solve_index_percentage_decrease(
     rate = _decimal(contract.inputs["rate_percent"])
     if base <= 0 or rate <= 0 or rate >= 100:
         raise ValueError("index selected response inputs must be finite and positive")
+    _check_printed_index(item, contract.operation, base, rate)
     expected = _round_half_up(
         base * (Decimal(1) - rate / Decimal(100)), contract.decimal_places
     )
@@ -395,6 +441,7 @@ def _solve_index_percentage_change(
     final = _decimal(contract.inputs["final"])
     if initial <= 0 or final < 0:
         raise ValueError("index selected response inputs must be finite and positive")
+    _check_printed_index(item, contract.operation, initial, final)
     expected = _round_half_up(
         (final - initial) / initial * Decimal(100), contract.decimal_places
     )
@@ -729,8 +776,9 @@ def _solve_elastic_revenue_change(
         else "Total expenditure is unchanged"
     )
     steps = [
-        "Multiply price by quantity to find expenditure before and after the change.",
-        "Compare the expenditure totals to decide how spending changed.",
+        f"{values['price_before']:f} × {values['quantity_before']:f} = {before:f}. "
+        f"{values['price_after']:f} × {values['quantity_after']:f} = {after:f}.",
+        f"Change = {after - before:+f}.",
     ]
     numeric_results = {
         "expenditure_before": float(before),
@@ -754,11 +802,11 @@ def _solve_income_distribution_change(
         },
     )
     values = {key: _decimal(value) for key, value in contract.inputs.items()}
-    if any(value < 0 or value > 100 for value in values.values()) or (
-        values["poorest_share_before"] > values["richest_share_before"]
-        or values["poorest_share_after"] > values["richest_share_after"]
-    ):
-        raise ValueError("income-distribution source has invalid public shares")
+    for period in ("before", "after"):
+        poorest = values[f"poorest_share_{period}"]
+        richest = values[f"richest_share_{period}"]
+        if not 0 <= poorest <= richest <= 100 or poorest > 100 - richest:
+            raise ValueError("income-distribution source has invalid public shares")
     before = values["richest_share_before"] - values["poorest_share_before"]
     after = values["richest_share_after"] - values["poorest_share_after"]
     expected_text = (
@@ -769,8 +817,10 @@ def _solve_income_distribution_change(
         else "Income inequality is unchanged"
     )
     steps = [
-        "Identify the poorest and richest groups' shares at each point in time.",
-        "Compare the gap between the two shares before and after the change.",
+        f"Income share gap in percentage points: {values['richest_share_before']:f} − "
+        f"{values['poorest_share_before']:f} = {before:f}. "
+        f"{values['richest_share_after']:f} − {values['poorest_share_after']:f} = {after:f}.",
+        f"Change = {after - before:+f} percentage points.",
     ]
     return _SelectedResult(expected_text, steps)
 
@@ -789,18 +839,19 @@ def _solve_interest_rate_demand_change(
     share = _decimal(contract.inputs["credit_share_percent"])
     if before < 0 or after < 0 or share <= 0 or share > 100:
         raise ValueError("interest-rate source has an invalid public credit share")
-    expected_text = (
-        "Credit-financed consumption and investment weaken"
-        if after > before
-        else "Credit-financed consumption and investment strengthen"
-        if after < before
-        else "Credit-financed consumption and investment are unchanged"
-    )
+    if after > before:
+        movement, cost, effect = "rise", "higher", "weaken"
+    elif after < before:
+        movement, cost, effect = "fall", "lower", "strengthen"
+    else:
+        movement, cost, effect = "remain unchanged", "unchanged", "are unchanged"
     steps = [
-        "Relate the candidate-visible interest-rate movement to borrowing costs.",
-        "Apply the change in borrowing costs to credit-financed consumption and investment.",
+        f"The policy rate moves from {before:f}% to {after:f}% ({after - before:+f} pp), so borrowing costs tend to {movement}.",
+        f"With {share:f}% of spending credit-financed, {cost} borrowing costs imply that credit-financed consumption and investment {effect}, other things equal.",
     ]
-    return _SelectedResult(expected_text, steps)
+    return _SelectedResult(
+        f"Credit-financed consumption and investment {effect}", steps
+    )
 
 
 def _solve_trade_elasticity_effect(
@@ -820,16 +871,18 @@ def _solve_trade_elasticity_effect(
     if export_elasticity < 0 or import_elasticity < 0:
         raise ValueError("trade-elasticity source has invalid public elasticities")
     total = export_elasticity + import_elasticity
-    expected_text = (
-        "The trade balance is more likely to improve"
-        if total > 1
-        else "The trade balance is more likely to worsen"
-        if total < 1
-        else "The trade balance is unlikely to change from the elasticity condition alone"
-    )
+    if total > 1:
+        expected_text = "The trade balance is more likely to improve"
+        explanation = "This exceeds 1, satisfying the Marshall-Lerner condition. Depreciation is therefore likely to improve the trade balance."
+    elif total < 1:
+        expected_text = "The trade balance is more likely to worsen"
+        explanation = "This is below 1, so the Marshall-Lerner condition is not satisfied. Depreciation is therefore likely to worsen the trade balance."
+    else:
+        expected_text = "The trade balance is unlikely to change from the elasticity condition alone"
+        explanation = "This equals 1. The price and volume effects offset each other at the margin."
     steps = [
-        "Add the absolute demand elasticities for exports and imports.",
-        "Compare their sum with one to infer the likely trade-balance effect of depreciation.",
+        f"The absolute elasticities sum to {export_elasticity:f} + {import_elasticity:f} = {total:f}.",
+        explanation,
     ]
     return _SelectedResult(expected_text, steps)
 
@@ -879,7 +932,10 @@ def _solve_highest_productivity(
         for row in contract.rows
     ):
         raise ValueError("productivity selected response has invalid public rows")
-    ratios = {row.label: row.output / row.employees for row in contract.rows}
+    ratios = {}
+    for row in contract.rows:
+        assert row.output is not None and row.employees is not None
+        ratios[row.label] = _decimal(row.output) / _decimal(row.employees)
     highest = max(ratios.values())
     winners = [label for label, value in ratios.items() if value == highest]
     if len(winners) != 1:
@@ -920,6 +976,8 @@ def _solve_performance_statements(
         raise ValueError(
             "performance selected response is missing required rows"
         ) from error
+    if turnover.better_when != "lower" or capacity.better_when != "higher":
+        raise ValueError("performance selected response reverses a printed comparison")
     first = _worse_than_target(turnover)
     second = _better_than_target(capacity)
     expected_text = {
@@ -1143,6 +1201,10 @@ def _decimal(value: Decimal | str) -> Decimal:
         raise ValueError("selected response has an invalid numeric input") from error
     if not result.is_finite():
         raise ValueError("selected response has a non-finite numeric input")
+    # Published calculations use a 28-digit decimal context and export floats.
+    # Bound both fractional scale and magnitude before multiplying or dividing.
+    if abs(result.adjusted()) > 28 or len(result.as_tuple().digits) > 28:
+        raise ValueError("selected response numeric input exceeds supported precision")
     return result
 
 

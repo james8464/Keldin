@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -12,6 +11,7 @@ from aqaaccountgen.generator import build_paper, redundant_budget_leakage
 from aqaaccountgen.render_pdf import render_mark_scheme, render_question_paper
 from aqaaccountgen.syllabus import load_syllabus
 from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_adapter
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.paper_review_contract import BoundedStagedReview
@@ -51,22 +51,14 @@ ADAPTER = FamilyAdapter(
 _LIVE_ADAPTER = replace(
     ADAPTER,
     build=partial(build_paper, live_choice_credit=True),
-    prompt_version="aqa-accounting-verified-choice-v1",
+    prompt_version="aqa-accounting-citations-v6",
     redundant_whole_paper_finding=redundant_budget_leakage,
     review_fixed_items_first=lambda rule: rule.id == "paper_2",
-    staged_paper_review=lambda rule: (
-        BoundedStagedReview(
-            payload_bytes=5_500,
-            compact_owner_ids=True,
-            verify_same_item_findings=True,
-            verify_cross_item_findings=True,
-        )
-        if rule.id == "paper_2"
-        else BoundedStagedReview(
-            payload_bytes=12_000,
-            verify_same_item_findings=True,
-            verify_cross_item_findings=True,
-        )
+    staged_paper_review=lambda rule: BoundedStagedReview(
+        payload_bytes=5_500 if rule.id == "paper_2" else 12_000,
+        compact_owner_ids=True,
+        verify_same_item_findings=True,
+        verify_cross_item_findings=True,
     ),
 )
 
@@ -80,7 +72,7 @@ def generate_package(
     model: str = default_ollama_model(),
     ollama_url: str = "http://localhost:11434",
     dry_run: bool = True,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     client: JSONGenerationClient | None = None,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:

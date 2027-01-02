@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import subprocess
 
 import pytest
 from cspapergen.cli import generate_package
@@ -12,6 +11,7 @@ from pypdf import PdfReader
 
 from Backend.Core.generation_date import formatted_generation_date
 from Backend.Core.pdf_text import extract_pdf_text
+from tests.generator_fixtures import assert_a4_pages
 
 
 def test_paper1_blueprint_is_deterministic_and_totals_100() -> None:
@@ -94,8 +94,7 @@ def test_paper1_package_contains_all_on_screen_exam_artifacts(tmp_path) -> None:
         "electronic_answer_document",
         "mark_scheme",
     ):
-        info = subprocess.check_output(["pdfinfo", str(paths[role])], text=True)
-        assert "Page size:       595.32 x 841.92 pts (A4)" in info
+        assert_a4_pages(paths[role])
 
 
 def test_paper1_rendered_documents_use_correct_identity(tmp_path) -> None:
@@ -138,7 +137,9 @@ def test_paper1_finite_state_question_includes_diagram_and_table(
     paths = generate_package(output_dir=tmp_path, paper="1", seed=seed, dry_run=True)
     document = fitz.open(paths["question_paper"])
     try:
-        pages = [page for page in document if "Current state" in page.get_text()]
+        pages = [
+            page for page in document.pages() if "Current state" in page.get_text()
+        ]
         assert len(pages) == 1
         page = pages[0]
         text = page.get_text()

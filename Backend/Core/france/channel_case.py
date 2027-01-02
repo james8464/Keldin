@@ -25,7 +25,8 @@ def simulate(schedule, *, close=True):
     slot, closed = None, False
     positions = {"P": 0, "C": 0}
     blocked = set()
-    received, trace = [], []
+    received: list[str | None] = []
+    trace = []
     producer_length = 3 if close else 2
     for actor in schedule:
         if actor in blocked:

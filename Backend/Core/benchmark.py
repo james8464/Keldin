@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import http.client
 import math
 import os
 import platform
@@ -19,6 +20,7 @@ from pathlib import Path
 from statistics import mean
 
 from Backend.Core.events import emit
+from Backend.Core.france.network import open_ollama_request
 from Backend.Core.offline import offline_mode
 from Backend.Core.paths import absolute_user_path
 
@@ -27,6 +29,7 @@ CPU_PROBE_SECONDS = 0.18
 NETWORK_PROBE_URL = "https://www.apple.com/library/test/success.html"
 NETWORK_DOWNLOAD_URL = "https://www.apple.com/"
 NETWORK_TIMEOUT_SECONDS = 2
+NETWORK_SAMPLE_LIMIT = 1024 * 1024
 TICK_SECONDS = 1.0
 BYTES_PER_MEGABYTE = 1_000_000
 BYTES_PER_GIBIBYTE = 1_073_741_824
@@ -128,7 +131,7 @@ def collect_samples(
         memory_available, memory_pressure, swap_used = memory_snapshot()
         cpu_load = cpu_load_percent()
         network_ms = network_download = None
-        if probe_network and (len(samples) % 5 == 0 or last_network_ms is None):
+        if probe_network and len(samples) % 5 == 0:
             network_ms, network_download = network_probe()
             last_network_ms, last_network_download = network_ms, network_download
 
@@ -209,6 +212,65 @@ def emit_static_metrics() -> None:
             name="Efficiency Cores",
             value=efficiency_cores,
             unit="cores",
+        )
+
+
+def _emit_optional_metric(
+    name: str, unit: str, value: float | None, score: float, unavailable: str
+) -> None:
+    if value is None:
+        emit(
+            "benchmark_metric",
+            name=name,
+            unit=unit,
+            detail=unavailable,
+            score=score,
+            used_fallback=True,
+        )
+    else:
+        emit("benchmark_metric", name=name, unit=unit, value=value, score=score)
+
+
+def _emit_connectivity_metrics(
+    samples: list[Sample],
+    *,
+    latency: float | None,
+    download: float | None,
+    latency_score: float,
+    download_score: float,
+    ollama_latency: float | None,
+) -> None:
+    # Score the steady-state window but report the complete run, including warmup.
+    unavailable = "Unavailable during benchmark"
+    _emit_optional_metric(
+        "Network Latency",
+        "ms",
+        optional_mean(samples, "network_latency_ms") if latency is not None else None,
+        latency_score,
+        unavailable,
+    )
+    _emit_optional_metric(
+        "Network Download",
+        "MB/s",
+        optional_mean(samples, "network_download_mb_s")
+        if download is not None
+        else None,
+        download_score,
+        unavailable,
+    )
+    if ollama_latency is None:
+        emit(
+            "benchmark_metric",
+            name="Ollama Response",
+            detail="Ollama was not reachable during benchmark",
+        )
+    else:
+        emit(
+            "benchmark_metric",
+            name="Ollama Response",
+            value=ollama_latency,
+            unit="ms",
+            score=clamp(1.0 - min(ollama_latency, 1000) / 1000),
         )
 
 
@@ -364,71 +426,21 @@ def emit_final_metrics(
         score=pdf_score,
         used_fallback=any(sample["pdf_pages_per_s"] is None for sample in samples),
     )
-    if latency is None:
-        emit(
-            "benchmark_metric",
-            name="Network Latency",
-            unit="ms",
-            detail="Unavailable during benchmark",
-            score=latency_score,
-            used_fallback=True,
-        )
-    else:
-        emit(
-            "benchmark_metric",
-            name="Network Latency",
-            value=optional_mean(samples, "network_latency_ms"),
-            unit="ms",
-            score=latency_score,
-        )
-    if download is None:
-        emit(
-            "benchmark_metric",
-            name="Network Download",
-            unit="MB/s",
-            detail="Unavailable during benchmark",
-            score=download_score,
-            used_fallback=True,
-        )
-    else:
-        emit(
-            "benchmark_metric",
-            name="Network Download",
-            value=optional_mean(samples, "network_download_mb_s"),
-            unit="MB/s",
-            score=download_score,
-        )
-    if ollama_latency is None:
-        emit(
-            "benchmark_metric",
-            name="Ollama Response",
-            detail="Ollama was not reachable during benchmark",
-        )
-    else:
-        emit(
-            "benchmark_metric",
-            name="Ollama Response",
-            value=ollama_latency,
-            unit="ms",
-            score=clamp(1.0 - min(ollama_latency, 1000) / 1000),
-        )
-    if thermal_limit is None:
-        emit(
-            "benchmark_metric",
-            name="Thermal Speed Limit",
-            unit="%",
-            detail="Unavailable on this Mac",
-            score=thermal_score,
-            used_fallback=True,
-        )
-    else:
-        emit(
-            "benchmark_metric",
-            name="Thermal Speed Limit",
-            value=thermal_limit,
-            unit="%",
-            score=thermal_score,
-        )
+    _emit_connectivity_metrics(
+        samples,
+        latency=latency,
+        download=download,
+        latency_score=latency_score,
+        download_score=download_score,
+        ollama_latency=ollama_latency,
+    )
+    _emit_optional_metric(
+        "Thermal Speed Limit",
+        "%",
+        thermal_limit,
+        thermal_score,
+        "Unavailable on this Mac",
+    )
     power_fallback = power_source == "Unknown" or (
         power_source == "Battery Power" and battery_percent is None
     )
@@ -516,57 +528,62 @@ def network_probe() -> tuple[float | None, float | None]:
     return network_latency_ms(), network_download_mb_s()
 
 
-def network_latency_ms() -> float | None:
+class _NoProbeRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _web_sample(url: str, limit: int) -> tuple[int, float] | None:
+    request = urllib.request.Request(url, headers={"User-Agent": "KeldinBenchmark/1.0"})
+    opener = urllib.request.build_opener(_NoProbeRedirects())
     started = time.perf_counter()
     try:
-        request = urllib.request.Request(
-            NETWORK_PROBE_URL,
-            headers={"User-Agent": "KeldinBenchmark/1.0"},
-        )
-        with urllib.request.urlopen(
-            request, timeout=NETWORK_TIMEOUT_SECONDS
-        ) as response:
-            response.read(128)
-            if response.status >= 400:
+        with opener.open(request, timeout=NETWORK_TIMEOUT_SECONDS) as response:
+            if response.status != 200:
                 return None
-    except (OSError, TimeoutError, urllib.error.URLError):
+            total = 0
+            while total < limit:
+                if time.perf_counter() - started >= NETWORK_TIMEOUT_SECONDS:
+                    return None
+                chunk = response.read1(min(64 * 1024, limit - total))
+                if not chunk:
+                    break
+                total += len(chunk)
+    except urllib.error.HTTPError as error:
+        error.close()
         return None
-    return (time.perf_counter() - started) * 1000
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    return (total, time.perf_counter() - started) if total else None
+
+
+def network_latency_ms() -> float | None:
+    sample = _web_sample(NETWORK_PROBE_URL, 128)
+    return sample[1] * 1000 if sample else None
 
 
 def network_download_mb_s() -> float | None:
-    started = time.perf_counter()
-    try:
-        request = urllib.request.Request(
-            NETWORK_DOWNLOAD_URL,
-            headers={"User-Agent": "KeldinBenchmark/1.0"},
-        )
-        with urllib.request.urlopen(
-            request, timeout=NETWORK_TIMEOUT_SECONDS
-        ) as response:
-            total = 0
-            while chunk := response.read(64 * 1024):
-                total += len(chunk)
-            if response.status >= 400 or total == 0:
-                return None
-    except (OSError, TimeoutError, urllib.error.URLError):
+    sample = _web_sample(NETWORK_DOWNLOAD_URL, NETWORK_SAMPLE_LIMIT)
+    if not sample:
         return None
-    elapsed = max(0.001, time.perf_counter() - started)
-    return total / elapsed / BYTES_PER_MEGABYTE
+    size, elapsed = sample
+    return size / max(0.001, elapsed) / BYTES_PER_MEGABYTE
 
 
 def ollama_latency_ms() -> float | None:
+    request = urllib.request.Request(
+        "http://127.0.0.1:11434/api/tags",
+        headers={"User-Agent": "KeldinBenchmark/1.0"},
+    )
     started = time.perf_counter()
     try:
-        request = urllib.request.Request(
-            "http://127.0.0.1:11434/api/tags",
-            headers={"User-Agent": "KeldinBenchmark/1.0"},
-        )
-        with urllib.request.urlopen(request, timeout=0.8) as response:
-            response.read(128)
-            if response.status >= 400:
+        with open_ollama_request(request, timeout=0.8) as response:
+            if response.status != 200 or not response.read1(128):
                 return None
-    except (OSError, TimeoutError, urllib.error.URLError):
+    except urllib.error.HTTPError as error:
+        error.close()
+        return None
+    except (OSError, ValueError, http.client.HTTPException):
         return None
     return (time.perf_counter() - started) * 1000
 
@@ -584,14 +601,19 @@ def memory_snapshot() -> tuple[float | None, float | None, float | None]:
     return available_memory_gb(), system_memory_pressure_percent(), swap_used_gb()
 
 
+def _system_output(command: list[str]) -> str:
+    """Bound each optional system probe even when a utility stalls."""
+    return subprocess.check_output(
+        command, text=True, stderr=subprocess.DEVNULL, timeout=1.0
+    )
+
+
 def system_memory_pressure_percent() -> float | None:
     if platform.system() != "Darwin":
         return None
     try:
-        output = subprocess.check_output(
-            ["memory_pressure", "-Q"], text=True, stderr=subprocess.DEVNULL, timeout=1.0
-        )
-    except (OSError, subprocess.SubprocessError, subprocess.TimeoutExpired):
+        output = _system_output(["/usr/bin/memory_pressure", "-Q"])
+    except (OSError, subprocess.SubprocessError):
         return None
     match = re.search(r"free percentage:\s*(\d+)%", output)
     if not match:
@@ -602,9 +624,7 @@ def system_memory_pressure_percent() -> float | None:
 def available_memory_gb() -> float | None:
     if platform.system() == "Darwin":
         try:
-            output = subprocess.check_output(
-                ["vm_stat"], text=True, stderr=subprocess.DEVNULL
-            )
+            output = _system_output(["/usr/bin/vm_stat"])
             page_size = 4096
             free_pages = []
             for raw_line in output.splitlines():
@@ -629,9 +649,7 @@ def available_memory_gb() -> float | None:
 def swap_used_gb() -> float | None:
     if platform.system() == "Darwin":
         try:
-            raw = subprocess.check_output(
-                ["sysctl", "-n", "vm.swapusage"], text=True, stderr=subprocess.DEVNULL
-            )
+            raw = _system_output(["/usr/sbin/sysctl", "-n", "vm.swapusage"])
             match = re.search(r"used\s*=\s*([0-9.]+)([MGT])", raw)
             if match:
                 value = float(match.group(1))
@@ -650,9 +668,7 @@ def swap_used_gb() -> float | None:
 def total_memory_gb() -> float:
     if platform.system() == "Darwin":
         try:
-            raw = subprocess.check_output(
-                ["sysctl", "-n", "hw.memsize"], text=True, stderr=subprocess.DEVNULL
-            )
+            raw = _system_output(["/usr/sbin/sysctl", "-n", "hw.memsize"])
             return int(raw.strip()) / BYTES_PER_GIBIBYTE
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
@@ -670,10 +686,8 @@ def thermal_speed_limit_percent() -> float | None:
     if platform.system() != "Darwin":
         return None
     try:
-        output = subprocess.check_output(
-            ["pmset", "-g", "therm"], text=True, stderr=subprocess.DEVNULL, timeout=1.0
-        )
-    except (OSError, subprocess.SubprocessError, subprocess.TimeoutExpired):
+        output = _system_output(["/usr/bin/pmset", "-g", "therm"])
+    except (OSError, subprocess.SubprocessError):
         return None
     match = re.search(r"CPU_Speed_Limit\s*=\s*(\d+)", output)
     return float(match.group(1)) if match else None
@@ -683,10 +697,8 @@ def power_status() -> tuple[str, float | None, float]:
     if platform.system() != "Darwin":
         return "Unknown", None, 0.9
     try:
-        output = subprocess.check_output(
-            ["pmset", "-g", "batt"], text=True, stderr=subprocess.DEVNULL, timeout=1.0
-        )
-    except (OSError, subprocess.SubprocessError, subprocess.TimeoutExpired):
+        output = _system_output(["/usr/bin/pmset", "-g", "batt"])
+    except (OSError, subprocess.SubprocessError):
         return "Unknown", None, 0.9
 
     source = (
@@ -750,10 +762,8 @@ def apple_cpu_core_split() -> tuple[float | None, float | None]:
 def cpu_brand() -> str:
     if platform.system() == "Darwin":
         try:
-            return subprocess.check_output(
-                ["sysctl", "-n", "machdep.cpu.brand_string"],
-                text=True,
-                stderr=subprocess.DEVNULL,
+            return _system_output(
+                ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"]
             ).strip()
         except (OSError, subprocess.SubprocessError):
             pass
@@ -762,21 +772,23 @@ def cpu_brand() -> str:
 
 def sysctl_float(name: str) -> float | None:
     try:
-        raw = subprocess.check_output(
-            ["sysctl", "-n", name], text=True, stderr=subprocess.DEVNULL, timeout=1.0
-        )
+        raw = _system_output(["/usr/sbin/sysctl", "-n", name])
         return float(raw.strip())
-    except (OSError, subprocess.SubprocessError, subprocess.TimeoutExpired, ValueError):
+    except (OSError, subprocess.SubprocessError, ValueError):
         return None
 
 
 def avg(samples: list[Sample], key: str) -> float:
-    values = [float(sample[key]) for sample in samples if sample.get(key) is not None]
+    values = [
+        float(value) for sample in samples if (value := sample.get(key)) is not None
+    ]
     return mean(values) if values else 0
 
 
 def optional_mean(samples: list[Sample], key: str) -> float | None:
-    values = [float(sample[key]) for sample in samples if sample.get(key) is not None]
+    values = [
+        float(value) for sample in samples if (value := sample.get(key)) is not None
+    ]
     return mean(values) if values else None
 
 

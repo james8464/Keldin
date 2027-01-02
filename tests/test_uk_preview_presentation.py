@@ -90,8 +90,9 @@ def test_every_public_preview_pdf_preserves_body_geometry(
             assert "unofficial" in first.get_text().lower()
             # Every unchanged first-page word retains its exact position, too.
             before = default[0].get_text("words")
+            retained = {value[:5] for value in first.get_text("words")}
             for word in before:
-                if word[:5] in [value[:5] for value in first.get_text("words")]:
+                if word[:5] in retained:
                     continue
                 # Only the original branding/subtitle line may be replaced.
                 assert any(
@@ -304,6 +305,7 @@ def test_public_publication_records_preview_policy_and_final_hashes(
         capture_output=True,
         text=True,
         check=False,
+        timeout=90,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     manifest = json.loads(next(tmp_path.glob("*-package.json")).read_text())

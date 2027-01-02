@@ -1,0 +1,9 @@
+# AQA Accounting paper pairs
+
+Paper 2 now asks about the numerator for a limited company's return on capital employed, inventory turnover and objectivity. These replace repeated prompts in questions 2, 3 and 10. The [ratio appendix](https://www.aqa.org.uk/subjects/accounting/a-level/accounting-7127/specification/appendix-accounting-ratios) supplies both calculations. [Ethical considerations](https://www.aqa.org.uk/subjects/accounting/a-level/accounting-7127/specification/subject-content/the-impact-of-ethical-considerations) covers objectivity. The [assessment outline](https://www.aqa.org.uk/subjects/accounting/a-level/accounting-7127/specification/specification-at-a-glance) permits both topics on both papers.
+
+Preview and live construction share the same facts. A missing prompt stops construction. The old liquidity fact remains available for replay. The registry and live adapter give changed requests a new checkpoint version so that new jobs cannot silently resume the old questions.
+
+The regression tests compare all 20 multiple-choice prompts and check the printed key. Before refreshing two content digests, a separate comparison of the earlier and revised generators for seeds 0 through 99, 270100 and 270101 found changes only in the prompts, choices and two marking fields of those three questions. The whole-paper assertions remain in place.
+
+A separate sweep of 100 paper pairs in each mode found 300 fewer repeated preview prompts and 200 fewer repeated live-template prompts. All other question records matched. Topic, position, marks, objectives, correct option and demand fields apart from fingerprints matched for each replacement. The solver derived all 300 live-template answers without the private key. Fourteen written prompts still repeated in each mode. This check measures literal repetition, not the equivalence of underlying tasks or live model approval.

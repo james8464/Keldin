@@ -56,7 +56,7 @@ def _notice_is_occluded(span: dict[str, Any], drawings: list[dict[str, Any]]) ->
 
 
 def _notice_raster_order_unverifiable(span: dict[str, Any], artwork: list[Any]) -> bool:
-    import pymupdf as fitz
+    from Backend.Core import pdf as pdf_engine
 
     try:
         sequence = span.get("seqno")
@@ -68,18 +68,19 @@ def _notice_raster_order_unverifiable(span: dict[str, Any], artwork: list[Any]) 
         rasters = [
             bounds
             for index, (kind, bounds) in enumerate(artwork)
-            if kind == "fill-image" and (not known_sequence or index > sequence)
+            if kind == "fill-image"
+            and (not known_sequence or sequence is None or index > sequence)
         ]
         if not rasters:
             return False
         text = "".join(chr(char[0]) for char in span["chars"])
         start = text.index(PREVIEW_NOTICE)
         glyphs = [
-            fitz.Rect(char[3])
+            pdf_engine.Rect(char[3])
             for char in span["chars"][start : start + len(PREVIEW_NOTICE)]
             if not chr(char[0]).isspace()
         ]
-        images = [fitz.Rect(bounds) for bounds in rasters]
+        images = [pdf_engine.Rect(bounds) for bounds in rasters]
         if any(
             rect.is_empty
             or rect.is_infinite
@@ -96,9 +97,9 @@ def _notice_raster_order_unverifiable(span: dict[str, Any], artwork: list[Any]) 
 
 def validate_preview_pdf(path: Path) -> dict[str, object]:
     """Require an actually printed, legible first-page notice before publication."""
-    import pymupdf as fitz
+    from Backend.Core import pdf as pdf_engine
 
-    with fitz.open(path) as document:
+    with pdf_engine.open(path) as document:
         page = document[0]
         boxes = [
             page.search_for(text)
@@ -107,7 +108,7 @@ def validate_preview_pdf(path: Path) -> dict[str, object]:
         if any(len(matches) != 1 for matches in boxes):
             raise ValueError(f"{path.name}: missing or duplicate layout-preview notice")
         notice_boxes = [rect for matches in boxes for rect in matches]
-        printable = fitz.Rect(page.rect)
+        printable = pdf_engine.Rect(page.rect)
         printable.x0 += 12
         printable.y0 += 12
         printable.x1 -= 12
@@ -137,7 +138,7 @@ def validate_preview_pdf(path: Path) -> dict[str, object]:
                 f"{path.name}: layout-preview notice is not visibly printed"
             )
         artwork = page.get_bboxlog()
-        # Bound our analysis, not the work PyMuPDF did to obtain its display list.
+        # Bound our analysis, not the work the PDF reader did to obtain its display list.
         if len(artwork) > 10_000 or any(
             _notice_raster_order_unverifiable(span, artwork) for span in spans
         ):

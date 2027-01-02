@@ -3,6 +3,8 @@ from copy import deepcopy
 
 import pytest
 
+from tests.support.fixtures import required
+
 
 def paths_module():
     return importlib.import_module("Backend.Core.candidate_paths")
@@ -130,7 +132,7 @@ def test_real_shared_rules_survive_generation(
 
     generator = importlib.import_module(f"{package}.generator")
     syllabus = importlib.import_module(f"{package}.syllabus").load_syllabus(
-        Path(generator.__file__).parent.parent / "data/syllabus.json"
+        Path(required(generator.__file__)).parent.parent / "data/syllabus.json"
     )
     rule = importlib.import_module(f"{package}.configs").RULES[paper_id]
     paper = generator.build_paper(rule, syllabus, seed=26090831)
@@ -174,7 +176,7 @@ def test_edexcel_leaf_only_marks_and_choice_groups(paper_id, count, printed):
     from Backend.Core.assessment_package import _extract_items
 
     syllabus = load_syllabus(
-        Path(generator.__file__).parent.parent / "data/syllabus_seed.json"
+        Path(required(generator.__file__)).parent.parent / "data/syllabus_seed.json"
     )
     paper = generator.build_paper_blueprint(
         load_builtin_paper_config(paper_id), syllabus, seed=26090831
@@ -466,6 +468,7 @@ def test_bank_manifest_keeps_item_source_support_separate_from_printed_review():
         preview=False,
         blueprint=raw,
     )
+    assert report is not None
     assert report["evidence_state"] == "source-supported"
     assert report["topic_evidence"]["passed"] is True
     assert report["topic_evidence"]["whole_topic_qualified"] is False

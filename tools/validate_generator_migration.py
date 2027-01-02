@@ -94,10 +94,19 @@ class MigrationValidator:
             )
         return registry
 
+    def _resource(self, relative: str) -> Path:
+        root = self.resources.resolve()
+        path = (root / relative).resolve()
+        if Path(relative).is_absolute() or not path.is_relative_to(root):
+            raise ValueError("generator path must stay under Resources")
+        return path
+
     def entry_point_source(self, family: dict[str, Any]) -> str:
-        python_root = self.resources / str(family["python_path"])
+        python_root = self._resource(str(family["python_path"]))
         module = str(family["entry_point"]).partition(":")[0]
         path = python_root.joinpath(*module.split(".")).with_suffix(".py")
+        if not path.resolve().is_relative_to(python_root):
+            raise ValueError("entry point must stay inside the generator directory")
         return path.read_text(encoding="utf-8")
 
     def validate(self, family_path: Path) -> MigrationReport:
@@ -156,10 +165,26 @@ class MigrationValidator:
             "papers",
         }
         papers = family.get("papers", [])
-        declared = [str(value) for value in family.get("declared_papers", [])]
+        declared_values = family.get("declared_papers", [])
+        if not isinstance(declared_values, list):
+            issue("schema", "declared papers must be a list")
+            declared_values = []
+        declared = [str(value) for value in declared_values]
         output_map = family.get("outputs_by_paper", {})
+        if not isinstance(papers, list) or not all(
+            isinstance(item, dict) and item.get("id") for item in papers
+        ):
+            issue("schema", "paper records need identifiers")
+            papers = []
+        if not isinstance(output_map, dict) or not all(
+            isinstance(roles, list) and all(isinstance(role, str) for role in roles)
+            for roles in output_map.values()
+        ):
+            issue("schema", "outputs must be lists of role names")
+            output_map = {}
         if (
             registry.get("schema_version") not in {4, 5}
+            or type(family.get("manifest_version")) is not int
             or family.get("manifest_version") != 1
             or required - set(family)
             or not isinstance(papers, list)
@@ -180,19 +205,29 @@ class MigrationValidator:
         if not catalog_match:
             issue("catalog", "family is not exposed by the app catalogue")
 
-        python_root = self.resources / str(family.get("python_path", ""))
+        python_root = self._resource(str(family.get("python_path", "")))
         package = str(family.get("package", ""))
         entry_module = str(family.get("entry_point", "")).partition(":")[0]
         module_path = python_root.joinpath(*entry_module.split(".")).with_suffix(".py")
         package_path = python_root / package / "__init__.py"
+        if any(
+            not path.resolve().is_relative_to(python_root)
+            for path in (package_path, module_path)
+        ):
+            raise ValueError("package must stay inside the generator directory")
         if not package_path.is_file() or not module_path.is_file():
             issue("package", "package or entry-point module is missing")
 
         paper_ids = [str(item.get("id", "")) for item in papers]
-        if not declared or paper_ids != declared or set(output_map) != set(declared):
+        if (
+            not declared
+            or len(set(declared)) != len(declared)
+            or paper_ids != declared
+            or set(output_map) != set(declared)
+        ):
             issue("paper-mapping", "paper records, declarations, and outputs disagree")
 
-        syllabus = self.resources / str(family.get("syllabus_path", ""))
+        syllabus = self._resource(str(family.get("syllabus_path", "")))
         if not isinstance(self._json(syllabus), dict):
             issue("syllabus", "versioned syllabus JSON is missing or invalid")
 
@@ -284,8 +319,8 @@ class MigrationValidator:
     ) -> str | None:
         if not papers:
             return "deterministic preview has no declared paper"
-        python_root = self.resources / str(family.get("python_path", ""))
-        syllabus = self.resources / str(family.get("syllabus_path", ""))
+        python_root = self._resource(str(family.get("python_path", "")))
+        syllabus = self._resource(str(family.get("syllabus_path", "")))
         entry_point = str(family.get("entry_point", ""))
         if not entry_point or not python_root.is_dir() or not syllabus.is_file():
             return "deterministic preview inputs are incomplete"
@@ -317,6 +352,11 @@ class MigrationValidator:
                     return (
                         "deterministic preview output roles disagree with the manifest"
                     )
+                if any(
+                    not Path(path).resolve().is_relative_to(Path(temporary).resolve())
+                    for path in result.values()
+                ):
+                    return "deterministic preview returned an artifact outside its output directory"
                 if any(not Path(path).is_file() for path in result.values()):
                     return "deterministic preview reported a missing artifact"
         except Exception as error:
@@ -327,7 +367,7 @@ class MigrationValidator:
     def _json(path: Path) -> Any | None:
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return None
 
 
@@ -352,8 +392,9 @@ def _threshold_key(family: dict[str, Any], paper: str) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Validate generator onboarding")
-    parser.add_argument("family", nargs="?", type=Path)
-    parser.add_argument("--all", action="store_true")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("family", nargs="?", type=Path)
+    target.add_argument("--all", action="store_true")
     return parser
 
 

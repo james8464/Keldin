@@ -87,6 +87,8 @@ def _graph_adjacency(graph: dict) -> dict[str, list[tuple[str, int]]]:
         if (
             not isinstance(edge, list)
             or len(edge) != 3
+            or not isinstance(edge[0], str)
+            or not isinstance(edge[1], str)
             or edge[0] not in adjacency
             or edge[1] not in adjacency
             or edge[0] == edge[1]
@@ -154,19 +156,21 @@ def _tree_nodes(tree: dict) -> dict[int, tuple[int | None, int | None]]:
             if child not in nodes or child in parents or child == root:
                 raise ValueError("Invalid BST parent")
             parents[child] = key
-    if set(parents) != set(nodes) - {root}:
-        raise ValueError("Disconnected BST")
 
-    def visit(key: int, lower: int, upper: int) -> None:
+    def visit(key: int, lower: int, upper: int) -> int:
         if not lower < key < upper:
             raise ValueError("BST order violation")
         left, right = nodes[key]
+        count = 1
         if left is not None:
-            visit(left, lower, key)
+            count += visit(left, lower, key)
         if right is not None:
-            visit(right, key, upper)
+            count += visit(right, key, upper)
+        return count
 
-    visit(root, -1, 1000)
+    # A disconnected cycle can still give every non-root node one parent.
+    if visit(root, -1, 1000) != len(nodes):
+        raise ValueError("Disconnected BST")
     return nodes
 
 
@@ -175,7 +179,7 @@ def _expected(graph: dict, tree: dict, debug_case: dict) -> dict:
     nodes = _tree_nodes(tree)
     if debug_case != _debug_case(adjacency):
         raise ValueError("Invalid debugging code or test case")
-    queue = [(0, ("A",), "A")]
+    queue: list[tuple[int, tuple[str, ...], str]] = [(0, ("A",), "A")]
     best: dict[str, tuple[int, tuple[str, ...]]] = {"A": (0, ("A",))}
     while queue:
         weight, path, current = heapq.heappop(queue)
@@ -198,15 +202,15 @@ def _expected(graph: dict, tree: dict, debug_case: dict) -> dict:
                 queued.add(neighbour)
                 pending.append(neighbour)
     insertion = tree["insert_key"]
-    current = tree["root"]
+    tree_node = tree["root"]
     search_path = []
     while True:
-        search_path.append(current)
-        left, right = nodes[current]
-        child = left if insertion < current else right
+        search_path.append(tree_node)
+        left, right = nodes[tree_node]
+        child = left if insertion < tree_node else right
         if child is None:
             break
-        current = child
+        tree_node = child
     return {
         "1a": {"path": list(shortest_path), "weight": shortest_weight},
         "1b": {
@@ -240,6 +244,7 @@ class GraphTreeContract:
     def from_dict(cls, data: dict) -> GraphTreeContract:
         if (
             not isinstance(data, dict)
+            or type(data.get("version")) is not int
             or data.get("version") != 2
             or type(data.get("seed")) is not int
             or data.get("exercise_id") != "1"
@@ -251,8 +256,10 @@ class GraphTreeContract:
         tree = data.get("tree")
         if not isinstance(graph, dict) or not isinstance(tree, dict):
             raise ValueError("Missing graph/tree material")
-        expected = _expected(graph, tree, data.get("debug_case"))
-        if "expected" in data and data["expected"] != expected:
+        expected = _expected(graph, tree, data.get("debug_case", {}))
+        if "expected" in data and json.dumps(
+            data["expected"], sort_keys=True
+        ) != json.dumps(expected, sort_keys=True):
             raise ValueError("Canonical result does not match contract data")
         canonical = {**data, "expected": expected}
         if set(canonical) != {

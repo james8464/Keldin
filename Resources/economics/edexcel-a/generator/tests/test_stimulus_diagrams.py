@@ -1,15 +1,19 @@
 """A declared economic stimulus must depict that model, not a spare graph."""
 
 from pathlib import Path
+from typing import TypedDict
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.transforms import Bbox
 from pastpapergen import render_pdf
 from pastpapergen import stimulus_diagrams as diagrams
 
 from Backend.Core import family_adapter
 from Backend.Core.overlay import graphs
+from tests.generator_fixtures import json_object
 
 assert Path(render_pdf.__file__).resolve() == (
     Path(__file__).resolve().parents[1] / "pastpapergen/render_pdf.py"
@@ -21,13 +25,19 @@ assert (
 )
 
 
+class Bounds(TypedDict):
+    axis_title: Bbox
+    ticks: list[Bbox]
+    quantities: list[Bbox]
+
+
 def _capture(monkeypatch, kind, params=None):
-    result = {}
+    result: dict[str, object] = {}
 
     def inspect(*args, **kwargs):
         ax = plt.gca()
         result["lines"] = {
-            line.get_label(): line.get_xydata().copy() for line in ax.lines
+            line.get_label(): np.asarray(line.get_xydata()).copy() for line in ax.lines
         }
         result["text"] = {
             text.get_text(): getattr(text, "xy", text.get_position())
@@ -187,9 +197,10 @@ def test_candidate_projection_describes_only_the_printed_diagram_and_keeps_sourc
     )
     question = paper.questions[3]
     before = question.model_dump(mode="json")
+    assert question.source_instance is not None
     assert question.source_instance.kind == "poverty_trap_diagram"
     projection = render_pdf.candidate_stimulus_data(question)
-    assert projection["diagram"]["relationships"] == [
+    assert json_object(projection["diagram"])["relationships"] == [
         "Low income -> low savings -> low investment -> low productivity -> low income"
     ]
     assert projection["source_fingerprint"] == question.source_instance.fingerprint()
@@ -208,7 +219,9 @@ def test_candidate_projection_describes_only_the_printed_diagram_and_keeps_sourc
             ),
         }
     )
-    assert render_pdf.candidate_stimulus_data(money)["diagram"]["parameters"] == {
+    assert json_object(render_pdf.candidate_stimulus_data(money)["diagram"])[
+        "parameters"
+    ] == {
         "eq_price": 4,
         "eq_quantity": 120,
         "kind": "money_market",
@@ -222,6 +235,7 @@ def test_candidate_projection_describes_only_the_printed_diagram_and_keeps_sourc
         "edexcel-economics-v10-solver-source",
         "edexcel-economics-v11-diagram-source",
         "edexcel-economics-v12-macro-geometry",
+        "edexcel-economics-v19-open-effects",
     ],
 )
 def test_old_diagram_review_cache_is_not_rebound_or_deleted(tmp_path, old_version):
@@ -276,11 +290,12 @@ def test_old_diagram_review_cache_is_not_rebound_or_deleted(tmp_path, old_versio
 def test_quantity_guides_do_not_overlap_each_other_or_axis_title(
     monkeypatch, kind, params
 ):
-    captured = {}
+    drawings: list[Bounds] = []
 
     def inspect(*args, **kwargs):
         figure = plt.gcf()
         figure.canvas.draw()
+        assert isinstance(figure.canvas, FigureCanvasAgg)
         renderer = figure.canvas.get_renderer()
         ax = plt.gca()
         axis_title = ax.xaxis.label.get_window_extent(renderer)
@@ -290,14 +305,15 @@ def test_quantity_guides_do_not_overlap_each_other_or_axis_title(
             if text.get_text()
             in {"Qe", "Qd", "Qs", "Qs0", "Qd0", "Qs1", "Qd1", "Lm", "Lc"}
         ]
-        captured.update(axis_title=axis_title, quantities=quantities)
-        captured["ticks"] = [
-            tick.get_window_extent(renderer) for tick in ax.get_xticklabels()
-        ]
+        ticks = [tick.get_window_extent(renderer) for tick in ax.get_xticklabels()]
+        drawings.append(
+            Bounds(axis_title=axis_title, quantities=quantities, ticks=ticks)
+        )
 
     monkeypatch.setattr(plt, "savefig", inspect)
     path = Path(render_pdf._GRAPH_FUNCS[kind](params=params))
     path.unlink(missing_ok=True)
+    (captured,) = drawings
     for index, bounds in enumerate(captured["quantities"]):
         assert not bounds.overlaps(captured["axis_title"])
         assert all(not bounds.overlaps(tick) for tick in captured["ticks"])
@@ -337,7 +353,7 @@ def test_quantity_guides_do_not_overlap_each_other_or_axis_title(
 def test_admitted_aliases_render_the_declared_model(
     monkeypatch, kind, xlabel, ylabel, curves
 ):
-    captured = {}
+    captured: dict[str, object] = {}
 
     def inspect(*args, **kwargs):
         ax = plt.gca()
@@ -448,17 +464,18 @@ def test_nonrepresentable_extra_geometry_refuses_before_matplotlib(
 
 
 def test_shortage_label_does_not_cross_demand_or_supply(monkeypatch):
-    collisions = []
+    collisions: list[str] = []
 
     def inspect(*args, **kwargs):
         fig = plt.gcf()
         fig.canvas.draw()
+        assert isinstance(fig.canvas, FigureCanvasAgg)
         renderer = fig.canvas.get_renderer()
         ax = plt.gca()
         shortage = next(text for text in ax.texts if text.get_text() == "Shortage")
         bounds = shortage.get_window_extent(renderer)
         collisions.extend(
-            line.get_label()
+            str(line.get_label())
             for line in ax.lines
             if line.get_label() in {"D", "S"}
             and line.get_path()

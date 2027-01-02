@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pastpapergen.cli import generate_package
 
+from Backend.Core.events import GenerationUpdate
+
 
 def test_cli_dry_run_creates_paper_package(tmp_path):
     result = subprocess.run(
@@ -59,7 +61,7 @@ def test_generate_package_without_seed_does_not_write_audit(tmp_path, monkeypatc
 
 
 def test_generate_package_reports_rendering_progress(tmp_path):
-    events = []
+    events: list[str | GenerationUpdate] = []
 
     generate_package(
         paper="1",

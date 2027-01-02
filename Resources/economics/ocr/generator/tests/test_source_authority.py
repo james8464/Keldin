@@ -24,6 +24,7 @@ from Backend.Core.assessment_contracts import EvidenceRecord
 from Backend.Core.assessment_package import _extract_items, whole_paper_review_items
 from Backend.Core.assessment_prompts import demand_item, review_prompt, task_source
 from Backend.Core.exam_blueprints import is_level_budget, validate_rule
+from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 from Backend.Core.model_review import (
@@ -38,14 +39,15 @@ from Backend.Core.subjects.ocr_macro_essays import (
     OCR_MACRO_ESSAY_SCOPE,
     build_ocr_macro_essay,
 )
+from tests.generator_fixtures import OfflineClient, json_array
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data/syllabus.json")
 # Seed 123 includes the Paper 2 credit, percentage change and Paper 3 explanation repairs.
 BASELINE = {
-    # Paper 1's source-bound Q1(b) and the matching Extract 1 sentence changed.
-    "paper_1": "93e12c2bdd1cac643bb9a059fb4ab43761330a99b57445f20e18997f9bd9e29c",
-    "paper_2": "4e6fe0f41e94e19d21f05f6924ee8d85e7da6d2908daf3d9189fa8d3854419ab",
+    # Regional data, distinct intervals and Section B diagram requirements.
+    "paper_1": "d7eaae973e0ee2110c905e5eec042682b3ccb9d02ca86bc49fdc9da186c76036",
+    "paper_2": "fce2f4d6c1089750b52fd42b9cbbda7098dcf34e55617131b5a6e18d6c1a1397",
     # Q9 tests rival responses without supplying the ferry case's reasoning.
     "paper_3": "233c57c741f7429bf168649d4e14e5ebb3b44fd05de2a2ea43405cbf721a2db6",
 }
@@ -55,8 +57,50 @@ def _questions(paper):
     return [q for s in paper.sections for o in s.options for q in o.questions]
 
 
+@pytest.mark.parametrize("live", [False, True])
+def test_national_activity_is_distinct_from_the_three_regional_surveys(live):
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26080115, live=live)
+    case = paper.sections[0].options[0]
+    assert (
+        case.chart_title
+        == "Figure 1: National activity index for food-delivery platforms (2020 = 100)"
+    )
+    assert case.chart_labels == ["2021", "2022", "2023", "2024", "2025"]
+    assert len(case.stimulus) == 3
+    for index, extract in enumerate(case.stimulus, 1):
+        assert f"Region {index}, 2021–2025" in extract
+    for question in case.questions[2:4]:
+        figure = question.authoring_context["figure"]
+        assert case.chart_title == "Figure 1: " + figure["title"]
+        assert figure["labels"] == case.chart_labels
+        assert figure["series"][0]["values"] == case.chart_values
+    items = _extract_items(
+        paper.model_dump(mode="json"), subject="economics_ocr", paper_number="1"
+    )
+    for item in items[2:4]:
+        assert item["evidence_ids"] == ["Figure 1"]
+        validate_mark_scheme_item(item)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 3, 4, 5, 8])
+def test_micro_preview_uses_the_same_policy_and_activity_evidence_as_live(seed):
+    def evaluations(live):
+        paper = build_paper(RULES["paper_1"], SYLLABUS, seed, live=live)
+        return _questions(paper)[4:6]
+
+    policy, activity = evaluations(False)
+    assert policy.source_references == ["Extract 1"]
+    assert activity.source_references == ["Extract 2", "Extract 3"]
+    for preview, live in zip((policy, activity), evaluations(True), strict=True):
+        assert preview.prompt == live.prompt
+        assert preview.mark_scheme == live.mark_scheme
+    guidance = renderer._extended_diagram_page(activity)
+    assert "Question 1(e)" in guidance[0].getPlainText()
+    assert "optional" in guidance[-1].getPlainText()
+
+
 def test_macro_opening_receipts_reconstruct_named_sources_at_export():
-    class Reviewer:
+    class Reviewer(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -70,7 +114,9 @@ def test_macro_opening_receipts_reconstruct_named_sources_at_export():
     blueprint = paper.model_dump(mode="json")
     questions = blueprint["sections"][0]["options"][0]["questions"]
     for index, task in enumerate(tasks[:6]):
-        solution = _independently_validate_candidate(task, task.question, client=None)
+        solution = _independently_validate_candidate(
+            task, task.question, client=OfflineClient()
+        )
         review = require_difficulty_review(
             Reviewer(),
             item_id=task.id,
@@ -105,9 +151,13 @@ def test_macro_opening_receipts_reconstruct_named_sources_at_export():
 def test_macro_essay_editor_rejects_the_wrong_printed_condition():
     essay = build_ocr_macro_essay("macro-1", 1)
 
-    class Editor:
+    class Editor(OfflineClient):
         def generate_request(self, request):
             assert request.operation == "review"
+            if "premise" in request.schema["properties"]:
+                wrong = essay.premise_options[1 - essay.premise_index]
+                assert wrong not in essay.prompt
+                return {"premise": wrong}
             return {"choice": "A"}
 
     result = review_ocr_macro_essay(
@@ -134,7 +184,9 @@ def test_macro_essay_propositions_keep_the_full_open_evaluation(seed):
         assert question.source_references == []
         assert question.source_dependency == "none"
         assert question.authoring_context["preserve_prompt"]
-        solution = _independently_validate_candidate(task, question, client=None)
+        solution = _independently_validate_candidate(
+            task, question, client=OfflineClient()
+        )
         assert solution.verified_scope == OCR_MACRO_ESSAY_SCOPE
         assert not solution.mark_points_exhaustive
         assert len(solution.steps) == 5
@@ -152,7 +204,7 @@ def test_macro_essay_propositions_keep_the_full_open_evaluation(seed):
         )
         assert not reconcile_solution(solution, incorrect_credit).passed
 
-        class Reviewer:
+        class Reviewer(OfflineClient):
             compact_local_ollama = True
 
             def __init__(self, stem, judgement):
@@ -204,7 +256,7 @@ def test_macro_policy_evaluation_names_one_source_and_keeps_written_review(seed)
     assert "choices" not in packet and "correct_choice" not in packet
     assert any("supported judgement" in line for line in question.mark_scheme)
 
-    class BlindSolver:
+    class BlindSolver(OfflineClient):
         def generate_request(self, request):
             pytest.fail(
                 "The policy and its evidence suffice for independent derivation"
@@ -215,7 +267,7 @@ def test_macro_policy_evaluation_names_one_source_and_keeps_written_review(seed)
     assert canonical.solution_source == "deterministic-candidate-inputs"
     assert len(canonical.steps) == 4 and not canonical.mark_points_exhaustive
 
-    class Editor:
+    class Editor(OfflineClient):
         responses = iter(("A", "B"))
 
         def generate_request(self, request):
@@ -239,13 +291,15 @@ def test_macro_activity_evaluation_uses_both_printed_sources(seed):
     assert question.number == "1(f)" and question.marks == 12
     assert question.source_references == ["Extract 2", "Extract 3"]
     sources = task_source(task)["evidence"]
-    assert [record["text"] for record in sources] == task.option.stimulus[1:]
-    solution = _independently_validate_candidate(task, question, client=None)
+    assert [record["text"] for record in json_array(sources)] == task.option.stimulus[
+        1:
+    ]
+    solution = _independently_validate_candidate(task, question, client=OfflineClient())
     assert solution.evidence_ids == ["Extract 2", "Extract 3"]
     assert solution.solution_source == "deterministic-candidate-inputs"
     assert len(solution.steps) == 5 and not solution.mark_points_exhaustive
 
-    class Reviewer:
+    class Reviewer(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -274,7 +328,7 @@ def test_macro_activity_evaluation_uses_both_printed_sources(seed):
 def test_macro_relationships_derive_marking_from_the_named_source(
     index, source, expected, reasoning_steps
 ):
-    class NoModel:
+    class NoModel(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -309,7 +363,7 @@ def test_macro_relationships_derive_marking_from_the_named_source(
     with pytest.raises(ValueError, match="changed its printed"):
         _independently_validate_candidate(task, changed_source, client=NoModel())
 
-    class WorkloadReviewer:
+    class WorkloadReviewer(OfflineClient):
         compact_local_ollama = True
         classification = "A"
 
@@ -333,7 +387,7 @@ def test_macro_relationships_derive_marking_from_the_named_source(
     assert review.approved and review.reasoning_steps == reasoning_steps
     rejected = WorkloadReviewer()
     rejected.classification = "B"
-    with pytest.raises(ValueError, match="context check failed"):
+    with pytest.raises(GenerationEvidenceError) as veto:
         require_difficulty_review(
             rejected,
             item_id=task.id,
@@ -343,6 +397,11 @@ def test_macro_relationships_derive_marking_from_the_named_source(
             specification={},
             canonical_solution=solution,
         )
+    assert veto.value.details["kind"] == "reference_demand_rejection"
+    assert veto.value.details["item_id"] == task.id
+    assert veto.value.details["failures"] == [
+        "reviewer rejected the workload without identifying a failed check"
+    ]
     with pytest.raises(ValueError, match="missing the verified workload trace"):
         require_difficulty_review(
             NoModel(),
@@ -373,7 +432,7 @@ def test_macro_whole_paper_review_uses_the_named_public_data():
         evidence_task = tasks[2] if identifier == "Figure 1" else task
         evidence = {
             entry["id"]: entry["text"]
-            for entry in task_source(evidence_task)["evidence"]
+            for entry in json_array(task_source(evidence_task)["evidence"])
         }
         source = f"{identifier}: {evidence[identifier]}"
         assert item.context == (source,)
@@ -406,7 +465,8 @@ def test_macro_relationship_questions_have_public_evidence(seed, tmp_path):
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     for task, reference in zip(tasks[2:4], ["Figure 1", "Table 1"], strict=True):
         evidence = {
-            entry["id"]: entry["text"] for entry in task_source(task)["evidence"]
+            entry["id"]: entry["text"]
+            for entry in json_array(task_source(task)["evidence"])
         }
         assert reference in evidence
         if reference == "Table 1":
@@ -450,7 +510,7 @@ def test_macro_figure_calculation_uses_printed_endpoints_and_calibrated_demand()
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(item for item in tasks if item.question.number == "1(b)")
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(task, question, client=OfflineClient())
     assert solution.answer_slots == {"percentage_change": "1.3%"}
     changed = question.model_copy(
         update={
@@ -459,9 +519,9 @@ def test_macro_figure_calculation_uses_printed_endpoints_and_calibrated_demand()
         }
     )
     with pytest.raises(ValueError, match="immutable numeric source contract"):
-        _independently_validate_candidate(task, changed, client=None)
+        _independently_validate_candidate(task, changed, client=OfflineClient())
 
-    class Reviewer:
+    class Reviewer(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -519,7 +579,7 @@ def test_macro_identification_credits_two_distinct_extract_details(seed):
     )
     assert target.required_cognitive_operations == ["contextualise"]
     validate_mark_scheme_item(question.model_dump(mode="json"))
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(task, question, client=OfflineClient())
     assert solution.verified_scope == OCR_ECONOMICS_IDENTIFICATION_SCOPE
     assert solution.evidence_ids == ["Extract 1"]
     assert solution.mark_points == [point.text for point in points]
@@ -530,7 +590,7 @@ def test_macro_identification_credits_two_distinct_extract_details(seed):
     ).passed
     records = [
         EvidenceRecord.model_validate(record)
-        for record in task_source(task)["evidence"]
+        for record in json_array(task_source(task)["evidence"])
         if record["id"] != "Extract 1"
     ]
     with pytest.raises(ValueError, match="requires one exact printed Extract 1"):
@@ -538,7 +598,7 @@ def test_macro_identification_credits_two_distinct_extract_details(seed):
             {"subject": "economics_ocr", "prompt": question.prompt, "marks": 2}, records
         )
 
-    class Reviewer:
+    class Reviewer(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -674,7 +734,7 @@ def test_existing_source_levels_are_the_only_printed_bands(paper_and_pdfs):
         actual_levels = [point for point in printed if point.startswith("Level ")]
         assert actual_levels == expected_levels, question.number
         if expected_levels:
-            credited = []
+            credited: list[int] = []
             for point in expected_levels:
                 band = re.match(r"Level \d+ \((\d+)[–-](\d+)\)", point)
                 if band:
@@ -801,6 +861,33 @@ def test_ao_rows_and_actual_pdf_use_exact_validated_allocations(paper_and_pdfs):
         assert "1–30157830" in grid
 
 
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("live", [False, True])
+def test_quantitative_grid_counts_actual_tasks_across_all_papers(seed, live):
+    from Backend.Core.subjects.economics_contracts import ocr_trade_adjustment_choice
+
+    def credits(paper):
+        rows = renderer._assessment_objectives_page(paper, _questions(paper))[
+            -1
+        ]._cellvalues
+        return [int(row[-1].strip("()") or 0) for row in rows[1:]]
+
+    micro, macro, themes = (
+        build_paper(RULES[key], SYLLABUS, seed, live=live)
+        for key in ("paper_1", "paper_2", "paper_3")
+    )
+    assert credits(themes) == [9, 2, 2, 0, 1, 1, 0, 2, 0, 17]
+    assert sum(credits(p)[-1] for p in (micro, macro, themes)) >= 48
+
+    # A trade question earns its quantitative mark only after the numerical
+    # task is present. A placeholder or a changed distractor is insufficient.
+    trade = _questions(themes)[22]
+    trade.prompt, trade.choices = ocr_trade_adjustment_choice("strong")
+    assert credits(themes)[-1] == 18
+    trade.choices[-1] = "Insufficient information"
+    assert credits(themes)[-1] == 17
+
+
 def test_chart_title_does_not_invent_a_base_year(paper_and_pdfs):
     paper, path, _ = paper_and_pdfs
     if paper.paper_id != "paper_3":
@@ -848,8 +935,77 @@ def test_entire_blueprint_matches_reference_after_normalising_format_and_timing(
                     option["chart_title"] = option["chart_title"].replace(
                         "(index points)", "(2019 = 100)"
                     )
+                extract = ""
+                if section["id"] == "B":
+                    old_observation = "some island residents switched to remote work"
+                    observation = (
+                        "some island residents switched to remote work. The index does not "
+                        "distinguish residents from visitors or identify why journeys changed"
+                    )
+                    extract = option["stimulus"][0]
+                    assert extract.count(observation) == 1
+                    option["stimulus"][0] = extract.replace(
+                        observation, old_observation
+                    )
                 for question in option["questions"]:
                     context = question["authoring_context"]
+                    if question["number"] in {"31", "32", "33"}:
+                        assert context["extract_text"] == extract
+                        context["extract_text"] = option["stimulus"][0]
+                    if question["number"] == "33":
+                        evaluation = (
+                            "AO4, evaluation: Spare midday seats make gains more likely for flexible "
+                            "travellers than for residents tied to peak departures. Without compensation, "
+                            "lost sailings could outweigh fare savings if revenue falls below operating costs."
+                        )
+                        previous = (
+                            "AO4, evaluation: People with fixed work or school hours cannot change travel times. "
+                            "If revenue falls below operating costs, sailings may be withdrawn, reducing access despite cheaper tickets."
+                        )
+                        for lines in (
+                            question["mark_scheme"],
+                            context["observable_mark_points"],
+                        ):
+                            assert lines[3] == evaluation
+                            lines[3] = previous
+                        row = question["structured_mark_scheme"][7]
+                        assert row["text"] == evaluation
+                        row["text"] = previous
+                    if question["number"] == "31":
+                        # Verify the complete replacement before replaying the
+                        # historical wording and the word budget derived from it.
+                        prefix = (
+                            "Using Figure 1.1 and the information in Extract 1, "
+                            "calculate the percentage change in the "
+                        )
+                        assert question["prompt"] == (
+                            f"{prefix}Ferry journeys index from 2019 to 2023. Give a signed percentage "
+                            "to one decimal place."
+                        )
+                        assert context["max_prompt_words"] == 33
+                        question["prompt"] = (
+                            f"{prefix}primary index. Give your answer to one decimal place."
+                        )
+                        context["max_prompt_words"] = 27
+                    if question["number"] == "32":
+                        prefix = "Award 1 mark for a relevant economic mechanism. For example: "
+                        current = prefix + (
+                            "Easier access shifts the demand curve for ferry journeys to the right, "
+                            "increasing journeys demanded at an unchanged fare."
+                        )
+                        previous_mechanism = prefix + (
+                            "At an unchanged fare, better connections or a change in the need "
+                            "to travel can shift the demand curve for ferry journeys."
+                        )
+                        for lines in (
+                            question["mark_scheme"],
+                            context["observable_mark_points"],
+                        ):
+                            assert lines[0] == current
+                            lines[0] = previous_mechanism
+                        knowledge_row = question["structured_mark_scheme"][0]
+                        assert knowledge_row["text"] == current
+                        knowledge_row["text"] = previous_mechanism
                     figure = context.get("figure")
                     if figure:
                         # The trusted review binding carries the unchanged printed source ID.
@@ -864,6 +1020,77 @@ def test_entire_blueprint_matches_reference_after_normalising_format_and_timing(
                         figure["title"] = figure["title"].replace(
                             "(index points)", "(2019 = 100)"
                         )
+        # Keep both historical grids intact. Verify all current fields before
+        # replaying the exact wording and budgets of the superseded tasks.
+        assert hashlib.sha256(
+            json.dumps(data, sort_keys=True).encode()
+        ).hexdigest() == (
+            "9d4c6c3c2d64337cd95de0eeae95bc51d54883108c0527c634f566622426b68e"
+        )
+        compared = next(
+            q
+            for section in data["sections"]
+            for option in section["options"]
+            for q in option["questions"]
+            if q["rule_id"] == "extract_2_compare"
+        )
+        compared["prompt"] = (
+            "Using Figure 2.1, compare the overall change from 2019 to 2023 "
+            "in the export volume index with the freight cost index."
+        )
+        previous = [
+            "In Figure 2.1, the export volume index increases by 14.2 index points, from 89.0 to 103.2.",
+            "The Freight cost index decreases by 1.2 index points, from 118.0 to 116.8.",
+            "The indices move in opposite directions. Their signed changes differ by 15.4 index points.",
+        ]
+        compared["mark_scheme"][:3] = previous
+        compared["authoring_context"].update(
+            max_prompt_words=24, observable_mark_points=previous
+        )
+        for row, text in zip(
+            compared["structured_mark_scheme"][:3], previous, strict=True
+        ):
+            row["text"] = text
+        paired = next(
+            q
+            for section in data["sections"]
+            for option in section["options"]
+            for q in option["questions"]
+            if q["rule_id"] == "extract_2_identify"
+        )
+        definition = "Award 1 mark for knowing that an inverse relationship means one variable increases as the other decreases."
+        paired["structured_mark_scheme"][0]["text"] = definition
+        paired["mark_scheme"][0] = definition
+        paired["authoring_context"]["observable_mark_points"][0] = definition
+        # The historical digest below still covers all unchanged fields.
+        assert hashlib.sha256(
+            json.dumps(data, sort_keys=True).encode()
+        ).hexdigest() == (
+            "381e2d1acae3558bad764bab003f602e32fad2e7e79075917273ff83e77daa80"
+        )
+        paired["prompt"] = (
+            "Using Figure 2.1, identify the relationship between movements in the export volume "
+            "index and the freight cost index from 2019 to 2020. Support your answer with figures for both indices."
+        )
+        knowledge, application = paired["structured_mark_scheme"]
+        knowledge.update(
+            text="Award 1 mark for identifying the relationship: the export volume index rose and the freight cost index fell.",
+            allow=["Accept equivalent wording that gives the correct relationship."],
+            do_not_accept=[
+                "For the relationship mark only: isolated numbers or an unsupported causal claim."
+            ],
+        )
+        application.update(
+            text="Award 1 mark for numerical evidence from 2019 to 2020: export volume index, 89 to 94.4; freight cost index, 118 to 116.",
+            allow=[
+                "Award this mark independently. Accept the correct signed change in index points for each series."
+            ],
+            do_not_accept=[],
+        )
+        paired["mark_scheme"][:2] = [knowledge["text"], application["text"]]
+        paired["authoring_context"].update(
+            max_prompt_words=33, observable_mark_points=paired["mark_scheme"][:2]
+        )
     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     assert digest == BASELINE[paper.paper_id]
 
@@ -980,7 +1207,12 @@ def test_shifted_guide_ends_at_actual_drawn_curve_intersection(shifted_diagram):
     lines = [part for part in drawing.contents if isinstance(part, renderer.Line)]
     demand = next(line for line in lines if line.x2 > line.x1 and line.y2 < line.y1)
     supplies = [line for line in lines if line.x2 > line.x1 and line.y2 > line.y1]
-    shifted_supply = max(supplies, key=lambda line: line.x1)
+    # At a given output the social cost curve must sit above private cost.
+    private, shifted_supply = supplies
+    assert shifted_supply.x1 < private.x1
+    assert shifted_supply.y2 > private.y1 + (shifted_supply.x2 - private.x1) * (
+        private.y2 - private.y1
+    ) / (private.x2 - private.x1)
     guide = next(
         line for line in lines if line.x1 == line.x2 and line.x1 != geometry["x0"]
     )
@@ -1040,3 +1272,148 @@ def test_shifted_labels_clear_curves_and_each_other(shifted_diagram):
         geometry["x0"] + geometry["width"] - inset + 1,
         geometry["y0"] + geometry["height"] - inset - 2,
     )
+
+
+@pytest.mark.parametrize(
+    ("comparison", "inverse"), [(80, True), (90, False), (100, False)]
+)
+def test_paired_indices_separate_knowledge_from_application(comparison, inverse):
+    from ocregen.generator import _extract_relationship_credit
+
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 26080117)
+    question = next(q for q in _questions(paper) if q.number == "35")
+    quality = validate_mark_scheme_item(
+        {
+            **question.model_dump(mode="json"),
+            "id": question.number,
+            "evidence_ids": question.source_references,
+        }
+    )
+    assert quality.has_evidence_binding and quality.has_credit_limits
+    assert all(
+        ref in question.structured_mark_scheme[1].text
+        for ref in question.source_references
+    )
+    figure = question.authoring_context["figure"]
+    figure["series"][0]["values"][:2] = [110, 120]
+    figure["series"][1]["values"][:2] = [90, comparison]
+    prompt, (knowledge, application) = _extract_relationship_credit(figure)
+    assert prompt.startswith("Identify what an inverse relationship means.")
+    assert "figures for both indices" in prompt
+    assert knowledge.assessment_objective == "AO1" and knowledge.marks == 1
+    assert "one variable increases as the other decreases" in knowledge.text
+    assert application.assessment_objective == "AO2" and application.marks == 1
+    assert (
+        "110 to 120" in application.text and f"90 to {comparison}" in application.text
+    )
+    assert ("do not show" in application.text) == (not inverse)
+    assert "both signed changes" in application.allow[0]
+
+
+@pytest.mark.parametrize("seed", [0, 26080117])
+def test_index_change_uses_the_exact_printed_series_and_interval(seed, tmp_path):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+    question = next(q for q in _questions(paper) if q.number == "31")
+    figure = question.authoring_context["figure"]
+    (series,) = figure["series"]
+    first, *_, last = figure["labels"]
+    assert f"{series['label']} from {first} to {last}" in question.prompt
+    assert series["label"].lower() in question.authoring_context["extract_text"].lower()
+    assert "primary index" not in question.prompt
+
+    path = tmp_path / "paper.pdf"
+    renderer.render_question_paper(paper, path)
+    with fitz.open(path) as document:
+        text = " ".join(" ".join(page.get_text() for page in document).split())
+    assert question.prompt in text
+
+
+@pytest.mark.parametrize(
+    ("seed", "first_measure", "second_measure", "first_change", "second_change"),
+    [
+        (
+            26080117,
+            "quantity of goods and services sold abroad",
+            "price of transporting goods",
+            "decreases by 1.1",
+            "increases by 9.9",
+        ),
+        (
+            0,
+            "maximum sustainable output",
+            "unfilled posts",
+            "increases by 12.6",
+            "increases by 10.0",
+        ),
+    ],
+)
+def test_comparison_distinguishes_knowledge_of_measures_from_readings(
+    seed, first_measure, second_measure, first_change, second_change
+):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+    question = next(q for q in _questions(paper) if q.number == "34")
+    assert "compare what" in question.prompt and "measure" in question.prompt
+    assert "overall change from 2019 to 2023 in index points" in question.prompt
+    first, second, applied = [p for p in question.structured_mark_scheme if p.marks]
+    assert first.assessment_objective == second.assessment_objective == "AO1"
+    assert first_measure in first.text and second_measure in second.text
+    assert applied.assessment_objective == "AO2"
+    assert "Figure 2.1" in applied.text
+    assert first_change in applied.text and second_change in applied.text
+    assert "Endpoints alone earn no mark" in applied.text
+    quality = validate_mark_scheme_item(
+        {
+            **question.model_dump(mode="json"),
+            "id": question.number,
+            "evidence_ids": question.source_references,
+        }
+    )
+    assert quality.has_evidence_binding
+
+
+@pytest.mark.parametrize(
+    ("seed", "expected", "opposite"),
+    [
+        (0, "Higher private installation costs", "Lower private installation costs"),
+        (4, "Lower private installation costs", "Higher private installation costs"),
+        (1, "to the right", "to the left"),
+        (26080117, "to the left", "to the right"),
+    ],
+)
+def test_first_mechanism_mark_tracks_the_direction_of_the_chart(
+    seed, expected, opposite
+):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed)
+    q = next(q for q in _questions(paper) if q.number == "32")
+    mechanism, reading, application = [p for p in q.structured_mark_scheme if p.marks]
+    assert expected in mechanism.text and opposite not in mechanism.text
+    assert mechanism.assessment_objective == "AO1"
+    if seed == 26080117:
+        assert "fell" in reading.text and "Remote work" in application.text
+        assert "better connections" not in mechanism.text
+
+
+def test_offsetting_mechanisms_for_unchanged_uptake():
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 8)
+    q = next(q for q in _questions(paper) if q.number == "32")
+    mechanism = q.structured_mark_scheme[0].text
+    assert "Lower private installation costs" in mechanism
+    assert "Higher private installation costs" in mechanism
+    assert "opposing effects" in mechanism
+
+
+def test_ferry_policy_distinguishes_aggregate_journeys_from_resident_access():
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 26080117)
+    q = next(q for q in _questions(paper) if q.number == "33")
+    extract = q.authoring_context["extract_text"]
+    assert "annual number of passenger journeys" in extract
+    assert (
+        "does not distinguish residents from visitors or identify why journeys changed"
+        in extract
+    )
+    assert (
+        "more likely for flexible travellers than for residents tied to peak departures"
+        in q.mark_scheme[3]
+    )
+    assert "outweigh fare savings" in q.mark_scheme[3]
+    assert "remote work" not in " ".join(q.mark_scheme)

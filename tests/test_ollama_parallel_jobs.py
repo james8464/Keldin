@@ -13,6 +13,7 @@ from Backend.Core.assessment_checkpoints import (
 )
 from Backend.Core.providers import HostedLLMClient
 from Backend.Core.review_workers import local_generation_workers, map_reviews
+from tests.support.fixtures import required
 from tests.test_assessment_checkpoints import identity
 
 
@@ -103,7 +104,7 @@ def test_shared_pipeline_overlaps_two_jobs_preserving_order_and_checkpoints(
     cli = import_module(module)
     adapter = cli.ADAPTER
     syllabus = adapter.load_syllabus(
-        Path(cli.__file__).parents[1] / "data" / "syllabus.json"
+        Path(required(cli.__file__)).parents[1] / "data" / "syllabus.json"
     )
     rule = adapter.load_rule("1")
     paper = adapter.build(rule, syllabus, 123)
@@ -141,7 +142,7 @@ def test_shared_pipeline_overlaps_two_jobs_preserving_order_and_checkpoints(
     monkeypatch.setattr(subject.ItemSimilarityIndex, "admit", lambda *_: None)
     monkeypatch.setenv("KELDIN_PARALLEL_LOCAL_REVIEWS", "1")
     client = HostedLLMClient(provider="ollama", model="fixture", api_key="")
-    events = []
+    events: list[str | GenerationUpdate] = []
     result = subject.generate_unique_paper(
         paper,
         rule=rule,
@@ -165,8 +166,9 @@ def test_shared_pipeline_overlaps_two_jobs_preserving_order_and_checkpoints(
 
 @pytest.mark.parametrize("family", ["edexcel", "aqa_cs"])
 def test_specialist_pipelines_overlap_exactly_two_ollama_calls(family):
-    active = maximum = 0
+    active = maximum = calls = 0
     lock = Lock()
+    ready = Barrier(2)
 
     class Client:
         provider = "ollama"
@@ -174,11 +176,14 @@ def test_specialist_pipelines_overlap_exactly_two_ollama_calls(family):
         parallel_review_workers = 2
 
         def generate_json(self, _prompt):
-            nonlocal active, maximum
+            nonlocal active, maximum, calls
             with lock:
                 active += 1
                 maximum = max(maximum, active)
-            time.sleep(0.03)
+                calls += 1
+                first_pair = calls <= 2
+            if first_pair:
+                ready.wait(timeout=5)
             with lock:
                 active -= 1
             return {}  # Deliberately rejected; parallelism must not bypass gates.

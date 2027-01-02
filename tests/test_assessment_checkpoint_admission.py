@@ -23,6 +23,7 @@ from Backend.Core.assessment_checkpoints import (
 )
 from Backend.Core.events import GenerationUpdate
 from Backend.Core.exam_blueprints import GeneratedOption, GeneratedSection
+from tests.support.fixtures import OfflineAssessmentClient
 from tests.test_assessment_checkpoints import paper_fixture
 
 SHARED = "Explain why higher costs reduce profit."
@@ -67,7 +68,7 @@ def fixture(count=2):
     )
 
 
-class SchemaClient:
+class SchemaClient(OfflineAssessmentClient):
     model = "owned-schema-fixture"
 
     def __init__(
@@ -176,7 +177,7 @@ def test_cross_batch_duplicates_never_both_become_durable(tmp_path, mode):
     paper, rule, topics = fixture()
     client = SchemaClient(mode)
     store = store_for(tmp_path / "job.json", paper, client)
-    progress = []
+    progress: list[str] = []
     with pytest.raises(ValueError, match=r"duplicat|similar"):
         run(paper, rule, topics, client, store, progress=progress.append)
     assert len([key for key in ("0/0/0", "0/0/1") if store.load_item(key)]) == 1
@@ -544,7 +545,7 @@ def test_resumed_metadata_is_admitted_without_duplicate_counting(tmp_path):
             checkpoint_store=store,
         )
     client.calls.clear()
-    progress = []
+    progress: list[str] = []
     run(paper, rule, topics, client, store, progress=progress.append, batch_size=6)
     assert client.calls == []
     for task in _tasks(paper, {topic.id: topic for topic in topics}):
@@ -644,3 +645,25 @@ def test_serial_admission_follows_solver_review_and_difficulty_gates(
         store.load_item("0/0/0").authoring_context["difficulty_evidence"]["approved"]
         is True
     )
+
+
+def test_rejected_review_cannot_replay_a_stale_blind_solution(tmp_path):
+    class RejectingClient(SchemaClient):
+        def generate_request(self, request):
+            result = super().generate_request(request)
+            if request.operation == "batch_review":
+                result["reviews"][0].update(
+                    approved=False, factual_issues=["The solution reverses the trend."]
+                )
+            return result
+
+    paper, rule, topics = fixture(count=1)
+    client = RejectingClient("serial")
+    store = store_for(tmp_path / "job.json", paper, client)
+    key = "item-stage-v1:0/0/0:solver"
+    store.save_payload(key, {"response": {"answer": "Rejected trend"}})
+    with pytest.raises(RuntimeError, match="reverses the trend"):
+        run(paper, rule, topics, client, store)
+    assert store.load_payload(key) is None
+    assert store.load_payload("item-stage-v1:0/0/0:authoring") is None
+    assert store.load_item("0/0/0") is None

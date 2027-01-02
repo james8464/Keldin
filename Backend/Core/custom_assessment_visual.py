@@ -6,8 +6,7 @@ import math
 from dataclasses import dataclass
 from hashlib import sha256
 
-import pymupdf
-
+from Backend.Core import pdf as pdf_engine
 from Backend.Core.custom_assessment_evidence import (
     MAX_PAGES_PER_SOURCE,
     MAX_SOURCE_BYTES,
@@ -42,7 +41,7 @@ def render_custom_source_page(source: LocalSource, page: int) -> VisualPageEvide
     if type(page) is not int or not 1 <= page <= MAX_PAGES_PER_SOURCE:
         raise ValueError("Invalid source page number")
     try:
-        with pymupdf.open(stream=content, filetype="pdf") as document:
+        with pdf_engine.open(stream=content, filetype="pdf") as document:
             if document.needs_pass or document.is_repaired:
                 raise ValueError("Source must be an unlocked, readable PDF")
             if not page <= document.page_count <= MAX_PAGES_PER_SOURCE:
@@ -55,8 +54,8 @@ def render_custom_source_page(source: LocalSource, page: int) -> VisualPageEvide
             # Leave rounding room at the bounding box and never exceed 144 dpi.
             scale = min(2.0, (MAX_IMAGE_EDGE - 2) / max(width, height))
             image = original.get_pixmap(
-                matrix=pymupdf.Matrix(scale, scale),
-                colorspace=pymupdf.csRGB,
+                matrix=pdf_engine.Matrix(scale, scale),
+                colorspace=pdf_engine.csRGB,
                 alpha=False,
                 annots=False,
             )
@@ -77,5 +76,5 @@ def render_custom_source_page(source: LocalSource, page: int) -> VisualPageEvide
                 image.height,
                 png,
             )
-    except (pymupdf.FileDataError, RuntimeError) as error:
+    except (pdf_engine.FileDataError, RuntimeError) as error:
         raise ValueError("Could not render the source page") from error

@@ -173,12 +173,18 @@ struct PracticeProgress: Codable {
         for (question, passed) in zip(paper.items, results) {
             let key = question.topic
             guard PracticeTopic(rawValue: key) != nil else { continue }
+            // Recover only the damaged topic if an old defaults record has invalid counters.
+            if let value = topics[key],
+               value.attempts < 0 || value.attempts == Int.max || value.correct < 0
+                || value.correct > value.attempts || !(0...4).contains(value.streak) {
+                topics[key] = Topic()
+            }
             topics[key, default: Topic()].attempts += 1
             if passed { topics[key, default: Topic()].correct += 1 } else { missed.insert(key) }
             recent.append(question.fingerprint)
         }
         recent = Array(recent.suffix(180))
-        for key in Set(paper.items.map(\.topic)) {
+        for key in Set(paper.items.map(\.topic)) where PracticeTopic(rawValue: key) != nil {
             guard var summary = topics[key] else { continue }
             summary.streak = missed.contains(key) ? 0 : min(summary.streak + 1, 4)
             let days = [1, 3, 7, 14, 30][summary.streak]

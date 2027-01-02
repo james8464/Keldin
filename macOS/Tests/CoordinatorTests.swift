@@ -804,6 +804,27 @@ final class CoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testStoreHidesUnimplementedBoardsDuringRestoreSearchAndNavigation() throws {
+        let defaults = isolatedDefaults()
+        let planned = try XCTUnwrap(ExamCatalog.board(id: "biology-aqa"))
+        defaults.set(planned.id, forKey: AppStorageKey.selectedBoardID)
+        defaults.set("board:\(planned.id)", forKey: AppStorageKey.sidebarSelection)
+        let app = isolatedApplication(defaults: defaults, distributionMode: .appStore)
+        let store = app.catalogStore
+        XCTAssertTrue(store.selectedBoard.isReady)
+        XCTAssertEqual(store.sidebarSelection, .board(store.selectedBoard.id))
+        XCTAssertNil(store.visibleBoard(id: planned.id))
+        store.searchText = "Biology"
+        XCTAssertFalse(store.filteredSubjects.flatMap(\.boards).contains(planned))
+        store.searchText = "AQA"
+        XCTAssertFalse(store.filteredSubjects.isEmpty)
+        XCTAssertTrue(store.filteredSubjects.flatMap(\.boards).allSatisfy(\.isReady))
+        app.navigate(to: .boardShortcut(planned.id, .recent))
+        XCTAssertFalse(store.selectBoard(planned, isLocked: false))
+        XCTAssertEqual(store.sidebarSelection, .board(store.selectedBoard.id))
+    }
+
+    @MainActor
     func testStoreFrenchHoldDoesNotStartGeneration() {
         let backend = ControlledRunBackend()
         let app = isolatedApplication(defaults: isolatedDefaults(), backend: backend, distributionMode: .appStore)
@@ -1069,7 +1090,7 @@ final class CoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testAppOwnedFrenchHistoryRestoresSeedWithoutChangingUKModel() {
+    func testArchivedFrenchHistoryDoesNotRestoreSeedOrChangeUKModel() {
         let record = GenerationJobRecord(
             configuration: GenerationConfiguration(
                 boardID: "fr-national-nsi", paperID: "written-2027", provider: "application-owned",
@@ -1308,7 +1329,9 @@ final class CoordinatorTests: XCTestCase {
 
         XCTAssertTrue(summary.contains("economics-aqa · Paper 1"))
         XCTAssertTrue(summary.contains("Ollama · gemma4:12b · Seed 42"))
-        XCTAssertTrue(summary.contains("Catalogue qualification\nEngineering: Qualified"))
+        XCTAssertTrue(summary.contains("Earlier catalogue checks\nEngineering: Qualified"))
+        let french = record.provenanceSummary(locale: Locale(identifier: "fr"))
+        XCTAssertTrue(french.contains("Vérifications antérieures du catalogue"))
         XCTAssertTrue(summary.contains("Visual qualification of this file: Not recorded"))
         XCTAssertTrue(summary.contains("Empirical demand: Not qualified"))
     }

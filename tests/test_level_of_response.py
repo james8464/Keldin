@@ -67,7 +67,13 @@ def test_all_current_policies_and_supported_scalings_keep_valid_mark_bands():
     policies = load_level_policies(
         ROOT / "Resources" / "level-of-response-policies.json"
     )
-    assert len(policies) == 17
+    assert len(policies) == 19
+    case = policies["aqa-business-9-mark-analysis"]
+    standalone = policies["aqa-business-9-mark-standalone"]
+    assert case.levels[-1].descriptor != standalone.levels[-1].descriptor
+    assert [level.model_dump(exclude={"descriptor"}) for level in case.levels] == [
+        level.model_dump(exclude={"descriptor"}) for level in standalone.levels
+    ]
     for policy in policies.values():
         assert BoardLevelPolicy.model_validate(policy.model_dump()) == policy
         assert scale_level_policy(policy, policy.maximum_mark) is policy

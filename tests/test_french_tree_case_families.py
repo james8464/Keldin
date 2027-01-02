@@ -114,18 +114,22 @@ def test_bst_rank_matches_flat_oracle_for_varied_shapes():
     rng = random.Random(270100)
     for _ in range(100):
         values = rng.sample(range(-100, 101), rng.randrange(1, 25))
-        nodes = {}
+        nodes: dict[str, list[int | str | None]] = {}
         for index, value in enumerate(values):
             key = str(index)
             nodes[key] = [value, None, None]
             if index:
                 current = "0"
                 while True:
-                    side = 1 if value < nodes[current][0] else 2
-                    if nodes[current][side] is None:
+                    pivot = nodes[current][0]
+                    assert isinstance(pivot, int)
+                    side = 1 if value < pivot else 2
+                    child = nodes[current][side]
+                    if child is None:
                         nodes[current][side] = key
                         break
-                    current = nodes[current][side]
+                    assert isinstance(child, str)
+                    current = child
         before = deepcopy(nodes)
         for limit in [min(values), max(values) + 1, *values[:4]]:
             assert count_below(nodes, "0", limit) == sum(

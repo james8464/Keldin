@@ -1,10 +1,12 @@
 """Worked reasoning for tightly specified Edexcel tasks, using printed evidence only."""
 
-import math
 import re
+import sys
 from decimal import Decimal
+from itertools import pairwise
 from typing import NamedTuple
 
+DATA_CHOICE_SCOPE = "edexcel-data-interpretation-v1"
 INDEX_CHANGE_SCOPE = "edexcel-index-change-v1"
 DIAGRAM_CHOICE_SCOPE = "edexcel-diagram-interpretation-v1"
 INVESTMENT_DEMAND_SCOPE = "edexcel-investment-aggregate-demand-v1"
@@ -52,6 +54,70 @@ class PrintedReasoning(NamedTuple):
     answer: str | None = None
 
 
+def _data_choice(item: dict, source: dict, source_id: str) -> PrintedReasoning | None:
+    """Read the displayed column or series before comparing with the keyed option."""
+    if item.get("command_word") != "mcq" or item.get("kind") != "multiple_choice":
+        return None
+    choices = set(item["choices"])
+    if source["kind"] == "elasticity_data_table":
+        rows = source.get("rows", [])
+        if (
+            item.get("prompt")
+            != (
+                "Using the table, which one of the following goods has the largest "
+                "percentage rise in demand for a 1% rise in income, other things equal?"
+            )
+            or len(rows) != 4
+            or rows[0] != ["Good", "PED", "YED"]
+            or any(
+                len(row) != 3
+                or not row[0].strip()
+                or not re.fullmatch(r"[0-9]{1,8}(?:[.][0-9]{1,8})?", row[2])
+                for row in rows[1:]
+            )
+        ):
+            return None
+        rates = {name: Decimal(yed) for name, _, yed in rows[1:]}
+        if choices != {*rates, "All three have the same percentage rise"}:
+            return None
+        highest = max(rates.values())
+        goods = [name for name, rate in rates.items() if rate == highest]
+        if highest <= 0 or len(goods) != 1:
+            return None
+        answer = goods[0]
+        step = f"For a 1% rise in income, {answer} has the largest YED ({highest})."
+    else:
+        values = source.get("values")
+        answer = "The current account was in deficit in every year shown"
+        if (
+            item.get("prompt")
+            != "With reference to the chart above, which one of the following is correct?"
+            or choices
+            != {
+                answer,
+                "The current account deficit widened in every year shown",
+                "The current account was in surplus in the final year shown",
+                "The current account balance was positive in every year shown",
+            }
+            or source.get("unit") != "%"
+            or source.get("y_label") != "% GDP"
+            or source.get("x_label") != "Year"
+            or source.get("point_labels") != [f"Year {year}" for year in range(1, 11)]
+            or not isinstance(values, list)
+            or len(values) != 10
+            or not all(
+                type(v) in (int, float)
+                and -sys.float_info.max <= v < 0
+                and round(v, 1) == v
+                for v in values
+            )
+            or not any(a < b for a, b in pairwise(values))
+        ):
+            return None
+        step = "All ten readings are below zero, so each year has a deficit. The deficit narrows in at least one interval."
+    return PrintedReasoning(DATA_CHOICE_SCOPE, [step], source_id, answer)
+
+
 def _source_choice(item: dict, source: dict, source_id: str) -> PrintedReasoning | None:
     """Derive a single answer from the candidate's view, independently of option order."""
     choices = item.get("choices")
@@ -64,6 +130,8 @@ def _source_choice(item: dict, source: dict, source_id: str) -> PrintedReasoning
     ):
         return None
     kind = source.get("kind")
+    if kind in {"elasticity_data_table", "current_account_line_chart"}:
+        return _data_choice(item, source, source_id)
     stem = item.get("prompt", "")
     if kind in {"line_graph", "index_number_chart", "data_table"}:
         if kind == "data_table":
@@ -174,14 +242,35 @@ def _source_choice(item: dict, source: dict, source_id: str) -> PrintedReasoning
 
 
 def printed_reasoning(item: dict) -> PrintedReasoning | None:
-    source = item.get("stimulus") or {}
+    source = item.get("stimulus")
+    if not isinstance(source, dict):
+        return None
     stem = item.get("prompt", "")
     rows = source.get("rows", [])
     source_id = source.get("source_id")
-    if not source_id:
+    choices = item.get("choices", [])
+    if (
+        not isinstance(source_id, str)
+        or not source_id.strip()
+        or not isinstance(stem, str)
+        or type(item.get("marks")) is not int
+        or not isinstance(source.get("kind", ""), str)
+        or not isinstance(source.get("source_text", ""), str)
+        or not isinstance(rows, list)
+        or not all(
+            isinstance(row, list) and all(isinstance(cell, str) for cell in row)
+            for row in rows
+        )
+        or not isinstance(choices, list)
+        or not all(isinstance(option, str) for option in choices)
+    ):
         return None
     if choice := _source_choice(item, source, source_id):
         return choice
+    if source.get("kind") in {"investment_line_chart", "exchange_rate_index_chart"}:
+        return _chart_reasoning(item, source, source_id)
+    if item["marks"] >= 5:
+        return _extract_reasoning(item, source, source_id)
     if (
         source.get("kind") == "ped_data_table"
         and len(rows) == 3
@@ -254,7 +343,7 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
             if (
                 item.get("marks") == 4
                 and stem
-                == "With reference to the data above, explain whether the firm should continue producing in the short run."
+                == f"Using the table, explain why producing {output:g} units reduces the firm's short-run loss compared with shutting down."
             ):
                 loss = output * (ac - price)
                 fixed_cost = output * (ac - avc)
@@ -263,7 +352,7 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
                     [
                         comparison,
                         f"Production contributes £{price - avc:g} per unit towards fixed costs. At output {output:g}, the operating loss is £{loss:,} compared with fixed costs of £{fixed_cost:,} if the firm shuts down.",
-                        "The firm should continue producing in the short run because this covers variable costs and reduces its loss. The firm still needs to cover costs in the longer run.",
+                        "Fixed costs remain payable on shutdown, so covering part of them through production reduces the short-run loss.",
                     ],
                     source_id,
                 )
@@ -287,6 +376,13 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
             ],
             source_id,
         )
+    return None
+
+
+def _chart_reasoning(
+    item: dict, source: dict, source_id: str
+) -> PrintedReasoning | None:
+    stem = item.get("prompt", "")
     values = source.get("values", [])
     if (
         source.get("kind") == "investment_line_chart"
@@ -312,15 +408,15 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
             and item.get("kind") == "investment_line_chart"
             and stem
             == (
-                "Using Quarter 4 and Quarter 7, explain one likely effect of the "
-                "fall in investment on aggregate demand."
+                "Using Quarter 4 and Quarter 7, explain how the fall in investment as a share of "
+                "GDP would affect aggregate demand if GDP and other components remained unchanged."
             )
         ):
             return PrintedReasoning(
                 INVESTMENT_DEMAND_SCOPE,
                 [
                     reading,
-                    "Investment is a component of aggregate demand. If investment spending falls, firms order fewer capital goods.",
+                    "At unchanged GDP the lower investment share means less spending on capital goods, a component of aggregate demand.",
                     "Other components unchanged, planned expenditure falls at each price level, shifting aggregate demand to the left.",
                 ],
                 source_id,
@@ -355,17 +451,23 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
                 answer,
             )
     if (
+        source.get("kind") != "exchange_rate_index_chart"
+        or source.get("point_labels") != [f"Year {i}" for i in range(1, 8)]
+        or not isinstance(values, list)
+        or len(values) != 7
+        or not all(
+            type(v) in (int, float) and v > 0 and v <= sys.float_info.max
+            for v in values
+        )
+        or values[-1] <= values[0]
+    ):
+        return None
+    if (
         item.get("marks") == 2
         and stem
         == "Explain one likely effect of the change in the exchange rate index on exporters."
-        and source.get("kind") == "exchange_rate_index_chart"
         and source.get("source_text")
         == "The chart tracks sterling's exchange rate against a basket of currencies. A higher index means a stronger pound."
-        and source.get("point_labels") == [f"Year {i}" for i in range(1, 8)]
-        and isinstance(values, list)
-        and len(values) == 7
-        and all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in values)
-        and values[-1] > values[0]
         and not item.get("choices")
     ):
         return PrintedReasoning(
@@ -379,13 +481,8 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
     if (
         stem == STERLING_STEM
         and item.get("marks") == 1
-        and source.get("kind") == "exchange_rate_index_chart"
-        and len(source.get("values", [])) == 7
-        and len(source.get("point_labels", [])) == 7
-        and source["point_labels"][::6] == ["Year 1", "Year 7"]
         and len(item.get("choices", [])) == 4
         and set(item["choices"]) == {STERLING_EXPORT_PRICE, *STERLING_DISTRACTORS}
-        and source["values"][-1] > source["values"][0] > 0
     ):
         start, end = source["values"][::6]
         return PrintedReasoning(
@@ -396,94 +493,129 @@ def printed_reasoning(item: dict) -> PrintedReasoning | None:
             source_id,
             STERLING_EXPORT_PRICE,
         )
+    return None
+
+
+def _external_cost(stem: str, source: dict, source_id: str) -> PrintedReasoning | None:
+    reference, _, task = stem.partition(", ")
+    if reference not in {
+        "With reference to Figure 1 and Extract A",
+        "With reference to Figure 3 and Extract D",
+    } or not re.fullmatch(
+        r"explain how a negative production externality from (?:discharging|releasing) "
+        r"untreated chemical waste affects market output and economic welfare\.",
+        task,
+    ):
+        return None
+    figure, label = reference.removeprefix("With reference to ").split(" and ")
+    extract = source.get("source_text", "")
+    rows = source.get("rows", [])
     if (
-        item.get("marks") == 5
-        and re.fullmatch(
-            r"With reference to Figure 1 and Extract A, explain how a negative "
-            r"production externality from (?:discharging|releasing) untreated chemical waste "
-            r"affects market output and economic welfare\.",
-            stem,
-        )
-        and len(rows) == 4
-        and all(len(row) == 2 for row in rows)
-        and [row[0] for row in rows]
-        == [
+        len(rows) != 4
+        or any(len(row) != 2 for row in rows)
+        or [row[0] for row in rows]
+        != [
             "Indicator",
             "Market output (million doses)",
             "Socially efficient output (million doses)",
             "External marginal cost per dose",
         ]
     ):
-        _, (_, market), (_, efficient), (_, cost) = rows
-        extract = source.get("source_text", "")
-        if (
-            market.isdecimal()
-            and efficient.isdecimal()
-            and re.fullmatch(r"£[1-9][0-9]*", cost)
-            and "untreated chemical waste" in extract
-            and "Producers did not pay this cost" in extract
-            and all(value in extract for value in (market, efficient, cost))
-            and int(market) > int(efficient) > 0
-        ):
-            return PrintedReasoning(
-                EXTERNAL_COST_SCOPE,
-                [
-                    f"Figure 1 shows output of {market} million doses against the efficient {efficient} million, an excess of {int(market) - int(efficient)} million.",
-                    f"Extract A reports an unpaid third-party clean-up and health cost of {cost} per dose. This makes marginal social cost greater than marginal private cost.",
-                    "Producers use private cost, so beyond the efficient output they produce units whose marginal social cost exceeds marginal social benefit. Those extra units cause a deadweight welfare loss.",
-                ],
-                source_id,
-            )
-    if (
-        item.get("marks") == 8
-        and re.fullmatch(
-            r"With reference to Figure 2 and Extract A, examine two labour-market factors "
-            r"that could affect (?:staffing and operating costs|capacity and costs) "
-            r"in healthcare and pharmaceuticals\.",
-            stem,
-        )
-        and len(rows) == 5
-        and all(len(row) == 2 for row in rows)
-        and [row[0] for row in rows]
-        == [
-            "Indicator",
-            "Vacancy growth",
-            "Median vacancy duration (weeks)",
-            "Pay growth",
-            "Annual staff turnover",
-        ]
+        return None
+    _, (_, market), (_, efficient), (_, cost) = rows
+    if not (
+        re.fullmatch(r"[1-9][0-9]{0,8}", market)
+        and re.fullmatch(r"[1-9][0-9]{0,8}", efficient)
+        and int(market) > int(efficient)
+        and re.fullmatch(r"£[1-9][0-9]*", cost)
+        and extract.startswith(f"{figure} compares pharmaceutical output ")
+        and f"The private market produced {market} million doses." in extract
+        and f"marginal social cost, was {efficient} million doses." in extract
+        and f"{label} reports that some producers discharged untreated chemical waste."
+        in extract
+        and f"health cost of {cost} per dose." in extract
+        and "Producers did not pay this cost" in extract
     ):
-        _, (_, vacancies), (_, weeks), (_, pay), (_, turnover) = rows
-        extract = source.get("source_text", "")
-        if (
-            all(
-                re.fullmatch(r"[1-9][0-9]*%", value)
-                for value in (vacancies, pay, turnover)
-            )
-            and weeks.isdecimal()
-            and int(weeks) > 0
-            and all(
-                cue in extract
-                for cue in (
-                    f"rose by {vacancies}",
-                    f"duration of {weeks} weeks",
-                    f"pay by {pay}",
-                    f"turnover reached {turnover}",
-                    "professional registration",
-                    "overtime also rose",
-                )
-            )
-        ):
-            return PrintedReasoning(
-                LABOUR_MARKET_SCOPE,
-                [
-                    f"Vacancies rose by {vacancies} and remained open for a median of {weeks} weeks. Long training and registration restrict new entrants, so labour supply responds slowly.",
-                    "Unfilled posts reduce treatment capacity and can raise overtime and recruitment costs. Recognising overseas qualifications or funding training can relieve the constraint over time.",
-                    f"Pay rose by {pay} while turnover reached {turnover} and overtime increased. Unsocial hours and workload can impair retention even when pay rises.",
-                    "Higher turnover increases hiring costs and reduces staffed capacity. Flexible staffing may improve retention, depending on employers' capacity to change schedules.",
-                ],
-                source_id,
-            )
+        return None
+    return PrintedReasoning(
+        EXTERNAL_COST_SCOPE,
+        [
+            f"{figure} shows output of {market} million doses against the efficient {efficient} million, an excess of {int(market) - int(efficient)} million.",
+            f"{label} reports an unpaid third-party clean-up and health cost of {cost} per dose. This makes marginal social cost greater than marginal private cost.",
+            "Producers use private cost, so beyond the efficient output they produce units whose marginal social cost exceeds marginal social benefit. Those extra units cause a deadweight welfare loss.",
+        ],
+        source_id,
+    )
+
+
+def specialist_labour_measures(extract: str) -> tuple[str, str, str, str, str] | None:
+    """Read the extract label, vacancy growth, duration, pay growth and turnover."""
+    measures = re.match(
+        r"Extract ([AE]) reports that unfilled specialist vacancies in healthcare and "
+        r"pharmaceuticals rose by ([1-9][0-9]*%), with a median vacancy duration of "
+        r"([1-9][0-9]*) weeks\. Employers increased average pay by ([1-9][0-9]*%), "
+        r"but overtime also rose and annual staff turnover reached ([1-9][0-9]*%)\.",
+        extract,
+    )
+    barrier = (
+        "Training for specialist roles can take several years, and professional "
+        "registration limits how quickly suitably qualified workers can enter."
+    )
+    if not measures or barrier not in extract:
+        return None
+    return measures[1], measures[2], measures[3], measures[4], measures[5]
+
+
+def _specialist_labour(
+    stem: str, source: dict, source_id: str
+) -> PrintedReasoning | None:
+    reference, _, task = stem.partition(", ")
+    if reference not in {
+        "With reference to Figure 2 and Extract A",
+        "With reference to Extract E",
+    } or not re.fullmatch(
+        r"examine two labour-market factors that could affect "
+        r"(?:staffing and operating costs|capacity and costs) in healthcare and pharmaceuticals\.",
+        task,
+    ):
+        return None
+
+    # Both extracts state all four measures. Only Section A also prints a table.
+    measures = specialist_labour_measures(source.get("source_text", ""))
+    if measures is None:
+        return None
+    label, vacancies, weeks, pay, turnover = measures
+    table = [
+        ["Indicator", "Value"],
+        ["Vacancy growth", vacancies],
+        ["Median vacancy duration (weeks)", weeks],
+        ["Pay growth", pay],
+        ["Annual staff turnover", turnover],
+    ]
+    if not reference.endswith(f"Extract {label}") or source.get("rows") != (
+        table if label == "A" else []
+    ):
+        return None
+    return PrintedReasoning(
+        LABOUR_MARKET_SCOPE,
+        [
+            f"Vacancies rose by {vacancies} and remained open for a median of {weeks} weeks. Long training and registration restrict new entrants, so labour supply responds slowly.",
+            "Unfilled posts reduce treatment capacity and can raise overtime and recruitment costs. Recognising overseas qualifications or funding training can relieve the constraint over time.",
+            f"Pay rose by {pay} while turnover reached {turnover} and overtime increased. Unsocial hours and workload can impair retention even when pay rises.",
+            "Higher turnover increases hiring costs and reduces staffed capacity. Flexible staffing may improve retention, depending on employers' capacity to change schedules.",
+        ],
+        source_id,
+    )
+
+
+def _extract_reasoning(
+    item: dict, source: dict, source_id: str
+) -> PrintedReasoning | None:
+    stem = item.get("prompt", "")
+    if item["marks"] == 5:
+        return _external_cost(stem, source, source_id)
+    if item["marks"] == 8:
+        return _specialist_labour(stem, source, source_id)
     if (
         item.get("marks") == 12
         and re.fullmatch(

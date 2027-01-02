@@ -28,7 +28,7 @@ struct ContentView: View {
                 } detail: {
                     switch catalog.sidebarSelection ?? .board(catalog.selectedBoardID) {
                     case let .board(id), let .boardShortcut(id, _):
-                        if let board = ExamCatalog.board(id: id) {
+                        if let board = catalog.visibleBoard(id: id) {
                             GeneratorWorkspace(board: board, layoutMode: layoutMode)
                         } else {
                             ContentUnavailableView("Exam board not found", systemImage: "questionmark.folder")

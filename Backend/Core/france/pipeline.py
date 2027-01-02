@@ -5,11 +5,13 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
+from typing import TypedDict
 
 from Backend.Core.education_context import (
     NSI_2027,
@@ -823,12 +825,19 @@ def _tasks_for_seed_v26(seed: int) -> list[dict]:
     return tasks
 
 
+def _canonical_json(value: object) -> str:
+    """Compare stored evidence without equating booleans, integers and floats."""
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
 def digest(value) -> str:
-    return sha256(
-        json.dumps(
-            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode()
-    ).hexdigest()
+    return sha256(_canonical_json(value).encode()).hexdigest()
 
 
 # Read explicit figure names, including coordinated French references.
@@ -859,9 +868,10 @@ def _named_figure_ids(prompt: str, declared: set[str]) -> list[str]:
             join = connector.match(tail, cursor.end())
             if join is None:
                 break
-            cursor = token.match(tail, join.end())
-            if cursor is None:
+            following = token.match(tail, join.end())
+            if following is None:
                 break
+            cursor = following
     return mentioned
 
 
@@ -874,7 +884,7 @@ def bind_explicit_material_ids(raw: dict) -> tuple[dict, list[dict]]:
     ):
         return raw, []
     identifiers = [
-        material.get("id")
+        material["id"]
         for material in raw["materials"]
         if isinstance(material, dict) and isinstance(material.get("id"), str)
     ]
@@ -920,7 +930,7 @@ def _legacy_bind_explicit_material_ids(raw: dict) -> tuple[dict, list[dict]]:
     ):
         return raw, []
     identifiers = [
-        material.get("id")
+        material["id"]
         for material in raw["materials"]
         if isinstance(material, dict) and isinstance(material.get("id"), str)
     ]
@@ -954,7 +964,7 @@ def _invalid_marking_allocation(authored: dict, plan: dict) -> bool:
     ):
         return False
     try:
-        credits = [points(credit.get("points")) for credit in marking]
+        credits = [points(credit.get("points", "")) for credit in marking]
     except ValueError:
         return False  # Other malformed credit fields remain a schema failure.
     return any(credit <= 0 for credit in credits) or sum(credits) != points(
@@ -968,7 +978,7 @@ def assemble_planned_question(plan: dict, authored: dict) -> NSIQuestion:
         raise ValueError("Question du plan manquante")
     fields = ("id", "estimated_minutes", "operation", "difficulty")
     try:
-        credit_matches = points(authored.get("points")) == points(plan["points"])
+        credit_matches = points(authored.get("points", "")) == points(plan["points"])
     except ValueError:
         credit_matches = False
     if not credit_matches or any(
@@ -1175,9 +1185,8 @@ def require_consistent_tree_premises(text: str) -> None:
         return
     root_before = re.search(r"\b(\d+)\s+est\s+(?:la\s+)?racine\b", text, re.IGNORECASE)
     root_after = re.search(r"\bla\s+racine\s+est\s+(\d+)\b", text, re.IGNORECASE)
-    root = (
-        int((root_before or root_after).group(1)) if root_before or root_after else None
-    )
+    root_match = root_before or root_after
+    root = int(root_match.group(1)) if root_match else None
     placement = re.compile(
         r"\b(?P<value>\d+)\s+(?:est\s+|se\s+trouve\s+)?à\s+"
         r"(?P<side>gauche|droite)\b"
@@ -1682,7 +1691,7 @@ def replay_graph_tree_evidence(
         task,
         contract,
         references,
-        evidence.get("part_evidence"),
+        evidence.get("part_evidence", {}),
         run_identity=run_identity,
     )
     repairs = evidence.get("targeted_repairs")
@@ -1700,7 +1709,7 @@ def replay_graph_tree_evidence(
         before, *_ = _prepare_candidate(
             raw, task, "1", references, previous_texts, contract=contract
         )
-        rejected = alignment_failures(before, task, repair.get("review"))
+        rejected = alignment_failures(before, task, repair.get("review", {}))
         if repair.get("question_id") not in rejected:
             raise ValueError("Réparation sans refus individuel prouvé")
         raw, replayed = apply_graph_tree_repair(
@@ -1725,7 +1734,7 @@ def replay_graph_tree_evidence(
         evidence.get("material_bindings") != bindings
         or evidence.get("contract_binding") != contract_binding
         or evidence.get("plan_assembly") != assembly
-        or evidence.get("deterministic") != checks
+        or _canonical_json(evidence.get("deterministic")) != _canonical_json(checks)
         or evidence.get("originality") != originality
     ):
         raise ValueError("Preuve de liaison ou de contrat incompatible")
@@ -1734,7 +1743,7 @@ def replay_graph_tree_evidence(
         "candidate_view_sha256"
     ) != digest(exercise.candidate_view()):
         raise ValueError("Alignement du contrat absent ou périmé")
-    check_question_alignment(exercise, task, alignment.get("review"))
+    check_question_alignment(exercise, task, alignment.get("review", {}))
     _check_review(
         exercise, evidence.get("independent_solution"), evidence.get("review")
     )
@@ -1849,7 +1858,7 @@ def replay_closed_prose_evidence(
         or evidence.get("prose_catalogue_sha256") != prose_catalogue_digest()
     ):
         raise ValueError("Preuve du texte fermé absente ou modifiée")
-    part_evidence = evidence.get("part_evidence")
+    part_evidence = evidence.get("part_evidence", {})
     raw = replay_closed_prose_parts(
         task, contract, references, part_evidence, run_identity=run_identity
     )
@@ -1876,7 +1885,7 @@ def replay_closed_prose_evidence(
             closed_selections=selections,
         )
         if repair.get("question_id") not in alignment_failures(
-            before, task, repair.get("review")
+            before, task, repair.get("review", {})
         ):
             raise ValueError("Réparation sans refus individuel prouvé")
         selections, raw, replayed = apply_closed_prose_repair(
@@ -1907,7 +1916,7 @@ def replay_closed_prose_evidence(
         or evidence.get("material_bindings") != bindings
         or evidence.get("contract_binding") != contract_binding
         or evidence.get("plan_assembly") != assembly
-        or evidence.get("deterministic") != checks
+        or _canonical_json(evidence.get("deterministic")) != _canonical_json(checks)
         or evidence.get("originality") != originality
     ):
         raise ValueError("Preuve d'assemblage du texte fermé invalide")
@@ -1916,11 +1925,886 @@ def replay_closed_prose_evidence(
         "candidate_view_sha256"
     ) != digest(exercise.candidate_view()):
         raise ValueError("Alignement du texte fermé absent ou périmé")
-    check_question_alignment(exercise, task, alignment.get("review"))
+    check_question_alignment(exercise, task, alignment.get("review", {}))
     _check_review(
         exercise, evidence.get("independent_solution"), evidence.get("review")
     )
     return True
+
+
+class _Checkpoint(TypedDict):
+    identity: dict
+    accepted: dict[str, dict]
+    failed_attempts: list[dict]
+
+
+def _database_selection_key(version: str) -> str:
+    if version == CONTROLLED_WHOLE_CASE_PROMPT_VERSION:
+        return "database_case_evidence"
+    if version in {
+        CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
+        CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
+        CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
+        CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
+        CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
+        CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
+        CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
+        CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
+    }:
+        return "database_reconciliation_selection"
+    if version in {
+        CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
+        CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
+        CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
+    }:
+        return "database_audit_selection"
+    if version in {
+        CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
+        CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
+    }:
+        return "database_reasoning_selection"
+    if version in {
+        CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
+        CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
+        CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
+    }:
+        return "database_depth_selection"
+    if version in {
+        CONTROLLED_DATABASE_PROMPT_VERSION,
+        CONTROLLED_NETWORK_PROMPT_VERSION,
+        CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
+    }:
+        return "database_selection"
+    raise ValueError("Unsupported database selection version")
+
+
+def _network_selection_key(version: str) -> str:
+    if version in {
+        CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
+        CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
+        CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
+        CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
+        CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
+        CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
+    }:
+        return "network_incident_timeline_selection"
+    if version in {
+        CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
+        CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
+        CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
+    }:
+        return "network_incident_selection"
+    if version in {
+        CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
+        CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
+        CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
+        CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
+        CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
+    }:
+        return "network_reasoning_selection"
+    if version in {
+        CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
+        CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
+        CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
+    }:
+        return "network_depth_selection"
+    if version in {CONTROLLED_NETWORK_PROMPT_VERSION}:
+        return "network_selection"
+    raise ValueError("Unsupported network selection version")
+
+
+# The prompt version is the persisted contract, including the exact task builder.
+# V27 changed marking without changing the V26 questions.
+_PROMPTS = {
+    "v11": CONTRACT_PROMPT_VERSION,
+    "v12": CLOSED_PROSE_PROMPT_VERSION,
+    "v13": CONTROLLED_DATABASE_PROMPT_VERSION,
+    "v14": CONTROLLED_NETWORK_PROMPT_VERSION,
+    "v15": CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
+    "v16": CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
+    "v17": CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
+    "v18": CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
+    "v19": CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
+    "v20": CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
+    "v21": CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
+    "v22": CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
+    "v23": CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
+    "v24": CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
+    "v25": CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
+    "v26": CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
+    "v27": CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
+    "v28": CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
+    "v29": CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
+    "v30": CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
+    "v31": CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
+    "v32": CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
+}
+_TASK_BUILDERS = {
+    CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION: _tasks_for_seed_v15,
+    CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION: _tasks_for_seed_v16,
+    CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION: _tasks_for_seed_v17,
+    CONTROLLED_NETWORK_REASONING_PROMPT_VERSION: _tasks_for_seed_v18,
+    CONTROLLED_DATABASE_REASONING_PROMPT_VERSION: _tasks_for_seed_v19,
+    CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION: _tasks_for_seed_v20,
+    CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION: _tasks_for_seed_v21,
+    CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION: _tasks_for_seed_v22,
+    CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION: _tasks_for_seed_v23,
+    CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION: _tasks_for_seed_v24,
+    CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION: _tasks_for_seed_v25,
+    CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION: _tasks_for_seed_v26,
+    CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION: _tasks_for_seed_v26,
+    CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION: _tasks_for_seed_v28,
+    CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION: _tasks_for_seed_v29,
+    CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION: _tasks_for_seed_v30,
+    CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION: _tasks_for_seed_v31,
+    CONTROLLED_WHOLE_CASE_PROMPT_VERSION: _tasks_for_seed_v32,
+}
+
+
+def _blueprint(prompt_version: str, seed: int) -> list[dict]:
+    if prompt_version in {
+        "fr-nsi-written-2027-v4",
+        "fr-nsi-written-2027-v5",
+        "fr-nsi-written-2027-v6",
+    }:
+        return _legacy_tasks_for_seed(seed)
+    return _TASK_BUILDERS.get(prompt_version, _tasks_for_seed)(seed)
+
+
+def _retrieve_references(index_path: Path, tasks: list[dict]) -> list[list[dict]]:
+    references = []
+    with ReferenceIndex(index_path, read_only=True) as index:
+        for task in tasks:
+            hits = []
+            for category in ("programme", "official_paper"):
+                hits.extend(
+                    index.retrieve(
+                        NSI_CONTEXT,
+                        NSI_2027.curriculum_version,
+                        task["query"],
+                        categories=(category,),
+                        limit=2,
+                    )
+                )
+            references.append([asdict(hit) for hit in hits])
+    return references
+
+
+def _bind_graph_identity(
+    identity: dict, seed: int, contract_authoring_version: str
+) -> None:
+    if contract_authoring_version == "v32":
+        identity["tree_case_sha256"] = build_tree_case(seed)["sha256"]
+        identity["tree_case_version"] = TREE_CASE_VERSION
+        identity["tree_case_catalogue_sha256"] = tree_case_catalogue_digest()
+    elif contract_authoring_version in {
+        "v25",
+        "v26",
+        "v27",
+        "v28",
+        "v29",
+        "v30",
+        "v31",
+    }:
+        identity["graph_two_outage_contract_sha256"] = build_graph_two_outage_contract(
+            seed
+        ).digest
+        (
+            identity["graph_two_outage_prose_contract_version"],
+            identity["graph_two_outage_prose_catalogue_sha256"],
+        ) = graph_catalogue_identity(identity["prompt_version"])
+    elif contract_authoring_version in {"v22", "v23", "v24"}:
+        identity["graph_route_trace_contract_sha256"] = (
+            build_graph_route_trace_contract(seed).digest
+        )
+        identity["graph_route_trace_prose_contract_version"] = (
+            GRAPH_ROUTE_TRACE_PROSE_VERSION
+        )
+        identity["graph_route_trace_prose_catalogue_sha256"] = (
+            graph_route_trace_catalogue_digest()
+        )
+    elif contract_authoring_version in {"v20", "v21"}:
+        identity["graph_resilience_contract_sha256"] = build_graph_resilience_contract(
+            seed
+        ).digest
+        identity["graph_resilience_prose_contract_version"] = (
+            GRAPH_RESILIENCE_PROSE_VERSION
+        )
+        identity["graph_resilience_prose_catalogue_sha256"] = (
+            graph_resilience_catalogue_digest()
+        )
+    elif contract_authoring_version in {"v17", "v18", "v19"}:
+        identity["graph_tree_depth_contract_sha256"] = build_graph_tree_depth_contract(
+            seed
+        ).digest
+        identity["graph_tree_depth_prose_contract_version"] = (
+            GRAPH_TREE_DEPTH_PROSE_VERSION
+        )
+        identity["graph_tree_depth_prose_catalogue_sha256"] = (
+            graph_tree_depth_catalogue_digest()
+        )
+    else:
+        identity["graph_tree_contract_sha256"] = build_graph_tree_contract(
+            seed, "1"
+        ).digest
+    if contract_authoring_version in {"v12", "v13", "v14", "v15", "v16"}:
+        identity["prose_contract_version"] = PROSE_CONTRACT_VERSION
+        identity["prose_catalogue_sha256"] = prose_catalogue_digest()
+
+
+def _bind_database_identity(
+    identity: dict, seed: int, contract_authoring_version: str
+) -> None:
+    if contract_authoring_version in {"v13", "v14", "v15"}:
+        identity["database_contract_sha256"] = build_database_contract(seed).digest
+        identity["database_prose_contract_version"] = DATABASE_PROSE_VERSION
+        identity["database_prose_catalogue_sha256"] = database_catalogue_digest()
+    if contract_authoring_version in {"v16", "v17", "v18"}:
+        identity["database_depth_contract_sha256"] = build_database_depth_contract(
+            seed
+        ).digest
+        identity["database_depth_prose_contract_version"] = DATABASE_DEPTH_PROSE_VERSION
+        identity["database_depth_prose_catalogue_sha256"] = (
+            database_depth_catalogue_digest()
+        )
+    if contract_authoring_version in {"v21", "v22", "v23"}:
+        identity["database_audit_contract_sha256"] = build_database_audit_contract(
+            seed
+        ).digest
+        identity["database_audit_prose_contract_version"] = DATABASE_AUDIT_PROSE_VERSION
+        identity["database_audit_prose_catalogue_sha256"] = (
+            database_audit_catalogue_digest()
+        )
+    if contract_authoring_version in {
+        "v24",
+        "v25",
+        "v26",
+        "v27",
+        "v28",
+        "v29",
+        "v30",
+        "v31",
+    }:
+        identity["database_reconciliation_contract_sha256"] = (
+            build_database_reconciliation_contract(seed).digest
+        )
+        (
+            identity["database_reconciliation_prose_contract_version"],
+            identity["database_reconciliation_prose_catalogue_sha256"],
+        ) = database_catalogue_identity(identity["prompt_version"])
+    if contract_authoring_version == "v32":
+        identity["database_case_sha256"] = build_case(seed)["sha256"]
+        identity["database_case_version"] = DATABASE_CASE_VERSION
+        identity["database_case_catalogue_sha256"] = database_case_catalogue_digest()
+    if contract_authoring_version in {"v19", "v20"}:
+        identity["database_depth_contract_sha256"] = build_database_depth_contract(
+            seed
+        ).digest
+        identity["database_reasoning_prose_contract_version"] = (
+            DATABASE_REASONING_PROSE_VERSION
+        )
+        identity["database_reasoning_prose_catalogue_sha256"] = (
+            database_reasoning_catalogue_digest()
+        )
+
+
+def _bind_network_identity(
+    identity: dict, seed: int, contract_authoring_version: str
+) -> None:
+    if contract_authoring_version == "v14":
+        identity["network_contract_sha256"] = build_network_contract(seed).digest
+        identity["network_prose_contract_version"] = NETWORK_PROSE_VERSION
+        identity["network_prose_catalogue_sha256"] = network_catalogue_digest()
+    if contract_authoring_version in {"v15", "v16", "v17"}:
+        identity["network_depth_contract_sha256"] = build_network_depth_contract(
+            seed
+        ).digest
+        identity["network_depth_prose_contract_version"] = NETWORK_DEPTH_PROSE_VERSION
+        identity["network_depth_prose_catalogue_sha256"] = (
+            network_depth_catalogue_digest()
+        )
+    if contract_authoring_version in {"v18", "v19", "v20", "v21", "v22"}:
+        identity["network_reasoning_contract_sha256"] = (
+            build_network_reasoning_contract(seed).digest
+        )
+        identity["network_reasoning_prose_contract_version"] = (
+            NETWORK_REASONING_PROSE_VERSION
+        )
+        identity["network_reasoning_prose_catalogue_sha256"] = (
+            network_reasoning_catalogue_digest()
+        )
+    if contract_authoring_version in {"v23", "v24", "v25"}:
+        identity["network_incident_contract_sha256"] = build_network_incident_contract(
+            seed
+        ).digest
+        identity["network_incident_prose_contract_version"] = (
+            NETWORK_INCIDENT_PROSE_VERSION
+        )
+        identity["network_incident_prose_catalogue_sha256"] = (
+            network_incident_catalogue_digest()
+        )
+    if contract_authoring_version == "v32":
+        identity["system_case_sha256"] = build_system_case(seed)["sha256"]
+        identity["system_case_version"] = SYSTEM_CASE_VERSION
+        identity["system_case_catalogue_sha256"] = system_case_catalogue_digest()
+    elif contract_authoring_version in {
+        "v26",
+        "v27",
+        "v28",
+        "v29",
+        "v30",
+        "v31",
+        "v32",
+    }:
+        identity["network_incident_timeline_contract_sha256"] = (
+            build_network_incident_timeline_contract(seed).digest
+        )
+        identity["network_incident_timeline_prose_contract_version"] = (
+            NETWORK_INCIDENT_TIMELINE_MARKING_VERSION
+            if contract_authoring_version in {"v27", "v28", "v29", "v30", "v31", "v32"}
+            else NETWORK_INCIDENT_TIMELINE_PROSE_VERSION
+        )
+        identity["network_incident_timeline_prose_catalogue_sha256"] = (
+            network_incident_timeline_catalogue_digest(
+                revision=2
+                if contract_authoring_version
+                in {"v27", "v28", "v29", "v30", "v31", "v32"}
+                else 1
+            )
+        )
+
+
+@dataclass(frozen=True)
+class _Selection:
+    """Pair each author with the replay procedure for exactly the same contract."""
+
+    key: str
+    author: Callable
+    replay: Callable
+    contract: Callable | None
+    rejection: str
+    replay_label: str
+
+
+def _selection_for(version: str, key: str) -> _Selection | None:
+    if version not in _PROMPTS.values():
+        return None
+    if key == "1":
+        if version == CONTROLLED_WHOLE_CASE_PROMPT_VERSION:
+            return _Selection(
+                "tree_case_evidence",
+                author_tree_case,
+                replay_tree_case,
+                None,
+                "Contrat déterministe de double fermeture refusé",
+                "Graph two-outage",
+            )
+        if version in {
+            CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
+            CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
+            CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
+        }:
+            return _Selection(
+                "graph_tree_depth_selection",
+                author_graph_tree_depth_selection,
+                replay_graph_tree_depth_selection,
+                build_graph_tree_depth_contract,
+                "Contrat déterministe de graphe/arbre approfondi refusé",
+                "Graph/tree depth",
+            )
+        if version in {
+            CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
+            CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
+        }:
+            return _Selection(
+                "graph_resilience_selection",
+                author_graph_resilience_selection,
+                replay_graph_resilience_selection,
+                build_graph_resilience_contract,
+                "Contrat déterministe de résilience graphe refusé",
+                "Graph resilience",
+            )
+        if version in {
+            CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
+            CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
+            CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
+        }:
+            return _Selection(
+                "graph_route_trace_selection",
+                author_graph_route_trace_selection,
+                replay_graph_route_trace_selection,
+                build_graph_route_trace_contract,
+                "Contrat déterministe de trajet refusé",
+                "Graph route-trace",
+            )
+        if version in {
+            CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
+            CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
+            CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
+            CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
+            CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
+            CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
+            CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
+        }:
+            return _Selection(
+                "graph_two_outage_selection",
+                author_graph_two_outage_selection,
+                replay_graph_two_outage_selection,
+                build_graph_two_outage_contract,
+                "Contrat déterministe de double fermeture refusé",
+                "Graph two-outage",
+            )
+        return None
+    if version in {CONTRACT_PROMPT_VERSION, CLOSED_PROSE_PROMPT_VERSION}:
+        return None
+    if key == "2":
+        return _database_selection(version)
+    if version == CONTROLLED_DATABASE_PROMPT_VERSION:
+        return None
+    if version == CONTROLLED_WHOLE_CASE_PROMPT_VERSION:
+        return _Selection(
+            "system_case_evidence",
+            author_system_case,
+            replay_system_case,
+            None,
+            "Whole system deterministic contract rejected",
+            "Whole system case",
+        )
+    return _network_selection(version)
+
+
+def _database_selection(version: str) -> _Selection:
+    key = _database_selection_key(version)
+    handlers: dict[str, tuple[Callable, Callable, Callable | None]] = {
+        "database_case_evidence": (author_case, replay_case, None),
+        "database_reconciliation_selection": (
+            author_database_reconciliation_selection,
+            replay_database_reconciliation_selection,
+            build_database_reconciliation_contract,
+        ),
+        "database_audit_selection": (
+            author_database_audit_selection,
+            replay_database_audit_selection,
+            build_database_audit_contract,
+        ),
+        "database_reasoning_selection": (
+            author_database_reasoning_selection,
+            replay_database_reasoning_selection,
+            build_database_depth_contract,
+        ),
+        "database_depth_selection": (
+            author_database_depth_selection,
+            replay_database_depth_selection,
+            build_database_depth_contract,
+        ),
+        "database_selection": (
+            author_database_selection,
+            replay_database_selection,
+            build_database_contract,
+        ),
+    }
+    author, replay, builder = handlers[key]
+    return _Selection(
+        key,
+        author,
+        replay,
+        builder,
+        "Contrat déterministe de base de données refusé",
+        "Database exercise",
+    )
+
+
+def _network_selection(version: str) -> _Selection:
+    key = _network_selection_key(version)
+    handlers: dict[str, tuple[Callable, Callable, Callable | None]] = {
+        "network_incident_timeline_selection": (
+            author_network_incident_timeline_selection,
+            replay_network_incident_timeline_selection,
+            build_network_incident_timeline_contract,
+        ),
+        "network_incident_selection": (
+            author_network_incident_selection,
+            replay_network_incident_selection,
+            build_network_incident_contract,
+        ),
+        "network_reasoning_selection": (
+            author_network_reasoning_selection,
+            replay_network_reasoning_selection,
+            build_network_reasoning_contract,
+        ),
+        "network_depth_selection": (
+            author_network_depth_selection,
+            replay_network_depth_selection,
+            build_network_depth_contract,
+        ),
+        "network_selection": (
+            author_network_selection,
+            replay_network_selection,
+            build_network_contract,
+        ),
+    }
+    author, replay, builder = handlers[key]
+    return _Selection(
+        key,
+        author,
+        replay,
+        builder,
+        "Contrat déterministe de réseau refusé",
+        "Network exercise",
+    )
+
+
+def _within_paper_history(state: _Checkpoint) -> list[str]:
+    return [
+        exercise_candidate_text(
+            NSIExercise.model_validate(state["accepted"][key]["exercise"])
+        )
+        for key in sorted(state["accepted"])
+    ]
+
+
+def _author_selection(
+    selection: _Selection,
+    client,
+    task: dict,
+    references: list[dict],
+    identity: dict,
+    key: str,
+    checkpoint: Path,
+    attempt: int,
+    record: dict,
+    history: list[str],
+) -> dict:
+    path = checkpoint.with_name(
+        f"{checkpoint.name}.exercise-{key}.attempt-{attempt}.selection.json"
+    )
+    if selection.contract is None:
+        raw, evidence = selection.author(task, references, path, run_identity=identity)
+    else:
+        raw, evidence = selection.author(
+            client,
+            task,
+            selection.contract(identity["seed"]),
+            references,
+            path,
+            run_identity=identity,
+        )
+    record[selection.key] = evidence
+    record["candidate"] = raw
+    exercise = NSIExercise.model_validate(raw)
+    _check_exercise_plan(exercise, task, key)
+    checks = [verify_contract(question.verification) for question in exercise.questions]
+    if any(check["state"] != "passed" for check in checks):
+        raise ValueError(selection.rejection)
+    originality = _originality(exercise, references, history)
+    data = exercise.model_dump(mode="json")
+    return {
+        "exercise": data,
+        "evidence": {
+            "exercise_sha256": digest(data),
+            "candidate_sha256": digest(raw),
+            selection.key: evidence,
+            "references": references,
+            "deterministic": checks,
+            "originality": originality,
+        },
+    }
+
+
+def _author_graph_parts(
+    client,
+    task,
+    references,
+    identity,
+    key,
+    checkpoint,
+    attempt,
+    record,
+    originality_history,
+):
+    seed = identity["seed"]
+    closed = identity["prompt_version"] != CONTRACT_PROMPT_VERSION
+    contract = build_graph_tree_contract(seed, key)
+    part_path = checkpoint.with_name(
+        f"{checkpoint.name}.exercise-{key}.attempt-{attempt}.parts.json"
+    )
+    author_parts = author_closed_prose_parts if closed else author_graph_tree_parts
+    raw, part_evidence = author_parts(
+        client,
+        task,
+        contract,
+        references,
+        part_path,
+        run_identity=identity,
+    )
+    record["part_evidence"] = part_evidence
+    if closed:
+        exercise, accepted_evidence = evaluate_closed_prose_draft(
+            raw,
+            [item["response"] for item in part_evidence["parts"]],
+            task,
+            contract,
+            references,
+            originality_history,
+            client,
+            record,
+        )
+    else:
+        exercise, accepted_evidence = evaluate_graph_tree_draft(
+            raw,
+            task,
+            contract,
+            references,
+            originality_history,
+            client,
+            record,
+        )
+    accepted_evidence["part_evidence"] = part_evidence
+    return {
+        "exercise": exercise.model_dump(mode="json"),
+        "evidence": accepted_evidence,
+    }
+
+
+def _repair_marking(
+    client,
+    task: dict,
+    raw: dict,
+    error: InvalidQuestionMarking,
+    repair_responses: list[dict],
+    repairs: list[dict],
+) -> dict:
+    """Record a marking-only replacement without allowing any content change."""
+    question_index = next(
+        index
+        for index, question in enumerate(raw["questions"])
+        if question["id"] == error.question_id
+    )
+    original = raw["questions"][question_index]
+    replacement = client.generate_json(
+        repair_marking_prompt(original, task["question_blueprint"][question_index])
+    )
+    repair_responses.append(
+        {
+            "question_id": error.question_id,
+            "response": replacement,
+        }
+    )
+    if (
+        not isinstance(replacement, dict)
+        or replacement.keys() != original.keys()
+        or any(
+            replacement[field] != value
+            for field, value in original.items()
+            if field != "marking"
+        )
+    ):
+        raise ValueError("La réparation du barème a changé la question") from error
+    before = digest(raw)
+    revised = deepcopy(raw)
+    revised["questions"][question_index] = replacement
+    repairs.append(
+        {
+            "question_id": error.question_id,
+            "before_sha256": before,
+            "replacement": replacement,
+            "after_sha256": digest(revised),
+            "marking_error": str(error),
+        }
+    )
+    return revised
+
+
+def _author_draft(
+    client, task, references, seed, key, attempt, failure, record, originality_history
+):
+    raw = client.generate_json(
+        _prompt(
+            {
+                "exercise_id": key,
+                "topics": task["topics"],
+                "minutes": task["minutes"],
+                "technical_points": task["technical_points"],
+                "required_material_kind": task["required_material_kind"],
+                "required_curriculum_codes": task["required_curriculum_codes"],
+                "archetype_id": task["archetype_id"],
+                "scenario_brief": task["scenario_brief"],
+                "part_briefs": task["part_briefs"],
+                "question_blueprint": task["question_blueprint"],
+            },
+            references,
+            seed,
+            attempt,
+            failure,
+        )
+    )
+    record["candidate"] = raw
+    initial_candidate = deepcopy(raw)
+    repairs: list[dict] = []
+    record["targeted_repairs"] = repairs
+    repair_responses: list[dict] = []
+    record["repair_responses"] = repair_responses
+    for repair_round in range(3):
+        try:
+            exercise, bindings, assembly, checks, originality, _ = _prepare_candidate(
+                raw,
+                task,
+                key,
+                references,
+                originality_history,
+            )
+        except InvalidQuestionMarking as error:
+            if repair_round == 2:
+                raise
+            raw = _repair_marking(client, task, raw, error, repair_responses, repairs)
+            continue
+        record["material_bindings"] = bindings
+        alignment = client.generate_json(alignment_prompt(exercise, task, references))
+        record["question_alignment"] = alignment
+        failures = alignment_failures(exercise, task, alignment)
+        if not failures:
+            break
+        if repair_round == 2:
+            check_question_alignment(exercise, task, alignment)
+        question_id = failures[0]
+        question_index = next(
+            index
+            for index, question in enumerate(raw["questions"])
+            if question["id"] == question_id
+        )
+        reviewer_item = alignment["questions"][question_index]
+        replacement = client.generate_json(
+            repair_question_prompt(
+                exercise,
+                task,
+                raw["questions"][question_index],
+                reviewer_item,
+            )
+        )
+        repair_responses.append({"question_id": question_id, "response": replacement})
+        if not isinstance(replacement, dict) or replacement.get("id") != question_id:
+            raise ValueError("La réparation a changé l'identité de la question")
+        before = digest(raw)
+        revised = deepcopy(raw)
+        revised["questions"][question_index] = replacement
+        repairs.append(
+            {
+                "question_id": question_id,
+                "before_sha256": before,
+                "replacement": replacement,
+                "after_sha256": digest(revised),
+                "review": alignment,
+            }
+        )
+        raw = revised
+    record["final_candidate"] = raw
+    solution = client.generate_json(solver_prompt(exercise))
+    record["independent_solution"] = solution
+    review = client.generate_json(_review_prompt(exercise, solution, references))
+    record["review"] = review
+    _check_review(exercise, solution, review)
+    return {
+        "exercise": exercise.model_dump(mode="json"),
+        "evidence": {
+            "exercise_sha256": digest(exercise.model_dump(mode="json")),
+            "candidate": raw,
+            "candidate_sha256": digest(raw),
+            "initial_candidate": initial_candidate if repairs else None,
+            "targeted_repairs": repairs,
+            "material_bindings": bindings,
+            "plan_assembly": assembly,
+            "references": references,
+            "deterministic": checks,
+            "independent_solution": solution,
+            "review": review,
+            "originality": originality,
+            "question_alignment": {
+                "candidate_view_sha256": digest(exercise.candidate_view()),
+                "review": alignment,
+            },
+        },
+    }
+
+
+def _generate_exercise(
+    *,
+    client,
+    task: dict,
+    references: list[dict],
+    state: _Checkpoint,
+    key: str,
+    checkpoint: Path,
+    emit,
+    originality_history: list[str],
+) -> None:
+    identity = state["identity"]
+    version = identity["prompt_version"]
+    selection = _selection_for(version, key)
+    attempt_limit = 1 if version == CONTROLLED_WHOLE_CASE_PROMPT_VERSION else 3
+    history = list(originality_history)
+    if key != "1":
+        history.extend(_within_paper_history(state))
+    failure = ""
+    for attempt in range(1, attempt_limit + 1):
+        record: dict[str, object] = {"exercise_id": key, "attempt": attempt}
+        try:
+            emit(f"Rédaction et vérification de l'exercice {key}/3")
+            if selection is not None:
+                accepted = _author_selection(
+                    selection,
+                    client,
+                    task,
+                    references,
+                    identity,
+                    key,
+                    checkpoint,
+                    attempt,
+                    record,
+                    history,
+                )
+            elif key == "1" and version in _PROMPTS.values():
+                accepted = _author_graph_parts(
+                    client,
+                    task,
+                    references,
+                    identity,
+                    key,
+                    checkpoint,
+                    attempt,
+                    record,
+                    history,
+                )
+            else:
+                accepted = _author_draft(
+                    client,
+                    task,
+                    references,
+                    identity["seed"],
+                    key,
+                    attempt,
+                    failure,
+                    record,
+                    history,
+                )
+            state["accepted"][key] = accepted
+            atomic_json(checkpoint, state)
+            break
+        except (KeyboardInterrupt, InterruptedError) as error:
+            state["failed_attempts"].append(
+                {**record, "error": str(error), "cancelled": True}
+            )
+            atomic_json(checkpoint, state)
+            raise
+        except (ValueError, TypeError, KeyError) as error:
+            failure = str(error)
+            state["failed_attempts"].append({**record, "error": failure})
+            atomic_json(checkpoint, state)
+    else:
+        raise ValueError(
+            f"Exercice {key} refusé : {failure}"
+            if attempt_limit == 1
+            else f"Exercice {key} refusé après trois tentatives : {failure}"
+        )
 
 
 def generate_assessment(
@@ -1966,30 +2850,9 @@ def generate_assessment(
         )
     if type(seed) is not int:
         raise ValueError("Une graine entière est obligatoire")
-    if contract_authoring_version not in {
-        "v11",
-        "v12",
-        "v13",
-        "v14",
-        "v15",
-        "v16",
-        "v17",
-        "v18",
-        "v19",
-        "v20",
-        "v21",
-        "v22",
-        "v23",
-        "v24",
-        "v25",
-        "v26",
-        "v27",
-        "v28",
-        "v29",
-        "v30",
-        "v31",
-        "v32",
-    } or (not contract_graph_tree and contract_authoring_version != "v12"):
+    if contract_authoring_version not in _PROMPTS or (
+        not contract_graph_tree and contract_authoring_version != "v12"
+    ):
         raise ValueError("Version de rédaction du contrat inconnue")
     model_digest = getattr(client, "model_digest", "")
     if not model_digest:
@@ -2001,111 +2864,14 @@ def generate_assessment(
         for value in originality_history
     ):
         raise ValueError("Historique d'originalité invalide ou trop volumineux")
-    tasks = (
-        _tasks_for_seed_v32(seed)
-        if contract_authoring_version == "v32"
-        else _tasks_for_seed_v31(seed)
-        if contract_authoring_version == "v31"
-        else _tasks_for_seed_v30(seed)
-        if contract_authoring_version == "v30"
-        else _tasks_for_seed_v29(seed)
-        if contract_authoring_version == "v29"
-        else _tasks_for_seed_v28(seed)
-        if contract_authoring_version == "v28"
-        else _tasks_for_seed_v26(seed)
-        if contract_authoring_version
-        in {"v26", "v27", "v28", "v29", "v30", "v31", "v32"}
-        else _tasks_for_seed_v25(seed)
-        if contract_authoring_version == "v25"
-        else _tasks_for_seed_v24(seed)
-        if contract_authoring_version == "v24"
-        else _tasks_for_seed_v23(seed)
-        if contract_authoring_version == "v23"
-        else _tasks_for_seed_v22(seed)
-        if contract_authoring_version == "v22"
-        else _tasks_for_seed_v21(seed)
-        if contract_authoring_version == "v21"
-        else _tasks_for_seed_v20(seed)
-        if contract_authoring_version == "v20"
-        else _tasks_for_seed_v19(seed)
-        if contract_authoring_version == "v19"
-        else _tasks_for_seed_v18(seed)
-        if contract_authoring_version == "v18"
-        else _tasks_for_seed_v17(seed)
-        if contract_authoring_version == "v17"
-        else _tasks_for_seed_v16(seed)
-        if contract_authoring_version == "v16"
-        else _tasks_for_seed_v15(seed)
-        if contract_authoring_version == "v15"
-        else _tasks_for_seed(seed)
+    prompt_version = (
+        _PROMPTS[contract_authoring_version] if contract_graph_tree else PROMPT_VERSION
     )
-    references = []
-    with ReferenceIndex(index_path, read_only=True) as index:
-        for task in tasks:
-            hits = []
-            for category in ("programme", "official_paper"):
-                hits.extend(
-                    index.retrieve(
-                        NSI_CONTEXT,
-                        NSI_2027.curriculum_version,
-                        task["query"],
-                        categories=(category,),
-                        limit=2,
-                    )
-                )
-            references.append([asdict(hit) for hit in hits])
+    tasks = _blueprint(prompt_version, seed)
+    references = _retrieve_references(index_path, tasks)
     identity = {
         "assessment": asdict(NSI_2027),
-        "prompt_version": (
-            (
-                CONTROLLED_WHOLE_CASE_PROMPT_VERSION
-                if contract_authoring_version == "v32"
-                else CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION
-                if contract_authoring_version == "v31"
-                else CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION
-                if contract_authoring_version == "v30"
-                else CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION
-                if contract_authoring_version == "v29"
-                else CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION
-                if contract_authoring_version == "v28"
-                else CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION
-                if contract_authoring_version
-                in {"v27", "v28", "v29", "v30", "v31", "v32"}
-                else CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION
-                if contract_authoring_version == "v26"
-                else CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION
-                if contract_authoring_version == "v25"
-                else CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION
-                if contract_authoring_version == "v24"
-                else CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION
-                if contract_authoring_version == "v23"
-                else CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION
-                if contract_authoring_version == "v22"
-                else CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION
-                if contract_authoring_version == "v21"
-                else CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION
-                if contract_authoring_version == "v20"
-                else CONTROLLED_DATABASE_REASONING_PROMPT_VERSION
-                if contract_authoring_version == "v19"
-                else CONTROLLED_NETWORK_REASONING_PROMPT_VERSION
-                if contract_authoring_version == "v18"
-                else CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION
-                if contract_authoring_version == "v17"
-                else CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION
-                if contract_authoring_version == "v16"
-                else CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION
-                if contract_authoring_version == "v15"
-                else CONTROLLED_NETWORK_PROMPT_VERSION
-                if contract_authoring_version == "v14"
-                else CONTROLLED_DATABASE_PROMPT_VERSION
-                if contract_authoring_version == "v13"
-                else CLOSED_PROSE_PROMPT_VERSION
-                if contract_authoring_version == "v12"
-                else CONTRACT_PROMPT_VERSION
-            )
-            if contract_graph_tree
-            else PROMPT_VERSION
-        ),
+        "prompt_version": prompt_version,
         "implementation_sha256": implementation_identity(),
         "seed": seed,
         "provider": client.provider,
@@ -2116,194 +2882,10 @@ def generate_assessment(
         "originality_history_digest": digest(originality_history),
     }
     if contract_graph_tree:
-        if contract_authoring_version == "v32":
-            identity["tree_case_sha256"] = build_tree_case(seed)["sha256"]
-            identity["tree_case_version"] = TREE_CASE_VERSION
-            identity["tree_case_catalogue_sha256"] = tree_case_catalogue_digest()
-        elif contract_authoring_version in {
-            "v25",
-            "v26",
-            "v27",
-            "v28",
-            "v29",
-            "v30",
-            "v31",
-        }:
-            identity["graph_two_outage_contract_sha256"] = (
-                build_graph_two_outage_contract(seed).digest
-            )
-            identity["graph_two_outage_prose_contract_version"] = (
-                graph_catalogue_identity(identity["prompt_version"])[0]
-            )
-            identity["graph_two_outage_prose_catalogue_sha256"] = (
-                graph_catalogue_identity(identity["prompt_version"])[1]
-            )
-        elif contract_authoring_version in {"v22", "v23", "v24"}:
-            identity["graph_route_trace_contract_sha256"] = (
-                build_graph_route_trace_contract(seed).digest
-            )
-            identity["graph_route_trace_prose_contract_version"] = (
-                GRAPH_ROUTE_TRACE_PROSE_VERSION
-            )
-            identity["graph_route_trace_prose_catalogue_sha256"] = (
-                graph_route_trace_catalogue_digest()
-            )
-        elif contract_authoring_version in {"v20", "v21"}:
-            identity["graph_resilience_contract_sha256"] = (
-                build_graph_resilience_contract(seed).digest
-            )
-            identity["graph_resilience_prose_contract_version"] = (
-                GRAPH_RESILIENCE_PROSE_VERSION
-            )
-            identity["graph_resilience_prose_catalogue_sha256"] = (
-                graph_resilience_catalogue_digest()
-            )
-        elif contract_authoring_version in {"v17", "v18", "v19"}:
-            identity["graph_tree_depth_contract_sha256"] = (
-                build_graph_tree_depth_contract(seed).digest
-            )
-            identity["graph_tree_depth_prose_contract_version"] = (
-                GRAPH_TREE_DEPTH_PROSE_VERSION
-            )
-            identity["graph_tree_depth_prose_catalogue_sha256"] = (
-                graph_tree_depth_catalogue_digest()
-            )
-        else:
-            identity["graph_tree_contract_sha256"] = build_graph_tree_contract(
-                seed, "1"
-            ).digest
-        if contract_authoring_version in {"v12", "v13", "v14", "v15", "v16"}:
-            identity["prose_contract_version"] = PROSE_CONTRACT_VERSION
-            identity["prose_catalogue_sha256"] = prose_catalogue_digest()
-        if contract_authoring_version in {"v13", "v14", "v15"}:
-            identity["database_contract_sha256"] = build_database_contract(seed).digest
-            identity["database_prose_contract_version"] = DATABASE_PROSE_VERSION
-            identity["database_prose_catalogue_sha256"] = database_catalogue_digest()
-        if contract_authoring_version in {"v16", "v17", "v18"}:
-            identity["database_depth_contract_sha256"] = build_database_depth_contract(
-                seed
-            ).digest
-            identity["database_depth_prose_contract_version"] = (
-                DATABASE_DEPTH_PROSE_VERSION
-            )
-            identity["database_depth_prose_catalogue_sha256"] = (
-                database_depth_catalogue_digest()
-            )
-        if contract_authoring_version == "v14":
-            identity["network_contract_sha256"] = build_network_contract(seed).digest
-            identity["network_prose_contract_version"] = NETWORK_PROSE_VERSION
-            identity["network_prose_catalogue_sha256"] = network_catalogue_digest()
-        if contract_authoring_version in {"v15", "v16", "v17"}:
-            identity["network_depth_contract_sha256"] = build_network_depth_contract(
-                seed
-            ).digest
-            identity["network_depth_prose_contract_version"] = (
-                NETWORK_DEPTH_PROSE_VERSION
-            )
-            identity["network_depth_prose_catalogue_sha256"] = (
-                network_depth_catalogue_digest()
-            )
-        if contract_authoring_version in {"v21", "v22", "v23"}:
-            identity["database_audit_contract_sha256"] = build_database_audit_contract(
-                seed
-            ).digest
-            identity["database_audit_prose_contract_version"] = (
-                DATABASE_AUDIT_PROSE_VERSION
-            )
-            identity["database_audit_prose_catalogue_sha256"] = (
-                database_audit_catalogue_digest()
-            )
-        if (
-            contract_authoring_version
-            in {
-                "v24",
-                "v25",
-                "v26",
-                "v27",
-                "v28",
-                "v29",
-                "v30",
-                "v31",
-                "v32",
-            }
-            and contract_authoring_version != "v32"
-        ):
-            identity["database_reconciliation_contract_sha256"] = (
-                build_database_reconciliation_contract(seed).digest
-            )
-            identity["database_reconciliation_prose_contract_version"] = (
-                database_catalogue_identity(identity["prompt_version"])[0]
-            )
-            identity["database_reconciliation_prose_catalogue_sha256"] = (
-                database_catalogue_identity(identity["prompt_version"])[1]
-            )
-        if contract_authoring_version == "v32":
-            identity["database_case_sha256"] = build_case(seed)["sha256"]
-            identity["database_case_version"] = DATABASE_CASE_VERSION
-            identity["database_case_catalogue_sha256"] = (
-                database_case_catalogue_digest()
-            )
-        if contract_authoring_version in {"v19", "v20"}:
-            identity["database_depth_contract_sha256"] = build_database_depth_contract(
-                seed
-            ).digest
-            identity["database_reasoning_prose_contract_version"] = (
-                DATABASE_REASONING_PROSE_VERSION
-            )
-            identity["database_reasoning_prose_catalogue_sha256"] = (
-                database_reasoning_catalogue_digest()
-            )
-        if contract_authoring_version in {"v18", "v19", "v20", "v21", "v22"}:
-            identity["network_reasoning_contract_sha256"] = (
-                build_network_reasoning_contract(seed).digest
-            )
-            identity["network_reasoning_prose_contract_version"] = (
-                NETWORK_REASONING_PROSE_VERSION
-            )
-            identity["network_reasoning_prose_catalogue_sha256"] = (
-                network_reasoning_catalogue_digest()
-            )
-        if contract_authoring_version in {"v23", "v24", "v25"}:
-            identity["network_incident_contract_sha256"] = (
-                build_network_incident_contract(seed).digest
-            )
-            identity["network_incident_prose_contract_version"] = (
-                NETWORK_INCIDENT_PROSE_VERSION
-            )
-            identity["network_incident_prose_catalogue_sha256"] = (
-                network_incident_catalogue_digest()
-            )
-        if contract_authoring_version == "v32":
-            identity["system_case_sha256"] = build_system_case(seed)["sha256"]
-            identity["system_case_version"] = SYSTEM_CASE_VERSION
-            identity["system_case_catalogue_sha256"] = system_case_catalogue_digest()
-        elif contract_authoring_version in {
-            "v26",
-            "v27",
-            "v28",
-            "v29",
-            "v30",
-            "v31",
-            "v32",
-        }:
-            identity["network_incident_timeline_contract_sha256"] = (
-                build_network_incident_timeline_contract(seed).digest
-            )
-            identity["network_incident_timeline_prose_contract_version"] = (
-                NETWORK_INCIDENT_TIMELINE_MARKING_VERSION
-                if contract_authoring_version
-                in {"v27", "v28", "v29", "v30", "v31", "v32"}
-                else NETWORK_INCIDENT_TIMELINE_PROSE_VERSION
-            )
-            identity["network_incident_timeline_prose_catalogue_sha256"] = (
-                network_incident_timeline_catalogue_digest(
-                    revision=2
-                    if contract_authoring_version
-                    in {"v27", "v28", "v29", "v30", "v31", "v32"}
-                    else 1
-                )
-            )
-    state = {"identity": identity, "accepted": {}, "failed_attempts": []}
+        _bind_graph_identity(identity, seed, contract_authoring_version)
+        _bind_database_identity(identity, seed, contract_authoring_version)
+        _bind_network_identity(identity, seed, contract_authoring_version)
+    state: _Checkpoint = {"identity": identity, "accepted": {}, "failed_attempts": []}
     if checkpoint.exists():
         state = json.loads(checkpoint.read_text(encoding="utf-8"))
         if state.get("identity") != identity:
@@ -2311,788 +2893,19 @@ def generate_assessment(
                 "L'identité du point de reprise a changé; conserver les anciennes preuves et créer une nouvelle exécution"
             )
     exercises, evidence = [], []
-    # App-owned cases replay exactly; an identical retry cannot repair a refusal.
-    attempt_limit = (
-        1 if contract_graph_tree and contract_authoring_version == "v32" else 3
-    )
     for position, task in enumerate(tasks):
         key = str(position + 1)
         if key not in state["accepted"]:
-            failure = ""
-            for attempt in range(1, attempt_limit + 1):
-                record = {"exercise_id": key, "attempt": attempt}
-                try:
-                    emit(f"Rédaction et vérification de l'exercice {key}/3")
-                    if (
-                        contract_graph_tree
-                        and contract_authoring_version == "v32"
-                        and key == "3"
-                    ):
-                        selection_path = checkpoint.with_name(
-                            f"{checkpoint.name}.exercise-3.attempt-{attempt}.selection.json"
-                        )
-                        raw, selection_evidence = author_system_case(
-                            task,
-                            references[position],
-                            selection_path,
-                            run_identity=identity,
-                        )
-                        record["system_case_evidence"] = selection_evidence
-                        record["candidate"] = raw
-                        exercise = NSIExercise.model_validate(raw)
-                        _check_exercise_plan(exercise, task, key)
-                        checks = [
-                            verify_contract(q.verification) for q in exercise.questions
-                        ]
-                        if any(check["state"] != "passed" for check in checks):
-                            raise ValueError(
-                                "Whole system deterministic contract rejected"
-                            )
-                        within_paper_history = [
-                            exercise_candidate_text(
-                                NSIExercise.model_validate(
-                                    state["accepted"][previous_key]["exercise"]
-                                )
-                            )
-                            for previous_key in sorted(state["accepted"])
-                        ]
-                        originality = _originality(
-                            exercise,
-                            references[position],
-                            originality_history + within_paper_history,
-                        )
-                        state["accepted"][key] = {
-                            "exercise": exercise.model_dump(mode="json"),
-                            "evidence": {
-                                "exercise_sha256": digest(
-                                    exercise.model_dump(mode="json")
-                                ),
-                                "candidate_sha256": digest(raw),
-                                "system_case_evidence": selection_evidence,
-                                "references": references[position],
-                                "deterministic": checks,
-                                "originality": originality,
-                            },
-                        }
-                        atomic_json(checkpoint, state)
-                        break
-                    if (
-                        contract_graph_tree
-                        and contract_authoring_version
-                        in {"v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"}
-                        and key == "1"
-                    ):
-                        selection_path = checkpoint.with_name(
-                            f"{checkpoint.name}.exercise-1.attempt-{attempt}.selection.json"
-                        )
-                        evidence_key = "graph_two_outage_selection"
-                        if contract_authoring_version == "v32":
-                            evidence_key = "tree_case_evidence"
-                            raw, selection_evidence = author_tree_case(
-                                task,
-                                references[position],
-                                selection_path,
-                                run_identity=identity,
-                            )
-                        else:
-                            raw, selection_evidence = author_graph_two_outage_selection(
-                                client,
-                                task,
-                                build_graph_two_outage_contract(seed),
-                                references[position],
-                                selection_path,
-                                run_identity=identity,
-                            )
-                        record[evidence_key] = selection_evidence
-                        record["candidate"] = raw
-                        exercise = NSIExercise.model_validate(raw)
-                        _check_exercise_plan(exercise, task, key)
-                        checks = [
-                            verify_contract(question.verification)
-                            for question in exercise.questions
-                        ]
-                        if any(check["state"] != "passed" for check in checks):
-                            raise ValueError(
-                                "Contrat déterministe de double fermeture refusé"
-                            )
-                        originality = _originality(
-                            exercise, references[position], originality_history
-                        )
-                        state["accepted"][key] = {
-                            "exercise": exercise.model_dump(mode="json"),
-                            "evidence": {
-                                "exercise_sha256": digest(
-                                    exercise.model_dump(mode="json")
-                                ),
-                                "candidate_sha256": digest(raw),
-                                evidence_key: selection_evidence,
-                                "references": references[position],
-                                "deterministic": checks,
-                                "originality": originality,
-                            },
-                        }
-                        atomic_json(checkpoint, state)
-                        break
-                    if (
-                        contract_graph_tree
-                        and contract_authoring_version in {"v22", "v23", "v24"}
-                        and key == "1"
-                    ):
-                        contract = build_graph_route_trace_contract(seed)
-                        selection_path = checkpoint.with_name(
-                            f"{checkpoint.name}.exercise-1.attempt-{attempt}.selection.json"
-                        )
-                        raw, selection_evidence = author_graph_route_trace_selection(
-                            client,
-                            task,
-                            contract,
-                            references[position],
-                            selection_path,
-                            run_identity=identity,
-                        )
-                        record["graph_route_trace_selection"] = selection_evidence
-                        record["candidate"] = raw
-                        exercise = NSIExercise.model_validate(raw)
-                        _check_exercise_plan(exercise, task, key)
-                        checks = [
-                            verify_contract(question.verification)
-                            for question in exercise.questions
-                        ]
-                        if any(check["state"] != "passed" for check in checks):
-                            raise ValueError("Contrat déterministe de trajet refusé")
-                        originality = _originality(
-                            exercise, references[position], originality_history
-                        )
-                        state["accepted"][key] = {
-                            "exercise": exercise.model_dump(mode="json"),
-                            "evidence": {
-                                "exercise_sha256": digest(
-                                    exercise.model_dump(mode="json")
-                                ),
-                                "candidate_sha256": digest(raw),
-                                "graph_route_trace_selection": selection_evidence,
-                                "references": references[position],
-                                "deterministic": checks,
-                                "originality": originality,
-                            },
-                        }
-                        atomic_json(checkpoint, state)
-                        break
-                    if (
-                        contract_graph_tree
-                        and contract_authoring_version in {"v20", "v21"}
-                        and key == "1"
-                    ):
-                        contract = build_graph_resilience_contract(seed)
-                        selection_path = checkpoint.with_name(
-                            f"{checkpoint.name}.exercise-1.attempt-{attempt}.selection.json"
-                        )
-                        raw, selection_evidence = author_graph_resilience_selection(
-                            client,
-                            task,
-                            contract,
-                            references[position],
-                            selection_path,
-                            run_identity=identity,
-                        )
-                        record["graph_resilience_selection"] = selection_evidence
-                        record["candidate"] = raw
-                        exercise = NSIExercise.model_validate(raw)
-                        _check_exercise_plan(exercise, task, key)
-                        checks = [
-                            verify_contract(question.verification)
-                            for question in exercise.questions
-                        ]
-                        if any(check["state"] != "passed" for check in checks):
-                            raise ValueError(
-                                "Contrat déterministe de résilience graphe refusé"
-                            )
-                        originality = _originality(
-                            exercise, references[position], originality_history
-                        )
-                        state["accepted"][key] = {
-                            "exercise": exercise.model_dump(mode="json"),
-                            "evidence": {
-                                "exercise_sha256": digest(
-                                    exercise.model_dump(mode="json")
-                                ),
-                                "candidate_sha256": digest(raw),
-                                "graph_resilience_selection": selection_evidence,
-                                "references": references[position],
-                                "deterministic": checks,
-                                "originality": originality,
-                            },
-                        }
-                        atomic_json(checkpoint, state)
-                        break
-                    if (
-                        contract_graph_tree
-                        and contract_authoring_version in {"v17", "v18", "v19"}
-                        and key == "1"
-                    ):
-                        contract = build_graph_tree_depth_contract(seed)
-                        selection_path = checkpoint.with_name(
-                            f"{checkpoint.name}.exercise-1.attempt-{attempt}.selection.json"
-                        )
-                        raw, selection_evidence = author_graph_tree_depth_selection(
-                            client,
-                            task,
-                            contract,
-                            references[position],
-                            selection_path,
-                            run_identity=identity,
-                        )
-                        record["graph_tree_depth_selection"] = selection_evidence
-                        record["candidate"] = raw
-                        exercise = NSIExercise.model_validate(raw)
-                        _check_exercise_plan(exercise, task, key)
-                        checks = [
-                            verify_contract(question.verification)
-                            for question in exercise.questions
-                        ]
-                        if any(check["state"] != "passed" for check in checks):
-                            raise ValueError(
-                                "Contrat déterministe de graphe/arbre approfondi refusé"
-                            )
-                        originality = _originality(
-                            exercise, references[position], originality_history
-                        )
-                        state["accepted"][key] = {
-                            "exercise": exercise.model_dump(mode="json"),
-                            "evidence": {
-                                "exercise_sha256": digest(
-                                    exercise.model_dump(mode="json")
-                                ),
-                                "candidate_sha256": digest(raw),
-                                "graph_tree_depth_selection": selection_evidence,
-                                "references": references[position],
-                                "deterministic": checks,
-                                "originality": originality,
-                            },
-                        }
-                        atomic_json(checkpoint, state)
-                        break
-                    if contract_graph_tree and key == "1":
-                        contract = build_graph_tree_contract(seed, key)
-                        part_path = checkpoint.with_name(
-                            f"{checkpoint.name}.exercise-{key}.attempt-{attempt}.parts.json"
-                        )
-                        author_parts = (
-                            author_closed_prose_parts
-                            if contract_authoring_version
-                            in {"v12", "v13", "v14", "v15", "v16"}
-                            else author_graph_tree_parts
-                        )
-                        raw, part_evidence = author_parts(
-                            client,
-                            task,
-                            contract,
-                            references[position],
-                            part_path,
-                            run_identity=identity,
-                        )
-                        record["part_evidence"] = part_evidence
-                        if contract_authoring_version in {
-                            "v12",
-                            "v13",
-                            "v14",
-                            "v15",
-                            "v16",
-                        }:
-                            exercise, accepted_evidence = evaluate_closed_prose_draft(
-                                raw,
-                                [item["response"] for item in part_evidence["parts"]],
-                                task,
-                                contract,
-                                references[position],
-                                originality_history,
-                                client,
-                                record,
-                            )
-                        else:
-                            exercise, accepted_evidence = evaluate_graph_tree_draft(
-                                raw,
-                                task,
-                                contract,
-                                references[position],
-                                originality_history,
-                                client,
-                                record,
-                            )
-                        accepted_evidence["part_evidence"] = part_evidence
-                        state["accepted"][key] = {
-                            "exercise": exercise.model_dump(mode="json"),
-                            "evidence": accepted_evidence,
-                        }
-                        atomic_json(checkpoint, state)
-                        break
-                    if (
-                        contract_graph_tree
-                        and contract_authoring_version
-                        in {
-                            "v13",
-                            "v14",
-                            "v15",
-                            "v16",
-                            "v17",
-                            "v18",
-                            "v19",
-                            "v20",
-                            "v21",
-                            "v22",
-                            "v23",
-                            "v24",
-                            "v25",
-                            "v26",
-                            "v27",
-                            "v28",
-                            "v29",
-                            "v30",
-                            "v31",
-                            "v32",
-                        }
-                        and key == "2"
-                    ):
-                        database_depth = contract_authoring_version in {
-                            "v16",
-                            "v17",
-                            "v18",
-                            "v19",
-                            "v20",
-                        }
-                        contract = (
-                            None
-                            if contract_authoring_version == "v32"
-                            else build_database_reconciliation_contract(seed)
-                            if contract_authoring_version
-                            in {
-                                "v24",
-                                "v25",
-                                "v26",
-                                "v27",
-                                "v28",
-                                "v29",
-                                "v30",
-                                "v31",
-                                "v32",
-                            }
-                            else build_database_audit_contract(seed)
-                            if contract_authoring_version in {"v21", "v22", "v23"}
-                            else build_database_depth_contract(seed)
-                            if database_depth
-                            else build_database_contract(seed)
-                        )
-                        selection_path = checkpoint.with_name(
-                            f"{checkpoint.name}.exercise-2.attempt-{attempt}.selection.json"
-                        )
-                        author_selection = (
-                            author_database_reconciliation_selection
-                            if contract_authoring_version
-                            in {
-                                "v24",
-                                "v25",
-                                "v26",
-                                "v27",
-                                "v28",
-                                "v29",
-                                "v30",
-                                "v31",
-                                "v32",
-                            }
-                            else author_database_audit_selection
-                            if contract_authoring_version in {"v21", "v22", "v23"}
-                            else author_database_reasoning_selection
-                            if contract_authoring_version in {"v19", "v20"}
-                            else author_database_depth_selection
-                            if database_depth
-                            else author_database_selection
-                        )
-                        if contract_authoring_version == "v32":
-                            raw, selection_evidence = author_case(
-                                task,
-                                references[position],
-                                selection_path,
-                                run_identity=identity,
-                            )
-                        else:
-                            raw, selection_evidence = author_selection(
-                                client,
-                                task,
-                                contract,
-                                references[position],
-                                selection_path,
-                                run_identity=identity,
-                            )
-                        selection_key = (
-                            "database_case_evidence"
-                            if contract_authoring_version == "v32"
-                            else "database_reconciliation_selection"
-                            if contract_authoring_version
-                            in {
-                                "v24",
-                                "v25",
-                                "v26",
-                                "v27",
-                                "v28",
-                                "v29",
-                                "v30",
-                                "v31",
-                                "v32",
-                            }
-                            else "database_audit_selection"
-                            if contract_authoring_version in {"v21", "v22", "v23"}
-                            else "database_reasoning_selection"
-                            if contract_authoring_version in {"v19", "v20"}
-                            else "database_depth_selection"
-                            if database_depth
-                            else "database_selection"
-                        )
-                        record[selection_key] = selection_evidence
-                        record["candidate"] = raw
-                        exercise = NSIExercise.model_validate(raw)
-                        _check_exercise_plan(exercise, task, key)
-                        checks = [
-                            verify_contract(question.verification)
-                            for question in exercise.questions
-                        ]
-                        if any(check["state"] != "passed" for check in checks):
-                            raise ValueError(
-                                "Contrat déterministe de base de données refusé"
-                            )
-                        within_paper_history = [
-                            exercise_candidate_text(
-                                NSIExercise.model_validate(
-                                    state["accepted"][previous_key]["exercise"]
-                                )
-                            )
-                            for previous_key in sorted(state["accepted"])
-                        ]
-                        originality = _originality(
-                            exercise,
-                            references[position],
-                            [*originality_history, *within_paper_history],
-                        )
-                        state["accepted"][key] = {
-                            "exercise": exercise.model_dump(mode="json"),
-                            "evidence": {
-                                "exercise_sha256": digest(
-                                    exercise.model_dump(mode="json")
-                                ),
-                                "candidate_sha256": digest(raw),
-                                selection_key: selection_evidence,
-                                "references": references[position],
-                                "deterministic": checks,
-                                "originality": originality,
-                            },
-                        }
-                        atomic_json(checkpoint, state)
-                        break
-                    if (
-                        contract_graph_tree
-                        and contract_authoring_version
-                        in {
-                            "v14",
-                            "v15",
-                            "v16",
-                            "v17",
-                            "v18",
-                            "v19",
-                            "v20",
-                            "v21",
-                            "v22",
-                            "v23",
-                            "v24",
-                            "v25",
-                            "v26",
-                            "v27",
-                            "v28",
-                            "v29",
-                            "v30",
-                            "v31",
-                            "v32",
-                        }
-                        and key == "3"
-                    ):
-                        contract = (
-                            build_network_incident_timeline_contract(seed)
-                            if contract_authoring_version
-                            in {"v26", "v27", "v28", "v29", "v30", "v31", "v32"}
-                            else build_network_incident_contract(seed)
-                            if contract_authoring_version in {"v23", "v24", "v25"}
-                            else build_network_reasoning_contract(seed)
-                            if contract_authoring_version
-                            in {"v18", "v19", "v20", "v21", "v22"}
-                            else build_network_depth_contract(seed)
-                            if contract_authoring_version in {"v15", "v16", "v17"}
-                            else build_network_contract(seed)
-                        )
-                        selection_path = checkpoint.with_name(
-                            f"{checkpoint.name}.exercise-3.attempt-{attempt}.selection.json"
-                        )
-                        author_selection = (
-                            author_network_incident_timeline_selection
-                            if contract_authoring_version
-                            in {"v26", "v27", "v28", "v29", "v30", "v31", "v32"}
-                            else author_network_incident_selection
-                            if contract_authoring_version in {"v23", "v24", "v25"}
-                            else author_network_reasoning_selection
-                            if contract_authoring_version
-                            in {"v18", "v19", "v20", "v21", "v22"}
-                            else author_network_depth_selection
-                            if contract_authoring_version in {"v15", "v16", "v17"}
-                            else author_network_selection
-                        )
-                        raw, selection_evidence = author_selection(
-                            client,
-                            task,
-                            contract,
-                            references[position],
-                            selection_path,
-                            run_identity=identity,
-                        )
-                        selection_key = (
-                            "network_incident_timeline_selection"
-                            if contract_authoring_version
-                            in {"v26", "v27", "v28", "v29", "v30", "v31", "v32"}
-                            else "network_incident_selection"
-                            if contract_authoring_version in {"v23", "v24", "v25"}
-                            else "network_reasoning_selection"
-                            if contract_authoring_version
-                            in {"v18", "v19", "v20", "v21", "v22"}
-                            else "network_depth_selection"
-                            if contract_authoring_version in {"v15", "v16", "v17"}
-                            else "network_selection"
-                        )
-                        record[selection_key] = selection_evidence
-                        record["candidate"] = raw
-                        exercise = NSIExercise.model_validate(raw)
-                        _check_exercise_plan(exercise, task, key)
-                        checks = [
-                            verify_contract(question.verification)
-                            for question in exercise.questions
-                        ]
-                        if any(check["state"] != "passed" for check in checks):
-                            raise ValueError("Contrat déterministe de réseau refusé")
-                        within_paper_history = [
-                            exercise_candidate_text(
-                                NSIExercise.model_validate(
-                                    state["accepted"][previous_key]["exercise"]
-                                )
-                            )
-                            for previous_key in sorted(state["accepted"])
-                        ]
-                        originality = _originality(
-                            exercise,
-                            references[position],
-                            [*originality_history, *within_paper_history],
-                        )
-                        state["accepted"][key] = {
-                            "exercise": exercise.model_dump(mode="json"),
-                            "evidence": {
-                                "exercise_sha256": digest(
-                                    exercise.model_dump(mode="json")
-                                ),
-                                "candidate_sha256": digest(raw),
-                                selection_key: selection_evidence,
-                                "references": references[position],
-                                "deterministic": checks,
-                                "originality": originality,
-                            },
-                        }
-                        atomic_json(checkpoint, state)
-                        break
-                    raw = client.generate_json(
-                        _prompt(
-                            {
-                                "exercise_id": key,
-                                "topics": task["topics"],
-                                "minutes": task["minutes"],
-                                "technical_points": task["technical_points"],
-                                "required_material_kind": task[
-                                    "required_material_kind"
-                                ],
-                                "required_curriculum_codes": task[
-                                    "required_curriculum_codes"
-                                ],
-                                "archetype_id": task["archetype_id"],
-                                "scenario_brief": task["scenario_brief"],
-                                "part_briefs": task["part_briefs"],
-                                "question_blueprint": task["question_blueprint"],
-                            },
-                            references[position],
-                            seed,
-                            attempt,
-                            failure,
-                        )
-                    )
-                    record["candidate"] = raw
-                    initial_candidate = deepcopy(raw)
-                    repairs = []
-                    record["targeted_repairs"] = repairs
-                    record["repair_responses"] = []
-                    within_paper_history = [
-                        exercise_candidate_text(
-                            NSIExercise.model_validate(
-                                state["accepted"][previous_key]["exercise"]
-                            )
-                        )
-                        for previous_key in sorted(state["accepted"])
-                    ]
-                    for repair_round in range(3):
-                        try:
-                            exercise, bindings, assembly, checks, originality, _ = (
-                                _prepare_candidate(
-                                    raw,
-                                    task,
-                                    key,
-                                    references[position],
-                                    [*originality_history, *within_paper_history],
-                                )
-                            )
-                        except InvalidQuestionMarking as error:
-                            if repair_round == 2:
-                                raise
-                            question_index = next(
-                                index
-                                for index, question in enumerate(raw["questions"])
-                                if question["id"] == error.question_id
-                            )
-                            original = raw["questions"][question_index]
-                            replacement = client.generate_json(
-                                repair_marking_prompt(
-                                    original, task["question_blueprint"][question_index]
-                                )
-                            )
-                            record["repair_responses"].append(
-                                {
-                                    "question_id": error.question_id,
-                                    "response": replacement,
-                                }
-                            )
-                            if (
-                                not isinstance(replacement, dict)
-                                or replacement.keys() != original.keys()
-                                or any(
-                                    replacement[field] != value
-                                    for field, value in original.items()
-                                    if field != "marking"
-                                )
-                            ):
-                                raise ValueError(
-                                    "La réparation du barème a changé la question"
-                                ) from error
-                            before = digest(raw)
-                            revised = deepcopy(raw)
-                            revised["questions"][question_index] = replacement
-                            repairs.append(
-                                {
-                                    "question_id": error.question_id,
-                                    "before_sha256": before,
-                                    "replacement": replacement,
-                                    "after_sha256": digest(revised),
-                                    "marking_error": str(error),
-                                }
-                            )
-                            raw = revised
-                            continue
-                        record["material_bindings"] = bindings
-                        alignment = client.generate_json(
-                            alignment_prompt(exercise, task, references[position])
-                        )
-                        record["question_alignment"] = alignment
-                        failures = alignment_failures(exercise, task, alignment)
-                        if not failures:
-                            break
-                        if repair_round == 2:
-                            check_question_alignment(exercise, task, alignment)
-                        question_id = failures[0]
-                        question_index = next(
-                            index
-                            for index, question in enumerate(raw["questions"])
-                            if question["id"] == question_id
-                        )
-                        reviewer_item = alignment["questions"][question_index]
-                        replacement = client.generate_json(
-                            repair_question_prompt(
-                                exercise,
-                                task,
-                                raw["questions"][question_index],
-                                reviewer_item,
-                            )
-                        )
-                        record["repair_responses"].append(
-                            {"question_id": question_id, "response": replacement}
-                        )
-                        if (
-                            not isinstance(replacement, dict)
-                            or replacement.get("id") != question_id
-                        ):
-                            raise ValueError(
-                                "La réparation a changé l'identité de la question"
-                            )
-                        before = digest(raw)
-                        revised = deepcopy(raw)
-                        revised["questions"][question_index] = replacement
-                        repairs.append(
-                            {
-                                "question_id": question_id,
-                                "before_sha256": before,
-                                "replacement": replacement,
-                                "after_sha256": digest(revised),
-                                "review": alignment,
-                            }
-                        )
-                        raw = revised
-                    record["final_candidate"] = raw
-                    solution = client.generate_json(solver_prompt(exercise))
-                    record["independent_solution"] = solution
-                    review = client.generate_json(
-                        _review_prompt(exercise, solution, references[position])
-                    )
-                    record["review"] = review
-                    _check_review(exercise, solution, review)
-                    accepted = {
-                        "exercise": exercise.model_dump(mode="json"),
-                        "evidence": {
-                            "exercise_sha256": digest(exercise.model_dump(mode="json")),
-                            "candidate": raw,
-                            "candidate_sha256": digest(raw),
-                            "initial_candidate": initial_candidate if repairs else None,
-                            "targeted_repairs": repairs,
-                            "material_bindings": bindings,
-                            "plan_assembly": assembly,
-                            "references": references[position],
-                            "deterministic": checks,
-                            "independent_solution": solution,
-                            "review": review,
-                            "originality": originality,
-                            "question_alignment": {
-                                "candidate_view_sha256": digest(
-                                    exercise.candidate_view()
-                                ),
-                                "review": alignment,
-                            },
-                        },
-                    }
-                    state["accepted"][key] = accepted
-                    atomic_json(checkpoint, state)
-                    break
-                except (KeyboardInterrupt, InterruptedError) as error:
-                    state["failed_attempts"].append(
-                        {**record, "error": str(error), "cancelled": True}
-                    )
-                    atomic_json(checkpoint, state)
-                    raise
-                except (ValueError, TypeError, KeyError) as error:
-                    failure = str(error)
-                    state["failed_attempts"].append({**record, "error": failure})
-                    atomic_json(checkpoint, state)
-            else:
-                raise ValueError(
-                    f"Exercice {key} refusé : {failure}"
-                    if attempt_limit == 1
-                    else f"Exercice {key} refusé après trois tentatives : {failure}"
-                )
+            _generate_exercise(
+                client=client,
+                task=task,
+                references=references[position],
+                state=state,
+                key=key,
+                checkpoint=checkpoint,
+                emit=emit,
+                originality_history=originality_history,
+            )
         accepted = state["accepted"][key]
         exercises.append(accepted["exercise"])
         evidence.append(accepted["evidence"])
@@ -3116,324 +2929,61 @@ def generate_assessment(
     return package
 
 
-def validate_package(package: dict):
-    if package.get("identity", {}).get("prompt_version") == "fr-nsi-written-2027-v35":
-        from Backend.Core.france.expanded_pipeline import validate
-
-        return validate(package)
-    if package.get("identity", {}).get("prompt_version") == "fr-nsi-written-2027-v34":
-        from Backend.Core.france.extended_pipeline import validate
-
-        return validate(package)
-    if package.get("identity", {}).get("prompt_version") == "fr-nsi-written-2027-v33":
-        from Backend.Core.france.synthesized_pipeline import validate
-
-        return validate(package)
-    if (
-        package.get("schema_version") != 2
-        or package.get("assessment_policy") != NSI_2027.id
-    ):
-        raise ValueError("Schéma ou politique d'évaluation non pris en charge")
-    NSI_2027.validate_context(EducationContext(**package["education_context"]))
-    if package.get("status") != "unreviewed_draft" or package.get("teacher_review") != {
-        "state": "not_run"
+def _require_identity_fields(identity: dict) -> None:
+    """Versions from V17 require an exact set of keys, even on archived runs."""
+    version = identity["prompt_version"]
+    if version not in _PROMPTS.values():
+        return
+    if version in {
+        CONTRACT_PROMPT_VERSION,
+        CLOSED_PROSE_PROMPT_VERSION,
+        CONTROLLED_DATABASE_PROMPT_VERSION,
+        CONTROLLED_NETWORK_PROMPT_VERSION,
+        CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
+        CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
     }:
-        raise ValueError(
-            "Une validation enseignant exige un enregistrement séparé lié aux fichiers"
-        )
-    identity = package.get("identity", {})
-    for field in ("empirical_calibration", "visual_calibration"):
-        if package.get(field) != {"state": "not_run"}:
-            raise ValueError("Une calibration exige des preuves externes distinctes")
-    if (
-        identity.get("assessment") != asdict(NSI_2027)
-        or identity.get("prompt_version")
-        not in {
-            PROMPT_VERSION,
-            CONTRACT_PROMPT_VERSION,
-            CLOSED_PROSE_PROMPT_VERSION,
-            CONTROLLED_DATABASE_PROMPT_VERSION,
-            CONTROLLED_NETWORK_PROMPT_VERSION,
-            CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
-            CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
-            CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
-            CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
-            CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-            CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
-            CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
-            CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
-            CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
-            CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
-            CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
-            CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-            CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-            CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-            CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-            CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-            CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-            CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-            *LEGACY_IMPLEMENTATIONS,
-        }
-        or not identity.get("model_digest")
-        or not re.fullmatch(
-            r"[a-f0-9]{64}", str(identity.get("implementation_sha256", ""))
-        )
-    ):
-        raise ValueError("Identité d'évaluation incompatible")
-    legacy_hash = LEGACY_IMPLEMENTATIONS.get(identity["prompt_version"])
-    if legacy_hash and identity["implementation_sha256"] != legacy_hash:
-        raise ValueError("Identité historique française non reconnue")
-    if identity["prompt_version"] in {
-        CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
-        CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
-        CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-    }:
-        v17_identity_fields = {
-            "assessment",
-            "prompt_version",
-            "implementation_sha256",
-            "seed",
-            "provider",
-            "model",
-            "model_digest",
-            "reference_digest",
-            "blueprint",
-            "originality_history_digest",
-            "graph_tree_depth_contract_sha256",
-            "graph_tree_depth_prose_contract_version",
-            "graph_tree_depth_prose_catalogue_sha256",
-            "database_depth_contract_sha256",
-            "database_depth_prose_contract_version",
-            "database_depth_prose_catalogue_sha256",
-            "network_depth_contract_sha256",
-            "network_depth_prose_contract_version",
-            "network_depth_prose_catalogue_sha256",
-        }
-        if identity["prompt_version"] in {
-            CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
-            CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-        }:
-            v17_identity_fields -= {
-                "network_depth_contract_sha256",
-                "network_depth_prose_contract_version",
-                "network_depth_prose_catalogue_sha256",
-            }
-            v17_identity_fields |= {
-                "network_reasoning_contract_sha256",
-                "network_reasoning_prose_contract_version",
-                "network_reasoning_prose_catalogue_sha256",
-            }
-        if identity["prompt_version"] == CONTROLLED_DATABASE_REASONING_PROMPT_VERSION:
-            v17_identity_fields -= {
-                "database_depth_prose_contract_version",
-                "database_depth_prose_catalogue_sha256",
-            }
-            v17_identity_fields |= {
-                "database_reasoning_prose_contract_version",
-                "database_reasoning_prose_catalogue_sha256",
-            }
-        if set(identity) != v17_identity_fields:
-            raise ValueError("Identité V17/V18 mixte ou incompatible")
-    if identity["prompt_version"] == CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION:
-        v20_fields = {
-            "assessment",
-            "prompt_version",
-            "implementation_sha256",
-            "seed",
-            "provider",
-            "model",
-            "model_digest",
-            "reference_digest",
-            "blueprint",
-            "originality_history_digest",
-            "graph_resilience_contract_sha256",
-            "graph_resilience_prose_contract_version",
-            "graph_resilience_prose_catalogue_sha256",
-            "database_depth_contract_sha256",
-            "database_reasoning_prose_contract_version",
-            "database_reasoning_prose_catalogue_sha256",
-            "network_reasoning_contract_sha256",
-            "network_reasoning_prose_contract_version",
-            "network_reasoning_prose_catalogue_sha256",
-        }
-        if set(identity) != v20_fields:
-            raise ValueError("Identité V20 mixte ou incompatible")
-    if identity["prompt_version"] == CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION:
-        v21_fields = {
-            "assessment",
-            "prompt_version",
-            "implementation_sha256",
-            "seed",
-            "provider",
-            "model",
-            "model_digest",
-            "reference_digest",
-            "blueprint",
-            "originality_history_digest",
-            "graph_resilience_contract_sha256",
-            "graph_resilience_prose_contract_version",
-            "graph_resilience_prose_catalogue_sha256",
-            "database_audit_contract_sha256",
-            "database_audit_prose_contract_version",
-            "database_audit_prose_catalogue_sha256",
-            "network_reasoning_contract_sha256",
-            "network_reasoning_prose_contract_version",
-            "network_reasoning_prose_catalogue_sha256",
-        }
-        if set(identity) != v21_fields:
-            raise ValueError("Identité V21 mixte ou incompatible")
-    if identity["prompt_version"] == CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION:
-        v22_fields = {
-            "assessment",
-            "prompt_version",
-            "implementation_sha256",
-            "seed",
-            "provider",
-            "model",
-            "model_digest",
-            "reference_digest",
-            "blueprint",
-            "originality_history_digest",
-            "graph_route_trace_contract_sha256",
-            "graph_route_trace_prose_contract_version",
-            "graph_route_trace_prose_catalogue_sha256",
-            "database_audit_contract_sha256",
-            "database_audit_prose_contract_version",
-            "database_audit_prose_catalogue_sha256",
-            "network_reasoning_contract_sha256",
-            "network_reasoning_prose_contract_version",
-            "network_reasoning_prose_catalogue_sha256",
-        }
-        if set(identity) != v22_fields:
-            raise ValueError("Identité V22 mixte ou incompatible")
-    if identity["prompt_version"] == CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION:
-        v23_fields = {
-            "assessment",
-            "prompt_version",
-            "implementation_sha256",
-            "seed",
-            "provider",
-            "model",
-            "model_digest",
-            "reference_digest",
-            "blueprint",
-            "originality_history_digest",
-            "graph_route_trace_contract_sha256",
-            "graph_route_trace_prose_contract_version",
-            "graph_route_trace_prose_catalogue_sha256",
-            "database_audit_contract_sha256",
-            "database_audit_prose_contract_version",
-            "database_audit_prose_catalogue_sha256",
-            "network_incident_contract_sha256",
-            "network_incident_prose_contract_version",
-            "network_incident_prose_catalogue_sha256",
-        }
-        if set(identity) != v23_fields:
-            raise ValueError("Identité V23 mixte ou incompatible")
-    if identity["prompt_version"] == CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION:
-        v24_fields = {
-            "assessment",
-            "prompt_version",
-            "implementation_sha256",
-            "seed",
-            "provider",
-            "model",
-            "model_digest",
-            "reference_digest",
-            "blueprint",
-            "originality_history_digest",
-            "graph_route_trace_contract_sha256",
-            "graph_route_trace_prose_contract_version",
-            "graph_route_trace_prose_catalogue_sha256",
-            "database_reconciliation_contract_sha256",
-            "database_reconciliation_prose_contract_version",
-            "database_reconciliation_prose_catalogue_sha256",
-            "network_incident_contract_sha256",
-            "network_incident_prose_contract_version",
-            "network_incident_prose_catalogue_sha256",
-        }
-        if set(identity) != v24_fields:
-            raise ValueError("Identité V24 mixte ou incompatible")
-    if identity["prompt_version"] == CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION:
-        v25_fields = {
-            "assessment",
-            "prompt_version",
-            "implementation_sha256",
-            "seed",
-            "provider",
-            "model",
-            "model_digest",
-            "reference_digest",
-            "blueprint",
-            "originality_history_digest",
-            "graph_two_outage_contract_sha256",
-            "graph_two_outage_prose_contract_version",
-            "graph_two_outage_prose_catalogue_sha256",
-            "database_reconciliation_contract_sha256",
-            "database_reconciliation_prose_contract_version",
-            "database_reconciliation_prose_catalogue_sha256",
-            "network_incident_contract_sha256",
-            "network_incident_prose_contract_version",
-            "network_incident_prose_catalogue_sha256",
-        }
-        if set(identity) != v25_fields:
-            raise ValueError("Identité V25 mixte ou incompatible")
-    if identity["prompt_version"] in {
-        CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-        CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-        CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-        CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-        CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-        CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-        CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-    }:
-        v26_fields = {
-            "assessment",
-            "prompt_version",
-            "implementation_sha256",
-            "seed",
-            "provider",
-            "model",
-            "model_digest",
-            "reference_digest",
-            "blueprint",
-            "originality_history_digest",
-            "graph_two_outage_contract_sha256",
-            "graph_two_outage_prose_contract_version",
-            "graph_two_outage_prose_catalogue_sha256",
-            "database_reconciliation_contract_sha256",
-            "database_reconciliation_prose_contract_version",
-            "database_reconciliation_prose_catalogue_sha256",
-            "network_incident_timeline_contract_sha256",
-            "network_incident_timeline_prose_contract_version",
-            "network_incident_timeline_prose_catalogue_sha256",
-        }
-        if identity["prompt_version"] == CONTROLLED_WHOLE_CASE_PROMPT_VERSION:
-            v26_fields -= {
-                "network_incident_timeline_contract_sha256",
-                "network_incident_timeline_prose_contract_version",
-                "network_incident_timeline_prose_catalogue_sha256",
-                "graph_two_outage_contract_sha256",
-                "graph_two_outage_prose_contract_version",
-                "graph_two_outage_prose_catalogue_sha256",
-                "database_reconciliation_contract_sha256",
-                "database_reconciliation_prose_contract_version",
-                "database_reconciliation_prose_catalogue_sha256",
-            }
-            v26_fields |= {
-                "system_case_sha256",
-                "system_case_version",
-                "system_case_catalogue_sha256",
-                "tree_case_sha256",
-                "tree_case_version",
-                "tree_case_catalogue_sha256",
-                "database_case_sha256",
-                "database_case_version",
-                "database_case_catalogue_sha256",
-            }
-        if set(identity) != v26_fields:
-            raise ValueError("Identité V26 mixte ou incompatible")
-    seed = identity.get("seed")
+        return
+    fields = {
+        "assessment",
+        "prompt_version",
+        "implementation_sha256",
+        "seed",
+        "provider",
+        "model",
+        "model_digest",
+        "reference_digest",
+        "blueprint",
+        "originality_history_digest",
+    }
+    if version == CONTROLLED_WHOLE_CASE_PROMPT_VERSION:
+        for subject in ("tree", "database", "system"):
+            fields.update(
+                {
+                    f"{subject}_case_sha256",
+                    f"{subject}_case_version",
+                    f"{subject}_case_catalogue_sha256",
+                }
+            )
+    else:
+        for key in ("1", "2", "3"):
+            selection = _selection_for(version, key)
+            if selection is None:
+                raise ValueError("Identité de sélection incompatible")
+            prose = selection.key.removesuffix("_selection")
+            # V19/V20 introduced new reasoning prose on the V16 data model.
+            contract = "database_depth" if prose == "database_reasoning" else prose
+            fields.update(
+                {
+                    f"{contract}_contract_sha256",
+                    f"{prose}_prose_contract_version",
+                    f"{prose}_prose_catalogue_sha256",
+                }
+            )
+    if set(identity) != fields:
+        raise ValueError("Identité mixte ou incompatible")
+
+
+def _verify_graph_identity(identity: dict, seed: int) -> None:
     if identity["prompt_version"] in {
         CONTRACT_PROMPT_VERSION,
         CLOSED_PROSE_PROMPT_VERSION,
@@ -3523,6 +3073,9 @@ def validate_package(package: dict):
         or identity.get("prose_catalogue_sha256") != prose_catalogue_digest()
     ):
         raise ValueError("Identité du texte fermé incompatible")
+
+
+def _verify_database_identity(identity: dict, seed: int) -> None:
     if identity["prompt_version"] in {
         CONTROLLED_DATABASE_PROMPT_VERSION,
         CONTROLLED_NETWORK_PROMPT_VERSION,
@@ -3605,6 +3158,9 @@ def validate_package(package: dict):
         != database_case_catalogue_digest()
     ):
         raise ValueError("Identité de cas relationnel incompatible")
+
+
+def _verify_network_identity(identity: dict, seed: int) -> None:
     if identity["prompt_version"] == CONTROLLED_NETWORK_PROMPT_VERSION and (
         identity.get("network_contract_sha256") != build_network_contract(seed).digest
         or identity.get("network_prose_contract_version") != NETWORK_PROSE_VERSION
@@ -3701,76 +3257,58 @@ def validate_package(package: dict):
         )
     ):
         raise ValueError("Identité de chronologie d'incident réseau incompatible")
-    expected_blueprint = (
-        (
-            _tasks_for_seed_v32(seed)
-            if identity["prompt_version"] == CONTROLLED_WHOLE_CASE_PROMPT_VERSION
-            else _tasks_for_seed_v31(seed)
-            if identity["prompt_version"] == CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION
-            else _tasks_for_seed_v30(seed)
-            if identity["prompt_version"] == CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION
-            else _tasks_for_seed_v29(seed)
-            if identity["prompt_version"] == CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION
-            else _tasks_for_seed_v28(seed)
-            if identity["prompt_version"]
-            == CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION
-            else _tasks_for_seed_v26(seed)
-            if identity["prompt_version"]
-            in {
-                CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-            }
-            else _tasks_for_seed_v25(seed)
-            if identity["prompt_version"] == CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION
-            else _tasks_for_seed_v24(seed)
-            if identity["prompt_version"]
-            == CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION
-            else _tasks_for_seed_v23(seed)
-            if identity["prompt_version"] == CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION
-            else _tasks_for_seed_v22(seed)
-            if identity["prompt_version"] == CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION
-            else _tasks_for_seed_v21(seed)
-            if identity["prompt_version"] == CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION
-            else _tasks_for_seed_v20(seed)
-            if identity["prompt_version"] == CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION
-            else _tasks_for_seed_v19(seed)
-            if identity["prompt_version"]
-            == CONTROLLED_DATABASE_REASONING_PROMPT_VERSION
-            else _tasks_for_seed_v18(seed)
-            if identity["prompt_version"] == CONTROLLED_NETWORK_REASONING_PROMPT_VERSION
-            else _tasks_for_seed_v17(seed)
-            if identity["prompt_version"] == CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION
-            else _tasks_for_seed_v16(seed)
-            if identity["prompt_version"] == CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION
-            else _tasks_for_seed_v15(seed)
-            if identity["prompt_version"] == CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION
-            else _tasks_for_seed(seed)
-            if identity["prompt_version"]
-            in {
-                PROMPT_VERSION,
-                CONTRACT_PROMPT_VERSION,
-                CLOSED_PROSE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_PROMPT_VERSION,
-                CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
-                CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
-                CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
-                "fr-nsi-written-2027-v9",
-                "fr-nsi-written-2027-v8",
-                "fr-nsi-written-2027-v7",
-            }
-            else _legacy_tasks_for_seed(seed)
+
+
+def _validate_assessment_identity(package: dict) -> list[dict]:
+    if (
+        type(package.get("schema_version")) is not int
+        or package["schema_version"] != 2
+        or package.get("assessment_policy") != NSI_2027.id
+    ):
+        raise ValueError("Schéma ou politique d'évaluation non pris en charge")
+    NSI_2027.validate_context(EducationContext(**package["education_context"]))
+    if package.get("status") != "unreviewed_draft" or package.get("teacher_review") != {
+        "state": "not_run"
+    }:
+        raise ValueError(
+            "Une validation enseignant exige un enregistrement séparé lié aux fichiers"
         )
-        if type(seed) is int
-        else None
-    )
-    if identity.get("blueprint") != expected_blueprint:
+    identity = package.get("identity", {})
+    for field in ("empirical_calibration", "visual_calibration"):
+        if package.get(field) != {"state": "not_run"}:
+            raise ValueError("Une calibration exige des preuves externes distinctes")
+    if (
+        identity.get("assessment") != asdict(NSI_2027)
+        or identity.get("prompt_version")
+        not in {PROMPT_VERSION, *_PROMPTS.values(), *LEGACY_IMPLEMENTATIONS}
+        or not identity.get("model_digest")
+        or not re.fullmatch(
+            r"[a-f0-9]{64}", str(identity.get("implementation_sha256", ""))
+        )
+    ):
+        raise ValueError("Identité d'évaluation incompatible")
+    legacy_hash = LEGACY_IMPLEMENTATIONS.get(identity["prompt_version"])
+    if legacy_hash and identity["implementation_sha256"] != legacy_hash:
+        raise ValueError("Identité historique française non reconnue")
+    _require_identity_fields(identity)
+    seed = identity.get("seed")
+    if type(seed) is not int:
         raise ValueError("Plan d'évaluation incompatible")
+    _verify_graph_identity(identity, seed)
+    _verify_database_identity(identity, seed)
+    _verify_network_identity(identity, seed)
+    expected_blueprint = _blueprint(identity["prompt_version"], seed)
+    if _canonical_json(identity.get("blueprint")) != _canonical_json(
+        expected_blueprint
+    ):
+        raise ValueError("Plan d'évaluation incompatible")
+    return expected_blueprint
+
+
+def _validate_structure(
+    package: dict, expected_blueprint: list[dict]
+) -> list[NSIExercise]:
+    identity = package["identity"]
     if package.get("content_sha256") != digest(package["exercises"]):
         raise ValueError("Assessment content hash mismatch")
     originality_history = package.get("originality_history")
@@ -3806,538 +3344,53 @@ def validate_package(package: dict):
         "reference_digest"
     ):
         raise ValueError("Les références ne correspondent pas à leur identité")
-    previous_texts = list(originality_history)
-    for exercise, evidence in zip(exercises, package["evidence"], strict=True):
-        if evidence.get("exercise_sha256") != digest(exercise.model_dump(mode="json")):
-            raise ValueError("Exercise evidence hash mismatch")
-        if (
-            identity["prompt_version"] == CONTROLLED_WHOLE_CASE_PROMPT_VERSION
-            and exercise.id == "3"
-        ):
-            raw = replay_system_case(
-                expected_blueprint[2],
-                evidence.get("references"),
-                evidence.get("system_case_evidence"),
-                run_identity=identity,
-            )
-            rebuilt = NSIExercise.model_validate(raw)
-            checks = [verify_contract(q.verification) for q in rebuilt.questions]
-            if (
-                rebuilt.model_dump(mode="json") != exercise.model_dump(mode="json")
-                or evidence.get("candidate_sha256") != digest(raw)
-                or evidence.get("deterministic") != checks
-                or any(check["state"] != "passed" for check in checks)
-                or evidence.get("originality")
-                != _originality(exercise, evidence["references"], previous_texts)
-            ):
-                raise ValueError("Whole system case evidence does not replay exactly")
-            previous_texts.append(exercise_candidate_text(exercise))
-            continue
-        if (
-            identity["prompt_version"]
-            in {
-                CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-            }
-            and exercise.id == "1"
-        ):
-            if identity["prompt_version"] == CONTROLLED_WHOLE_CASE_PROMPT_VERSION:
-                raw = replay_tree_case(
-                    expected_blueprint[0],
-                    evidence.get("references"),
-                    evidence.get("tree_case_evidence"),
-                    run_identity=identity,
-                )
-            else:
-                raw = replay_graph_two_outage_selection(
-                    expected_blueprint[0],
-                    build_graph_two_outage_contract(seed),
-                    evidence.get("references"),
-                    evidence.get("graph_two_outage_selection"),
-                    run_identity=identity,
-                )
-            rebuilt = NSIExercise.model_validate(raw)
-            checks = [
-                verify_contract(question.verification) for question in rebuilt.questions
-            ]
-            if (
-                rebuilt.model_dump(mode="json") != exercise.model_dump(mode="json")
-                or evidence.get("candidate_sha256") != digest(raw)
-                or evidence.get("deterministic") != checks
-                or any(check["state"] != "passed" for check in checks)
-                or evidence.get("originality")
-                != _originality(exercise, evidence["references"], previous_texts)
-            ):
-                raise ValueError("Graph two-outage evidence does not replay exactly")
-            previous_texts.append(exercise_candidate_text(exercise))
-            continue
-        if (
-            identity["prompt_version"]
-            in {
-                CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
-                CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
-            }
-            and exercise.id == "1"
-        ):
-            raw = replay_graph_route_trace_selection(
-                expected_blueprint[0],
-                build_graph_route_trace_contract(seed),
-                evidence.get("references"),
-                evidence.get("graph_route_trace_selection"),
-                run_identity=identity,
-            )
-            rebuilt = NSIExercise.model_validate(raw)
-            checks = [
-                verify_contract(question.verification) for question in rebuilt.questions
-            ]
-            if (
-                rebuilt.model_dump(mode="json") != exercise.model_dump(mode="json")
-                or evidence.get("candidate_sha256") != digest(raw)
-                or evidence.get("deterministic") != checks
-                or any(check["state"] != "passed" for check in checks)
-                or evidence.get("originality")
-                != _originality(exercise, evidence["references"], previous_texts)
-            ):
-                raise ValueError("Graph route-trace evidence does not replay exactly")
-            previous_texts.append(exercise_candidate_text(exercise))
-            continue
-        if (
-            identity["prompt_version"]
-            in {
-                CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
-            }
-            and exercise.id == "1"
-        ):
-            raw = replay_graph_resilience_selection(
-                expected_blueprint[0],
-                build_graph_resilience_contract(seed),
-                evidence.get("references"),
-                evidence.get("graph_resilience_selection"),
-                run_identity=identity,
-            )
-            rebuilt = NSIExercise.model_validate(raw)
-            checks = [
-                verify_contract(question.verification) for question in rebuilt.questions
-            ]
-            if (
-                rebuilt.model_dump(mode="json") != exercise.model_dump(mode="json")
-                or evidence.get("candidate_sha256") != digest(raw)
-                or evidence.get("deterministic") != checks
-                or any(check["state"] != "passed" for check in checks)
-                or evidence.get("originality")
-                != _originality(exercise, evidence["references"], previous_texts)
-            ):
-                raise ValueError("Graph resilience evidence does not replay exactly")
-            previous_texts.append(exercise_candidate_text(exercise))
-            continue
-        if (
-            identity["prompt_version"]
-            in {
-                CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
-                CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
-                CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-            }
-            and exercise.id == "1"
-        ):
-            raw = replay_graph_tree_depth_selection(
-                expected_blueprint[0],
-                build_graph_tree_depth_contract(seed),
-                evidence.get("references"),
-                evidence.get("graph_tree_depth_selection"),
-                run_identity=identity,
-            )
-            rebuilt = NSIExercise.model_validate(raw)
-            checks = [
-                verify_contract(question.verification) for question in rebuilt.questions
-            ]
-            if (
-                rebuilt.model_dump(mode="json") != exercise.model_dump(mode="json")
-                or evidence.get("candidate_sha256") != digest(raw)
-                or evidence.get("deterministic") != checks
-                or any(check["state"] != "passed" for check in checks)
-                or evidence.get("originality")
-                != _originality(exercise, evidence["references"], previous_texts)
-            ):
-                raise ValueError("Graph/tree depth evidence does not replay exactly")
-            previous_texts.append(exercise_candidate_text(exercise))
-            continue
-        if (
-            identity["prompt_version"]
-            in {
-                CLOSED_PROSE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_PROMPT_VERSION,
-                CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
-                CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
-            }
-            and exercise.id == "1"
-        ):
-            replay_closed_prose_evidence(
-                exercise,
-                evidence,
-                expected_blueprint[0],
-                build_graph_tree_contract(seed, "1"),
-                evidence.get("references"),
-                previous_texts,
-                identity,
-            )
-            previous_texts.append(exercise_candidate_text(exercise))
-            continue
-        if (
-            identity["prompt_version"]
-            in {
-                CONTROLLED_DATABASE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_PROMPT_VERSION,
-                CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
-                CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
-                CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
-                CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
-                CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-                CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
-                CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
-                CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
-                CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-            }
-            and exercise.id == "2"
-        ):
-            database_depth = identity["prompt_version"] in {
-                CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
-                CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
-                CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
-                CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-                CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
-            }
-            replay_selection = (
-                replay_database_reconciliation_selection
-                if identity["prompt_version"]
-                in {
-                    CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
-                    CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
-                    CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                    CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                    CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                    CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                    CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                    CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-                    CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-                }
-                else replay_database_audit_selection
-                if identity["prompt_version"]
-                in {
-                    CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
-                    CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
-                    CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
-                }
-                else replay_database_reasoning_selection
-                if identity["prompt_version"]
-                in {
-                    CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-                    CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
-                }
-                else replay_database_depth_selection
-                if database_depth
-                else replay_database_selection
-            )
-            if identity["prompt_version"] == CONTROLLED_WHOLE_CASE_PROMPT_VERSION:
-                raw = replay_case(
-                    expected_blueprint[1],
-                    evidence.get("references"),
-                    evidence.get("database_case_evidence"),
-                    run_identity=identity,
-                )
-            else:
-                raw = replay_selection(
-                    expected_blueprint[1],
-                    build_database_reconciliation_contract(seed)
-                    if identity["prompt_version"]
-                    in {
-                        CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
-                        CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
-                        CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                        CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                        CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                        CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                        CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                        CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-                        CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-                    }
-                    else build_database_audit_contract(seed)
-                    if identity["prompt_version"]
-                    in {
-                        CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
-                        CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
-                        CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
-                    }
-                    else build_database_depth_contract(seed)
-                    if database_depth
-                    else build_database_contract(seed),
-                    evidence.get("references"),
-                    evidence.get(
-                        "database_reconciliation_selection"
-                        if identity["prompt_version"]
-                        in {
-                            CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
-                            CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
-                            CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                            CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                            CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                            CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                            CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                            CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-                            CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-                        }
-                        else "database_audit_selection"
-                        if identity["prompt_version"]
-                        in {
-                            CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
-                            CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
-                            CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
-                        }
-                        else "database_reasoning_selection"
-                        if identity["prompt_version"]
-                        in {
-                            CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-                            CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
-                        }
-                        else "database_depth_selection"
-                        if database_depth
-                        else "database_selection"
-                    ),
-                    run_identity=identity,
-                )
-            rebuilt = NSIExercise.model_validate(raw)
-            checks = [
-                verify_contract(question.verification) for question in rebuilt.questions
-            ]
-            if (
-                rebuilt.model_dump(mode="json") != exercise.model_dump(mode="json")
-                or evidence.get("candidate_sha256") != digest(raw)
-                or evidence.get("deterministic") != checks
-                or any(check["state"] != "passed" for check in checks)
-                or evidence.get("originality")
-                != _originality(exercise, evidence["references"], previous_texts)
-            ):
-                raise ValueError("Database exercise evidence does not replay exactly")
-            previous_texts.append(exercise_candidate_text(exercise))
-            continue
-        if (
-            identity["prompt_version"]
-            in {
-                CONTROLLED_NETWORK_PROMPT_VERSION,
-                CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
-                CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
-                CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
-                CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
-                CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-                CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
-                CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
-                CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
-                CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-                CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-            }
-            and exercise.id == "3"
-        ):
-            network_incident = identity["prompt_version"] in {
-                CONTROLLED_NETWORK_INCIDENT_PROMPT_VERSION,
-                CONTROLLED_DATABASE_RECONCILIATION_PROMPT_VERSION,
-                CONTROLLED_GRAPH_TWO_OUTAGE_PROMPT_VERSION,
-            }
-            network_reasoning = identity["prompt_version"] in {
-                CONTROLLED_NETWORK_REASONING_PROMPT_VERSION,
-                CONTROLLED_DATABASE_REASONING_PROMPT_VERSION,
-                CONTROLLED_GRAPH_RESILIENCE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_AUDIT_PROMPT_VERSION,
-                CONTROLLED_GRAPH_ROUTE_TRACE_PROMPT_VERSION,
-            }
-            network_depth = identity["prompt_version"] in {
-                CONTROLLED_NETWORK_DEPTH_PROMPT_VERSION,
-                CONTROLLED_DATABASE_DEPTH_PROMPT_VERSION,
-                CONTROLLED_GRAPH_TREE_DEPTH_PROMPT_VERSION,
-            }
-            replay_selection = (
-                replay_network_incident_timeline_selection
-                if identity["prompt_version"]
-                in {
-                    CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-                    CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                    CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                    CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                    CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                    CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                    CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-                }
-                else replay_network_incident_selection
-                if network_incident
-                else replay_network_reasoning_selection
-                if network_reasoning
-                else replay_network_depth_selection
-                if network_depth
-                else replay_network_selection
-            )
-            raw = replay_selection(
-                expected_blueprint[2],
-                build_network_incident_timeline_contract(seed)
-                if identity["prompt_version"]
-                in {
-                    CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-                    CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                    CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                    CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                    CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                    CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                    CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-                }
-                else build_network_incident_contract(seed)
-                if network_incident
-                else build_network_reasoning_contract(seed)
-                if network_reasoning
-                else build_network_depth_contract(seed)
-                if network_depth
-                else build_network_contract(seed),
-                evidence.get("references"),
-                evidence.get(
-                    "network_incident_timeline_selection"
-                    if identity["prompt_version"]
-                    in {
-                        CONTROLLED_NETWORK_INCIDENT_TIMELINE_PROMPT_VERSION,
-                        CONTROLLED_NETWORK_INCIDENT_MARKING_PROMPT_VERSION,
-                        CONTROLLED_DATABASE_CONSTRUCTION_PROMPT_VERSION,
-                        CONTROLLED_TREE_CONSTRUCTION_PROMPT_VERSION,
-                        CONTROLLED_ROUTE_SELECTION_PROMPT_VERSION,
-                        CONTROLLED_ROUTE_FAMILIES_PROMPT_VERSION,
-                        CONTROLLED_WHOLE_CASE_PROMPT_VERSION,
-                    }
-                    else "network_incident_selection"
-                    if network_incident
-                    else "network_reasoning_selection"
-                    if network_reasoning
-                    else "network_depth_selection"
-                    if network_depth
-                    else "network_selection"
-                ),
-                run_identity=identity,
-            )
-            rebuilt = NSIExercise.model_validate(raw)
-            checks = [
-                verify_contract(question.verification) for question in rebuilt.questions
-            ]
-            if (
-                rebuilt.model_dump(mode="json") != exercise.model_dump(mode="json")
-                or evidence.get("candidate_sha256") != digest(raw)
-                or evidence.get("deterministic") != checks
-                or any(check["state"] != "passed" for check in checks)
-                or evidence.get("originality")
-                != _originality(exercise, evidence["references"], previous_texts)
-            ):
-                raise ValueError("Network exercise evidence does not replay exactly")
-            previous_texts.append(exercise_candidate_text(exercise))
-            continue
-        if identity["prompt_version"] == CONTRACT_PROMPT_VERSION and exercise.id == "1":
-            replay_graph_tree_evidence(
-                exercise,
-                evidence,
-                expected_blueprint[0],
-                build_graph_tree_contract(seed, "1"),
-                evidence.get("references"),
-                previous_texts,
-                identity,
-            )
-            previous_texts.append(exercise_candidate_text(exercise))
-            continue
-        if identity["prompt_version"] != "fr-nsi-written-2027-v4":
-            raw_candidate = evidence.get("candidate")
-            if identity["prompt_version"] in {
-                PROMPT_VERSION,
-                CONTRACT_PROMPT_VERSION,
-                CLOSED_PROSE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_PROMPT_VERSION,
-                "fr-nsi-written-2027-v9",
-            }:
-                _replay_targeted_repairs(
-                    evidence, raw_candidate, expected_blueprint[int(exercise.id) - 1]
-                )
-            if identity["prompt_version"] in {
-                PROMPT_VERSION,
-                CONTRACT_PROMPT_VERSION,
-                CLOSED_PROSE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_PROMPT_VERSION,
-                "fr-nsi-written-2027-v9",
-                "fr-nsi-written-2027-v8",
-                "fr-nsi-written-2027-v7",
-                "fr-nsi-written-2027-v6",
-            }:
-                require_authoring_fields(raw_candidate)
-            binder = (
-                bind_explicit_material_ids
-                if identity["prompt_version"]
-                in {
-                    PROMPT_VERSION,
-                    CONTRACT_PROMPT_VERSION,
-                    CLOSED_PROSE_PROMPT_VERSION,
-                    CONTROLLED_DATABASE_PROMPT_VERSION,
-                    "fr-nsi-written-2027-v9",
-                    "fr-nsi-written-2027-v8",
-                }
-                else _legacy_bind_explicit_material_ids
-            )
-            bound, bindings = binder(raw_candidate)
-            if identity["prompt_version"] in {
-                PROMPT_VERSION,
-                CONTRACT_PROMPT_VERSION,
-                CLOSED_PROSE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_PROMPT_VERSION,
-                "fr-nsi-written-2027-v9",
-                "fr-nsi-written-2027-v8",
-            }:
-                assembled, assembly = _assemble_planned_exercise(
-                    bound, expected_blueprint[int(exercise.id) - 1], raw_candidate
-                )
-                if evidence.get("plan_assembly") != assembly:
-                    raise ValueError("Preuve d'assemblage du plan invalide")
-            else:
-                assembled = NSIExercise.model_validate(bound)
-            if (
-                not isinstance(raw_candidate, dict)
-                or evidence.get("candidate_sha256") != digest(raw_candidate)
-                or evidence.get("material_bindings") != bindings
-                or assembled.model_dump(mode="json") != exercise.model_dump(mode="json")
-            ):
-                raise ValueError("Preuve de liaison figure-question invalide")
-            require_link_for_material_mentions(exercise)
-            if identity["prompt_version"] in {
-                PROMPT_VERSION,
-                CONTRACT_PROMPT_VERSION,
-                CLOSED_PROSE_PROMPT_VERSION,
-                CONTROLLED_DATABASE_PROMPT_VERSION,
-            }:
-                require_semantic_material_integrity(
-                    exercise, expected_blueprint[int(exercise.id) - 1]
-                )
+    return exercises
+
+
+def _replay_selection(
+    selection: _Selection,
+    task: dict,
+    identity: dict,
+    exercise: NSIExercise,
+    evidence: dict,
+    previous_texts: list[str],
+) -> None:
+    references = evidence.get("references")
+    proof = evidence.get(selection.key)
+    if selection.contract is None:
+        raw = selection.replay(task, references, proof, run_identity=identity)
+    else:
+        raw = selection.replay(
+            task,
+            selection.contract(identity["seed"]),
+            references,
+            proof,
+            run_identity=identity,
+        )
+    rebuilt = NSIExercise.model_validate(raw)
+    checks = [verify_contract(q.verification) for q in rebuilt.questions]
+    if (
+        rebuilt.model_dump(mode="json") != exercise.model_dump(mode="json")
+        or evidence.get("candidate_sha256") != digest(raw)
+        or _canonical_json(evidence.get("deterministic")) != _canonical_json(checks)
+        or any(check["state"] != "passed" for check in checks)
+        or evidence.get("originality")
+        != _originality(exercise, evidence["references"], previous_texts)
+    ):
+        raise ValueError(f"{selection.replay_label} evidence does not replay exactly")
+
+
+def _replay_draft(
+    task: dict,
+    identity: dict,
+    exercise: NSIExercise,
+    evidence: dict,
+    previous_texts: list[str],
+) -> None:
+    if identity["prompt_version"] != "fr-nsi-written-2027-v4":
+        raw_candidate = evidence.get("candidate")
+        if not isinstance(raw_candidate, dict):
+            raise ValueError("Preuve de liaison figure-question invalide")
         if identity["prompt_version"] in {
             PROMPT_VERSION,
             CONTRACT_PROMPT_VERSION,
@@ -4345,32 +3398,137 @@ def validate_package(package: dict):
             CONTROLLED_DATABASE_PROMPT_VERSION,
             "fr-nsi-written-2027-v9",
         }:
-            alignment = evidence.get("question_alignment")
-            if not isinstance(alignment, dict) or alignment.get(
-                "candidate_view_sha256"
-            ) != digest(exercise.candidate_view()):
-                raise ValueError("Preuve d'alignement individuel absente ou périmée")
-            check_question_alignment(
-                exercise,
-                expected_blueprint[int(exercise.id) - 1],
-                alignment.get("review"),
-            )
-        _check_review(
-            exercise, evidence.get("independent_solution"), evidence.get("review")
+            _replay_targeted_repairs(evidence, raw_candidate, task)
+        if identity["prompt_version"] in {
+            PROMPT_VERSION,
+            CONTRACT_PROMPT_VERSION,
+            CLOSED_PROSE_PROMPT_VERSION,
+            CONTROLLED_DATABASE_PROMPT_VERSION,
+            "fr-nsi-written-2027-v9",
+            "fr-nsi-written-2027-v8",
+            "fr-nsi-written-2027-v7",
+            "fr-nsi-written-2027-v6",
+        }:
+            require_authoring_fields(raw_candidate)
+        binder = (
+            bind_explicit_material_ids
+            if identity["prompt_version"]
+            in {
+                PROMPT_VERSION,
+                CONTRACT_PROMPT_VERSION,
+                CLOSED_PROSE_PROMPT_VERSION,
+                CONTROLLED_DATABASE_PROMPT_VERSION,
+                "fr-nsi-written-2027-v9",
+                "fr-nsi-written-2027-v8",
+            }
+            else _legacy_bind_explicit_material_ids
         )
-        actual = [
-            verify_contract(question.verification) for question in exercise.questions
-        ]
-        if actual != evidence.get("deterministic") or any(
-            check["state"] == "failed" for check in actual
+        bound, bindings = binder(raw_candidate)
+        if identity["prompt_version"] in {
+            PROMPT_VERSION,
+            CONTRACT_PROMPT_VERSION,
+            CLOSED_PROSE_PROMPT_VERSION,
+            CONTROLLED_DATABASE_PROMPT_VERSION,
+            "fr-nsi-written-2027-v9",
+            "fr-nsi-written-2027-v8",
+        }:
+            assembled, assembly = _assemble_planned_exercise(bound, task, raw_candidate)
+            if evidence.get("plan_assembly") != assembly:
+                raise ValueError("Preuve d'assemblage du plan invalide")
+        else:
+            assembled = NSIExercise.model_validate(bound)
+        if (
+            evidence.get("candidate_sha256") != digest(raw_candidate)
+            or evidence.get("material_bindings") != bindings
+            or assembled.model_dump(mode="json") != exercise.model_dump(mode="json")
         ):
-            raise ValueError("Preuves déterministes invalides")
-        if not evidence.get("references"):
-            raise ValueError("Références manquantes")
-        if evidence.get("originality") != _originality(
-            exercise, evidence["references"], previous_texts
-        ):
-            raise ValueError("Preuve d'originalité absente ou non prise en charge")
+            raise ValueError("Preuve de liaison figure-question invalide")
+        require_link_for_material_mentions(exercise)
+        if identity["prompt_version"] in {
+            PROMPT_VERSION,
+            CONTRACT_PROMPT_VERSION,
+            CLOSED_PROSE_PROMPT_VERSION,
+            CONTROLLED_DATABASE_PROMPT_VERSION,
+        }:
+            require_semantic_material_integrity(exercise, task)
+    if identity["prompt_version"] in {
+        PROMPT_VERSION,
+        CONTRACT_PROMPT_VERSION,
+        CLOSED_PROSE_PROMPT_VERSION,
+        CONTROLLED_DATABASE_PROMPT_VERSION,
+        "fr-nsi-written-2027-v9",
+    }:
+        alignment = evidence.get("question_alignment")
+        if not isinstance(alignment, dict) or alignment.get(
+            "candidate_view_sha256"
+        ) != digest(exercise.candidate_view()):
+            raise ValueError("Preuve d'alignement individuel absente ou périmée")
+        check_question_alignment(
+            exercise,
+            task,
+            alignment.get("review", {}),
+        )
+    _check_review(
+        exercise, evidence.get("independent_solution"), evidence.get("review")
+    )
+    actual = [verify_contract(question.verification) for question in exercise.questions]
+    if _canonical_json(actual) != _canonical_json(evidence.get("deterministic")) or any(
+        check["state"] == "failed" for check in actual
+    ):
+        raise ValueError("Preuves déterministes invalides")
+    if not evidence.get("references"):
+        raise ValueError("Références manquantes")
+    if evidence.get("originality") != _originality(
+        exercise, evidence["references"], previous_texts
+    ):
+        raise ValueError("Preuve d'originalité absente ou non prise en charge")
+
+
+def validate_package(package: dict):
+    if package.get("identity", {}).get("prompt_version") == "fr-nsi-written-2027-v35":
+        from Backend.Core.france.expanded_pipeline import validate
+
+        return validate(package)
+    if package.get("identity", {}).get("prompt_version") == "fr-nsi-written-2027-v34":
+        from Backend.Core.france.extended_pipeline import validate
+
+        return validate(package)
+    if package.get("identity", {}).get("prompt_version") == "fr-nsi-written-2027-v33":
+        from Backend.Core.france.synthesized_pipeline import validate
+
+        return validate(package)
+    tasks = _validate_assessment_identity(package)
+    exercises = _validate_structure(package, tasks)
+    identity = package["identity"]
+    version = identity["prompt_version"]
+    previous_texts = list(package["originality_history"])
+    for task, exercise, evidence in zip(
+        tasks, exercises, package["evidence"], strict=True
+    ):
+        if evidence.get("exercise_sha256") != digest(exercise.model_dump(mode="json")):
+            raise ValueError("Exercise evidence hash mismatch")
+        selection = _selection_for(version, exercise.id)
+        if selection is not None:
+            _replay_selection(
+                selection, task, identity, exercise, evidence, previous_texts
+            )
+        elif exercise.id == "1" and version in _PROMPTS.values():
+            replay = (
+                replay_graph_tree_evidence
+                if version == CONTRACT_PROMPT_VERSION
+                else replay_closed_prose_evidence
+            )
+            replay(
+                exercise,
+                evidence,
+                task,
+                build_graph_tree_contract(identity["seed"], "1"),
+                evidence.get("references"),
+                previous_texts,
+                identity,
+            )
+        else:
+            _replay_draft(task, identity, exercise, evidence, previous_texts)
         previous_texts.append(exercise_candidate_text(exercise))
     return {
         "structural_checks": "passed",

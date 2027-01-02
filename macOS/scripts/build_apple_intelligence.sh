@@ -4,13 +4,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$SRCROOT/.." && pwd)"
 PACKAGE_DIR="$ROOT_DIR/macOS/AppleIntelligenceHelper"
-SCRATCH_DIR="$PACKAGE_DIR/.build"
+# Keep SDK stat caches with the build that owns them. Multiple Xcode
+# configurations can run concurrently without sharing SwiftPM state.
+SCRATCH_DIR="$DERIVED_FILE_DIR/KeldinAppleIntelligence"
 DESTINATION_DIR="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
 DESTINATION="$DESTINATION_DIR/KeldinAppleIntelligence"
 SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
-if [[ "${KELDIN_HEADLESS_BUILD:-NO}" == "YES" ]]; then
-  SCRATCH_DIR="$DERIVED_FILE_DIR/KeldinAppleIntelligence"
-fi
 
 if [[ "${ARCHS:-arm64}" != "arm64" ]]; then
   echo "error: The Apple Intelligence helper currently supports the app's arm64 architecture only." >&2
@@ -54,6 +53,21 @@ TEMPORARY="$(mktemp "$DESTINATION_DIR/.KeldinAppleIntelligence.XXXXXX")"
 trap 'rm -f "$TEMPORARY"' EXIT
 cp "$SOURCE" "$TEMPORARY"
 chmod 0755 "$TEMPORARY"
+# SwiftPM can embed its Xcode toolchain directory alongside /usr/lib/swift.
+# Edit only the app's temporary copy, leaving the build cache intact.
+TOOLCHAIN_PATHS="$(xcrun otool -l "$TEMPORARY" | awk '
+  $1 == "cmd" { rpath = ($2 == "LC_RPATH") }
+  rpath && $1 == "path" && /[.]xctoolchain\/usr\/lib\/swift/ {
+    sub(/^[[:space:]]*path /, "")
+    sub(/ \(offset [0-9]+\)$/, "")
+    print
+  }
+')"
+while IFS= read -r search_path; do
+  if [[ -n "$search_path" ]]; then
+    xcrun install_name_tool -delete_rpath "$search_path" "$TEMPORARY"
+  fi
+done <<< "$TOOLCHAIN_PATHS"
 CODESIGN_ARGS=(--force --sign "$SIGN_IDENTITY" --timestamp=none)
 if [[ "${DISTRIBUTION_MODE:-direct}" == "app-store" || "$SIGN_IDENTITY" != "-" ]]; then
   CODESIGN_ARGS+=(--options runtime)

@@ -10,7 +10,7 @@ GENERATION_DATE_ENV = "KELDIN_GENERATED_ON"
 
 
 def generation_date() -> date:
-    value = environment_value(GENERATION_DATE_ENV).strip()
+    value = (environment_value(GENERATION_DATE_ENV) or "").strip()
     if not value:
         return date.today()
     try:

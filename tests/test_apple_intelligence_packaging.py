@@ -37,6 +37,8 @@ def _fixture(tmp_path: Path, *, store: bool = False, sign_failure: bool = False)
         "from pathlib import Path\n"
         f"calls=Path({str(calls)!r})\n"
         "with calls.open('a') as stream: stream.write(json.dumps(sys.argv[1:])+'\\n')\n"
+        "if sys.argv[1:2]==['otool']: print(os.environ.get('LOAD_COMMANDS',''))\n"
+        "if sys.argv[1:2]==['install_name_tool'] and os.environ.get('FAIL_EDIT'): sys.exit(1)\n"
         "if '--show-bin-path' in sys.argv: print(os.environ['FIXTURE_PRODUCT'])\n"
         "if '--show-sdk-path' in sys.argv: print(os.environ['FIXTURE_SDK'])\n"
         "if '--force' in sys.argv and os.environ.get('FAIL_SIGN')=='1': sys.exit(12)\n"
@@ -61,6 +63,7 @@ def _fixture(tmp_path: Path, *, store: bool = False, sign_failure: bool = False)
             "PATH": str(bin_dir) + os.pathsep + "/usr/bin:/bin",
             "SRCROOT": str(checkout / "macOS"),
             "TARGET_BUILD_DIR": str(tmp_path / "products"),
+            "DERIVED_FILE_DIR": str(tmp_path / "DerivedData"),
             "CONTENTS_FOLDER_PATH": "Keldin.app/Contents",
             "EXPANDED_CODE_SIGN_IDENTITY": "fixture-personal-identity",
             "DISTRIBUTION_MODE": "app-store" if store else "direct",
@@ -92,8 +95,7 @@ def test_helper_packaging_uses_one_cache_and_rechecks_build_inputs(tmp_path):
     assert len(builds) == 2
     assert builds[0] == builds[1]
     cache = builds[0][builds[0].index("--scratch-path") + 1]
-    assert cache.endswith("/macOS/AppleIntelligenceHelper/.build")
-    assert "DerivedData" not in cache
+    assert Path(cache) == Path(env["DERIVED_FILE_DIR"]) / "KeldinAppleIntelligence"
     target = (
         Path(env["TARGET_BUILD_DIR"])
         / env["CONTENTS_FOLDER_PATH"]
@@ -153,8 +155,7 @@ def test_release_preflight_checks_native_helper_sandbox_and_signature():
         'codesign --verify --strict --verbose=2 "$(APP_STORE_APPLE_HELPER_PATH)"'
         in source
     )
-    for entitlement in ("app-sandbox", "inherit"):
-        assert f"security\\.{entitlement}" in source
+    assert 'release_compliance.py .. --bundle "$(APP_STORE_APP_PATH)"' in source
     assert 'codesign -dvvv "$(APP_STORE_APPLE_HELPER_PATH)"' in source
 
 
@@ -197,3 +198,23 @@ def test_sdk_probe_covers_the_unified_error_symbols_used_by_helper():
         ".unsupportedLanguageOrLocale",
     ):
         assert symbol in probe
+
+
+def test_only_packaged_copy_loses_toolchain_path_before_signing(tmp_path):
+    source, calls, env = _fixture(tmp_path)
+    path = "/Applications/Xcode Beta.app/Contents/Developer/Toolchains/X.xctoolchain/usr/lib/swift-6.2/macosx"
+    env["LOAD_COMMANDS"] = (
+        "cmd LC_RPATH\n path /usr/lib/swift (offset 12)\n"
+        f"cmd LC_RPATH\n path {path} (offset 12)"
+    )
+    assert _run(source, {**env, "FAIL_EDIT": "1"}).returncode != 0
+    assert _run(source, env).returncode == 0
+    commands = [json.loads(line) for line in calls.read_text().splitlines()]
+    sign = next(row for row in commands if row[0] == "--force")
+    assert Path(sign[-1]).parent.name == "Helpers"
+    assert commands[commands.index(sign) - 1] == [
+        "install_name_tool",
+        "-delete_rpath",
+        path,
+        sign[-1],
+    ]

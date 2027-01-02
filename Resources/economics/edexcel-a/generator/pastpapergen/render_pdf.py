@@ -8,11 +8,14 @@ import hashlib
 import os
 import re
 import sys
+from collections.abc import Callable, Iterator
 from decimal import Decimal
 from functools import partial
 from html import escape
 from itertools import pairwise
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import NotRequired, TypedDict
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -138,7 +141,16 @@ RAIL_H = 760
 MARK_SCHEME_MIN_PAGES = {"paper_1": 29, "paper_2": 36, "paper_3": 31}
 MARK_SCHEME_TITLE_COLOR = "#003A5D"
 MARK_SCHEME_ACCENT_COLOR = "#007FA3"
-MARK_SCHEME_COVER_LAYOUTS = {
+
+
+class _CoverLayout(TypedDict):
+    margin: float
+    title_offset: float
+    date_offset: float
+    information_offsets: tuple[float, float, float]
+
+
+MARK_SCHEME_COVER_LAYOUTS: dict[str, _CoverLayout] = {
     "paper_1": {
         "margin": 56.7,
         "title_offset": 325.3,
@@ -190,34 +202,41 @@ def render_question_paper(blueprint: PaperBlueprint, output_path: Path) -> None:
 
 # Match Pearson question-paper bleed and crop boxes without changing A4 content.
 def _apply_edexcel_page_boxes(output_path: Path) -> None:
-    try:
-        import pymupdf as fitz
-    except ImportError:
-        return
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import RectangleObject
 
-    source = fitz.open(output_path)
-    rewritten = fitz.open()
-    media_x0, media_y0, media_x1, media_y1 = EDEXCEL_MEDIA_BOX
-    crop_rect = fitz.Rect(*EDEXCEL_CROP_BOX)
+    source = PdfReader(output_path, strict=True)
+    writer = PdfWriter()
     try:
-        for page_index in range(source.page_count):
-            page = rewritten.new_page(
-                width=media_x1 - media_x0, height=media_y1 - media_y0
-            )
-            page.show_pdf_page(crop_rect, source, page_index)
-            page.set_bleedbox(page.mediabox)
-            page.set_cropbox(crop_rect)
-            page.set_trimbox(crop_rect)
-            page.set_artbox(crop_rect)
-
-        rewritten.set_metadata(source.metadata)
-        tmp_path = output_path.with_name(f"{output_path.stem}.tmp{output_path.suffix}")
-        rewritten.save(tmp_path, garbage=4, deflate=True)
+        # Keep the qualified A4 print registration in native bottom-left PDF
+        # coordinates. Recomputing from the rounded top-left profile shifts
+        # thin rules across subpixel boundaries on all three papers.
+        crop = RectangleObject((28.35, 28.340018, 623.62, 870.23007))
+        # The canvas already owns the entire sheet's artwork and resources.
+        # Wrap its original stream in the A4 transform and clipping rectangle
+        # without parsing and rewriting every glyph and line as a page merge.
+        placement = (
+            b"q\n0.99999 0 0 0.99999 28.34998 28.34409 cm\n"
+            b"0 0 595.2756 841.8898 re W n\n"
+        )
+        for original in source.pages:
+            sheet = writer.add_page(original)
+            content = sheet.get_contents()
+            if content is not None:
+                content.set_data(placement + content.get_data() + b"\nQ\n")
+                sheet.replace_contents(content)
+            sheet.mediabox = RectangleObject(EDEXCEL_MEDIA_BOX)
+            sheet.bleedbox = sheet.mediabox
+            sheet.cropbox = sheet.trimbox = sheet.artbox = crop
+        if source.metadata:
+            writer.add_metadata(source.metadata)
+        with TemporaryDirectory(dir=output_path.parent) as staging:
+            temporary = Path(staging) / "sheet.pdf"
+            writer.write(temporary)
+            os.replace(temporary, output_path)
     finally:
-        rewritten.close()
+        writer.close()
         source.close()
-
-    os.replace(tmp_path, output_path)
 
 
 def _draw_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
@@ -255,7 +274,7 @@ def _draw_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     pdf.drawString(panel_x + 140, box_y + 33, "Candidate Number")
     _draw_boxes(pdf, panel_x + 140, box_y, 4, size=22)
 
-    y = box_y - 22
+    y: float = box_y - 22
     pdf.setFont(FONT_BOLD, preview_font_size(20))
     pdf.drawString(panel_x + 14, y, preview_copy("Level 3 GCE · Independent practice"))
     y -= 42
@@ -313,7 +332,7 @@ def _draw_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     pdf.drawCentredString(panel_x + panel_w - 42, y + 25, "Total Marks")
 
     text_x = 96
-    y = 432
+    y = 432.0
     _draw_front_section(
         pdf,
         text_x,
@@ -634,7 +653,7 @@ def _draw_paper_3_pages(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
                     pdf,
                     margin,
                     y,
-                    questions[3].number,
+                    f"{questions[3].number} or {questions[4].number}",
                     bottom_y=question_total_y + ANSWER_LINE_GAP_PT
                     if last_section_page
                     else ANSWER_LINE_BOTTOM_PT,
@@ -678,7 +697,7 @@ def _draw_paper_3_source_page(
     y = min(y, ANSWER_FRAME_Y + ANSWER_FRAME_H - 42)
     case_title = questions[0].source_title if questions else "Economic context"
     printed_extracts = paper_three_extracts(
-        section, [question.source_text for question in questions]
+        section, [question.source_text for question in questions], paragraphs=True
     )
 
     if source_page == 0:
@@ -1410,20 +1429,38 @@ def _draw_do_not_write_rail(pdf: canvas.Canvas, page_number: int) -> None:
     # Keep the labels inside the print-safe area without moving the answer frame.
     rail_x, rail_width = (8, 22) if is_left else (width - 36.8, 21)
     # Left and right margin labels face the response area.
-    label_positions = (716, 430, 144)
     pdf.setFillColor(colors.HexColor("#f0f0f0"))
     pdf.rect(rail_x, RAIL_Y, rail_width, RAIL_H, stroke=0, fill=1)
     _draw_hatched_rail(pdf, rail_x, RAIL_Y, rail_width, RAIL_H)
-    pdf.setFillColor(colors.HexColor("#666666"))
-    pdf.setFont(FONT_BOLD, 12)
-    for y in label_positions:
-        pdf.saveState()
-        pdf.translate(rail_x + (18 if is_left else 10), y)
-        pdf.rotate(90 if is_left else 270)
-        pdf.drawCentredString(0, 0, "DO NOT WRITE IN THIS AREA")
-        pdf.restoreState()
+    # Read the first warning before the prompt. Leave the two repeated
+    # reminders until the response area ends, so they never split a question.
+    _draw_rail_labels(pdf, page_number, (716,))
     _draw_staple_marks(pdf, page_number)
     pdf.setFillColor(colors.black)
+
+
+def _draw_rail_labels(
+    pdf: canvas.Canvas, page_number: int, positions: tuple[int, ...]
+) -> None:
+    is_left = page_number % 2 == 1
+    x = 26 if is_left else A4[0] - 26.8
+    pdf.saveState()
+    pdf.setFillColor(colors.HexColor("#666666"))
+    pdf.setFont(FONT_BOLD, 12)
+    label = "DO NOT WRITE IN THIS AREA"
+    start = -pdf.stringWidth(label, FONT_BOLD, 12) / 2
+    for y in positions:
+        pdf.saveState()
+        pdf.translate(x, y)
+        pdf.rotate(90 if is_left else 270)
+        # Dotted answer rules use expanded character spacing. Keep the
+        # warning centred even when the last text on the page was a rule.
+        text = pdf.beginText(start, 0)
+        text.setCharSpace(0)
+        text.textOut(label)
+        pdf.drawText(text)
+        pdf.restoreState()
+    pdf.restoreState()
 
 
 def _draw_staple_marks(pdf: canvas.Canvas, page_number: int) -> None:
@@ -1461,6 +1498,7 @@ def _draw_question_footer(
     is_last: bool = False,
 ) -> None:
     width, _ = A4
+    _draw_rail_labels(pdf, page_number, (430, 144))
     page_label = str(page_number)
     pdf.setFont(FONT_BOLD, 10)
     if page_number % 2 == 1:
@@ -1671,7 +1709,7 @@ def _split_subquestion_number(number: str) -> tuple[str, str] | None:
     return match.group(1), match.group(2)
 
 
-def _draw_section_a_question(
+def _finish_section_a_question(
     pdf: canvas.Canvas,
     blueprint: PaperBlueprint,
     question,
@@ -1679,7 +1717,21 @@ def _draw_section_a_question(
     x: float,
     y: float,
 ) -> tuple[int, float]:
-    width, _ = A4
+    _draw_total_for_question(pdf, question.number, question.marks, x, y)
+    if question.number == "5":
+        _draw_section_a_total(pdf, x, y - 34)
+    _draw_question_footer(pdf, blueprint, page_number)
+    pdf.showPage()
+    page_number += 1
+    return page_number, _prepare_answer_page(pdf, blueprint, page_number)
+
+
+def _draw_section_a_stimulus(
+    pdf: canvas.Canvas,
+    question,
+    x: float,
+    y: float,
+) -> float:
     # Source-page stems need clearance from the rounded frame. Do not change
     # the starting point of blank answer pages or their available writing space.
     y = _answer_content_y(y)
@@ -1692,7 +1744,6 @@ def _draw_section_a_question(
     y -= max(1, len(stem_lines)) * BODY_LEADING_PT + 12
 
     first_part = question.parts[0] if question.parts else None
-    second_part = question.parts[1] if len(question.parts) > 1 else None
     stimulus_kind = question.stimulus_kind
     if first_part and first_part.command_word == "draw":
         stimulus_kind = "context_extract"
@@ -1722,12 +1773,28 @@ def _draw_section_a_question(
             source_instance=question.source_instance,
         )
         y -= 28
+    return y
+
+
+def _draw_section_a_question(
+    pdf: canvas.Canvas,
+    blueprint: PaperBlueprint,
+    question,
+    page_number: int,
+    x: float,
+    y: float,
+) -> tuple[int, float]:
+    width, _ = A4
+    y = _draw_section_a_stimulus(pdf, question, x, y)
+    first_part = question.parts[0] if question.parts else None
+    second_part = question.parts[1] if len(question.parts) > 1 else None
 
     if (
         first_part
         and first_part.command_word == "draw"
         and second_part
-        and second_part.marks == 1
+        and len(question.parts) == 2
+        and second_part.command_word == "mcq"
     ):
         compact = blueprint.paper_id == "paper_1" and question.number == "3"
         y = _draw_draw_part_with_axes(
@@ -1739,29 +1806,22 @@ def _draw_section_a_question(
         )
         if compact:
             y = _draw_mcq_part(pdf, second_part, x, y - 4)
-            _draw_total_for_question(pdf, question.number, question.marks, x, y)
-            _draw_question_footer(pdf, blueprint, page_number)
-            pdf.showPage()
-            page_number += 1
-            return page_number, _prepare_answer_page(pdf, blueprint, page_number)
+            return _finish_section_a_question(
+                pdf, blueprint, question, page_number, x, y
+            )
         _draw_question_footer(pdf, blueprint, page_number)
         pdf.showPage()
         page_number += 1
         y = _prepare_answer_page(pdf, blueprint, page_number)
         y = _draw_mcq_part(pdf, second_part, x, y)
-        _draw_total_for_question(pdf, question.number, question.marks, x, y)
-        if question.number == "5":
-            _draw_section_a_total(pdf, x, y - 34)
-        _draw_question_footer(pdf, blueprint, page_number)
-        pdf.showPage()
-        page_number += 1
-        return page_number, _prepare_answer_page(pdf, blueprint, page_number)
+        return _finish_section_a_question(pdf, blueprint, question, page_number, x, y)
 
     if (
         first_part
         and first_part.command_word == "calculate"
         and second_part
-        and second_part.marks == 1
+        and len(question.parts) == 2
+        and second_part.command_word == "mcq"
     ):
         y = _draw_calculate_part_with_working_lines(pdf, first_part, x, y)
         if y - _estimate_mcq_height(second_part) < SECTION_A_FOOTER_SAFE_Y:
@@ -1773,19 +1833,14 @@ def _draw_section_a_question(
             page_number += 1
             y = _prepare_answer_page(pdf, blueprint, page_number)
         y = _draw_mcq_part(pdf, second_part, x, y)
-        _draw_total_for_question(pdf, question.number, question.marks, x, y)
-        if question.number == "5":
-            _draw_section_a_total(pdf, x, y - 34)
-        _draw_question_footer(pdf, blueprint, page_number)
-        pdf.showPage()
-        page_number += 1
-        return page_number, _prepare_answer_page(pdf, blueprint, page_number)
+        return _finish_section_a_question(pdf, blueprint, question, page_number, x, y)
 
     if (
         blueprint.paper_id == "paper_1"
         and question.number == "4"
         and first_part
         and first_part.command_word == "explain"
+        and len(question.parts) == 2
         and second_part
         and second_part.command_word == "mcq"
     ):
@@ -1819,11 +1874,7 @@ def _draw_section_a_question(
             page_number += 1
             y = min(_prepare_answer_page(pdf, blueprint, page_number), 787.0)
         y = _draw_mcq_part(pdf, second_part, x, y - 2)
-        _draw_total_for_question(pdf, question.number, question.marks, x, y)
-        _draw_question_footer(pdf, blueprint, page_number)
-        pdf.showPage()
-        page_number += 1
-        return page_number, _prepare_answer_page(pdf, blueprint, page_number)
+        return _finish_section_a_question(pdf, blueprint, question, page_number, x, y)
 
     if len(question.parts) > 2:
         y = _draw_compact_part(pdf, question.parts[0], x, y)
@@ -1845,15 +1896,9 @@ def _draw_section_a_question(
                 part_y,
                 bottom_y=100,
             )
-        _draw_total_for_question(pdf, question.number, question.marks, x, y)
-        if question.number == "5":
-            _draw_section_a_total(pdf, x, y - 34)
-        _draw_question_footer(pdf, blueprint, page_number)
-        pdf.showPage()
-        page_number += 1
-        return page_number, _prepare_answer_page(pdf, blueprint, page_number)
+        return _finish_section_a_question(pdf, blueprint, question, page_number, x, y)
 
-    if first_part and first_part.marks == 1:
+    if first_part and first_part.command_word == "mcq":
         y = _draw_mcq_part(pdf, first_part, x, y)
     elif first_part:
         y = _draw_written_part_with_lines(pdf, first_part, x, y, bottom_y=90)
@@ -1863,28 +1908,18 @@ def _draw_section_a_question(
     page_number += 1
     y = _prepare_answer_page(pdf, blueprint, page_number)
 
-    if second_part and first_part and first_part.marks == 1:
+    if second_part and second_part.command_word != "mcq":
         y = _draw_written_part_with_lines(pdf, second_part, x, y - 4, bottom_y=125)
         total_y = max(y + 26, 88)
-    elif second_part and second_part.command_word == "mcq":
+    elif second_part:
         y = _draw_mcq_part(pdf, second_part, x, y - 4)
         total_y = y
     else:
         y = _draw_answer_lines(pdf, x, y - 4, width - x, 8)
         y -= 22
-        if second_part:
-            y = _draw_mcq_part(pdf, second_part, x, y)
         total_y = y
 
-    _draw_total_for_question(pdf, question.number, question.marks, x, total_y)
-    if question.number == "5":
-        _draw_section_a_total(pdf, x, total_y - 34)
-    _draw_question_footer(pdf, blueprint, page_number)
-    pdf.showPage()
-    page_number += 1
-    if question.number == "5":
-        return page_number, _prepare_answer_page(pdf, blueprint, page_number)
-    return page_number, _prepare_answer_page(pdf, blueprint, page_number)
+    return _finish_section_a_question(pdf, blueprint, question, page_number, x, total_y)
 
 
 def _should_draw_inline_context(stimulus_kind: str) -> bool:
@@ -1998,6 +2033,10 @@ def _draw_compact_part(
 
 def _axis_labels_for_draw_prompt(prompt: str) -> tuple[str, str]:
     text = prompt.lower()
+    if "externality" in text:
+        return "Marginal costs/benefits", "Output"
+    if "long-run average cost" in text:
+        return "Average cost", "Output"
     if "cost" in text and "revenue" in text:
         return "Costs/revenues", "Output"
     if "aggregate demand" in text or "aggregate supply" in text:
@@ -2121,13 +2160,10 @@ def _split_mcq_prompt(prompt: str) -> tuple[str, list[tuple[str, str]]]:
     else:
         question_text, option_text = prompt, ""
     choices = re.findall(r"\b([A-D])\s+([^;]+)", option_text)
-    if len(choices) != 4:
-        choices = [
-            ("A", "Statement one"),
-            ("B", "Statement two"),
-            ("C", "Statement three"),
-            ("D", "Statement four"),
-        ]
+    if [label for label, _ in choices] != list("ABCD") or any(
+        not text.strip().rstrip(".") for _, text in choices
+    ):
+        raise ValueError("Expected four printed choices in A–D order")
     return question_text, [
         (letter, text.strip().rstrip(".")) for letter, text in choices
     ]
@@ -2202,7 +2238,7 @@ def _answer_line_count(marks: int) -> int:
     return 38
 
 
-_GRAPH_FUNCS: dict[str, object] = {
+_GRAPH_FUNCS: dict[str, Callable[..., str]] = {
     "cost_revenue_graph": mr_mc_ac_diagram,
     "market_diagram": demand_supply_diagram,
     "demand_shift_graph": partial(
@@ -2246,7 +2282,30 @@ _GRAPH_KINDS = {*_GRAPH_FUNCS, "poverty_trap_diagram"}
 
 
 # Expose the same source values and dispatch rules used to draw a figure.
-def candidate_stimulus_data(question: QuestionBlueprint) -> dict[str, object]:
+class _StimulusData(TypedDict, total=False):
+    kind: str
+    source_text: str
+    source_id: str
+    source_fingerprint: str
+    provenance: object
+    rows: list[list[str]]
+    values: list[float]
+    point_labels: list[str]
+    candidate_draws_diagram: bool
+    y_label: str
+    x_label: str
+    unit: str
+    givens: dict[str, str]
+    graph_params: dict
+    diagram: object
+    row_player: str
+    column_player: str
+    strategies: list[str]
+    payoffs_A_B: list[list[list[int]]]
+    diagram_kind: str
+
+
+def candidate_stimulus_data(question: QuestionBlueprint) -> _StimulusData:
     if question.source_instance:
         source = question.source_instance
         if question.parts and question.parts[0].command_word == "draw":
@@ -2261,7 +2320,7 @@ def candidate_stimulus_data(question: QuestionBlueprint) -> dict[str, object]:
                 "point_labels": [],
                 "candidate_draws_diagram": True,
             }
-        data = {
+        data: _StimulusData = {
             "kind": source.kind,
             "source_text": source.context,
             "source_id": source.source_id,
@@ -2297,7 +2356,7 @@ def candidate_stimulus_data(question: QuestionBlueprint) -> dict[str, object]:
             }
         return data
     kind = question.stimulus_kind
-    data: dict[str, object] = {"kind": kind, "source_text": question.source_text}
+    data = {"kind": kind, "source_text": question.source_text}
     if kind in _TABLE_KINDS:
         data["rows"] = _table_rows(kind)
     elif kind in _BAR_CHART_KINDS or kind in _LINE_CHART_KINDS:
@@ -2816,6 +2875,17 @@ def _extract_source_questions(section_questions: list) -> list:
     ]
 
 
+def _source_extract_lines(text: str, width: float) -> Iterator[str]:
+    """Keep reference line breaks unless a wide line or unbroken token overflows."""
+    limit = 88
+    for line in _wrap(text, limit):
+        # The word wrapper can exceed the limit for a single long token.
+        for start in range(0, len(line), limit):
+            yield from _wrap_measured_text(
+                line[start : start + limit], font=FONT_REGULAR, size=9, width=width
+            )
+
+
 def _draw_source_content_page(
     pdf: canvas.Canvas,
     blueprint: PaperBlueprint,
@@ -2829,7 +2899,7 @@ def _draw_source_content_page(
     width, height = A4
     margin = 58
     _draw_crop_marks(pdf)
-    y = height - 58
+    y = height - margin
     if include_title:
         pdf.setFont(FONT_REGULAR, 9)
         pdf.drawCentredString(
@@ -2852,24 +2922,36 @@ def _draw_source_content_page(
         pdf.drawString(margin, y, _source_title(section_questions, syllabus))
         y -= 24
 
+    # Reserve a line below the text for the source attribution. Keep each
+    # extract heading with its first line, even after a long preceding extract.
+    last_text_y = margin + 12
+    heading_height = 14
+    counter_x = width - 88
+    text_width = counter_x - margin - 24
     for extract_index, question in enumerate(questions, start=start_label):
+        if y - heading_height < last_text_y:
+            pdf.showPage()
+            _draw_crop_marks(pdf)
+            y = height - margin
         pdf.setFont(FONT_BOLD, 9)
         pdf.drawString(margin, y, f"Extract {chr(65 + extract_index)}")
-        y -= 14
+        y -= heading_height
         pdf.setFont(FONT_REGULAR, 9)
         source_text = question.source_text or (
             "This source concerns the economic context in Question 6. It may include "
             "evidence for analysis and evaluation."
         )
-        for line_index, line in enumerate(_wrap(source_text, 88), start=1):
-            if y < 70:
+        lines = _source_extract_lines(source_text, text_width)
+        for line_index, line in enumerate(lines, start=1):
+            if y < last_text_y:
                 pdf.showPage()
                 _draw_crop_marks(pdf)
-                y = height - 58
+                pdf.setFont(FONT_REGULAR, 9)
+                y = height - margin
             pdf.drawString(margin, y, line)
             if line_index % 5 == 0:
                 pdf.setFont(FONT_REGULAR, 7.5)
-                pdf.drawRightString(width - 88, y + 1, str(line_index))
+                pdf.drawRightString(counter_x, y + 1, str(line_index))
                 pdf.setFont(FONT_REGULAR, 9)
             y -= 12
         pdf.setFont(FONT_REGULAR, 8)
@@ -2942,13 +3024,13 @@ def _draw_source_cover(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> None:
     barcode_text = f"{paper_code}SB"
     pdf.setFont(FONT_REGULAR, 15)
     pdf.drawString(58, 43, barcode_text)
+    _draw_practice_code(pdf, barcode_text, cover=True)
     pdf.setFont(FONT_REGULAR, 5.5)
     pdf.drawString(
         58,
         31,
         f"Keldin. Unofficial practice material, {economics_exam_schedule(blueprint.paper_id).date.year}.",
     )
-    _draw_practice_code(pdf, barcode_text, cover=True)
 
 
 def _source_sections(paper_id: str) -> list[str]:
@@ -3197,19 +3279,27 @@ def _draw_ms_table_header(pdf: canvas.Canvas, y: float) -> None:
     _draw_ms_header_box(pdf, MS_LEFT, y - MS_HEADER_H, MS_RIGHT - MS_LEFT, MS_HEADER_H)
 
 
-def _mark_scheme_rows(
-    blueprint: PaperBlueprint, syllabus: Syllabus
-) -> list[dict[str, object]]:
-    rows: list[dict[str, object]] = []
+class _MarkRow(TypedDict):
+    number: str
+    answer_lines: list[str]
+    grid: NotRequired[Table]
+    height: NotRequired[float]
+    mark: NotRequired[str]
+    force_page_break: NotRequired[bool]
+    blank_page_before: NotRequired[str]
+
+
+def _mark_scheme_rows(blueprint: PaperBlueprint, syllabus: Syllabus) -> list[_MarkRow]:
+    rows: list[_MarkRow] = []
     for question in blueprint.questions:
         if question.source_instance is not None:
-            for item in question.parts or [question]:
-                number = (
-                    f"{question.number}({item.label})"
-                    if question.parts
-                    else question.number
-                )
-                rows.extend(_source_marking_rows(number, item))
+            if question.parts:
+                for part in question.parts:
+                    rows.extend(
+                        _source_marking_rows(f"{question.number}({part.label})", part)
+                    )
+            else:
+                rows.extend(_source_marking_rows(question.number, question))
             continue
         topic = syllabus.get_topic(question.topic_id)
         if question.parts:
@@ -3525,7 +3615,7 @@ def _paper_two_extended_mark_scheme_lines(question, topic) -> list[str]:
     ]
 
 
-def _source_marking_rows(number: str, item) -> list[dict[str, object]]:
+def _source_marking_rows(number: str, item) -> list[_MarkRow]:
     lines = _source_backed_mark_scheme_lines(item)
     mark = f"({item.marks})"
     if (
@@ -3575,7 +3665,7 @@ def _level_grid(number: str, lines: list[str]) -> Table | None:
     body = ParagraphStyle("descriptor", fontName=MS_FONT, fontSize=11, leading=13.5)
     title = ParagraphStyle("scale", parent=body, fontName=MS_FONT_BOLD)
     rows = []
-    rules = [
+    rules: list[tuple[object, ...]] = [
         ("FONTNAME", (0, 0), (-1, -1), MS_FONT),
         ("FONTNAME", (0, 0), (0, 0), MS_FONT_BOLD),
         ("FONTSIZE", (0, 0), (-1, -1), 11),
@@ -3624,7 +3714,7 @@ def _level_grid(number: str, lines: list[str]) -> Table | None:
 
 def _split_mark_scheme_row(
     number: str, mark: str, answer_lines: list[str]
-) -> list[dict[str, object]]:
+) -> list[_MarkRow]:
     chunks: list[list[str]] = []
     current: list[str] = []
     for line in answer_lines:
@@ -4192,10 +4282,10 @@ def _draw_ms_row(
     pdf.rect(left, bottom, right - left, row_height - MS_HEADER_H, stroke=1, fill=0)
     pdf.line(left + number_w, bottom, left + number_w, y)
     pdf.line(mark_x, bottom, mark_x, y)
-    pdf.setFont(MS_FONT_BOLD, 11)
-    pdf.drawString(left + 6, y - MS_HEADER_H - 17, number)
-    pdf.setFont(MS_FONT, 11)
     cursor = y - MS_HEADER_H - 13
+    pdf.setFont(MS_FONT_BOLD, 11)
+    pdf.drawString(left + 6, cursor, number)
+    pdf.setFont(MS_FONT, 11)
     for line in answer_lines:
         if not line:
             cursor -= 10
@@ -4220,7 +4310,7 @@ def _draw_ms_row(
         if _ms_bold_line(line) and not _ms_centered_line(line):
             cursor -= 8
     pdf.setFont(MS_FONT_BOLD, 11)
-    pdf.drawString(mark_x + 10, bottom + 24, mark)
+    pdf.drawString(mark_x + 10, bottom + 20, mark)
     return bottom
 
 

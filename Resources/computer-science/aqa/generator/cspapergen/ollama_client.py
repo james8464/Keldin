@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import partial
 
@@ -15,6 +15,7 @@ from Backend.Core.assessment_checkpoints import (
 from Backend.Core.assessment_contracts import EvidenceRecord
 from Backend.Core.assessment_objectives import objective_policy_for
 from Backend.Core.assessment_quality import numeric_tokens
+from Backend.Core.candidate_identity import DifficultyCandidateProjection
 from Backend.Core.computer_science_authoring import (
     aqa_cs_difficulty_candidate,
     aqa_cs_solver_item,
@@ -25,6 +26,7 @@ from Backend.Core.computer_science_authoring import (
 )
 from Backend.Core.credit_policy import CREDIT_POLICY_VERSION
 from Backend.Core.events import GenerationUpdate
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.generation_requests import OutputContract, make_request, request_json
 from Backend.Core.independent_solver import (
@@ -35,6 +37,7 @@ from Backend.Core.independent_solver import (
 )
 from Backend.Core.item_stage_checkpoints import checkpoint_stage
 from Backend.Core.json_client import JSONGenerationClient
+from Backend.Core.json_io import decode_evidence, same_json
 from Backend.Core.model_review import (
     ReviewResult,
     assert_materially_new,
@@ -59,7 +62,10 @@ from Backend.Core.subjects.aqa_cpu_derivation import (
     AQA_STORED_PROGRAM_SCOPE,
     stored_program_steps,
 )
-from Backend.Core.subjects.aqa_sql_derivation import derive_sql_statement
+from Backend.Core.subjects.aqa_sql_derivation import (
+    PAPER2_SELECT_CREDIT,
+    derive_sql_statement,
+)
 from Backend.Core.subjects.computer_science_contracts import (
     AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
     aqa_partial_application_points,
@@ -86,6 +92,7 @@ from cspapergen.models import (
     Question,
     QuestionPart,
     Syllabus,
+    SyllabusTopic,
     candidate_stimulus_data,
 )
 from cspapergen.notes import note_context_for_topic
@@ -174,7 +181,7 @@ def _fixed_review_packet(question: Question, index: int, view: dict) -> dict:
     }
     if part.open_credit_contract:
         focused["open_credit_contract"] = part.open_credit_contract
-    packet = {"stem": question.stem, "parts": [focused]}
+    packet: dict[str, object] = {"stem": question.stem, "parts": [focused]}
     if source := view.get("stimulus"):
         # Keep the entire figure/program/table if present. Empty wire fields
         # are not printed evidence. SQL candidate code already renders its
@@ -208,7 +215,7 @@ def _review_fixed_parts(
     client: JSONGenerationClient,
     question: Question,
     view: dict,
-    topic: object,
+    topic: SyllabusTopic,
     store: AssessmentCheckpointStore | None,
 ) -> ReviewResult:
     reviewed: list[ReviewResult] = []
@@ -264,44 +271,191 @@ def _review_fixed_parts(
         )
     # Every part must have an approval with no issues. A later refusal aborts
     # before the caller records the whole question as reviewed.
+    if not reviewed:
+        raise ValueError("A fixed question requires at least one reviewed part")
     return reviewed[-1]
+
+
+def _reviewed_candidate(
+    question: Question, candidate: Question, review: ReviewResult
+) -> Question:
+    original = question.model_dump(mode="json")
+    candidate = candidate.model_copy(
+        update=reviewed_question_metadata(
+            original, candidate.model_dump(mode="json"), review
+        )
+    )
+    validate_question_review(candidate.model_dump(mode="json"), original, required=True)
+    return candidate
+
+
+def _review_fixed_question(
+    client: JSONGenerationClient,
+    question: Question,
+    topic: SyllabusTopic,
+    serial_review_store: AssessmentCheckpointStore | None,
+    *,
+    compact_fixed_review: bool,
+) -> Question:
+    review_view = question.model_dump(mode="json")
+    if question.stimulus is not None and question.stimulus.kind == "classification":
+        # The editor needs the printed branches and numbered blanks, not
+        # the renderer's compact string containing a missing label.
+        review_view["stimulus"] = candidate_stimulus_data(question.stimulus)
+    elif compact_fixed_review:
+        review_view = _compact_editor_view(question)
+    if compact_fixed_review:
+        review = _review_fixed_parts(
+            client,
+            question,
+            review_view,
+            topic,
+            serial_review_store,
+        )
+    else:
+        review = require_independent_review(
+            client,
+            item_id=f"question-{question.number}",
+            subject="AQA A-level Computer Science",
+            blueprint=review_view,
+            candidate=review_view,
+            specification=topic,
+            candidate_stem_only=True,
+        )
+    return _reviewed_candidate(question, question, review)
+
+
+def _author_question(
+    client: JSONGenerationClient,
+    question: Question,
+    topic: SyllabusTopic,
+    blueprint: PaperBlueprint,
+    *,
+    compact_fixed_review: bool,
+    compact_local_review: bool,
+    repair_feedback: str,
+) -> Question:
+    scenario_only = _uses_scenario_only_generation(question)
+    base_prompt = (
+        _compact_authoring_prompt(question, topic.title)
+        if compact_fixed_review
+        else _prompt(
+            question,
+            topic.title,
+            note_context_for_topic(topic.id, topic.title),
+            blueprint,
+        )
+    )
+    failure = repair_feedback
+    for attempt in range(1, 4):
+        retry_prompt = (
+            base_prompt
+            if not failure
+            else f"{base_prompt}\nPrevious attempt rejected: {failure}\nCorrect every issue in the next response."
+        )
+        request = make_request(
+            retry_prompt,
+            OutputContract(
+                "aqa_cs",
+                immutable_marking=not scenario_only,
+                scenario_only=scenario_only,
+                part_count=0 if scenario_only else min(8, len(question.parts)),
+            ),
+        )
+        payload = request_json(client, request)
+        try:
+            candidate = _merge_question(question, payload)
+            _validate_ai_question(question, candidate)
+            review = require_independent_review(
+                client,
+                item_id=f"question-{question.number}",
+                subject="AQA A-level Computer Science",
+                blueprint=_compact_editor_view(question)
+                if compact_fixed_review
+                else question,
+                candidate=_compact_editor_view(candidate)
+                if compact_fixed_review
+                else candidate,
+                specification=topic,
+                candidate_stem_only=scenario_only and compact_local_review,
+            )
+            candidate = _reviewed_candidate(question, candidate, review)
+            break
+        except ValueError as error:
+            if isinstance(error, GenerationEvidenceError) and error.details.get(
+                "kind"
+            ) in {"context_capacity", "provider_capability"}:
+                raise
+            failure = str(error)
+            if attempt == 3:
+                raise ValueError(
+                    f"question-{question.number} failed after 3 reviewed attempts: {failure}"
+                ) from error
+    return candidate
+
+
+def _supports_parallel_generation(client: JSONGenerationClient) -> bool:
+    return bool(
+        getattr(
+            client, "supports_parallel_generation", not isinstance(client, OllamaClient)
+        )
+    )
+
+
+def uses_compact_review(client: JSONGenerationClient) -> bool:
+    return (
+        getattr(client, "compact_local_ollama", False) is True
+        and local_generation_workers(client) == 1
+        and not _supports_parallel_generation(client)
+    )
 
 
 def improve_questions_with_ollama(
     client: JSONGenerationClient,
     blueprint: PaperBlueprint,
     syllabus: Syllabus,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     checkpoint_store: AssessmentCheckpointStore | None = None,
     *,
     repair_feedback: str = "",
 ) -> PaperBlueprint:
+    questions = _improved_questions(
+        client,
+        blueprint,
+        syllabus,
+        progress,
+        checkpoint_store,
+        repair_feedback=repair_feedback,
+    )
+    return blueprint.model_copy(update={"questions": list(questions)})
+
+
+def _improved_questions(
+    client: JSONGenerationClient,
+    blueprint: PaperBlueprint,
+    syllabus: Syllabus,
+    progress: ProgressCallback | None = None,
+    checkpoint_store: AssessmentCheckpointStore | None = None,
+    *,
+    repair_feedback: str = "",
+) -> Iterator[Question]:
     emit = progress or (lambda _message: None)
     total = len(blueprint.questions)
-    improved = list(blueprint.questions)
-    supports_parallel = getattr(
-        client,
-        "supports_parallel_generation",
-        not isinstance(client, OllamaClient),
-    )
+    supports_parallel = _supports_parallel_generation(client)
     max_workers = max(1, min(total, 4)) if supports_parallel else 1
     local_workers = local_generation_workers(client)
     compact_local_review = getattr(client, "provider", None) == "ollama"
-    compact_fixed_review = (
-        getattr(client, "compact_local_ollama", False) is True
-        and local_workers == 1
-        and not supports_parallel
-    )
+    compact_fixed_review = uses_compact_review(client)
     serial_review_store = checkpoint_store if compact_fixed_review else None
 
     def _improve(
-        index: int, question: Question, checkpoint_store=checkpoint_store
+        index: int, question: Question, deferred: DeferredCheckpoints | None
     ) -> tuple[Question, str]:
         topic = syllabus.get_topic(question.topic_id)
         display_index = index + 1
         checkpoint_key = f"question-{question.number}"
-        if checkpoint_store is not None:
-            stored = checkpoint_store.load_payload(checkpoint_key)
+        if deferred is not None:
+            stored = deferred.load_payload(checkpoint_key)
             if stored is not None:
                 try:
                     candidate = Question.model_validate(stored)
@@ -312,7 +466,7 @@ def improve_questions_with_ollama(
                     )
                     _validate_ai_question(question, candidate)
                 except (ValueError, TypeError):
-                    checkpoint_store.discard_item(checkpoint_key)
+                    deferred.discard_item(checkpoint_key)
                 else:
                     return (
                         candidate,
@@ -325,141 +479,32 @@ def improve_questions_with_ollama(
             emit(
                 f"Reviewing fixed question {display_index}/{total}: {question.number:02d} ({topic.title})"
             )
-            review_view = question.model_dump(mode="json")
-            if (
-                question.stimulus is not None
-                and question.stimulus.kind == "classification"
-            ):
-                # The editor needs the printed branches and numbered blanks, not
-                # the renderer's compact string containing a missing label.
-                review_view["stimulus"] = candidate_stimulus_data(question.stimulus)
-            elif compact_fixed_review:
-                review_view = _compact_editor_view(question)
-            if compact_fixed_review:
-                review = _review_fixed_parts(
-                    client,
-                    question,
-                    review_view,
-                    topic,
-                    serial_review_store,
-                )
-            else:
-                review = require_independent_review(
-                    client,
-                    item_id=f"question-{question.number}",
-                    subject="AQA A-level Computer Science",
-                    blueprint=review_view,
-                    candidate=review_view,
-                    specification=topic,
-                    candidate_stem_only=True,
-                )
-            candidate = question.model_copy(
-                update=reviewed_question_metadata(
-                    question.model_dump(mode="json"),
-                    question.model_dump(mode="json"),
-                    review,
-                )
-            )
-            validate_question_review(
-                candidate.model_dump(mode="json"),
-                question.model_dump(mode="json"),
-                required=True,
-            )
-            if checkpoint_store is not None:
-                checkpoint_store.save_payload(
-                    checkpoint_key,
-                    candidate.model_dump(mode="json"),
-                )
-            return (
-                candidate,
-                (
-                    f"Reviewed fixed question {display_index}/{total}: "
-                    f"{question.number:02d}"
-                ),
-            )
-        if local_workers == 1:
-            emit(
-                f"Generating question {display_index}/{total}: {question.number:02d} ({topic.title})"
-            )
-        base_prompt = (
-            _compact_authoring_prompt(question, topic.title)
-            if compact_fixed_review
-            else _prompt(
+            candidate = _review_fixed_question(
+                client,
                 question,
-                topic.title,
-                note_context_for_topic(topic.id, topic.title),
+                topic,
+                serial_review_store,
+                compact_fixed_review=compact_fixed_review,
+            )
+            status = "Reviewed fixed question"
+        else:
+            if local_workers == 1:
+                emit(
+                    f"Generating question {display_index}/{total}: {question.number:02d} ({topic.title})"
+                )
+            candidate = _author_question(
+                client,
+                question,
+                topic,
                 blueprint,
+                compact_fixed_review=compact_fixed_review,
+                compact_local_review=compact_local_review,
+                repair_feedback=repair_feedback,
             )
-        )
-        failure = repair_feedback
-        for attempt in range(1, 4):
-            retry_prompt = (
-                base_prompt
-                if not failure
-                else f"{base_prompt}\nPrevious attempt rejected: {failure}\nCorrect every issue in the next response."
-            )
-            scenario_only = _uses_scenario_only_generation(question)
-            request = make_request(
-                retry_prompt,
-                OutputContract(
-                    "aqa_cs",
-                    immutable_marking=not scenario_only,
-                    scenario_only=scenario_only,
-                    part_count=0 if scenario_only else min(8, len(question.parts)),
-                ),
-            )
-            payload = request_json(client, request)
-            try:
-                candidate = _merge_question(question, payload)
-                _validate_ai_question(question, candidate)
-                review = require_independent_review(
-                    client,
-                    item_id=f"question-{question.number}",
-                    subject="AQA A-level Computer Science",
-                    blueprint=_compact_editor_view(question)
-                    if compact_fixed_review
-                    else question,
-                    candidate=_compact_editor_view(candidate)
-                    if compact_fixed_review
-                    else candidate,
-                    specification=topic,
-                    candidate_stem_only=scenario_only and compact_local_review,
-                )
-                candidate = candidate.model_copy(
-                    update=reviewed_question_metadata(
-                        question.model_dump(mode="json"),
-                        candidate.model_dump(mode="json"),
-                        review,
-                    )
-                )
-                validate_question_review(
-                    candidate.model_dump(mode="json"),
-                    question.model_dump(mode="json"),
-                    required=True,
-                )
-                break
-            except ValueError as error:
-                if isinstance(error, GenerationEvidenceError) and error.details.get(
-                    "kind"
-                ) in {"context_capacity", "provider_capability"}:
-                    raise
-                failure = str(error)
-                if attempt == 3:
-                    raise ValueError(
-                        f"question-{question.number} failed after 3 reviewed attempts: {failure}"
-                    ) from error
-        if checkpoint_store is not None:
-            checkpoint_store.save_payload(
-                checkpoint_key,
-                candidate.model_dump(mode="json"),
-            )
-        return (
-            candidate,
-            (
-                f"Generated and reviewed question {display_index}/{total}: "
-                f"{question.number:02d}"
-            ),
-        )
+            status = "Generated and reviewed question"
+        if deferred is not None:
+            deferred.save_payload(checkpoint_key, candidate.model_dump(mode="json"))
+        return candidate, f"{status} {display_index}/{total}: {question.number:02d}"
 
     completed_messages: dict[int, str] = {}
     next_message = 0
@@ -501,7 +546,6 @@ def improve_questions_with_ollama(
         if deferred is not None:
             deferred.commit()
         admitted[index] = candidate
-        improved[index] = candidate
         if local_workers == 1:
             completed_messages[index] = result[1]
             while next_message in completed_messages:
@@ -530,11 +574,12 @@ def improve_questions_with_ollama(
             on_result=accept,
             progress=report,
         )
-        return blueprint.model_copy(update={"questions": improved})
-    if max_workers == 1:
-        for index, question, deferred in jobs:
-            accept(index, _improve(index, question, deferred))
-        return blueprint.model_copy(update={"questions": improved})
+        for index in range(total):
+            yield admitted[index]
+        return
+    for index, question, deferred in jobs:
+        accept(index, _improve(index, question, deferred))
+        yield admitted[index]
 
 
 def _paper_review_question_index(paper: PaperBlueprint, item_id: str) -> int:
@@ -571,7 +616,7 @@ def repair_aqa_cs_question(
     syllabus: Syllabus,
     _paper: str,
     client: JSONGenerationClient,
-    progress: Callable[[str], None] | None,
+    progress: ProgressCallback | None,
     item_id: str,
     findings: tuple[PaperFinding, ...],
 ) -> PaperBlueprint:
@@ -599,8 +644,9 @@ def review_blueprint_difficulty(
     client: JSONGenerationClient,
     blueprint: PaperBlueprint,
     syllabus: Syllabus,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     *,
+    improve_inline: bool = False,
     checkpoint_store: AssessmentCheckpointStore | None = None,
 ) -> PaperBlueprint:
     emit = progress or (lambda _message: None)
@@ -613,7 +659,24 @@ def review_blueprint_difficulty(
     item_count = sum(len(question.parts) for question in blueprint.questions)
     item_index = 0
     reviewed_questions: list[Question] = []
-    for question in blueprint.questions:
+
+    # Both stages count completed parts. A content approval alone must not
+    # advance the bar while the corresponding demand review is outstanding.
+    def report_content(message: str | GenerationUpdate) -> None:
+        if isinstance(message, str):
+            message = GenerationUpdate(
+                "review", message, completed_units=item_index, total_units=item_count
+            )
+        emit(message)
+
+    questions = (
+        _improved_questions(
+            client, blueprint, syllabus, report_content, checkpoint_store
+        )
+        if improve_inline
+        else blueprint.questions
+    )
+    for question in questions:
         topic = syllabus.get_topic(question.topic_id)
         evidence_identity = (
             question_content_sha256(question.model_dump(mode="json"))
@@ -624,9 +687,19 @@ def review_blueprint_difficulty(
         for part in question.parts:
             item_index += 1
             item = _part_demand_item(question, part)
-            emit(
+            message = (
                 f"Checking reference demand {item_index}/{item_count}: "
                 f"{question.number:02d}({part.label})"
+            )
+            emit(
+                GenerationUpdate(
+                    "difficulty",
+                    message,
+                    completed_units=item_index - 1,
+                    total_units=item_count,
+                )
+                if improve_inline
+                else message
             )
             projection = _part_solver_projection(question, part)
             stage = f"aqa-cs-reference-v1:question-{question.number}-{part.label}"
@@ -698,6 +771,19 @@ def _solve_and_reconcile_part(
     else:
         solution = _solve_part_with_sql_validation(client, projection)
     contract = projection.sql_contract
+    if contract is not None:
+        intent = contract.intents[projection.sql_intent_id]
+        if (
+            isinstance(intent, SQLSelectIntent)
+            and intent.require_analysis
+            and (
+                tuple(part.marking.points) != PAPER2_SELECT_CREDIT
+                or part.assessment_objectives != {"AO2": 4, "AO3": 2}
+            )
+        ):
+            raise ValueError(
+                "Printed SQL analysis and implementation criteria do not match the task"
+            )
     if (
         contract is not None
         and contract.source_id
@@ -783,7 +869,9 @@ def _check_sql_marking(
         )
 
 
-def _difficulty_candidate(question: Question, part: QuestionPart) -> object:
+def _difficulty_candidate(
+    question: Question, part: QuestionPart
+) -> DifficultyCandidateProjection:
     return aqa_cs_difficulty_candidate(
         question.model_dump(mode="json"),
         part.model_dump(mode="json"),
@@ -977,9 +1065,9 @@ def _part_solver_projection(
             text=json.dumps(stimulus, ensure_ascii=False, sort_keys=True),
         ),
     )
-    if json.loads(evidence[0].text) != item.get("stimulus"):
-        raise ValueError("public SQL evidence differs from the solver stimulus")
     if not part.sql_intent_id:
+        if not same_json(stimulus, item.get("stimulus")):
+            raise ValueError("public SQL evidence differs from the solver stimulus")
         return _SolverProjection(item=item, evidence=evidence)
     if question.style_id != "sql_normalisation":
         raise ValueError("SQL part has no candidate-visible public SQL contract")
@@ -1001,14 +1089,14 @@ def _validate_sql_solver_projection(
     if len(evidence) != 1 or evidence[0].id != contract.source_id:
         raise ValueError("SQL solver requires one exact public SQL source")
     try:
-        source = json.loads(evidence[0].text)
-    except json.JSONDecodeError as error:
+        source = decode_evidence(evidence[0].text)
+    except (ValueError, RecursionError) as error:
         raise ValueError("public SQL evidence is not valid JSON") from error
-    if source != item.get("stimulus"):
+    if not isinstance(source, dict) or not same_json(source, item.get("stimulus")):
         raise ValueError("public SQL evidence differs from the solver stimulus")
     if source.get("source_id") != contract.source_id:
         raise ValueError("public SQL source identity differs from its contract")
-    if source.get("sql_contract") != contract.model_dump(mode="json"):
+    if not same_json(source.get("sql_contract"), contract.model_dump(mode="json")):
         raise ValueError("public SQL source differs from its typed contract")
     if source.get("code") != render_sql_schema(contract):
         raise ValueError("public SQL rendered schema differs from its typed contract")
@@ -1019,11 +1107,13 @@ def _validate_sql_solver_projection(
     if context.get("sql_source_intent_sha256") != digest:
         raise ValueError("public SQL source/intent digest is stale")
     public_contract = context.get("sql_answer_contract")
-    if public_contract != selected_sql_answer_contract(contract, intent_id):
-        raise ValueError("SQL solver item has no selected public intent")
     forbidden = {"marking", "mark_scheme", "worked_query", "canonical_solution"}
-    if forbidden & set(public_contract):
+    if isinstance(public_contract, dict) and forbidden.intersection(public_contract):
         raise ValueError("public SQL solver contract contains private answer material")
+    if not same_json(
+        public_contract, selected_sql_answer_contract(contract, intent_id)
+    ):
+        raise ValueError("SQL solver item has no selected public intent")
 
 
 def _solve_part_with_sql_validation(
@@ -1125,11 +1215,16 @@ class SQLProgramValidationError(ValueError):
     ) -> None:
         self.first_attempt = first_attempt
         self.replacement_attempt = replacement_attempt
+        # Error messages can reach progress logs. Keep both responses private.
+        codes = sorted(
+            {
+                finding.code
+                for attempt in (first_attempt, replacement_attempt)
+                for finding in attempt.validation_result.findings
+            }
+        )
         super().__init__(
-            "failed bounded SQL verification after one correction: first="
-            + first_attempt.model_dump_json()
-            + "; replacement="
-            + replacement_attempt.model_dump_json()
+            "failed bounded SQL verification after one correction: " + ", ".join(codes)
         )
 
 
@@ -1164,9 +1259,9 @@ def _merge_question(question: Question, payload: dict[str, object]) -> Question:
     stem = _clean(str(payload.get("stem") or question.stem))
     if question.stimulus is not None:
         stem = question.stem
-    if not _uses_scenario_only_generation(question) and numeric_tokens(
-        stem
-    ) != numeric_tokens(question.stem):
+    if _uses_scenario_only_generation(question):
+        return question.model_copy(deep=True, update={"stem": stem})
+    if numeric_tokens(stem) != numeric_tokens(question.stem):
         stem = question.stem
     raw_parts = payload.get("parts")
     parts = question.parts
@@ -1177,41 +1272,14 @@ def _merge_question(question: Question, payload: dict[str, object]) -> Question:
         merged = []
         for part in question.parts:
             raw = by_label.get(part.label, {})
-            prompt = (
-                _clean(str(raw.get("prompt") or part.prompt))
-                if isinstance(raw, dict)
-                else part.prompt
-            )
+            prompt = _clean(str(raw.get("prompt") or part.prompt))
             if question.stimulus is not None:
                 prompt = part.prompt
             if numeric_tokens(prompt) != numeric_tokens(part.prompt):
                 prompt = part.prompt
-            points = _text_list(
-                raw.get("marking_points") if isinstance(raw, dict) else None,
-                part.marking.points,
-            )
-            required_points = min(part.marks, 3)
-            seen = {point.casefold() for point in points}
-            for fallback in part.marking.points:
-                if len(seen) >= required_points:
-                    break
-                if fallback.casefold() not in seen:
-                    points.append(fallback)
-                    seen.add(fallback.casefold())
-            accept = _text_list(
-                raw.get("accept") if isinstance(raw, dict) else None,
-                part.marking.accept,
-            )
-            reject = _text_list(
-                raw.get("reject") if isinstance(raw, dict) else None,
-                part.marking.reject,
-            )
-            marking = part.marking.model_copy(
-                deep=True, update={"points": points, "accept": accept, "reject": reject}
-            )
-            merged.append(
-                part.model_copy(update={"prompt": prompt, "marking": marking})
-            )
+            # Providers may return extra fields even under a constrained schema.
+            # Only wording is editable. Never merge model-written marking data.
+            merged.append(part.model_copy(deep=True, update={"prompt": prompt}))
         parts = merged
     return question.model_copy(update={"stem": stem, "parts": parts})
 
@@ -1256,46 +1324,24 @@ def _validate_ai_question(original: Question, candidate: Question) -> None:
     )
     if len(candidate.parts) != len(original.parts):
         raise ValueError(f"question-{original.number} changed its part count")
-    for original_part, candidate_part in zip(
-        original.parts, candidate.parts, strict=True
+    # Admit only the wording changes allowed by the authoring route. Start
+    # from the original so future source and credit fields are immutable by default.
+    expected = original.model_dump(mode="json")
+    expected["stem"] = candidate.stem
+    if not constrained_multipart:
+        for part, revised in zip(expected["parts"], candidate.parts, strict=True):
+            if numeric_tokens(part["prompt"]) != numeric_tokens(revised.prompt):
+                raise ValueError(
+                    f"question-{original.number}-{revised.label} changed a numeric quantity"
+                )
+            part["prompt"] = revised.prompt
+    if question_content_sha256(expected) != question_content_sha256(
+        candidate.model_dump(mode="json")
     ):
-        immutable = (
-            original_part.label,
-            original_part.marks,
-            original_part.answer_lines,
-            original_part.answer_unit,
-            original_part.options,
-            original_part.correct_option,
-            original_part.marking.ao,
-            original_part.assessment_objectives,
-            original_part.expected_minutes,
-            original_part.task_operation,
-            original_part.response_slots,
-            original_part.marking.closed_answers,
-            original_part.open_credit_contract,
-            original_part.marking.credit_allocations,
+        raise ValueError(
+            f"question-{original.number} changed an immutable assessment field"
         )
-        actual = (
-            candidate_part.label,
-            candidate_part.marks,
-            candidate_part.answer_lines,
-            candidate_part.answer_unit,
-            candidate_part.options,
-            candidate_part.correct_option,
-            candidate_part.marking.ao,
-            candidate_part.assessment_objectives,
-            candidate_part.expected_minutes,
-            candidate_part.task_operation,
-            candidate_part.response_slots,
-            candidate_part.marking.closed_answers,
-            candidate_part.open_credit_contract,
-            candidate_part.marking.credit_allocations,
-        )
-        if actual != immutable:
-            raise ValueError(
-                f"question-{original.number}-{original_part.label} changed "
-                "an immutable assessment field"
-            )
+    for candidate_part in candidate.parts:
         points = [
             point.strip() for point in candidate_part.marking.points if point.strip()
         ]
@@ -1303,16 +1349,9 @@ def _validate_ai_question(original: Question, candidate: Question) -> None:
             candidate_part.marks, 3
         ):
             raise ValueError(
-                f"question-{original.number}-{original_part.label} has "
+                f"question-{original.number}-{candidate_part.label} has "
                 "insufficient distinct marking points"
             )
-
-
-def _text_list(raw: object, fallback: list[str]) -> list[str]:
-    if not isinstance(raw, list):
-        return fallback
-    values = [str(item).strip() for item in raw if str(item).strip()]
-    return values or fallback
 
 
 def _required_scenario_terms(question: Question) -> list[str]:

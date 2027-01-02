@@ -4,6 +4,27 @@ import XCTest
 @testable import Keldin
 
 final class FrenchLLMAssessmentTests: XCTestCase {
+    private func extendSparseFile(_ url: URL, beyond limit: Int) throws {
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(limit + 1))
+        try handle.close()
+    }
+
+    func testOversizedManifestIsRejectedBeforeDecodingForBothAuthoringVersions() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("manifest-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data().write(to: url)
+        try extendSparseFile(url, beyond: FrenchAssessmentRequest.maximumManifestBytes)
+        let configuration = GenerationConfiguration(boardID: "fr-national-nsi", paperID: "written-2027",
+            provider: "ollama", model: "fixture", seed: 42, dryRun: false)
+        XCTAssertThrowsError(try FrenchAssessmentRequest.publishedSeed(from: url)) {
+            XCTAssertEqual(($0 as? CocoaError)?.code, .fileReadTooLarge)
+        }
+        XCTAssertThrowsError(try FrenchLLMAssessmentRequest.validatePublication(at: url, configuration: configuration)) {
+            XCTAssertEqual(($0 as? CocoaError)?.code, .fileReadTooLarge)
+        }
+    }
+
     func testHistoricalConfigurationCanStillDecodeWithoutAPrintSize() throws {
         let legacy = #"{"boardID":"fr-national-nsi","paperID":"written-2027","provider":"ollama","model":"fixture","seed":42,"dryRun":false,"authoringVersion":"v36"}"#
         let history = try JSONDecoder().decode(GenerationConfiguration.self, from: Data(legacy.utf8))
@@ -83,6 +104,12 @@ final class FrenchLLMAssessmentTests: XCTestCase {
         XCTAssertNoThrow(try FrenchLLMAssessmentRequest.validatePublication(artifacts: artifacts, configuration: configuration))
         for artifact in artifacts.dropFirst() {
             let original = try Data(contentsOf: artifact.url)
+            let limit = artifact.role == "assessment_package"
+                ? FrenchAssessmentRequest.maximumPackageBytes : PDFDocumentAccess.maximumPDFBytes
+            try extendSparseFile(artifact.url, beyond: limit)
+            XCTAssertThrowsError(try FrenchLLMAssessmentRequest.validatePublication(artifacts: artifacts, configuration: configuration)) {
+                XCTAssertEqual(($0 as? CocoaError)?.code, .fileReadTooLarge)
+            }
             try (original + Data("changed".utf8)).write(to: artifact.url)
             XCTAssertThrowsError(try FrenchLLMAssessmentRequest.validatePublication(artifacts: artifacts, configuration: configuration))
             try original.write(to: artifact.url)

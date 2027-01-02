@@ -879,6 +879,7 @@ def test_benchmark_emits_samples_and_verdict(tmp_path: Path) -> None:
         "Small-file Latency",
     } <= metric_names
     assert events[-1]["type"] == "benchmark_done"
+    assert isinstance(events[-1]["score"], (float, int))
     assert 0 <= float(events[-1]["score"]) <= 1
 
 

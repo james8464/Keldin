@@ -23,16 +23,26 @@ AQA_FUNCTIONAL_BANK_WORKLOADS = {
         "analyse",
         "low",
         3,
-        "describe list recursion and its base case",
+        "analyse how the choice of recursive argument affects termination",
     ),
     _RECURSIVE_PURPOSE: (
         "analyse",
         "low",
         1,
-        "identify the overall purpose of the function",
+        "identify the financial quantity computed from a signed transaction list",
     ),
-    _FOLD_SUM: ("analyse", "low", 1, "evaluate the fold over the named input"),
-    _CODOMAIN: ("analyse", "low", 1, "read the co-domain from the function type"),
+    _FOLD_SUM: (
+        "analyse",
+        "low",
+        1,
+        "deduce the missing accumulator from the recursive total and the reduced input",
+    ),
+    _CODOMAIN: (
+        "analyse",
+        "low",
+        1,
+        "deduce the result type from the printed co-domain",
+    ),
     _DISTRIBUTION: (
         "describe",
         "low",
@@ -49,6 +59,13 @@ AQA_FUNCTIONAL_BANK_WORKLOADS = {
     ),
 }
 
+WAYS_EFFICIENCY_TASK = (
+    "Explain why the recursive function ways is inefficient for large arguments."
+)
+MAP_ROLES_TASK = (
+    "Explain which of map and ways is a higher-order function in map ways [2, 3]. "
+    "Account for the role of each function."
+)
 _SUM_CODE = "total [] = 0\ntotal (x:xs) = x + total xs"
 _WEIGHTED_CODE = (
     "ways 1 = 1\nways 2 = 2\nways n = ways (n - 1) + ways (n - 2)\n"
@@ -57,7 +74,7 @@ _WEIGHTED_CODE = (
 _LIST = r"\[(?:-?\d{1,6}(?:,\s*-?\d{1,6}){0,7})?\]"
 _WEIGHTED_PROMPT = re.compile(
     r"Complete a trace table giving the returned value for "
-    r"h \[([1-9])\], h \[([1-9]),\1\], h \[[1-9],\2,\1\], and h \[\]\."
+    r"h \[([1-9])\], h \[([1-9]),\1\], h \[([1-9]),\2,\1\], and h \[[1-9],\3,\2,\1\]\."
 )
 _CODOMAINS = {
     "f: Natural -> Real": "real numbers",
@@ -85,13 +102,13 @@ _DEFINITIONS = {
     ),
     (
         "functional_type_short",
-        "Describe features of functional languages that support distributing processing across servers, including why shared-state conflicts are reduced.",
+        "Describe how functional programming supports distributing work across servers. Give two distinct ways to avoid shared-state conflicts and one way to divide work.",
     ): (
         _DISTRIBUTION,
         [
-            "Immutable values cannot be changed after creation.",
-            "Pure functions depend on inputs rather than shared mutable state, avoiding conflicting writes.",
-            "Map applies a function to each item independently. Servers can work on different groups in parallel, with a result for each item.",
+            "Servers can safely share immutable values because no server can change them.",
+            "Pure functions have no side effects, so concurrent calls cannot overwrite shared state.",
+            "Map lets servers process groups in parallel, applying the same pure function independently to produce one result for each item.",
         ],
     ),
     (
@@ -115,9 +132,14 @@ def _solution(
 ) -> dict[str, Any] | None:
     points = steps if credit is None else credit
     slots = set(points) if isinstance(points, dict) else set()
+    supplied = item.get("response_slots", [])
     if (
-        item.get("marks") != AQA_FUNCTIONAL_BANK_WORKLOADS[scope][2]
-        or set(item.get("response_slots") or ()) != slots
+        type(item.get("marks")) is not int
+        or item["marks"] != AQA_FUNCTIONAL_BANK_WORKLOADS[scope][2]
+        or not isinstance(supplied, list)
+        or len(supplied) != len(slots)
+        or not all(isinstance(slot, str) for slot in supplied)
+        or set(supplied) != slots
     ):
         return None
     return {
@@ -137,7 +159,8 @@ def solve_aqa_functional_bank(item: dict[str, Any]) -> dict[str, Any] | None:
         return None
     kind, prompt = str(item.get("kind")), str(item.get("prompt"))
     if fact := _DEFINITIONS.get((kind, prompt)):
-        return _solution(item, *fact)
+        scope, steps = fact
+        return _solution(item, scope, steps.copy())
 
     stimulus = item.get("stimulus") or {}
     if stimulus.get("kind") != "code":
@@ -145,12 +168,22 @@ def solve_aqa_functional_bank(item: dict[str, Any]) -> dict[str, Any] | None:
     code = str(stimulus.get("code")).replace("\r\n", "\n").strip("\n")
     if kind == "functional_recursion" and code == _SUM_CODE:
         return _sum_task(item, prompt)
-    if (
-        kind == "functional_type_short"
-        and code in _CODOMAINS
-        and prompt == "Describe the co-domain of function f."
-    ):
-        return _solution(item, _CODOMAIN, [f"The set of {_CODOMAINS[code]}."])
+    if kind == "functional_type_short" and code in _CODOMAINS:
+        if prompt == (
+            "Use the function type shown to deduce the type of the whole expression "
+            "[f n], where n is a natural number."
+        ):
+            result_type = code.split("-> ")[1]
+            return _solution(
+                item,
+                _CODOMAIN,
+                [
+                    f"The element f n has type {result_type}, so enclosing it in a list gives [{result_type}]."
+                ],
+                [f"A list of {_CODOMAINS[code]}."],
+            )
+        if prompt == "Describe the co-domain of function f.":
+            return _solution(item, _CODOMAIN, [f"The set of {_CODOMAINS[code]}."])
     if kind == "functional_extended" and code == _WEIGHTED_CODE:
         return _weighted_task(item, prompt)
     return None
@@ -175,33 +208,69 @@ def _sum_task(item: dict[str, Any], prompt: str) -> dict[str, Any] | None:
                 "returns": ",".join(str(sum(tail)) for tail in tails),
             },
         )
-    if (
-        prompt
-        == "Describe how the recursive total function processes the list, including its termination condition."
+    if match := re.fullmatch(
+        rf"Analyse the effect on total ({_LIST}) if the recursive expression x \+ total xs "
+        r"is replaced by x \+ total \(x:xs\)\. Compare the next arguments and explain "
+        r"whether the modified function can return a result\.",
+        prompt,
     ):
+        values = _values(match[1])
+        if len(values) != 3:
+            raise ValueError("A recursive step needs the original three inputs.")
+        head, tail = values[0], values[1:]
         return _solution(
             item,
             _RECURSIVE_OPERATION,
             [
-                "On a non-empty list, split the head from the tail and add the head to the recursive result.",
-                "The empty-list clause returns zero and stops the recursion.",
+                f"The original drops {head}, but cons puts it back onto {tail}.",
+                "The unchanged non-empty input repeats, preventing the base case.",
             ],
             [
-                "It separates the current list into head and tail.",
-                "It adds the head to a recursive call on the tail.",
-                "The empty list returns zero, stopping further recursion.",
+                f"The original next argument is the tail {tail}.",
+                f"The replacement rebuilds {[head, *tail]} on every call.",
+                "The list never shortens to [], so the base case cannot be reached and no total is returned.",
             ],
         )
-    if prompt == "State the purpose of the function total.":
+    if match := re.fullmatch(
+        rf"For this part only, use the transaction list ({_LIST})\. Positive entries are payments and negative entries are refunds\. "
+        r"State the purpose of the original function total in this context\.",
+        prompt,
+    ):
+        amounts = _values(match[1])
+        if len(amounts) != 3 or not (amounts[0] > 0 > amounts[1] and amounts[2] > 0):
+            raise ValueError("Expected two payments separated by a refund.")
         return _solution(
-            item, _RECURSIVE_PURPOSE, ["It sums all numeric values in its input list."]
+            item,
+            _RECURSIVE_PURPOSE,
+            [
+                f"Adding the signed amounts gives {sum(amounts)}, the payments less the refund."
+            ],
+            ["It finds net receipts by subtracting refunds from payments received."],
         )
-    if match := re.fullmatch(rf"State the result of fold \(\+\) 0 ({_LIST})\.", prompt):
+    if (
+        prompt
+        == "Payments are positive and refunds negative. State the purpose of the function total when applied to this list of transactions."
+    ):
+        return _solution(
+            item,
+            _RECURSIVE_PURPOSE,
+            ["It finds net receipts by subtracting refunds from payments received."],
+        )
+    if match := re.fullmatch(
+        rf"The result of fold \(\+\) k ({_LIST}) must equal total ({_LIST}) where k is the initial accumulator\. "
+        r"Deduce k\. Write your answer as a call to total on a one-element list\.",
+        prompt,
+    ):
+        reduced, original = map(_values, match.groups())
+        if len(original) != 3 or original[::2] != reduced:
+            raise ValueError("The fold must omit just the middle input.")
         return _solution(
             item,
             _FOLD_SUM,
-            ["Add each value to the accumulator starting at zero."],
-            {"result": str(sum(_values(match[1])))},
+            [
+                "The fold already includes the outer terms. Its initial value must supply the omitted middle term, which total returns on a singleton."
+            ],
+            {"result": f"total [{original[1]}]"},
         )
     return None
 
@@ -224,10 +293,19 @@ def _weighted_task(item: dict[str, Any], prompt: str) -> dict[str, Any] | None:
                 for index, values in enumerate(calls, start=1)
             },
         )
-    if (
-        prompt
-        == "Explain why the recursive ways function is inefficient for large arguments because of repeated calculations."
-    ):
+    if prompt == MAP_ROLES_TASK:
+        return _solution(
+            item,
+            _MAP_CALL,
+            [
+                "map takes ways itself as an argument and can apply it to each list element.",
+                "ways is passed to map, but its own input and output are numbers, not functions.",
+            ],
+        )
+    if prompt in {
+        WAYS_EFFICIENCY_TASK,
+        "Explain why the recursive ways function is inefficient for large arguments because of repeated calculations.",
+    }:
         return _solution(
             item,
             _REPEATED_CALLS,

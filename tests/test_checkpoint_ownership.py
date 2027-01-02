@@ -7,6 +7,7 @@ import threading
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -41,7 +42,10 @@ def _process_save(path, key, ready, release, started, done):
                 raise RuntimeError("test writer release timed out")
             original(document)
 
-        store._write_document = paused
+        with patch.object(store, "_write_document", paused):
+            store.save_payload(key, {"value": key})
+        done.set()
+        return
     store.save_payload(key, {"value": key})
     done.set()
 
@@ -60,11 +64,11 @@ def _process_interrupted_write(path, ready):
         threading.Event().wait(30)
         raise RuntimeError("test writer was not killed")
 
-    checkpoints.os.replace = pause_before_replace
-    store.save_payload("unfinished", {"value": 2})
+    with patch.object(checkpoints.os, "replace", pause_before_replace):
+        store.save_payload("unfinished", {"value": 2})
 
 
-def test_separate_instances_serialize_read_modify_write(tmp_path):
+def test_separate_instances_serialize_read_modify_write(tmp_path, monkeypatch):
     path = tmp_path / "job.json"
     first, second = (AssessmentCheckpointStore(path, identity()) for _ in range(2))
     ready, release, second_started, second_done = (threading.Event() for _ in range(4))
@@ -75,7 +79,7 @@ def test_separate_instances_serialize_read_modify_write(tmp_path):
         assert release.wait(10)
         original(document)
 
-    first._write_document = paused
+    monkeypatch.setattr(first, "_write_document", paused)
 
     def save_second():
         second_started.set()
@@ -509,7 +513,8 @@ def test_handler_holds_lease_and_separates_publication_from_cleanup(
 
     request = _request(tmp_path)
     path = generation.checkpoint_path_for_job(request, tmp_path)
-    events, emitted = [], []
+    events = []
+    emitted: list[dict[str, Path]] = []
     monkeypatch.setattr(
         generation,
         "emit_progress",

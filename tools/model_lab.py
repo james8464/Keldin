@@ -168,7 +168,7 @@ def _case(family: str, seed: int, rng: random.Random) -> tuple[str, list[str], s
                 "choices": choices[::-1],
                 "authoring_context": {
                     "selected_response_contract": selected_response_contract(
-                        family, inputs=data
+                        family, inputs={**data}
                     )
                 },
             }
@@ -252,14 +252,17 @@ def _files(
             json.dumps(e.chat(), ensure_ascii=False) + "\n" for e in examples
         ).encode()
         for i, example in enumerate(examples, 1):
-            economic = example.family in ECON
+            if example.family in ECON:
+                topic, specification = ECON[example.family], "OCR H460"
+            else:
+                topic, specification = "Boolean algebra", "AQA 7517"
             keys.append(
                 {
                     "split": split,
                     "line": i,
                     "family": example.family,
-                    "topic": ECON[example.family] if economic else "Boolean algebra",
-                    "specification": "OCR H460" if economic else "AQA 7517",
+                    "topic": topic,
+                    "specification": specification,
                     "question_sha256": _sha(example.question.encode()),
                     "method": example.method,
                     "marks": 1,
@@ -308,8 +311,8 @@ def checked_examples(folder: Path) -> tuple[dict, dict[str, list[Example]]]:
 
 
 def score(examples: list[Example], predict: Callable[[str], dict]) -> dict:
-    counts = Counter()
-    families = defaultdict(Counter)
+    counts: Counter[str] = Counter()
+    families: defaultdict[str, Counter[str]] = defaultdict(Counter)
     latencies = []
     for e in examples:
         start = time.perf_counter()
@@ -400,11 +403,14 @@ def _load_mlx(path: Path, manifest: dict, adapter: Path | None = None):
             )
     from mlx_lm import load
 
-    model, tokenizer = load(
+    loaded = load(
         local,
         tokenizer_config={"trust_remote_code": False, "local_files_only": True},
         adapter_path=str(adapter) if adapter else None,
     )
+    if len(loaded) != 2:
+        raise ValueError("Unexpected MLX model and tokenizer response")
+    model, tokenizer = loaded
     if not tokenizer.has_chat_template:
         raise ValueError("the answer reviewer requires a model with a chat template")
     return digest, model, tokenizer, receipt
@@ -529,6 +535,8 @@ def evaluate(
         digest, predict = _ollama(ollama_model)
         provider, name = "ollama", ollama_model
     else:
+        if mlx_model is None:
+            raise ValueError("Missing MLX model")
         digest, model, tokenizer, receipt = _load_mlx(mlx_model, manifest, adapter)
         predict = _mlx_predictor(model, tokenizer)
         provider, name = "apple", mlx_model.name

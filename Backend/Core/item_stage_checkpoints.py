@@ -19,6 +19,12 @@ _CHECKPOINTED_OPERATIONS = (
     "batch_review",
     "difficulty",
 )
+# Compact requests share the parent stage's storage key. Their actual
+# operation, schema and prompt remain part of the request digest.
+_COMPACT_OPERATIONS = {
+    "authoring": "authoring_component",
+    "batch_review": "review",
+}
 
 
 def _stage_key(item_id: str, operation: str) -> str:
@@ -67,7 +73,7 @@ def checkpoint_stage[Result](
         request: GenerationRequest, generate: Callable[[], dict[str, object]]
     ) -> dict[str, object]:
         nonlocal replayed
-        if request.operation != operation:
+        if request.operation not in (operation, _COMPACT_OPERATIONS.get(operation)):
             return generate()
         identity = asdict(request)
         if evidence_identity:

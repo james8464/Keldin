@@ -40,6 +40,10 @@ def test_network_prints_all_route_process_and_security_facts(seed, credit):
     assert exercise.minutes == 70
     assert [question.id for question in exercise.questions] == data["task_ids"]
     assert [material.id for material in exercise.materials] == ["links", "processes"]
+    from Backend.Core.france.nsi import NSITableMaterial
+
+    assert isinstance(exercise.materials[0], NSITableMaterial)
+    assert isinstance(exercise.materials[1], NSITableMaterial)
     for left, right, cost in data["links"]:
         assert (left, right, str(cost)) in exercise.materials[0].rows
     for row in data["processes"]:

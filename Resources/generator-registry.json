@@ -20,7 +20,7 @@
       "id": "aqa/accounting",
       "checkpoint_namespace": {
         "identity_key": "aqa_accounting_source_binding_version",
-        "version": "aqa-accounting-verified-choice-v1"
+        "version": "aqa-accounting-citations-v6"
       },
       "board": "aqa",
       "subject": "accounting",
@@ -145,7 +145,7 @@
       "id": "aqa/economics",
       "checkpoint_namespace": {
         "identity_key": "aqa_economics_source_binding_version",
-        "version": "aqa-economics-verified-workload-v3"
+        "version": "aqa-economics-diagram-review-v11"
       },
       "board": "aqa",
       "subject": "economics",
@@ -314,7 +314,7 @@
       "id": "aqa/business",
       "checkpoint_namespace": {
         "identity_key": "aqa_business_source_binding_version",
-        "version": "aqa-business-fiscal-review-v3"
+        "version": "aqa-business-forecast-v12"
       },
       "board": "aqa",
       "subject": "business",
@@ -489,7 +489,7 @@
       "backend_subject": "computer_science",
       "checkpoint_namespace": {
         "identity_key": "aqa_cs_source_binding_version",
-        "version": "aqa-cs-printed-source-v2"
+        "version": "aqa-cs-weighted-trace-v3"
       },
       "resource_path": "computer-science/aqa",
       "python_path": "computer-science/aqa/generator",
@@ -712,6 +712,10 @@
       "app_subject": "computer-science",
       "app_board": "ocr",
       "backend_subject": "computer_science_ocr",
+      "checkpoint_namespace": {
+        "identity_key": "ocr_cs_source_binding_version",
+        "version": "ocr-cs-recall-v9"
+      },
       "resource_path": "computer-science/ocr",
       "python_path": "computer-science/ocr/generator",
       "package": "ocrcsgen",
@@ -830,7 +834,7 @@
       "id": "ocr/economics",
       "checkpoint_namespace": {
         "identity_key": "ocr_economics_extract_source_binding_version",
-        "version": "ocr-economics-extract-review-v5"
+        "version": "ocr-economics-diagram-credit-v11"
       },
       "board": "ocr",
       "subject": "economics",
@@ -1003,7 +1007,7 @@
       "backend_subject": "economics",
       "checkpoint_namespace": {
         "identity_key": "economics_source_binding_version",
-        "version": "edexcel-declared-inputs-v1"
+        "version": "edexcel-source-checks-v10"
       },
       "resource_path": "economics/edexcel-a",
       "python_path": "economics/edexcel-a/generator",

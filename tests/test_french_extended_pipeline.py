@@ -52,7 +52,7 @@ def test_four_source_families_replay(tmp_path, seed):
 
 
 def test_all_four_work_in_one_history_then_repetition_is_refused(tmp_path):
-    previous = []
+    previous: list[str] = []
     for seed in range(270100, 270104):
         package = generate(tmp_path, seed, previous)
         previous.extend(
@@ -378,7 +378,8 @@ def test_same_preference_generates_four_families_then_reports_exhaustion(tmp_pat
         choose_fresh_seed,
     )
 
-    history, selected = [], []
+    history: list[str] = []
+    selected = []
     for _ in range(4):
         seed = choose_fresh_seed(270100, previous_texts=history)
         package = generate(tmp_path, seed, history)

@@ -22,11 +22,11 @@ BASE_LINKS = (
 
 # Independent exhaustive oracle, not the production Dijkstra method.
 def _all_routes(links):
-    neighbours = {}
+    neighbours: dict[str, list[tuple[str, int]]] = {}
     for left, right, weight in links:
         neighbours.setdefault(left, []).append((right, weight))
         neighbours.setdefault(right, []).append((left, weight))
-    pending = [("Central", ("Central",), 0)]
+    pending: list[tuple[str, tuple[str, ...], int]] = [("Central", ("Central",), 0)]
     routes = []
     while pending:
         node, path, cost = pending.pop()
@@ -42,7 +42,7 @@ def _all_routes(links):
 
 
 def test_all_four_profiles_have_unique_changed_shortest_routes():
-    profiles = {}
+    profiles: dict[int, dict] = {}
     for seed in range(100):
         contract = build_network_depth_contract(seed)
         data = contract.to_dict()

@@ -68,6 +68,19 @@ def test_complete_cache_works_offline_without_metadata_or_model_import(tmp_path)
     assert result["model_data_bytes"] == 7
 
 
+def test_local_model_limit_applies_to_combined_data_bytes(tmp_path, monkeypatch):
+    monkeypatch.setattr("Backend.Core.mlx_download_info._MAX_MODEL_BYTES", 7)
+    (tmp_path / "config.json").write_bytes(b"{}")
+    (tmp_path / "model.safetensors").write_bytes(b"123")
+    tokenizer = tmp_path / "tokenizer.json"
+    tokenizer.write_bytes(b"{}")
+    assert model_download_info(str(tmp_path))["model_data_bytes"] == 7
+
+    tokenizer.write_bytes(b"{}\n")
+    with pytest.raises(MLXSetupError, match="incomplete"):
+        model_download_info(str(tmp_path))
+
+
 def test_missing_indexed_weight_shard_is_not_reported_as_cached(tmp_path):
     (tmp_path / "config.json").write_text("{}")
     (tmp_path / "tokenizer.json").write_text("{}")
@@ -82,6 +95,42 @@ def test_missing_indexed_weight_shard_is_not_reported_as_cached(tmp_path):
             }
         )
     )
+    with pytest.raises(MLXSetupError, match="incomplete"):
+        model_download_info(str(tmp_path))
+
+
+def test_unindexed_shards_must_be_complete_before_offline_setup(tmp_path):
+    (tmp_path / "config.json").write_text("{}")
+    (tmp_path / "tokenizer.json").write_text("{}")
+    (tmp_path / "model-00001-of-00002.safetensors").write_bytes(b"123")
+    with pytest.raises(MLXSetupError, match="incomplete"):
+        model_download_info(str(tmp_path))
+    result = model_download_info(
+        "mlx-community/example",
+        local_resolver=lambda _: str(tmp_path),
+        metadata_loader=lambda _: metadata(),
+    )
+    assert result["cached"] is False and result["download_bytes"] == 450
+
+    (tmp_path / "model-00002-of-00002.safetensors").write_bytes(b"45")
+    result = model_download_info(str(tmp_path))
+    assert result["cached"] is True and result["model_data_bytes"] == 9
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "oversized"])
+def test_cache_inspection_enforces_loader_index_limits(tmp_path, fault):
+    (tmp_path / "config.json").write_text("{}")
+    (tmp_path / "tokenizer.json").write_text("{}")
+    (tmp_path / "model.safetensors").write_bytes(b"123")
+    index = tmp_path / "model.safetensors.index.json"
+    if fault == "duplicate":
+        index.write_text(
+            '{"weight_map":{"a":"missing.safetensors","a":"model.safetensors"}}'
+        )
+    else:
+        with index.open("wb") as stream:
+            stream.write(b'{"weight_map":{"a":"model.safetensors"}}')
+            stream.write(b" " * (4 * 1024**2))
     with pytest.raises(MLXSetupError, match="incomplete"):
         model_download_info(str(tmp_path))
 

@@ -34,7 +34,7 @@ TOPIC_STYLE_IDS = {
         "functional_extended",
     },
 }
-# QP/MS SHA256; all are June releases; 2023 P1 QP is the CR edition.
+# QP/MS SHA256. November in 2020 and 2021, June otherwise. The 2023 P1 QP is the CR edition.
 DOCUMENT_HASHES = {
     (2020, 1): (
         "000673a60b361c19c01cdbaed46725580a07e35181859f1b215da8ee324cd342",
@@ -458,6 +458,13 @@ def task_context_complete(item: dict[str, Any], focus: str | None) -> bool:
                 and re.search(rf"(?m)^{name}\s+\(\w+:\w+\)\s*=.*\b{name}\b", context)
             )
         return True
+    if focus == "database-relationships":
+        from Backend.Core.subjects.aqa_sql_derivation import AQA_BOOKING_STEM
+
+        # The worked pairs imply both multiplicities. Retain the separate
+        # explicit-cardinality requirements below for historical forms.
+        if AQA_BOOKING_STEM.casefold() in context:
+            return True
     requirements = {
         "tree-traversal": [r"root:\s*\d+", r"node\s+\d+:\s*left=\d+,\s*right=\d+"],
         "graph-representation": [r"edges:\s*[a-z]-[a-z](?:,\s*[a-z]-[a-z])+"],
@@ -501,7 +508,9 @@ def task_context_complete(item: dict[str, Any], focus: str | None) -> bool:
             r"|function f maps natural numbers to (?:real numbers|integers|boolean values)\b"
         ],
     }
-    return all(re.search(pattern, context) for pattern in requirements.get(focus, []))
+    return all(
+        re.search(pattern, context) for pattern in requirements.get(focus or "", [])
+    )
 
 
 def reviewed_topic_records(topic: str) -> list[dict[str, Any]]:

@@ -47,10 +47,18 @@ class ResponseSimulator:
                     ensure_ascii=False,
                 )
             )
-            values = raw.get("responses")
+            values = raw.get("responses") if isinstance(raw, dict) else None
             if not isinstance(values, list):
                 raise ValueError("response simulator returned no responses")
             responses = [CandidateResponse.model_validate(value) for value in values]
+            if any(
+                not response.text.strip()
+                or "available_mark_points" in response.model_fields_set
+                for response in responses
+            ):
+                raise ValueError(
+                    "Simulated responses require text and cannot assign available marks"
+                )
             if [response.band for response in responses] != list(bands):
                 raise ValueError("response simulator returned the wrong ability bands")
             return responses
@@ -105,4 +113,4 @@ def _mapping(value: Any) -> dict[str, Any]:
 def _strings(value: Any) -> list[str]:
     if not isinstance(value, (list, tuple)):
         return []
-    return [str(item).strip() for item in value if str(item).strip()]
+    return [item.strip() for item in value if isinstance(item, str) and item.strip()]

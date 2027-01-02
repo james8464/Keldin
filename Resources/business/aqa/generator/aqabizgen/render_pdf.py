@@ -25,10 +25,12 @@ from reportlab.platypus import (
 )
 
 from aqabizgen.financials import FinancialPosition, restructuring_printed_rows
+from aqabizgen.paper_two_cases import CASE_EVALUATIONS
 from aqabizgen.source_figures import (
     BreakEvenFigure,
     chart_values,
     printed_index_chart,
+    source_chart_title,
     source_table_rows,
 )
 from Backend.Core.business_scheme_content import (
@@ -36,6 +38,7 @@ from Backend.Core.business_scheme_content import (
     BUSINESS_GRID_REVISIONS,
     BUSINESS_PAPER_THREE_FULL_MARKING,
     BUSINESS_PAPER_TWO_FULL_MARKING,
+    BUSINESS_PAPER_TWO_VOLUME,
     business_ao_summary,
     business_level_cells,
     business_printed_credit_lines,
@@ -132,7 +135,9 @@ def render_source_booklet(paper: GeneratedPaper, path: Path) -> None:
         Spacer(1, 12 * mm),
         Paragraph(preview_paragraph("A-level Business"), STYLES["kicker"]),
         Paragraph("Independent practice source booklet", STYLES["title"]),
-        Paragraph(f"{paper.paper_code} · {paper.title}", STYLES["subtitle"]),
+        Paragraph(
+            f"{escape(paper.paper_code)} · {escape(paper.title)}", STYLES["subtitle"]
+        ),
         Paragraph(formatted_generation_date(), STYLES["subtitle"]),
         Spacer(1, 8 * mm),
         _box(
@@ -146,7 +151,7 @@ def render_source_booklet(paper: GeneratedPaper, path: Path) -> None:
                 PageBreak(),
                 _banner(f"Extract {index}"),
                 Spacer(1, 5 * mm),
-                Paragraph(extract, STYLES["extract"]),
+                Paragraph(escape(extract), STYLES["extract"]),
                 Spacer(1, 7 * mm),
                 _source_table(option, index),
                 Spacer(1, 8 * mm),
@@ -573,7 +578,7 @@ def _calculation_marking_page(
             Paragraph(business_ao_summary(question), STYLES["small"]),
             Spacer(1, 5 * mm),
             Paragraph(
-                f"{answer} ({question.marks} marks)",
+                f"{escape(answer)} ({question.marks} marks)",
                 STYLES["body"],
             ),
             Spacer(1, 5 * mm),
@@ -586,7 +591,7 @@ def _calculation_marking_page(
         result.extend(
             [
                 Paragraph(
-                    f"Award {point.marks} {mark_label}: {point.text}",
+                    f"Award {point.marks} {mark_label}: {escape(point.text)}",
                     STYLES["body"],
                 ),
                 Spacer(1, 4 * mm),
@@ -745,7 +750,7 @@ def _indicative_points(
         isinstance(point, str) for point in points
     ):
         points = question.mark_scheme
-    return [Paragraph(f"• {point}", STYLES["body"]) for point in points[:limit]]
+    return [Paragraph(f"• {escape(point)}", STYLES["body"]) for point in points[:limit]]
 
 
 def _indicative_content_page(
@@ -753,7 +758,7 @@ def _indicative_content_page(
     heading: str,
 ) -> list[Flowable]:
     return [
-        Paragraph(heading, STYLES["heading"]),
+        Paragraph(escape(heading), STYLES["heading"]),
         Spacer(1, 4 * mm),
         Paragraph(
             "The demands of this question are to apply accurate business knowledge, "
@@ -770,13 +775,22 @@ def _assessment_route_page(
     heading: str,
 ) -> list[Flowable]:
     context = question.authoring_context.get("task_context")
+    if (
+        question.authoring_context.get(BUSINESS_CASE_SOURCE_REVISION)
+        == BUSINESS_PAPER_TWO_VOLUME
+        and (case := CASE_EVALUATIONS.get(question.number)) is not None
+    ):
+        context = {
+            f"Extract {case.extract}": case.facts,
+            "judgement_check": case.judgement_check,
+        }
     rows: list[list[object]] = [["Assessment feature", "Question-specific evidence"]]
     if isinstance(context, dict):
         rows.extend(
             [
                 [
                     str(key).replace("_", " ").title(),
-                    Paragraph(str(value), STYLES["scheme_small"]),
+                    Paragraph(escape(str(value)), STYLES["scheme_small"]),
                 ]
                 for key, value in context.items()
             ]
@@ -808,9 +822,9 @@ def _assessment_route_page(
         )
     )
     return [
-        Paragraph(heading, STYLES["heading"]),
+        Paragraph(escape(heading), STYLES["heading"]),
         Spacer(1, 4 * mm),
-        Paragraph(question.prompt, STYLES["body"]),
+        Paragraph(escape(question.prompt), STYLES["body"]),
         Spacer(1, 5 * mm),
         table,
         Spacer(1, 5 * mm),
@@ -828,7 +842,7 @@ def _twenty_five_mark_continuation(
     heading: str,
 ) -> list[Flowable]:
     return [
-        Paragraph(heading, STYLES["heading"]),
+        Paragraph(escape(heading), STYLES["heading"]),
         Spacer(1, 4 * mm),
         *_twenty_five_mark_levels(question, high_levels=False),
         Spacer(1, 6 * mm),
@@ -862,7 +876,7 @@ def _assessment_objectives_page(
         )
     )
     return [
-        Paragraph(heading, STYLES["heading"]),
+        Paragraph(escape(heading), STYLES["heading"]),
         Spacer(1, 4 * mm),
         table,
         Spacer(1, 5 * mm),
@@ -1061,15 +1075,16 @@ def _paper_two_pages(paper: GeneratedPaper) -> list[Flowable]:
             pages.append(
                 _no_questions_page(
                     paper_code=paper.paper_code,
-                    turn_over_heading="Turn over for the next question"
+                    direction="Turn over for the next question"
                     if case_marking
                     else None,
+                    turn_over=case_marking,
                 )
             )
     pages.append(
         _no_questions_page(
             paper_code=paper.paper_code,
-            turn_over_heading="Turn over for additional answer space"
+            direction="Additional answer space is on the next two pages"
             if case_marking
             else None,
         )
@@ -1286,20 +1301,20 @@ def _no_questions_page(
     *,
     paper_code: str = "7132",
     include_legal_notice: bool = False,
-    turn_over_heading: str | None = None,
+    direction: str | None = None,
+    turn_over: bool = False,
 ) -> list[Flowable]:
     return [
         ExamPage(
             ExamPageProfile(
                 board="aqa",
                 code=paper_code,
-                heading=turn_over_heading
-                or "There are no questions printed on this page",
+                heading=direction or "There are no questions printed on this page",
                 variant="blank",
                 legal_notice=include_legal_notice,
                 do_not_write=True,
-                turn_over=turn_over_heading is not None,
-                gutter_warning=turn_over_heading is not None,
+                turn_over=turn_over,
+                gutter_warning=direction is not None,
             ),
             font=FONT,
             bold_font=FONT_BOLD,
@@ -1330,7 +1345,9 @@ def _case_marking_table(question: GeneratedQuestion, credit: list[str]) -> Table
     right = ParagraphStyle("tariff", parent=style, alignment=TA_RIGHT)
     rows = [
         [
-            Paragraph(f"<b>{question.number}</b> {escape(question.prompt)}", style),
+            Paragraph(
+                f"<b>{escape(question.number)}</b> {escape(question.prompt)}", style
+            ),
             "",
             Paragraph(f"<b>{question.marks}</b>", right),
         ]
@@ -1415,18 +1432,17 @@ def _scheme_block(
     rows = [
         [
             Paragraph(
-                f"<b>{question.number}</b> {question.prompt}",
+                f"<b>{escape(question.number)}</b> {escape(question.prompt)}",
                 style,
             ),
             str(question.marks),
         ]
     ]
-    authored = set(question.mark_scheme)
     rows.extend(
         [
             [
                 Paragraph(
-                    f"• {point if point in authored else escape(point)}",
+                    f"• {escape(point)}",
                     style,
                 ),
                 "",
@@ -1478,7 +1494,7 @@ def _source_table(option: GeneratedOption, index: int) -> Table:
 
 def _chart(option: GeneratedOption, offset: int = 0) -> Drawing:
     return time_series_chart(
-        option.chart_title,
+        source_chart_title(option, offset),
         option.chart_labels,
         [chart_values(option, offset)],
         height=45 * mm,
@@ -1546,7 +1562,7 @@ def _cover_profile(paper: GeneratedPaper) -> CoverProfile:
         mark_rows=tuple(
             (
                 section.id,
-                section.candidate_marks,
+                section.require_candidate_marks(),
             )
             for section in paper.sections
         ),

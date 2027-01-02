@@ -11,6 +11,20 @@ BUSINESS_CASE_EXPLANATION_SCOPES = {
 # These routes bind to the exact public scenario. The generator's mark scheme
 # is never an input here, and the work describes what a candidate must do.
 _EXTENDED_ROUTES = {
+    "aqa-business-synoptic-research-v1": (
+        12,
+        "Extract 1",
+        "choice of survey respondents",
+        "advertising effectiveness",
+        "Only customers who had placed at least three orders were invited",
+        "advertise reliable delivery to attract first-time buyers",
+        (
+            "Compare the customers eligible for the survey with the audience for the adverts.",
+            "Explain why repeat buyers might value reliable delivery more than prospective buyers.",
+            "Trace how advertising the wrong benefit could reduce the number of first orders.",
+            "Consider how the same message could persuade new buyers if they also need dependable delivery.",
+        ),
+    ),
     "aqa-business-synoptic-competition-v1": (
         12,
         "Extract 1",
@@ -53,6 +67,20 @@ _EXTENDED_ROUTES = {
             "Judge which route to growth is stronger conditional on demand and acceptable terms for joint decisions.",
         ),
     ),
+    "aqa-business-synoptic-online-pricing-v1": (
+        16,
+        "Extract 4",
+        "rival's cheaper online offer",
+        "justify reducing prices",
+        "A rival offers a comparable product online",
+        "the available evidence comes from one quarter",
+        (
+            "Use the gap between the two delivered prices to explain the risk of losing sales.",
+            "Compare the contribution saved by retaining orders with the margin lost by cutting prices.",
+            "Weigh possible regulatory costs and the alternative of reducing packaging waste.",
+            "Judge whether one quarter gives enough evidence of switching to justify the reduction.",
+        ),
+    ),
     "aqa-business-synoptic-pricing-v1": (
         16,
         "Extract 4",
@@ -77,7 +105,7 @@ _EXTENDED_ROUTES = {
         (
             "Compare investors' required timing with staff, residents' and finance priorities in the extract.",
             "Explain how delivering returns can sustain access to funds and why cash receipts and outflows still matter.",
-            "Develop the strategic cost of missing benefits from training or failing to address local concerns.",
+            "Explain how the investor deadline could exclude slower training gains or defer emissions cuts, leading to poorer service or local opposition.",
             "Weigh short-term liquidity against later benefits and judge when prioritising investor returns is justified.",
         ),
     ),
@@ -135,6 +163,20 @@ _EXTENDED_ROUTES = {
             "Explain why reaching new buyers may happen sooner through those channels.",
             "Link additional sales during the period to faster revenue growth.",
             "Qualify the gain if the partner diverts demand or keeps part of the revenue.",
+        ),
+    ),
+    "aqa-business-case-distribution-v2": (
+        9,
+        "Extract 3",
+        "distribution partnership",
+        "the rate of revenue growth",
+        "process orders twice daily instead of weekly",
+        "could limit orders at peak times",
+        (
+            "Identify the increase in processing frequency.",
+            "Explain why a shorter wait can reduce cancellations and convert orders into completed sales.",
+            "Compare this year's revenue with last year's at unchanged prices to show how growth could accelerate.",
+            "Qualify the effect if peak orders are limited. Separate the annual fee from revenue.",
         ),
     ),
     "aqa-business-case-training-v1": (

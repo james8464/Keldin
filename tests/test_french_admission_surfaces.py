@@ -81,7 +81,7 @@ def test_unsafe_material_code_remains_hard_nonretry(code):
 
 def test_graph_title_and_labels_are_also_prose_only():
     raw = raw_exercise()
-    graph = dict(
+    graph: dict = dict(
         kind="weighted_graph",
         id="graphe",
         title="Petit graphe",

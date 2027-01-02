@@ -36,6 +36,13 @@ def render_question_paper(
     syllabus: ConfiguredSyllabus,
     specification: PaperSpecification,
 ) -> None:
+    board = {
+        "cambridge-international": "Cambridge International",
+        "aqa": "AQA",
+        "ocr": "OCR",
+        "pearson-edexcel": "Pearson Edexcel",
+    }[syllabus.board_profile]
+    style = "CAMBRIDGE" if board == "Cambridge International" else board.upper()
     pages = [
         PageSpec(
             role=PageRole.COVER,
@@ -45,7 +52,7 @@ def render_question_paper(
                     title=paper.title,
                     subtitle=_duration(paper.duration_minutes),
                     code=paper.paper_code,
-                    board_label=_cover_branding("KELDIN • CAMBRIDGE-STYLE PRACTICE"),
+                    board_label=_cover_branding(f"KELDIN • {style}-STYLE PRACTICE"),
                 ),
                 InstructionBlock(
                     heading="Instructions",
@@ -53,7 +60,7 @@ def render_question_paper(
                         [
                             *specification.instructions,
                             f"The total mark for this paper is {paper.total_marks}.",
-                            "This original practice paper is not endorsed by Cambridge International.",
+                            f"This original practice paper is not endorsed by {board}.",
                         ]
                     ),
                 ),
@@ -192,5 +199,5 @@ def _duration(minutes: int) -> str:
     if hours:
         parts.append(f"{hours} hour{'s' if hours != 1 else ''}")
     if remainder:
-        parts.append(f"{remainder} minutes")
+        parts.append(f"{remainder} minute{'s' if remainder != 1 else ''}")
     return " ".join(parts)

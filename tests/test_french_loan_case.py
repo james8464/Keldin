@@ -103,3 +103,13 @@ def test_printed_python_helpers_match_independent_interval_checks():
     proposed = case["loans"] + [[105, 11, "Eli", 5, 7]]
     assert conflits(proposed) == overlaps(proposed)
     assert case == before
+
+
+@pytest.mark.parametrize("lookup", [available, sql_available])
+def test_identifiers_fit_the_same_sqlite_range_in_both_oracles(lookup):
+    limit = 2**63
+    assert lookup([[limit - 1, "Atlas"]], [], 0) == [limit - 1]
+    with pytest.raises(ValueError, match="Invalid copy"):
+        lookup([[limit, "Atlas"]], [], 0)
+    with pytest.raises(ValueError, match="Invalid loan"):
+        lookup([[10, "Atlas"]], [[limit, 10, "A", 0, None]], 0)

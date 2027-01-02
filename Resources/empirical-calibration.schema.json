@@ -106,6 +106,19 @@
         "minimum_facility_coverage",
         "maximum_dif_gap"
       ],
+      "properties": {
+        "minimum_candidates": {"type": "integer", "minimum": 1},
+        "minimum_item_responses": {"type": "integer", "minimum": 1},
+        "minimum_double_marked_pairs": {"type": "integer", "minimum": 1},
+        "minimum_group_responses": {"type": "integer", "minimum": 1},
+        "minimum_reliability": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "minimum_discrimination": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "minimum_marker_agreement": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "minimum_acceptable_facility": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "maximum_acceptable_facility": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "minimum_facility_coverage": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "maximum_dif_gap": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+      },
       "additionalProperties": false
     },
     "provenance": {

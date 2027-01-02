@@ -23,6 +23,7 @@ class WrittenTaskProfile:
     evaluation_view: str
     evaluation_points: tuple[str, ...]
     recommendation: str
+    investigation_claim: str | None = None
 
 
 def _diagram(
@@ -286,11 +287,11 @@ PROFILES: dict[str, WrittenTaskProfile] = {
             y_axis="Cumulative share of income",
             x_axis="Cumulative share of households",
         ),
-        "Explain how a progressive tax and transfer system can reduce disposable-income inequality.",
+        "Explain how income inequality after taxes and transfers could fall through progressive taxation and targeted benefits.",
         (
             "Define progressive taxation and disposable-income inequality.",
             "Explain how the tax burden and transfer receipts change income shares across households.",
-            "Use a Lorenz curve or Gini coefficient to show the resulting distributional change.",
+            "Trace how a higher income share for poorer households reduces disposable-income inequality. A Lorenz curve or Gini coefficient may illustrate the change but is optional.",
         ),
         "Evaluate the view that more progressive taxation is the best policy for reducing income inequality.",
         (
@@ -409,8 +410,8 @@ PROFILES: dict[str, WrittenTaskProfile] = {
     ),
     "4.2.3": WrittenTaskProfile(
         ("economic cycle", "unemployment", "aggregate demand"),
-        "Business confidence and household consumption have fallen, while firms report spare capacity and rising cyclical unemployment.",
-        "weaker aggregate demand reduces real output and raises cyclical unemployment",
+        "Business confidence and household consumption have fallen, while firms report spare capacity and fewer new orders.",
+        "weaker aggregate demand affects real output and cyclical unemployment",
         DataExplanation(
             (
                 "Lower spending reduces firms' sales and orders, so firms cut real output in the short run.",
@@ -441,11 +442,12 @@ PROFILES: dict[str, WrittenTaskProfile] = {
             "Reach a conditional judgement about the economy's position and policy credibility.",
         ),
         "a temporary demand-support package targeted at high-unemployment regions",
+        investigation_claim="weaker aggregate demand reduces real output and raises cyclical unemployment",
     ),
     "4.2.4": WrittenTaskProfile(
         ("interest rate", "credit", "aggregate demand"),
         "The central bank has raised its policy interest rate and a high share of household spending and business investment is credit-financed.",
-        "higher interest rates weaken credit-financed consumption and investment",
+        "higher interest rates affect credit-financed consumption and investment",
         DataExplanation(
             (
                 "A higher policy rate tends to raise household and business borrowing costs.",
@@ -476,6 +478,7 @@ PROFILES: dict[str, WrittenTaskProfile] = {
             "Compare monetary tightening with fiscal or supply-side measures and reach a conditional judgement.",
         ),
         "a measured increase in the policy interest rate",
+        investigation_claim="higher interest rates weaken credit-financed consumption and investment",
     ),
     "4.2.5": WrittenTaskProfile(
         ("supply-side policy", "productive capacity", "long-run aggregate supply"),

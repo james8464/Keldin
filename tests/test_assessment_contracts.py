@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import get_type_hints
 
 import pytest
 from pydantic import ValidationError
@@ -264,11 +265,45 @@ def test_leading_context_year_is_not_immutable_assessment_data() -> None:
     contract = contract_for_question(question)
 
     assert contract.numeric_values[0].role is NumericRole.DATE
+    validate_candidate_contract(question.prompt, question.prompt, contract)
+    for replacement in ("2014", "2013, in 2013"):
+        with pytest.raises(ValueError, match="immutable numeric"):
+            validate_candidate_contract(
+                question.prompt, question.prompt.replace("2013", replacement), contract
+            )
     validate_candidate_contract(
         question.prompt,
         "Which statement describes a positive output gap?",
         contract,
     )
+
+
+@pytest.mark.parametrize("precision", ["decimal places", "significant figures"])
+def test_inferred_precision_is_separate_from_years_and_data(precision: str) -> None:
+    prompt = f"Calculate revenue per 3 units in 2024 to 3 {precision}."
+    question = GeneratedQuestion(
+        rule_id="q1",
+        number="1",
+        marks=2,
+        kind="calculation",
+        command_word="Calculate",
+        topic_id="accounting",
+        prompt=prompt,
+        mark_scheme=["Use the stated year."],
+        assessment_objectives={"AO2": 2},
+    )
+    contract = contract_for_question(question)
+    validate_candidate_contract(prompt, prompt, contract)
+    validate_candidate_contract(prompt, prompt.replace("to 3", "to three"), contract)
+    for candidate in (
+        prompt.replace("2024", "2025"),
+        prompt.replace(" in 2024", ""),
+        prompt.replace("3 units", "4 units"),
+    ):
+        with pytest.raises(ValueError, match="immutable numeric"):
+            validate_candidate_contract(prompt, candidate, contract)
+    with pytest.raises(ValueError, match="precision instruction"):
+        validate_candidate_contract(prompt, prompt.replace("to 3", "to 2"), contract)
 
 
 def test_changed_immutable_value_is_rejected() -> None:
@@ -392,3 +427,7 @@ def test_economics_direction_validator_accepts_correct_import_effect() -> None:
     validate_economics_causal_direction(
         "An appreciation lowers import prices in domestic currency, all else equal."
     )
+
+
+def test_candidate_validator_exposes_the_runtime_contract():
+    assert get_type_hints(validate_candidate_contract)["contract"] is AssessmentContract

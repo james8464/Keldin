@@ -8,7 +8,7 @@ import ast
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, localcontext
-from itertools import pairwise
+from itertools import pairwise, permutations
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
@@ -88,8 +88,8 @@ _IPV4_APPROACHES_TASK = (
     "DHCP, IPv6, subnetting and firewalls."
 )
 AQA_CENTRAL_NETWORK_SCOPE = "aqa-central-network-v1"
-_CENTRAL_NETWORK_STEM = r"A (?:College|Design Studio|Medical Practice) needs centrally managed accounts, files and backups\."
-_CENTRAL_NETWORK_TASK = "Explain why a client-server network would be more suitable than a peer-to-peer network."
+_CENTRAL_NETWORK_STEM = r"A (?:College|Design Studio|Medical Practice) must revoke access when staff leave and recover shared files after a workstation fails\."
+_CENTRAL_NETWORK_TASK = "Explain why a client-server network would be more suitable than a peer-to-peer network for managing staff access and backing up shared files. Compare both tasks."
 AQA_LEGAL_SCENARIO_SCOPE = "aqa-legal-scenario-v1"
 _LEGAL_SCENARIO_TASK = (
     r"Explain why laws governing (facial-recognition services|"
@@ -117,8 +117,12 @@ AQA_QUEUE_STACK_REVERSE_SCOPE = "aqa-bank-queue-stack-reverse-v1"
 AQA_QUEUE_STORAGE_COMPARE_SCOPE = "aqa-bank-queue-storage-compare-v1"
 AQA_LINEAR_PROBING_SCOPE = "aqa-linear-probing-insert-v1"
 AQA_HASH_LOAD_SCOPE = "aqa-linear-probing-load-v1"
-AQA_PAPER_ONE_ALGORITHMS_STEM = (
+_ORIGINAL_ALGORITHMS_STEM = (
     "A data service stores records either in a hash table or in an ordered list."
+)
+AQA_PAPER_ONE_ALGORITHMS_STEM = (
+    _ORIGINAL_ALGORITHMS_STEM
+    + " The list is in ascending key order. An import appends one record at the end. All keys, including the imported key, are distinct."
 )
 AQA_PAPER_ONE_INDEX_STEM = (
     "A report displays records in descending adjusted-value order. "
@@ -131,6 +135,7 @@ _AQA_PAPER_ONE_ADD_STEM = re.compile(
     r"([A-Z]+(?:, [A-Z]+){2}), and a value from 0 to 100\."
 )
 _AQA_PAPER_ONE_VALIDATION_TASK = (
+    "The identifier has already been validated. "
     "Write code that accepts a category from {categories}, ignoring case and "
     "surrounding spaces, and a number supplied as text. Return True for an "
     "allowed category and an integer from 0 to 100 inclusive. Return False otherwise."
@@ -162,7 +167,7 @@ _AQA_PAPER_ONE_TIMING_TASK = (
     "or unambiguous executable pseudocode."
 )
 _AQA_PAPER_ONE_TIMING_LIMIT = (
-    "One trial found X faster than Y. A student claims that X will always be faster at this input size. "
+    "A single run on one input found X faster than Y. A student predicts X will be faster on every run for every input of this size. "
     "State one limitation of the evidence for this claim. You may refer to the trial or the stated time complexities."
 )
 AQA_PAPER_ONE_TIMING_SCOPE = "aqa-paper1-comparable-timing-v1"
@@ -255,7 +260,9 @@ _AQA_PAPER_ONE_FSM_TASKS = {
         "State one reason for representing validation rules as a finite-state machine.",
         "retrieve",
         1,
-        ("It provides an unambiguous, implementable model of every valid transition;",),
+        (
+            "Accept any valid reason, such as unambiguous transitions, systematic testing of reachable states or bounded memory for tracking the current state;",
+        ),
     ),
     "aqa-paper1-fsm-full-input-v1": (
         "Trace input 12. Explain why reaching an accepting state on the first symbol does not accept the complete input.",
@@ -327,19 +334,21 @@ _AQA_PAPER_ONE_ALGORITHMS = {
         ),
     ),
     "insert": (
-        "On a collision, this fixed-size hash table rehashes by trying the next slot, wrapping to the first slot after the last. Describe how to insert a new record, including what happens if all slots are occupied.",
+        "A fixed-size hash table uses linear probing, trying the next slot, wrapping to the first slot after the last. "
+        "A lookup ends at an empty slot. Explain why insertion of a new key must start at its hash index "
+        "and use the first empty slot. Justify why wrapping is necessary and how to prove all slots are occupied.",
         "explain",
         (
-            "Use the hash of the key as the starting index;",
-            "If a slot is occupied, probe each successive slot with wraparound;",
-            "Store the record in the first empty slot;",
-            "Report that the table is full if every slot has been checked and none is empty;",
+            "Use the hash of the key as the starting index because lookup follows the same probe sequence;",
+            "Skipping the first empty slot would make lookup stop before reaching the new key;",
+            "Wrapping is needed because there may be free slots before the starting index;",
+            "Report that the table is full if every slot has been checked without success: returning to the start in unit steps proves no slot was missed;",
         ),
         (
-            "Hash the record key to find the initial index.",
-            "Inspect successive slots modulo the capacity on a collision.",
-            "Place the record at the first empty slot.",
-            "Stop and report a full table if all slots have been checked.",
+            "Insertion and lookup must begin at the same hash index to follow the same search path.",
+            "Insert at the first empty slot because leaving a gap makes lookup fail early.",
+            "The only available space may lie between the start of the array and the hash index.",
+            "Advancing one slot at a time with wraparound visits every index exactly once before repeating. Returning to the start without finding space proves the table is full.",
         ),
     ),
     "load": (
@@ -423,6 +432,11 @@ def aqa_algorithm_task(name: str) -> tuple[str, list[str]]:
     return prompt, list(points)
 
 
+_IMPORTED_RECORD_PASSES = re.compile(
+    r"Deduce how many bubble-sort passes contain a swap when restoring the list after the import\. "
+    r"Each pass compares adjacent keys from left to right\. Of the ([1-9][0-9]{1,2}) records "
+    r"now in the list, exactly ([1-9][0-9]{0,2}) have smaller keys than the new record\."
+)
 _AQA_BUBBLE_PASSES = re.compile(
     r"State the maximum number of passes needed to bubble-sort a list containing ([1-9][0-9]{0,5}) items\."
 )
@@ -469,7 +483,7 @@ AQA_PAPER_ONE_ALGORITHM_WORKLOADS = {
         "analyse",
         "low",
         1,
-        "derive the maximum passes from the printed list length",
+        "deduce bubble-sort passes using the printed list and ordering constraints",
     ),
     _AQA_PAPER_ONE_INDEX_SCOPE: (
         "retrieve",
@@ -571,38 +585,63 @@ AQA_HASH_LOAD_TASK = "Explain why a hash table that is almost full can have slow
 _SOFTWARE_CLASSIFICATION_TASK = (
     "Complete Figure 1 by naming the two missing categories of software."
 )
-_SOFTWARE_PURPOSE_TASK = (
+AQA_SOFTWARE_PURPOSE_TASK = (
+    "Explain one difference in purpose between the two numbered categories of software in Figure 1. "
+    "You do not need to name specific software products."
+)
+_LEGACY_SOFTWARE_PURPOSE_TASK = (
     "Explain one difference in purpose between utility software and application software. "
     "You do not need to name specific software products."
 )
-AQA_LANGUAGE_LEVELS_TASK = "Compare developing a program in a low-level language with developing it in a high-level language."
-_TREE_STEM = "A rooted binary tree is supplied as parent/child links. A missing link is marked none."
-_TREE_PROPERTIES_TASK = (
-    "State two characteristics that distinguish a binary tree from an arbitrary graph."
+AQA_LANGUAGE_LEVELS_TASK = (
+    "Compare developing a program in assembly language and in a high-level language. "
+    "Explain how the level of abstraction affects hardware control, development effort "
+    "and portability. Explain why successful translation cannot replace testing in either language."
 )
+_TREE_STEM = "A rooted binary tree is supplied as parent/child links. A missing link is marked none."
+_TREE_PROPERTIES_TASK = "State two characteristics of a rooted binary tree. Give the number of parents of each non-root node and the maximum number of children of any node."
 _TREE_INORDER_TASK = (
     "State the in-order traversal of the supplied tree. "
     "Give the first four visits, then the remaining three."
 )
-_TREE_STACK_TASK = (
-    "Describe the shape of a binary tree that would require a traversal's stack capacity "
-    "to equal the number of nodes when descending left links before visiting nodes."
+AQA_TREE_STACK_TASK = (
+    "Analyse the supplied tree to find the minimum stack capacity for the first left descent. "
+    "Each node is pushed before following its left link. Justify the capacity by identifying "
+    "the nodes held together before the first visit."
 )
-_GRAPH_TREE_TASK = (
-    "State two reasons why these graph properties do not define a tree: "
-    "the graph contains a cycle and an additional isolated vertex E is then introduced."
+AQA_GRAPH_TREE_TASK = (
+    "Analyse a copy of the original graph with vertex E added and the listed edges unchanged. "
+    "Give two reasons why it is not a tree. Support each reason with specific vertices or edges."
+)
+AQA_TWO_STEP_MATRIX_TASK = (
+    "Complete rows A and B of the adjacency matrix for a new graph on the same vertices. "
+    "Two distinct vertices are linked in the new graph if and only if a path of exactly two edges "
+    "joins them in the original graph. Use column order A, B, C, D and 1 for a link, 0 otherwise."
 )
 _QUEUE_REVERSE_TASK = "Explain how to reverse this same queue using a stack."
-_QUEUE_STORAGE_COMPARE_TASK = "Discuss advantages and disadvantages: dynamic vs static."
+_QUEUE_STORAGE_COMPARE_TASK = (
+    "Discuss advantages and disadvantages: dynamic vs static. Justify your choice."
+)
 AQA_CIRCULAR_QUEUE_STEM = (
     "A fixed-capacity circular queue uses an array, a front pointer and a count."
 )
 AQA_CIRCULAR_QUEUE_STEMS = (
     AQA_CIRCULAR_QUEUE_STEM,
     *(
-        f"A circular queue uses a {size}-slot array, a front pointer and a count."
+        f"A circular queue uses {'an' if size == 8 else 'a'} {size}-slot array, a front pointer and a count."
         for size in (5, 8, 10, 12, 16, 20)
     ),
+)
+# Retain recognition of the previously printed stem without selecting it for new papers.
+_CIRCULAR_QUEUE_INPUTS = (
+    *AQA_CIRCULAR_QUEUE_STEMS,
+    "A circular queue uses a 8-slot array, a front pointer and a count.",
+)
+AQA_CIRCULAR_DEQUEUE_CREDIT = (
+    "1 mark: if count is zero, report underflow and stop without changing the queue.",
+    "1 mark: Save the item at the current front index for a non-empty queue.",
+    "1 mark: Advance front by one, wrapping modulo the array capacity.",
+    "1 mark: Decrease count by one and return the saved item. A count of zero now means the queue is empty.",
 )
 AQA_CIRCULAR_DEQUEUE_TASK = (
     "Describe a safe dequeue operation for this circular queue, including how "
@@ -618,16 +657,19 @@ AQA_CIRCULAR_REUSE_REASONING = (
 
 
 def aqa_circular_dequeue_task(stem: object, prompt: object) -> bool:
-    return stem in AQA_CIRCULAR_QUEUE_STEMS and prompt == AQA_CIRCULAR_DEQUEUE_TASK
+    return stem in _CIRCULAR_QUEUE_INPUTS and prompt == AQA_CIRCULAR_DEQUEUE_TASK
 
 
 def aqa_circular_reuse_task(stem: object, prompt: object) -> bool:
-    return stem in AQA_CIRCULAR_QUEUE_STEMS and prompt == AQA_CIRCULAR_REUSE_TASK
+    return stem in _CIRCULAR_QUEUE_INPUTS and prompt == AQA_CIRCULAR_REUSE_TASK
 
 
 def aqa_structure_credit_matches(scope: str, points: list[str]) -> bool:
     # This is deliberately limited to the supported template's reviewed
     # credit rows. A change to the rubric requires reviewing the contract too.
+    # The dequeue scheme is procedural. Saving after advancing would remove the wrong item.
+    if scope == AQA_CIRCULAR_DEQUEUE_SCOPE:
+        return tuple(point.strip() for point in points) == AQA_CIRCULAR_DEQUEUE_CREDIT
     published = {
         **AQA_PAPER_ONE_SKELETON_CREDIT,
         _AQA_PAPER_ONE_CONVERSION_SCOPE: {
@@ -644,8 +686,8 @@ def aqa_structure_credit_matches(scope: str, points: list[str]) -> bool:
         },
         _AQA_PAPER_ONE_CLASS_SCOPE: {"Object-oriented programming;"},
         _AQA_PAPER_ONE_ENCAPSULATION_SCOPE: {
-            "Fields can be accessed through controlled methods or properties;",
-            "This protects invariants and reduces unintended changes;",
+            "1 mark: restrict category changes to a method or property so callers cannot write directly;",
+            "1 mark: check membership of the permitted list before accepting a new category. Accept equivalent validation;",
         },
         **{
             scope: set(points)
@@ -678,14 +720,14 @@ def aqa_structure_credit_matches(scope: str, points: list[str]) -> bool:
             "Record the end time immediately after execution;",
             "Calculate elapsed time;",
             "Repeat exactly five trials for each implementation;",
-            "Use the same data or equivalent copies;",
+            "Use a fresh copy of the same input for each run of each algorithm;",
             "Calculate each arithmetic mean as its sum of elapsed times divided by five;",
             "Select the algorithm with the lower mean time, or report a tie if the means are equal;",
-            "Return or display the selection and evidence;",
+            "Output both mean elapsed times and the faster algorithm or a tie;",
             "Algorithm is complete, unambiguous and terminates;",
         },
         _AQA_PAPER_ONE_TIMING_LIMIT_SCOPE: {
-            "Award one mark for either explanation: a single trial may be affected by caching, background processes or timer variation, so repeated comparable trials are needed. "
+            "Award one mark for either a trial limitation or a limit of the complexity evidence. A concise statement suffices. Accept that only one input was tested, that there were no repeated comparable trials or that caching, background activity or timer variation may affect a run. "
             "Alternatively, Big O describes growth as input size increases and omits constant factors and lower-order terms, so it does not rule out Y being faster at this input size;",
         },
         _AQA_PAPER_ONE_RECURSION_BASE_SCOPE: {
@@ -698,12 +740,6 @@ def aqa_structure_credit_matches(scope: str, points: list[str]) -> bool:
         **{
             f"aqa-paper1-{name}-v1": set(credit)
             for name, (_, _, credit, _) in _AQA_PAPER_ONE_ALGORITHMS.items()
-        },
-        AQA_CIRCULAR_DEQUEUE_SCOPE: {
-            "Check whether count is zero; report underflow without reading/removing an item.",
-            "Otherwise return the item at the front index.",
-            "Advance front by one, wrapping modulo the array capacity.",
-            "Decrease count by one; the new front identifies the next available item.",
         },
         AQA_CIRCULAR_REUSE_SCOPE: {
             "Positions freed at the beginning can be reused after the rear wraps.",
@@ -720,28 +756,26 @@ def aqa_structure_credit_matches(scope: str, points: list[str]) -> bool:
             "Many probes may be needed, approaching linear rather than expected constant-time access.",
         },
         AQA_BINARY_TREE_PROPERTIES_SCOPE: {
-            "There is a designated root and no cycles, with every other node having one parent.",
+            "Each non-root node has exactly one parent.",
             "Each node has at most two children.",
         },
         AQA_BINARY_TREE_STACK_SCOPE: {
-            "Every node except the last has only a left child, producing a single left chain.",
-            "The descent stores every node before any node is removed/visited.",
+            "The minimum capacity is three nodes.",
+            "Identify the root, its left child and that child’s left child by their printed labels. All three are pushed before any is popped.",
         },
         AQA_SOFTWARE_PURPOSE_SCOPE: {
             "Utility software maintains, protects or configures the computer system;",
             "Application software helps a user perform a specific task;",
         },
         AQA_GRAPH_TREE_CONTRAST_SCOPE: {
-            "The cycle violates the acyclic requirement for a tree.",
-            "The isolated vertex makes the extended graph disconnected.",
+            "Name a cycle using the listed edges and explain that a tree must be acyclic.",
+            "E has no incident edges, so the graph is disconnected whereas a tree must be connected.",
         },
         AQA_QUEUE_STACK_REVERSE_SCOPE: {
             "Dequeue each item and push it onto the stack.",
             "Once the queue is empty, pop each item from the stack and enqueue it in the same queue. The last item removed is the first put back.",
         },
-        AQA_SQL_NULL_SCOPE: {
-            "NULL is incorrectly compared using equality; a null test requires IS NULL."
-        },
+        AQA_SQL_NULL_SCOPE: {"The error is using equality to test for NULL."},
         AQA_FUNCTIONAL_BASE_SCOPE: {"The empty-list pattern returns 0;"},
         AQA_FUNCTIONAL_PATTERN_SCOPE: {
             "Separate patterns distinguish a base case from a recursive case;",
@@ -770,9 +804,9 @@ def aqa_structure_credit_matches(scope: str, points: list[str]) -> bool:
             "Rules accept or reject traffic using fields such as address, port or connection state.",
         },
         AQA_CENTRAL_NETWORK_SCOPE: {
-            "Accounts, permissions and security can be managed centrally;",
-            "Files and backups can be maintained centrally and consistently;",
-            "Dedicated servers can provide reliable shared services to many clients;",
+            "AO1 (1 mark) A server manages shared accounts or resources for clients;",
+            "AO2 (1 mark) Disabling a departing employee's server account blocks access to shared files in one step, whereas separate permissions on peers may remain active;",
+            "AO2 (1 mark) A server backup can restore shared files after a workstation fails, whereas a file held only on the failed peer may be lost;",
         },
         AQA_LEGAL_SCENARIO_SCOPE: {
             "Technology and its uses change faster than legislation;",
@@ -780,19 +814,21 @@ def aqa_structure_credit_matches(scope: str, points: list[str]) -> bool:
             "Technical behaviour, responsibility or harm can be difficult to prove;",
         },
         AQA_LANGUAGE_LEVELS_SCOPE: {
-            "Low-level code offers direct hardware/register control (1 mark);",
-            "Low-level code is processor-specific and harder to maintain (1 mark);",
-            "High-level code provides abstraction and is easier to read or develop (1 mark);",
-            "High-level code usually requires translation and may provide less direct control (1 mark);",
+            "Assembly can name registers directly, giving finer control than a high-level language that delegates register allocation to a translator (1 mark).",
+            "A high-level statement can express several assembly instructions, so fewer implementation details need to be written (1 mark).",
+            "Assembly targets a specific instruction set, whereas a suitable translator can generate code for another processor from the same high-level source (1 mark).",
+            "Both translators can accept a valid instruction or expression that implements the wrong algorithm, so behaviour must still be tested (1 mark).",
         },
         AQA_QUEUE_STORAGE_COMPARE_SCOPE: {
-            "Dynamic allocation can grow as needed without reserving unused maximum capacity.",
-            "Unused storage can be released as the workload shrinks.",
-            "Linked implementations require extra storage for references and may have slower direct access than arrays.",
-            "Allocation/deallocation adds overhead and unreleased storage can cause memory leaks; weigh these costs against flexible capacity.",
+            "Award up to three marks for distinct relevant comparisons. A linked queue can grow without reserving maximum capacity. A fixed array can fill up.",
+            "Linked nodes can be released when empty. A fixed array retains space but can reuse it on each refill without repeated allocation.",
+            "Also accept per-node reference space, allocation time, possible fragmentation and other valid trade-offs. Do not double count a reversed comparison.",
+            "One further mark for justifying either choice using likely size or refill frequency, for example frequent refills favour reusing a fixed array if the maximum size is known.",
         },
     }
-    accepted = published.get(scope, set())
+    accepted = published.get(scope)
+    if accepted is None:
+        return False
     return (
         len(points) == len(accepted) and {point.strip() for point in points} == accepted
     )
@@ -823,8 +859,8 @@ def aqa_parity_table(toggle: int) -> list[list[str]]:
 
 
 _PAPER_MATRIX_PROMPT = (
-    "Complete every cell of the adjacency matrix for the graph represented by AL. "
-    "Use 1 for an edge and 0 otherwise."
+    "Complete every cell of AL's adjacency matrix. "
+    "Order rows and columns 1 to 6. Use 1 for an edge and 0 otherwise."
 )
 PAPER_TRACE_INSTRUCTIONS = (
     "List all current vertices and visited changes in order, including the initial call. "
@@ -871,6 +907,15 @@ _MATRIX_PROMPT = (
     re.escape(_MATRIX_TASK)
     + r"([A-Z](?:, [A-Z]){3})\. Use 1 for an edge and 0 otherwise\."
 )
+_MATRIX_REMOVAL_TASK = (
+    "Complete the adjacency matrix for a copy of this graph after one edge is removed. "
+)
+_MATRIX_REMOVAL_PROMPT = (
+    re.escape(_MATRIX_REMOVAL_TASK)
+    + r"Analyse the original edges to deduce which one was removed\. The new degrees in vertex order "
+    r"([A-Z](?:, [A-Z]){3}) are ([0-3](?:, [0-3]){3})\. "
+    r"Use this order for both axes, with 1 for an edge and 0 otherwise\."
+)
 _MATRIX_ISOLATED_TASK = "Complete the adjacency matrix after adding isolated vertex "
 _MATRIX_ISOLATED_PROMPT = (
     re.escape(_MATRIX_ISOLATED_TASK)
@@ -890,6 +935,8 @@ _MATRIX_ISOLATED_MARKING = (
 
 def aqa_paper_one_fsm_stimulus(stimulus: dict[str, Any]) -> dict[str, Any] | None:
     """Project the arrows drawn alongside the incomplete transition table."""
+    if not isinstance(stimulus, dict):
+        raise ValueError("invalid finite-state machine stimulus")
     rows = stimulus.get("rows")
     toggle = next(
         (bit for bit in (0, 1) if rows == [*aqa_parity_table(bit)[:2], ["S2", "", ""]]),
@@ -969,10 +1016,32 @@ def aqa_adjacency_matrix_rows(item: dict[str, Any]) -> dict[str, str] | None:
         item.get("subject") != "AQA Computer Science"
         or item.get("kind") != "data_structures_graph"
         or not isinstance(prompt, str)
-        or not prompt.startswith((_MATRIX_TASK, _MATRIX_ISOLATED_TASK))
+        or not prompt.startswith(
+            (
+                _MATRIX_TASK,
+                _MATRIX_REMOVAL_TASK,
+                _MATRIX_ISOLATED_TASK,
+                "Complete rows A and B of the adjacency matrix",
+            )
+        )
     ):
         return None
-    task_match = re.fullmatch(_MATRIX_PROMPT, prompt)
+    if prompt == AQA_TWO_STEP_MATRIX_TASK:
+        adjacency = _topic_bank_adjacency(item.get("context"), item.get("stimulus"))
+        if set(adjacency) != set("ABCD") or item.get("response_slots") != [
+            "row-A",
+            "row-B",
+        ]:
+            raise ValueError(
+                "adjacency matrix must have the declared vertices and both requested rows"
+            )
+        rows = {}
+        for start in "AB":
+            ends = {end for via in adjacency[start] for end in adjacency[via]} - {start}
+            rows[f"row-{start}"] = ",".join("1" if v in ends else "0" for v in "ABCD")
+        return rows
+    removal = re.fullmatch(_MATRIX_REMOVAL_PROMPT, prompt)
+    task_match = removal or re.fullmatch(_MATRIX_PROMPT, prompt)
     isolated_match = re.fullmatch(_MATRIX_ISOLATED_PROMPT, prompt)
     if not (task_match or isolated_match):
         raise ValueError("adjacency matrix uses an unsupported printed graph or task")
@@ -998,6 +1067,19 @@ def aqa_adjacency_matrix_rows(item: dict[str, Any]) -> dict[str, str] | None:
         raise ValueError(
             "adjacency matrix vertex order or response slots are incomplete"
         )
+    if removal:
+        degrees = map(int, removal[2].split(", "))
+        changes = {
+            vertex: len(adjacency[vertex]) - degree
+            for vertex, degree in zip(order, degrees, strict=True)
+        }
+        if sorted(changes.values()) != [0, 0, 1, 1]:
+            raise ValueError("adjacency matrix degrees must reflect one lost edge")
+        u, v = (vertex for vertex, delta in changes.items() if delta)
+        if v not in adjacency[u]:
+            raise ValueError("adjacency matrix degrees imply removal of a missing edge")
+        adjacency[u].remove(v)
+        adjacency[v].remove(u)
     if isolated is not None:
         adjacency[isolated] = set()
         order.append(isolated)
@@ -1018,10 +1100,12 @@ def aqa_published_adjacency_rows(points: list[str]) -> dict[str, str] | None:
     for point in points:
         match = re.fullmatch(_MATRIX_MARKING, point)
         if match is not None:
-            entries = (
+            entries: tuple[tuple[str, str], ...] = (
                 (f"row-{match[1]}", match[3]),
                 (f"row-{match[2]}", match[4]),
             )
+        elif single := re.fullmatch(rf"Row ([AB]) is ({_MATRIX_VECTOR})\.", point):
+            entries = ((f"row-{single[1]}", single[2]),)
         else:
             match = re.fullmatch(_MATRIX_ISOLATED_MARKING, point)
             if match is None:
@@ -1050,7 +1134,8 @@ def _printed_paper_graph(
     stimulus = item.get("stimulus")
     code = stimulus.get("code") if isinstance(stimulus, dict) else None
     if (
-        not isinstance(code, str)
+        not isinstance(stimulus, dict)
+        or not isinstance(code, str)
         or len(code) > 4096
         or stimulus.get("kind") != "code"
         or any(
@@ -1215,7 +1300,8 @@ def _require_printed_value_function(item: dict[str, Any]) -> None:
     stimulus = item.get("stimulus")
     code = stimulus.get("code") if isinstance(stimulus, dict) else None
     if (
-        not isinstance(code, str)
+        not isinstance(stimulus, dict)
+        or not isinstance(code, str)
         or len(code) > 1024
         or stimulus.get("kind") != "code"
         or any(
@@ -1403,18 +1489,18 @@ class FunctionalListOperations(Inputs):
     map_multiplier: int
 
 
-CS_INPUTS = TypeAdapter(
-    Annotated[
-        SumTrace
-        | DenaryHex
-        | BitmapBytes
-        | SoundBytes
-        | UnsignedSum
-        | FloatingEncode
-        | BooleanEvaluation
-        | FunctionalListOperations,
-        Field(discriminator="kind"),
-    ]
+ComputerScienceInput = (
+    SumTrace
+    | DenaryHex
+    | BitmapBytes
+    | SoundBytes
+    | UnsignedSum
+    | FloatingEncode
+    | BooleanEvaluation
+    | FunctionalListOperations
+)
+CS_INPUTS: TypeAdapter[ComputerScienceInput] = TypeAdapter(
+    Annotated[ComputerScienceInput, Field(discriminator="kind")]
 )
 
 
@@ -1470,11 +1556,15 @@ def _floating_encoding(source: FloatingEncode) -> str:
 
 
 def aqa_classification_public_stimulus(stimulus: dict[str, Any]) -> dict[str, Any]:
-    if not stimulus.get("lines"):
+    if not isinstance(stimulus, dict) or not stimulus.get("lines"):
         raise ValueError(
             "classification figure lacks candidate-visible maintenance examples"
         )
-    first, second, *_ = stimulus["diagram"].split("|")
+    diagram = stimulus.get("diagram")
+    fields = diagram.split("|", 2) if isinstance(diagram, str) else []
+    if len(fields) < 2 or not all(label.strip() for label in fields[:2]):
+        raise ValueError("classification figure requires two application examples")
+    first, second = fields[:2]
     return {
         **{key: value for key, value in stimulus.items() if key != "diagram"},
         "links": [
@@ -1491,16 +1581,10 @@ def aqa_classification_public_stimulus(stimulus: dict[str, Any]) -> dict[str, An
     }
 
 
-def _software_classification(item: dict[str, Any]) -> dict[str, Any] | None:
-    if item.get("kind") != "software_classification" or (
-        item.get("prompt") != _SOFTWARE_CLASSIFICATION_TASK
-    ):
-        return None
-    source = item.get("stimulus") or {}
+def _validate_software_figure(source: Any) -> None:
     links = source.get("links") if isinstance(source, dict) else None
     if (
         not isinstance(source, dict)
-        or item.get("response_slots") != ["1", "2"]
         or source.get("kind") != "classification"
         or source.get("title") != "Figure 1"
         or not isinstance(links, list)
@@ -1542,6 +1626,16 @@ def _software_classification(item: dict[str, Any]) -> dict[str, Any] | None:
         ]
     ):
         raise ValueError("unsupported software classification source")
+
+
+def _software_classification(item: dict[str, Any]) -> dict[str, Any] | None:
+    if item.get("kind") != "software_classification" or (
+        item.get("prompt") != _SOFTWARE_CLASSIFICATION_TASK
+    ):
+        return None
+    if item.get("response_slots") != ["1", "2"]:
+        raise ValueError("unsupported software classification source")
+    _validate_software_figure(item.get("stimulus"))
     return {
         "answer": {"1": "Application software", "2": "Utility software"},
         "mark_points": {"1": "Application software", "2": "Utility software"},
@@ -1586,7 +1680,7 @@ def _topic_tree_solution(item: dict[str, Any]) -> dict[str, Any] | None:
     if item.get("kind") != "data_structures_tree" or prompt not in (
         _TREE_PROPERTIES_TASK,
         _TREE_INORDER_TASK,
-        _TREE_STACK_TASK,
+        AQA_TREE_STACK_TASK,
     ):
         return None
     source = item.get("stimulus")
@@ -1659,11 +1753,18 @@ def _topic_tree_solution(item: dict[str, Any]) -> dict[str, Any] | None:
                 "Each node in a binary tree can have at most two children.",
             ],
         )
+    descent: list[str] = []
+    current = root[1]
+    while current != "none":
+        descent.append(current)
+        current = children.get(current, ("none", "none"))[0]
+    if len(descent) != 3:
+        raise ValueError("printed left descent disagrees with the stack capacity key")
     return _written_structure_result(
         AQA_BINARY_TREE_STACK_SCOPE,
         [
-            "The tree consists of a single chain with only left children.",
-            "The traversal pushes every node before reaching the leftmost node, so none can leave the stack earlier.",
+            f"The minimum capacity is {len(descent)} nodes.",
+            f"The stack holds {', '.join(descent)} in push order before the first pop.",
         ],
     )
 
@@ -1691,13 +1792,22 @@ def _written_structure_result(scope: str, steps: list[str]) -> dict[str, Any]:
     }
 
 
+def _program_stimulus(item: dict[str, Any]) -> dict[str, Any]:
+    source = item.get("stimulus")
+    if source is None:
+        return {}
+    if not isinstance(source, dict):
+        raise ValueError("program stimulus must be an object")
+    return source
+
+
 def _paper2_functional_list(item: dict[str, Any]) -> dict[str, Any] | None:
     if (
         item.get("kind") != "fibonacci_recursion"
         or item.get("context") != _FUNCTIONAL_PAPER_STEM
     ):
         return None
-    source = item.get("stimulus") or {}
+    source = _program_stimulus(item)
     code = source.get("code")
     program = re.fullmatch(_FUNCTIONAL_LITERAL_PROGRAM, str(code))
     if (
@@ -1929,6 +2039,60 @@ def aqa_partial_application_points(prompt: str) -> list[str] | None:
 
 
 def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | None:
+    """Resolve the printed task first. Only unmatched tasks may use typed inputs."""
+    for solve in (
+        _functional_and_recall,
+        _program_design,
+        _recursion_and_timing,
+        _testing_and_decomposition,
+    ):
+        result = solve(item)
+        if result is not None:
+            return result
+
+    # A malformed request for a pass count must not fall through to an
+    # unrelated calculation supplied in the authoring context.
+    if (
+        item.get("kind") == "hash_search_sort"
+        and item.get("context")
+        in (_ORIGINAL_ALGORITHMS_STEM, AQA_PAPER_ONE_ALGORITHMS_STEM)
+        and not item.get("stimulus")
+    ):
+        if item.get("marks") == 1 and item.get("response_slots") == ["passes"]:
+            return _bubble_passes(item)
+        result = _algorithm_explanation(item)
+        if result is not None:
+            return result
+
+    for solve in (
+        _network_and_legal,
+        solve_program_analysis,
+        solve_floating_task,
+        _paper2_functional_list,
+        solve_printed_truth_table,
+        solve_cpu_application,
+        solve_sql_null_task,
+        solve_booking_rows,
+        solve_booking_statement,
+        solve_booking_relationships,
+        solve_workshop_database,
+        solve_media_contract,
+        _topic_tree_solution,
+        _graph_and_queue,
+        _software_questions,
+        _hash_and_stack,
+        _traversal_and_matrix,
+    ):
+        result = solve(item)
+        if result is not None:
+            return result
+    raw = (item.get("authoring_context") or {}).get("cs_input_contract")
+    if raw is None:
+        return None
+    return _solve_typed_inputs(CS_INPUTS.validate_python(raw))
+
+
+def _functional_and_recall(item: dict[str, Any]) -> dict[str, Any] | None:
     if functional_bank := solve_aqa_functional_bank(item):
         return functional_bank
     if (
@@ -1967,13 +2131,17 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
         and item.get("marks") == len(definitions)
     ):
         return _written_structure_result(definition_scope(item["prompt"]), definitions)
+    return None
+
+
+def _program_design(item: dict[str, Any]) -> dict[str, Any] | None:
     if skeleton_answer := solve_paper_one_skeleton(item):
         return skeleton_answer
     if (
         item.get("kind") == "skeleton_analysis"
         and item.get("context") == _AQA_PAPER_ONE_CONVERSION_STEM
         and not item.get("response_slots")
-        and (source := item.get("stimulus") or {}).get("kind") == "code"
+        and (source := _program_stimulus(item)).get("kind") == "code"
         and source.get("code") == _AQA_PAPER_ONE_CONVERSION_CODE
     ):
         task = (item.get("prompt"), item.get("marks"))
@@ -2008,14 +2176,21 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
                     f"{name} is defined as a class, which is an object-oriented programming construct."
                 ],
             )
-        if task == ("Explain one benefit of encapsulating the record fields.", 2):
+        if task == (
+            "Each record stores an identifier, category and value. Explain how encapsulation could prevent a category outside the permitted list being stored.",
+            2,
+        ):
             return _written_structure_result(
                 _AQA_PAPER_ONE_ENCAPSULATION_SCOPE,
                 [
-                    f"Route changes to {name} fields through controlled methods or properties.",
-                    "These methods can enforce the record's invariants and prevent unintended changes.",
+                    f"Prevent direct assignment to the category field of {name} by controlling access through a setter.",
+                    "The setter rejects any category absent from the permitted list, leaving the previous value intact.",
                 ],
             )
+    return None
+
+
+def _recursion_and_timing(item: dict[str, Any]) -> dict[str, Any] | None:
     if fsm_answer := _paper_one_fsm_solution(item):
         return fsm_answer
     if item.get("kind") == "recursion" and not item.get("response_slots"):
@@ -2063,6 +2238,10 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
                     "A single trial may be affected by caching or background activity, so one observed ordering does not establish a consistent ranking."
                 ],
             )
+    return None
+
+
+def _testing_and_decomposition(item: dict[str, Any]) -> dict[str, Any] | None:
     if graph_answer := _paper_one_graph_explanation(item):
         return graph_answer
     if (
@@ -2086,7 +2265,7 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
         and not item.get("response_slots")
         and (categories := aqa_paper_one_validation_categories(item.get("context")))
     ):
-        task = item.get("prompt")
+        task = item.get("prompt", "")
         if item.get("marks") == 4 and task == _AQA_PAPER_ONE_VALIDATION_TASK.format(
             categories=", ".join(categories)
         ):
@@ -2120,34 +2299,46 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
                 "The separate index must be ordered by identifier, regardless of how the report orders adjusted value."
             ],
         )
-    if (
-        item.get("kind") == "hash_search_sort"
-        and item.get("context") == AQA_PAPER_ONE_ALGORITHMS_STEM
-        and not item.get("stimulus")
-    ):
-        for name, (prompt, _, credit, steps) in _AQA_PAPER_ONE_ALGORITHMS.items():
-            if (
-                item.get("prompt") == prompt
-                and item.get("marks") == len(credit)
-                and not item.get("response_slots")
-            ):
-                return _written_structure_result(f"aqa-paper1-{name}-v1", list(steps))
-        if (
-            item.get("marks") == 1
-            and item.get("response_slots") == ["passes"]
-            and (count := _AQA_BUBBLE_PASSES.fullmatch(str(item.get("prompt"))))
-        ):
-            passes = int(count[1]) - 1
-            result = _written_structure_result(
-                AQA_BUBBLE_PASSES_SCOPE,
-                [
-                    f"Each full pass settles one position. The last item needs no pass, so the maximum is {passes} passes."
-                ],
-            )
-            result.update(
-                answer={"passes": str(passes)}, mark_points={"passes": str(passes)}
-            )
-            return result
+    return None
+
+
+def _algorithm_explanation(item: dict[str, Any]) -> dict[str, Any] | None:
+    if item.get("response_slots"):
+        return None
+    for name, (prompt, _, credit, steps) in _AQA_PAPER_ONE_ALGORITHMS.items():
+        if item.get("prompt") == prompt and item.get("marks") == len(credit):
+            return _written_structure_result(f"aqa-paper1-{name}-v1", list(steps))
+    return None
+
+
+def _bubble_passes(item: dict[str, Any]) -> dict[str, Any] | None:
+    prompt = str(item.get("prompt"))
+    if item.get("context") == AQA_PAPER_ONE_ALGORITHMS_STEM:
+        match = _IMPORTED_RECORD_PASSES.fullmatch(prompt)
+        if match is None:
+            return None
+        size, smaller = map(int, match.groups())
+        if smaller >= size:
+            raise ValueError("The imported record cannot be smaller than itself.")
+        target = smaller + 1
+        passes = size - target
+        steps = [
+            f"The new record starts at position {size} and belongs in position {target}, after {smaller} smaller keys.",
+            f"Scanning left to right moves it left once per pass. The other records are already ordered, so {size} - {target} = {passes} passes contain swaps.",
+        ]
+    elif count := _AQA_BUBBLE_PASSES.fullmatch(prompt):
+        passes = int(count[1]) - 1
+        steps = [
+            f"Each full pass settles one position. The last item needs no pass, so the maximum is {passes} passes."
+        ]
+    else:
+        return None
+    result = _written_structure_result(AQA_BUBBLE_PASSES_SCOPE, steps)
+    result.update(answer={"passes": str(passes)}, mark_points={"passes": str(passes)})
+    return result
+
+
+def _network_and_legal(item: dict[str, Any]) -> dict[str, Any] | None:
     if (
         item.get("kind") == "legal_issues_short"
         and item.get("subject") == "AQA Computer Science"
@@ -2179,8 +2370,8 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
         return _written_structure_result(
             AQA_CENTRAL_NETWORK_SCOPE,
             [
-                "Use the server to manage accounts and permissions once. Central copies of files and backups let the organisation maintain the same policy for each client.",
-                "Dedicated servers can keep shared services available to many clients, whereas resources hosted on individual peers depend on those peers being available.",
+                "The server manages client accounts. Revoking one account cuts off access to shared files, whereas peers may retain separate permissions for a former employee.",
+                "Server backups allow recovery after a workstation fails. Files stored only on the failed peer could be lost.",
             ],
         )
     if (
@@ -2189,7 +2380,7 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
         and not item.get("stimulus")
         and not item.get("response_slots")
     ):
-        prompt = item.get("prompt")
+        prompt = item.get("prompt", "")
         stem = str(item.get("context"))
         data = stem.removeprefix("An organisation stores and transmits ").removesuffix(
             "."
@@ -2233,64 +2424,34 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
                 "Use a firewall to enforce access policy. Rules allow or block traffic using characteristics such as the destination address, port or connection state.",
             ],
         )
-    analysis = solve_program_analysis(item)
-    if analysis is not None:
-        return analysis
-    floating = solve_floating_task(item)
-    if floating is not None:
-        return floating
-    functional = _paper2_functional_list(item)
-    if functional is not None:
-        return functional
-    table = solve_printed_truth_table(item)
-    if table is not None:
-        return table
-    cpu = solve_cpu_application(item)
-    if cpu is not None:
-        return cpu
-    null_analysis = solve_sql_null_task(item)
-    if null_analysis is not None:
-        return null_analysis
-    booking = solve_booking_rows(item)
-    if booking is not None:
-        return booking
-    if statement := solve_booking_statement(item):
-        return statement
-    if relationships := solve_booking_relationships(item):
-        return relationships
-    if workshop := solve_workshop_database(item):
-        return workshop
-    media = solve_media_contract(item)
-    if media is not None:
-        return media
-    tree = _topic_tree_solution(item)
-    if tree is not None:
-        return tree
+    return None
+
+
+def _graph_and_queue(item: dict[str, Any]) -> dict[str, Any] | None:
     if (
         item.get("kind") == "data_structures_graph"
-        and item.get("prompt") == _GRAPH_TREE_TASK
+        and item.get("prompt") == AQA_GRAPH_TREE_TASK
     ):
         adjacency = _topic_bank_adjacency(item.get("context"), item.get("stimulus"))
-        seen: set[str] = set()
-
-        def has_cycle(node: str, parent: str = "") -> bool:
-            if node in seen:
-                return True
-            seen.add(node)
-            return any(
-                has_cycle(neighbour, node) for neighbour in adjacency[node] - {parent}
-            )
-
-        if "E" in adjacency or not any(
-            has_cycle(node) for node in adjacency if node not in seen
-        ):
+        # Exactly four printed vertices. Enumerate the possible triangles
+        # and four-cycles to give a concrete, independently derived witness.
+        cycle = next(
+            (
+                path + path[:1]
+                for size in (3, 4)
+                for path in permutations(sorted(adjacency), size)
+                if all(v in adjacency[u] for u, v in pairwise(path + path[:1]))
+            ),
+            None,
+        )
+        if "E" in adjacency or cycle is None:
             raise ValueError(
                 "printed tree contrast requires a cycle and a new isolated vertex"
             )
         return _written_structure_result(
             AQA_GRAPH_TREE_CONTRAST_SCOPE,
             [
-                "The printed graph contains a cycle, while a tree must be acyclic.",
+                f"The listed edges form the cycle {'-'.join(cycle)}, while a tree must be acyclic.",
                 "Adding the new vertex E without edges disconnects the enlarged graph.",
             ],
         )
@@ -2332,6 +2493,10 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
                 "Pop items from the stack into the same queue, so the first removal returns last.",
             ],
         )
+    return None
+
+
+def _software_questions(item: dict[str, Any]) -> dict[str, Any] | None:
     if (
         item.get("kind") == "software_classification"
         and item.get("prompt") == AQA_LANGUAGE_LEVELS_TASK
@@ -2340,17 +2505,20 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
         return _written_structure_result(
             AQA_LANGUAGE_LEVELS_SCOPE,
             [
-                "Low-level instructions can address processor registers and hardware explicitly.",
-                "Assembly targets a particular instruction set, so porting the program can require rewriting it.",
-                "High-level abstractions make source code easier to read and let a programmer express the same work with fewer implementation details.",
-                "A compiler or interpreter implements high-level instructions, which generally give less direct control over how the hardware performs them.",
+                "An assembly programmer can select registers that a high-level translator normally selects on the programmer's behalf.",
+                "High-level constructs hide instruction sequences, reducing the work of implementing each operation compared with writing assembly.",
+                "Assembly encodes processor-specific operations. A different compiler can implement the same portable high-level source for a new instruction set.",
+                "A wrong comparison operator can translate successfully in either language. Testing is needed to reveal incorrect behaviour.",
             ],
         )
     if (
         item.get("kind") == "software_classification"
-        and item.get("prompt") == _SOFTWARE_PURPOSE_TASK
+        and item.get("prompt")
+        in (AQA_SOFTWARE_PURPOSE_TASK, _LEGACY_SOFTWARE_PURPOSE_TASK)
         and not item.get("response_slots")
     ):
+        if item["prompt"] == AQA_SOFTWARE_PURPOSE_TASK:
+            _validate_software_figure(item.get("stimulus"))
         return _written_structure_result(
             AQA_SOFTWARE_PURPOSE_SCOPE,
             [
@@ -2361,13 +2529,17 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
     classification = _software_classification(item)
     if classification is not None:
         return classification
+    return None
+
+
+def _hash_and_stack(item: dict[str, Any]) -> dict[str, Any] | None:
     if (
         item.get("kind") == "data_structures_hash"
         and item.get("context") in AQA_HASH_STEMS
         and not item.get("stimulus")
         and not item.get("response_slots")
     ):
-        prompt = item.get("prompt")
+        prompt = item.get("prompt", "")
         if prompt == AQA_LINEAR_PROBING_TASK:
             scope = AQA_LINEAR_PROBING_SCOPE
             steps = [
@@ -2419,6 +2591,10 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
             "steps": steps,
             "verified_scope": AQA_CIRCULAR_REUSE_SCOPE,
         }
+    return None
+
+
+def _traversal_and_matrix(item: dict[str, Any]) -> dict[str, Any] | None:
     calls = _paper_recursive_calls(item)
     if calls is not None:
         return {
@@ -2455,30 +2631,41 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
         }
     matrix = aqa_adjacency_matrix_rows(item)
     if matrix is not None:
-        steps = (
-            [
+        if any(slot.startswith("column-") for slot in matrix):
+            steps = [
                 "Add the declared isolated vertex without introducing an edge; its row and column have no neighbours."
             ]
-            if any(slot.startswith("column-") for slot in matrix)
-            else [
+        elif item.get("prompt") == AQA_TWO_STEP_MATRIX_TASK:
+            steps = [
+                "Follow each original edge from A and B, then follow a second edge from each neighbour.",
+                "Exclude the start vertex and encode the reachable endpoints in column order A to D.",
+            ]
+        elif str(item.get("prompt")).startswith(_MATRIX_REMOVAL_TASK):
+            steps = [
+                "Compare original and new degrees. Remove the edge between the two vertices that lost one neighbour.",
+                "Mark both symmetric cells for each remaining edge in the requested vertex order.",
+            ]
+        else:
+            steps = [
                 "Mark both symmetric cells for each printed edge in the requested vertex order."
             ]
-        )
         return {
             "answer": matrix,
             "mark_points": dict(matrix),
             "steps": steps,
             "verified_scope": AQA_ADJACENCY_MATRIX_SCOPE,
         }
-    raw = (item.get("authoring_context") or {}).get("cs_input_contract")
-    if raw is None:
-        return None
-    source = CS_INPUTS.validate_python(raw)
-    numbers: dict[str, Decimal] = {}
+    return None
+
+
+def _solve_typed_inputs(source: ComputerScienceInput) -> dict[str, Any]:
+    numbers: dict[str, Decimal | int | float] = {}
     outputs: list[NumericOutput] = []
     texts: list[CheckedTextOutput] = []
 
-    def number(role: str, label: str, value: int | Decimal, unit: str = "1") -> None:
+    def number(
+        role: str, label: str, value: int | Decimal, unit: Literal["1", "bytes"] = "1"
+    ) -> None:
         numbers[role] = Decimal(value)
         outputs.append(
             NumericOutput(
@@ -2499,7 +2686,6 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
             )
         )
 
-    steps: list[str]
     if isinstance(source, SumTrace):
         totals = source.totals()
         for index, total in enumerate(totals, 1):
@@ -2616,7 +2802,7 @@ def solve_computer_science_contract(item: dict[str, Any]) -> dict[str, Any] | No
         steps = [
             "Apply operator precedence to each separately supplied input case; equal results are permitted."
         ]
-    result = (
+    result: dict[str, Any] = (
         numeric_result(numbers, outputs, steps)
         if outputs
         else {

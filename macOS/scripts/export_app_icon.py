@@ -19,6 +19,8 @@ def export_icons(root: Path, ictool: Path) -> None:
     sizes: dict[str, int] = {}
     for image in images:
         filename = image["filename"]
+        if Path(filename).name != filename or not filename.endswith(".png"):
+            raise ValueError("Invalid app icon filename")
         pixels = int(image["size"].split("x")[0]) * int(
             image["scale"].removesuffix("x")
         )
@@ -29,6 +31,7 @@ def export_icons(root: Path, ictool: Path) -> None:
         for path in sorted(source.rglob("*"))
         if path.is_file()
     }
+    exported: dict[str, dict[str, str | int]] = {}
     manifest = {
         "schema_version": 1,
         "source": str(source.relative_to(root)),
@@ -37,7 +40,7 @@ def export_icons(root: Path, ictool: Path) -> None:
             json.dumps(source_files, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest(),
         "rendition": {"platform": "macOS", "appearance": "Default"},
-        "outputs": {},
+        "outputs": exported,
     }
     # Finish all native renders before replacing any tracked artwork.
     with tempfile.TemporaryDirectory(prefix="keldin-icon-export-") as temporary:
@@ -69,7 +72,7 @@ def export_icons(root: Path, ictool: Path) -> None:
         for rendered, destination, pixels in outputs:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(rendered, destination)
-            manifest["outputs"][str(destination.relative_to(root))] = {
+            exported[str(destination.relative_to(root))] = {
                 "pixels": pixels,
                 "sha256": hashlib.sha256(rendered.read_bytes()).hexdigest(),
             }

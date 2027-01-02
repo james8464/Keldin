@@ -12,6 +12,8 @@ import signal
 import sqlite3
 import tempfile
 from collections import Counter
+from contextlib import closing
+from functools import partial
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
@@ -117,7 +119,8 @@ def rows_sha256(rows: list[dict[str, str]]) -> str:
 
 
 def load_case_data(path: Path = RESOURCE_PATH) -> dict[str, Any]:
-    raw = path.read_bytes()
+    with path.open("rb") as stream:
+        raw = stream.read(65537)
     if len(raw) > 65536:
         raise ValueError("L'extrait Occitanie dépasse la taille autorisée.")
     data = json.loads(raw)
@@ -138,8 +141,10 @@ def load_case_data(path: Path = RESOURCE_PATH) -> dict[str, Any]:
             "INSEE IGN NaturalEarth DGCL - BANATIC MEFR MAA",
         ],
     }
-    if not isinstance(data, dict) or any(
-        data.get(key) != value for key, value in expected.items()
+    if (
+        not isinstance(data, dict)
+        or type(data.get("schema_version")) is not int
+        or any(data.get(key) != value for key, value in expected.items())
     ):
         raise ValueError(
             "La provenance de l'extrait Occitanie n'est pas celle de la version vérifiée."
@@ -171,8 +176,12 @@ def load_case_data(path: Path = RESOURCE_PATH) -> dict[str, Any]:
         "record_ids"
     ) != list(PINNED_IDS):
         raise ValueError("La sélection des établissements a changé.")
+    fields = selection.get("fields")
     if (
-        set(selection.get("fields", [])) != FIELDS
+        not isinstance(fields, list)
+        or len(fields) != len(FIELDS)
+        or not all(isinstance(field, str) for field in fields)
+        or set(fields) != FIELDS
         or selection.get("rows_sha256") != PINNED_ROWS_SHA256
         or rows_sha256(rows) != PINNED_ROWS_SHA256
     ):
@@ -197,7 +206,7 @@ def solve_case_study(data: dict[str, Any]) -> dict[str, Any]:
         for row in rows
         if row["commune"] == "Montpellier" and row["internat"] == "oui"
     ]
-    with sqlite3.connect(":memory:") as connection:
+    with closing(sqlite3.connect(":memory:")) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.executescript(
             "CREATE TABLE DEPARTEMENT(code TEXT PRIMARY KEY, nom TEXT NOT NULL); CREATE TABLE LYCEE(codeetab TEXT PRIMARY KEY, nom TEXT NOT NULL, commune TEXT NOT NULL, code_departement TEXT NOT NULL REFERENCES DEPARTEMENT(code), internat TEXT NOT NULL);"
@@ -265,9 +274,7 @@ class _ActivityCanvas(Canvas):
         super().save()
 
 
-def _render(
-    path: Path, data: dict[str, Any], answers: dict[str, Any], *, correction: bool
-) -> None:
+def _activity_styles():
     faces = register_fonts("ExamSans", "ExamSans-Bold", "ExamSans-Italic")
     regular, bold = faces["ExamSans"], faces["ExamSans-Bold"]
     mono = register_font("AQACourier", fallback="Courier")
@@ -301,36 +308,50 @@ def _render(
     cells = ParagraphStyle(
         "OccitanieCell", parent=body, fontSize=9, leading=12, spaceAfter=0
     )
+    return body, title, heading, small, code_style, cells
+
+
+def _table(headers, rows, widths, cells) -> Table:
+    values = [
+        [Paragraph(escape(str(value)), cells) for value in row]
+        for row in [headers, *rows]
+    ]
+    result = Table(values, colWidths=widths, repeatRows=1, hAlign="LEFT")
+    result.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.black),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EEEEEE")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ]
+        )
+    )
+    return result
+
+
+def _render(
+    path: Path, data: dict[str, Any], answers: dict[str, Any], *, correction: bool
+) -> None:
+    body, title, heading, small, code_style, cells = _activity_styles()
     story = []
 
     def prose(text: str, style=body):
         story.append(Paragraph(escape(text).replace("\n", "<br/>"), style))
 
     def code(text: str):
-        if any(stringWidth(line, mono, 9) > A4[0] - 100 for line in text.splitlines()):
+        if any(
+            stringWidth(line, code_style.fontName, code_style.fontSize) > A4[0] - 100
+            for line in text.splitlines()
+        ):
             raise ValueError("Une ligne de code dépasse la largeur de l'activité.")
         story.append(Preformatted(text, code_style))
 
     def table(headers, rows, widths):
-        values = [
-            [Paragraph(escape(str(value)), cells) for value in row]
-            for row in [headers, *rows]
-        ]
-        result = Table(values, colWidths=widths, repeatRows=1, hAlign="LEFT")
-        result.setStyle(
-            TableStyle(
-                [
-                    ("GRID", (0, 0), (-1, -1), 0.4, colors.black),
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EEEEEE")),
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-                    ("TOPPADDING", (0, 0), (-1, -1), 5),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                ]
-            )
-        )
-        story.extend([result, Spacer(1, 9)])
+        story.extend([_table(headers, rows, widths, cells), Spacer(1, 9)])
 
     def question(number, text, space=0):
         prose(f"{number}. {text}", heading)
@@ -523,9 +544,8 @@ def validate_case_pdf(path: Path, *, correction: bool) -> None:
         questions = [
             re.search(rf"^{number}\. ", text, re.MULTILINE) for number in range(1, 9)
         ]
-        if any(question is None for question in questions) or [
-            question.start() for question in questions
-        ] != sorted(question.start() for question in questions):
+        positions = [question.start() for question in questions if question is not None]
+        if len(positions) != len(questions) or positions != sorted(positions):
             raise ValueError(
                 "Les questions de l'activité sont incomplètes ou désordonnées."
             )
@@ -580,9 +600,7 @@ def generate_case_study(output: Path) -> dict[str, Path]:
             path = staging / filename
             render_pdf_atomically(
                 path,
-                lambda destination, correction=correction: _render(
-                    destination, data, answers, correction=correction
-                ),
+                partial(_render, data=data, answers=answers, correction=correction),
                 role="correction Occitanie" if correction else "activité Occitanie",
                 language="fr-FR",
             )

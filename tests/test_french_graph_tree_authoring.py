@@ -390,7 +390,7 @@ def test_contract_review_rechecks_all_gates_after_one_bounded_repair(monkeypatch
         return original(*args, **kwargs)
 
     monkeypatch.setattr(pipeline, "_prepare_candidate", observe)
-    record = {}
+    record: dict = {}
     client = ReviewClient()
     exercise, evidence = pipeline.evaluate_graph_tree_draft(
         raw, task, contract, [], [], client, record
@@ -414,7 +414,7 @@ def test_contract_review_preserves_rejected_repair_response():
 
     task, contract = _setup()
     raw, _ = author_parts_without_draft(PartClient(), task, contract)
-    record = {}
+    record: dict = {}
     with pytest.raises(ValueError, match="verrouillé"):
         evaluate_graph_tree_draft(
             raw, task, contract, [], [], ReviewClient(True), record

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
 from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_adapter
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.paper_review_contract import BoundedStagedReview
@@ -45,7 +45,7 @@ ADAPTER = FamilyAdapter(
     backend_subject="economics_ocr",
     load_message="Loading OCR Economics specification map",
     build_message="Building OCR syllabus-specific blueprint",
-    prompt_version="ocr-economics-extract-review-v5",
+    prompt_version="ocr-economics-diagram-credit-v11",
     load_syllabus=load_syllabus,
     load_rule=load_rule,
     build=build_paper,
@@ -54,10 +54,11 @@ ADAPTER = FamilyAdapter(
     staged_paper_review=lambda rule: (
         BoundedStagedReview(
             payload_bytes=12_000,
+            numbered_references=True,
             verify_same_item_findings=True,
             verify_cross_item_findings=True,
         )
-        if rule.id in {"paper_1", "paper_2"}
+        if rule.id in {"paper_1", "paper_2", "paper_3"}
         else False
     ),
 )
@@ -72,7 +73,7 @@ def generate_package(
     model: str = default_ollama_model(),
     ollama_url: str = "http://localhost:11434",
     dry_run: bool = True,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     client: JSONGenerationClient | None = None,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:

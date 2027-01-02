@@ -7,15 +7,16 @@ from cspapergen import _cli_runtime as _cli_runtime
 # isort: split
 
 import argparse
-from collections.abc import Callable
 from pathlib import Path
 
+from Backend.Core.events import GenerationUpdate
 from Backend.Core.family_adapter import (
     ArtifactSpec,
     BuildResult,
     FamilyAdapter,
     run_family_adapter,
 )
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.paper_review_contract import BoundedStagedReview
@@ -32,6 +33,7 @@ from cspapergen.ollama_client import (
     improve_questions_with_ollama,
     repair_aqa_cs_question,
     review_blueprint_difficulty,
+    uses_compact_review,
 )
 from cspapergen.syllabus import DEFAULT_SYLLABUS_PATH, load_syllabus
 from cspapergen.validation import validate_blueprint
@@ -60,6 +62,9 @@ def _build(paper: str, syllabus, seed: int | None) -> BuildResult:
 
 
 def _improve(blueprint, syllabus, _paper, client, progress, checkpoint_store):
+    # In compact mode the demand pass drives both stages one question at a time.
+    if uses_compact_review(client):
+        return blueprint
     return improve_questions_with_ollama(
         client,
         blueprint,
@@ -104,7 +109,7 @@ ADAPTER = FamilyAdapter(
     backend_subject="computer_science",
     load_message="Loading AQA Computer Science specification map",
     build_message="Building AQA 7517 paper blueprint",
-    prompt_version="aqa-computer-science-v18-part-classification-review",
+    prompt_version="aqa-computer-science-v19-source-roles",
     load_syllabus=load_syllabus,
     load_rule=_load_rule,
     build=_build,
@@ -131,7 +136,9 @@ ADAPTER = FamilyAdapter(
             verify_cross_item_findings=True,
         )
         if paper == "2"
-        else BoundedStagedReview(12_000, verify_same_item_findings=True)
+        else BoundedStagedReview(
+            12_000, verify_same_item_findings=True, verify_cross_item_findings=True
+        )
         if paper.startswith("bank-")
         else False
     ),
@@ -139,7 +146,12 @@ ADAPTER = FamilyAdapter(
     check_whole_paper_finding=check_aqa_cs_paper_finding,
     calibrate_difficulty=lambda blueprint, syllabus, _paper, client, progress, store: (
         review_blueprint_difficulty(
-            client, blueprint, syllabus, progress, checkpoint_store=store
+            client,
+            blueprint,
+            syllabus,
+            progress,
+            checkpoint_store=store,
+            improve_inline=uses_compact_review(client),
         )
     ),
     client_factory=lambda model, url: OllamaClient(base_url=url, model=model),
@@ -170,7 +182,7 @@ def generate_package(
     ollama_url: str = "http://localhost:11434",
     syllabus_path: Path = DEFAULT_SYLLABUS_PATH,
     notes_source: Path = DEFAULT_NOTES_SOURCE,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     client: JSONGenerationClient | None = None,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:
@@ -222,7 +234,9 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         syllabus_path=Path(args.syllabus),
         notes_source=Path(args.notes),
-        progress=print,
+        progress=lambda update: print(
+            update.message if isinstance(update, GenerationUpdate) else update
+        ),
     )
     for path in paths.values():
         print(path)

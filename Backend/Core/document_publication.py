@@ -1,5 +1,6 @@
 """Commit a complete document set under one output-folder publication lease."""
 
+import math
 import os
 import shutil
 import stat
@@ -40,6 +41,8 @@ def publication_lease(
     lock_path = (
         output_directory(output_dir.resolve(), ".keldin-checkpoints") / "publication"
     )
+    if not math.isfinite(timeout_seconds) or timeout_seconds < 0:
+        raise ValueError("Publication timeout must be finite and nonnegative")
     deadline = time.monotonic() + timeout_seconds
     with ExitStack() as stack:
         while True:
@@ -141,6 +144,14 @@ def _link_new_documents(paths: dict[str, Path], destinations: dict[str, Path]) -
                 raise
             installed[destination] = identity
             pending = None
+        # A writer can replace an output during the final manifest link.
+        # Withdraw our completion marker if the installed set no longer matches.
+        if any(
+            _entry_identity(path) != identity for path, identity in installed.items()
+        ):
+            raise OutputPublicationError(
+                "An output changed during the final package commit."
+            )
     except BaseException as error:
         # Python can receive a cancellation after link(2) succeeds but before
         # it records the result. The pending entry is removed only if it is

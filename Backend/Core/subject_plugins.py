@@ -9,6 +9,7 @@ from typing import Any
 
 from Backend.Core.subject_contracts import SubjectPlugin as SubjectPlugin
 from Backend.Core.subject_contracts import SubjectValidation as SubjectValidation
+from Backend.Core.subject_contracts import has_mark_points, has_text
 
 
 # Safe baseline plugin for families with validation in their own contracts.
@@ -19,10 +20,9 @@ class ContractSubjectPlugin:
     def validate_item(self, item: Any) -> SubjectValidation:
         if not isinstance(item, dict):
             return SubjectValidation(False, ("item must be an object",))
-        question = str(item.get("question", "")).strip()
         marks = item.get("marks")
         diagnostics: list[str] = []
-        if not question:
+        if not has_text(item.get("question")):
             diagnostics.append("question text is required")
         if not isinstance(marks, int) or isinstance(marks, bool) or marks <= 0:
             diagnostics.append("marks must be a positive integer")
@@ -34,15 +34,14 @@ class ContractSubjectPlugin:
         raise ValueError(f"{self.id} item has no deterministic canonical solution")
 
     def render_visual(self, specification: Any) -> Any:
-        if not isinstance(specification, dict) or "kind" not in specification:
+        if not isinstance(specification, dict) or not has_text(
+            specification.get("kind")
+        ):
             raise ValueError("visual specification must declare a kind")
         return specification
 
     def validate_scheme(self, item: Any, scheme: Any) -> SubjectValidation:
-        if not isinstance(scheme, dict):
-            return SubjectValidation(False, ("mark scheme must be an object",))
-        points = scheme.get("mark_points")
-        if not isinstance(points, list) or not points:
+        if not has_mark_points(scheme):
             return SubjectValidation(False, ("mark scheme requires mark points",))
         return SubjectValidation(True)
 

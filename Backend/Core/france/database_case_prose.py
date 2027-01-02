@@ -26,6 +26,8 @@ def _solution(function):
     source = inspect.getsource(function)
     tree = ast.parse(source)
     node = tree.body[0]
+    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        raise ValueError("A solution must define a function or class")
     if ast.get_docstring(node):
         doc = node.body[0]
         lines = source.splitlines()

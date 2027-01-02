@@ -57,6 +57,7 @@ from Backend.Core.fonts import register_fonts
 from Backend.Core.reportlab_theme import OCRComputerScienceAnswerLines as AnswerLines
 from Backend.Core.reportlab_theme import themed_table_class
 from Backend.Core.subjects.computer_science_contracts import SumTrace
+from Backend.Core.subjects.ocr_analysis_tasks import OCR_TABLE_ROWS
 
 PAGE_WIDTH, PAGE_HEIGHT = A4
 OCR_MARK_SCHEME_FRONT_SIZE = (594.96, 842.04)
@@ -204,7 +205,9 @@ def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
                         STYLES["instruction"],
                     ),
                     Spacer(1, 6 * mm),
-                    Paragraph(section.options[0].stimulus[0], STYLES["extract"]),
+                    Paragraph(
+                        escape(section.options[0].stimulus[0]), STYLES["extract"]
+                    ),
                     Spacer(1, 5 * mm),
                     _trace_table(section.options[0]),
                 ]
@@ -945,7 +948,7 @@ def _question_group_pages(
                 result.extend(
                     [
                         Paragraph(
-                            f"{title} answer continued",
+                            f"{escape(title)} answer continued",
                             STYLES["centre_bold"],
                         ),
                         Spacer(1, 4 * mm),
@@ -968,7 +971,7 @@ def _question_group_pages(
             if include_section_page:
                 result.extend(
                     [
-                        Paragraph(option.stimulus[0], STYLES["extract"]),
+                        Paragraph(escape(option.stimulus[0]), STYLES["extract"]),
                         Spacer(1, 3 * mm),
                     ]
                 )
@@ -995,7 +998,7 @@ def _question_group_pages(
         else:
             result.extend(
                 [
-                    Paragraph(f"{title} continued", STYLES["centre_bold"]),
+                    Paragraph(f"{escape(title)} continued", STYLES["centre_bold"]),
                     Spacer(1, 4 * mm),
                 ]
             )
@@ -1006,8 +1009,18 @@ def _question_group_pages(
 
 def _question_block(question: GeneratedQuestion) -> list[Flowable]:
     line_count = min(18, question.marks + (5 if question.marks >= 6 else 2))
+    # Place marks at the end of the last prompt line, including wrapped prompts.
+    header = _question_table(question)
+    header.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (1, 0), (1, 0), "BOTTOM"),
+                ("BOTTOMPADDING", (1, 0), (1, 0), 2.5),
+            ]
+        )
+    )
     return [
-        _question_table(question),
+        header,
         Spacer(1, 2 * mm),
         *_response_space(question, line_count),
         Spacer(1, 4 * mm),
@@ -1037,6 +1050,14 @@ def _response_space(
             Paragraph("Final output: ................................", STYLES["body"]),
         ]
     if question.kind == "table":
+        if labels := OCR_TABLE_ROWS.get(question.prompt):
+            table = Table(
+                [["Feature", "Response"], *[[label, ""] for label in labels]],
+                colWidths=[47 * mm, 118 * mm],
+                rowHeights=[9 * mm, *([15 * mm] * len(labels))],
+            )
+            table.setStyle(_response_table_style())
+            return [table]
         rows = [["Feature", "First technology", "Second technology"]]
         rows.extend([["", "", ""] for _ in range(4)])
         table = Table(
@@ -1098,7 +1119,10 @@ def _response_table_style() -> TableStyle:
 
 def _trace_table(option: GeneratedOption) -> Table:
     rows = [
-        [Paragraph(option.chart_title, STYLES["small_bold"]), *option.chart_labels],
+        [
+            Paragraph(escape(option.chart_title), STYLES["small_bold"]),
+            *option.chart_labels,
+        ],
         ["Value", *[f"{value:.0f}" for value in option.chart_values]],
     ]
     table = Table(

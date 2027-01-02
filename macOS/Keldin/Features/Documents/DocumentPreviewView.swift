@@ -13,6 +13,7 @@ struct DocumentPreviewView: View {
     @EnvironmentObject private var application: ApplicationCoordinator
     let files: [GeneratedFile]
     let selectedID: GeneratedFile.ID?
+    @State private var showingText = false
     @State private var selection: GeneratedFile.ID?
     @StateObject private var documentActions = DocumentActionController()
 
@@ -43,6 +44,9 @@ struct DocumentPreviewView: View {
                                 onTrackingChanged: documentActions.setDocumentPickerTracking
                             )
                             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                            Button("Read text", systemImage: "text.alignleft") { showingText = true }
+                                .disabled(!documentActions.canAccessDocument)
+                                .fixedSize()
                             if let record = provenanceRecord, record.configuration.dryRun {
                                 Label("Layout preview", systemImage: "doc.text.magnifyingglass")
                                     .foregroundStyle(Color("ForegroundAccent"))
@@ -95,7 +99,13 @@ struct DocumentPreviewView: View {
         }
         .navigationTitle("Documents")
         .focusedSceneObject(documentActions)
+        .sheet(isPresented: $showingText) {
+            if let pdf = documentActions.loadedPDF {
+                PDFTextReader(bytes: pdf.bytes)
+            }
+        }
         .onChange(of: selectedFile, initial: true) {
+            showingText = false
             documentActions.update(file: selectedFile, provenance: provenanceRecord)
         }
         .onChange(of: provenanceRecord) {

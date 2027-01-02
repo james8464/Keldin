@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
+from typing import Literal
 
 import pytest
 
@@ -52,7 +53,7 @@ def _report(
         "peak_backend_rss_bytes": 100 * seed,
     }
     if passed:
-        family = "consumer_price_inflation"
+        family: Literal["consumer_price_inflation"] = "consumer_price_inflation"
         inputs = seeded_calculation_inputs(family, 1)
         case = ocr_calculation_case(family, inputs)
         part = {
@@ -65,7 +66,7 @@ def _report(
             "task_operation": "transform",
             "authoring_context": {
                 "selected_response_contract": selected_response_contract(
-                    family, inputs=inputs
+                    family, inputs={**inputs}
                 )
             },
         }
@@ -181,3 +182,13 @@ def test_regressions_need_paired_seeds_and_fail_on_lost_coverage(tmp_path):
         diagnostics.regressions(diagnostics.diagnose([a]), baseline)
     with pytest.raises(ValueError, match="same execution"):
         diagnostics.regressions({**changed, "preview": False}, baseline)
+
+
+@pytest.mark.parametrize("key, value", [("preview", 1), ("seed", True)])
+def test_identity_rejects_boolean_integer_aliases(tmp_path, key, value):
+    path = _report(tmp_path / "run", 1)
+    report = json.loads(path.read_bytes())
+    report["results"][0]["request_identity"][key] = value
+    path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="identity"):
+        diagnostics.diagnose([path])

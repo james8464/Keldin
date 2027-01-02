@@ -38,17 +38,36 @@ final class FrenchDraftQualityReportTests: XCTestCase {
             "L’avis d’un modèle n’est pas une preuve. Les contrôles de contrats exécutables ne certifient pas les réponses imprimées.")
     }
 
+    func testMalformedAndDuplicateQuestionIdentifiersCannotHideMissingChecks() throws {
+        for (exercise, question) in [("", "1a"), ("1", ""), ("1", "1b"), ("1/2", "1a"), ("1", "a/b")] {
+            XCTAssertNil(try report(exercise: exercise, question: question, checks: []))
+        }
+    }
+
+    func testConflictingChecksCannotHideAFailedContract() throws {
+        let passed: [String: Any] = ["exercise_id": "1", "question_id": "1a", "kind": "sql", "state": "passed", "passed": true]
+        let failed: [String: Any] = ["exercise_id": "1", "question_id": "1a", "kind": "sql", "state": "failed", "passed": false]
+        for checks in [[passed, failed], [failed, passed]] {
+            XCTAssertNil(try report(exercise: "1", question: "1a", checks: checks))
+        }
+    }
+
     private func load(checks: [[String: Any]], warnings: [[String: Any]] = []) throws -> FrenchDraftQualityReport {
+        try XCTUnwrap(report(exercise: "1", question: "1a", checks: checks, warnings: warnings))
+    }
+
+    private func report(exercise: String, question: String, checks: [[String: Any]],
+                        warnings: [[String: Any]] = []) throws -> FrenchDraftQualityReport? {
         let payload: [String: Any] = [
             "identity": ["prompt_version": FrenchLLMAssessmentRequest.promptVersion],
             "generation_origin": "model_authored", "model_used": true,
-            "exercises": [["id": "1", "questions": [["id": "1a"], ["id": "1b"]]]],
+            "exercises": [["id": exercise, "questions": [["id": question], ["id": "1b"]]]],
             "reviews": [["status": "model_reviewed_not_proven", "question_review": ["1a": ["issues": []], "1b": ["issues": []]]]],
             "checks": checks, "warnings": warnings,
         ]
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("FrenchDraftReview-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
         try JSONSerialization.data(withJSONObject: payload).write(to: url)
-        return try XCTUnwrap(FrenchDraftQualityReport.load(from: url))
+        return FrenchDraftQualityReport.load(from: url)
     }
 }

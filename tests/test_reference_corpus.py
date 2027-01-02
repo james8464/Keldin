@@ -224,3 +224,92 @@ def test_summarize_profiles_writes_derived_layout_only(tmp_path: Path) -> None:
     assert payload["profiles"][0]["page_count"]["policy"] == "exact"
     assert payload["profiles"][0]["page_count"]["p05"] == 24
     assert payload["profiles"][0]["page_count"]["p95"] == 24
+
+
+@pytest.mark.parametrize(
+    "field", ["qualification", "board", "subject", "qualification_slug", "kind"]
+)
+@pytest.mark.parametrize("part", ["..", "../other", "/tmp", "a\\b", ""])
+def test_reference_directories_are_single_components(tmp_path, field, part):
+    item = dict(
+        qualification="a-level",
+        board="aqa",
+        subject="maths",
+        qualification_slug="maths",
+        kind="inserts",
+        filename="paper.pdf",
+    )
+    item[field] = part
+    with pytest.raises(ValueError, match="directory"):
+        document_path(item, tmp_path)
+
+
+def test_reference_path_rejects_external_symlink(tmp_path):
+    root = tmp_path / "corpus"
+    root.mkdir()
+    (root / "a-level").symlink_to(tmp_path, target_is_directory=True)
+    item = dict(
+        qualification="a-level",
+        board="aqa",
+        subject="maths",
+        qualification_slug="maths",
+        kind="inserts",
+        filename="paper.pdf",
+    )
+    with pytest.raises(ValueError, match="leaves"):
+        document_path(item, root)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.org/file",
+        "http://www.ocr.org.uk/file",
+        "https://www.ocr.org.uk:9443/",
+    ],
+)
+def test_reference_redirects_keep_the_download_policy(url):
+    from tools.reference_corpus import _BoardRedirects
+
+    with pytest.raises(ValueError, match="non-official"):
+        _BoardRedirects().redirect_request(None, None, 302, "", {}, url)
+
+
+def test_empty_discovery_preserves_board_inventory(tmp_path):
+    from tools.reference_corpus import replace_board_manifest
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"documents": []}')
+    before = manifest.read_bytes()
+    with pytest.raises(ValueError, match="empty"):
+        replace_board_manifest([], manifest, board="aqa")
+    assert manifest.read_bytes() == before
+
+
+def test_search_headers_cannot_follow_a_redirect():
+    from urllib.request import Request
+
+    from tools.reference_corpus import _BoardRedirects
+
+    request = Request("https://example.invalid", data=b"{}")
+    with pytest.raises(ValueError, match="redirected"):
+        _BoardRedirects().redirect_request(
+            request, None, 302, "", {}, "https://www.ocr.org.uk/"
+        )
+
+
+def test_profile_ignores_predictable_temp_name(tmp_path):
+    from reportlab.pdfgen.canvas import Canvas
+
+    from tools.reference_corpus import _profile_one
+
+    pdf = tmp_path / "sample.pdf"
+    doc = Canvas(str(pdf))
+    doc.drawString(50, 50, "Original")
+    doc.save()
+    target = tmp_path / "other"
+    target.write_bytes(b"keep")
+    (tmp_path / "sample.layout.json.tmp").symlink_to(target)
+    _profile_one(pdf)
+    assert target.read_bytes() == b"keep"
+    assert json.loads(pdf.with_suffix(".layout.json").read_bytes())["pages"] == 1

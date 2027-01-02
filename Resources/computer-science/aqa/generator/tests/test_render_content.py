@@ -18,6 +18,113 @@ from Backend.Core.pdf_text import extract_pdf_text
 from Backend.Core.pdf_validation import extract_pdf_evidence
 
 
+@pytest.mark.parametrize("seed", [26080112, 7])
+def test_written_functional_traces_have_four_blank_rows_below_the_prompt(
+    tmp_path, seed
+):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=seed)
+    output = tmp_path / "traces.pdf"
+    render_question_paper(bank, output)
+    with pymupdf.open(output) as document:
+        assert len(document) == 11
+        for question, page_number, heading, rules in (
+            (1, 2, "Function call", 15),
+            (2, 4, "Argument", 10),
+            (4, 7, "Function call", 15),
+        ):
+            part = bank.questions[question - 1].parts[0]
+            page = document[page_number - 1]
+            prompt = page.search_for(part.prompt)[-1]
+            (header,) = [
+                hit for hit in page.search_for("Returned value") if hit.y0 > prompt.y1
+            ]
+            # Search for the exact first column title, not 'argument' in the stem.
+            assert any(abs(hit.y0 - header.y0) < 1 for hit in page.search_for(heading))
+            assert prompt.y1 < header.y0
+            assert f"[{part.marks} marks]" in page.get_text()
+
+            rectangles = [item["rect"] for item in page.get_drawings()]
+            cells = [
+                rect
+                for rect in rectangles
+                if rect.y0 > header.y1 and rect.width > 150 and rect.height >= 30
+            ]
+            # The table spans the first to last replaced writing rule, 20 pt apart.
+            top = max(rect.y0 for rect in rectangles if rect.contains(header))
+            assert len(cells) == 8
+            assert max(cell.y1 for cell in cells) - top == pytest.approx(
+                (rules - 1) * 20, abs=0.1
+            )
+            assert len({cell.x0 for cell in cells}) == 2
+            assert len({cell.y0 for cell in cells}) == 4
+            assert all(
+                118 <= cell.x0 < cell.x1 <= 534 and cell.y1 < 710 for cell in cells
+            )
+            assert all(not page.get_text(clip=cell).strip() for cell in cells)
+
+
+def test_functional_bank_leaves_the_roles_and_recurrence_to_the_student(tmp_path):
+    paper = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=26080112)
+    path = tmp_path / "questions.pdf"
+    render_question_paper(paper, path)
+    text = " ".join(extract_pdf_text(path).split())
+    assert "which of map and ways" in text
+    assert "ways n = ways (n - 1) + ways (n - 2)" in text
+    assert "map applies its function" not in text
+    assert "map is the higher-order function" not in text
+    assert "ways takes an integer" not in text
+    assert "repeated calculations" not in text
+
+
+def test_function_type_bank_requires_the_result_list_type(tmp_path):
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from tests.generator_fixtures import OfflineClient
+
+    paper = build_topic_question_bank(load_syllabus(), topic_id="4.12", seed=26080112)
+    question = paper.questions[2]
+    part = question.parts[0]
+    assert "Boolean" not in question.stem
+    assert "deduce" in part.prompt and "[f n]" in part.prompt
+    solution, _ = _solve_and_reconcile_part(
+        OfflineClient(), part, _part_solver_projection(question, part)
+    )
+    assert "list of Boolean values" in solution.answer
+    path = tmp_path / "scheme.pdf"
+    render_mark_scheme(paper, path)
+    scheme = " ".join(extract_pdf_text(path).split())
+    assert "Accept [Boolean]" in scheme and "Do not credit Boolean alone" in scheme
+
+
+def test_language_comparison_requires_four_explanations(tmp_path):
+    from cspapergen.ollama_client import (
+        _part_solver_projection,
+        _solve_and_reconcile_part,
+    )
+
+    from tests.generator_fixtures import OfflineClient
+
+    paper = build_paper2_blueprint(load_syllabus(), seed=26080109)
+    question = paper.questions[0]
+    part = question.parts[2]
+    assert part.assessment_objectives == {"AO1": 4}
+    solution, _ = _solve_and_reconcile_part(
+        OfflineClient(), part, _part_solver_projection(question, part)
+    )
+    assert len(solution.steps) == 4
+    assert "wrong comparison operator" in solution.steps[-1]
+    path = tmp_path / "scheme.pdf"
+    render_mark_scheme(paper, path)
+    scheme = " ".join(extract_pdf_text(path).split())
+    assert "Each must link the contrast to abstraction" in scheme
+    assert "logic error can survive translation in both languages" in scheme
+
+
 def test_question_paper_contains_aqa_style_cover_and_rail(tmp_path):
     paths = generate_package(output_dir=tmp_path, seed=3, dry_run=True)
     data = extract_pdf_text(paths["question_paper"])
@@ -97,7 +204,9 @@ def test_paper1_cover_rules_meet_the_print_minimum(tmp_path):
     assert width >= 0.35
 
 
-def test_paper1_prints_the_rehash_rule_and_credits_its_full_table_case(tmp_path):
+def test_paper1_prints_the_linear_probing_rule_and_credits_its_full_table_case(
+    tmp_path,
+):
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=2)
     question = paper.questions[0]
     assert question.total_marks == 11
@@ -113,6 +222,14 @@ def test_paper1_prints_the_rehash_rule_and_credits_its_full_table_case(tmp_path)
         "trying the next slot, wrapping to the first slot after the last"
         in subject_text
     )
+    assert "uses linear probing" in subject_text
+    assert "Explain why insertion of a new key" in subject_text
+    assert "Justify why wrapping is necessary" in subject_text
+    assert "Skipping the first empty slot would make lookup stop" in scheme_text
+    assert (
+        "returning to the start in unit steps proves no slot was missed" in scheme_text
+    )
+    assert "rehashes" not in subject_text
     assert "all slots are occupied" in subject_text
     assert "Use the hash of the key as the starting index" in scheme_text
     assert "Report that the table is full if every slot has been checked" in scheme_text
@@ -218,13 +335,16 @@ def test_single_part_questions_do_not_render_duplicate_subquestion_number(tmp_pa
 
 
 def test_question_paper_page_two_has_aqa_answer_all_questions_header(tmp_path):
+    from pypdf import PdfReader
+
     blueprint = build_paper2_blueprint(load_syllabus(), seed=968382730775149540)
     output = tmp_path / "paper.pdf"
 
     render_question_paper(blueprint, output)
-    text = _pdf_text(output)
+    with PdfReader(output) as document:
+        text = " ".join(document.pages[1].extract_text().split())
 
-    assert "Answer all questions." in text
+    assert "Do not write outside the box Answer all questions." in text
 
 
 def test_paper2_continuation_emits_body_before_footer_in_unchanged_insets(tmp_path):
@@ -271,11 +391,50 @@ def test_paper1_last_question_page_emits_footer_after_end_marker(tmp_path):
         assert (footer.x0, footer.y0) == pytest.approx((50.76, 817.8), abs=0.3)
 
 
-@pytest.mark.parametrize(
-    "prompt_end",
-    ["when descending left links before visiting nodes.", "including the diagonal."],
-)
-def test_topic_bank_keeps_short_part_with_its_answer_rules(tmp_path, prompt_end):
+@pytest.mark.parametrize("seed", [26080110, 270208])
+def test_written_graph_grids_match_the_requested_rows_and_leave_all_cells_blank(
+    tmp_path, seed
+):
+    import pymupdf
+
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=seed)
+    output = tmp_path / "graph.pdf"
+    render_question_paper(bank, output)
+    with pymupdf.open(output) as document:
+        assert len(document) == 11
+        question = next(
+            q for q in bank.questions if q.style_id == "data_structures_graph"
+        )
+        for index, page_number, rows in ((0, 6, "ABCD"), (2, 7, "AB")):
+            part = question.parts[index]
+            assert part.marks == 2
+            assert part.response_slots == [f"row-{label}" for label in rows]
+            page = document[page_number - 1]
+            prompt = page.search_for(part.prompt)[-1]
+            cells = [
+                draw["rect"]
+                for draw in page.get_drawings()
+                if draw["rect"].y0 > prompt.y1
+                and draw["rect"].width == draw["rect"].height == 22
+            ]
+            assert len(cells) == (len(rows) + 1) * 5
+            assert [page.get_text(clip=cell).strip() for cell in cells] == [
+                "",
+                *"ABCD",
+                *(value for row in rows for value in [row, "", "", "", ""]),
+            ]
+            rules = [
+                draw["rect"]
+                for draw in page.get_drawings()
+                if draw["rect"].y0 > cells[-1].y1
+                and draw["rect"].width == 416
+                and draw["rect"].height < 0.1
+            ]
+            assert len(rules) == 7
+
+
+@pytest.mark.parametrize("style", ["data_structures_tree", "data_structures_graph"])
+def test_topic_bank_keeps_short_part_with_its_answer_rules(tmp_path, style):
     import pymupdf
 
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=270208)
@@ -283,16 +442,21 @@ def test_topic_bank_keeps_short_part_with_its_answer_rules(tmp_path, prompt_end)
     render_question_paper(bank, output)
 
     with pymupdf.open(output) as document:
-        hits = [
-            (page.number, match)
+        question = next(q for q in bank.questions if q.style_id == style)
+        part = question.parts[2]
+        assert part.marks == 2
+        # The complete current prompt must fit on one page before its seven rules.
+        pages = [
+            page.number
             for page in document
-            for match in page.search_for(prompt_end)
+            if part.prompt in " ".join(page.get_text().split())
         ]
-        assert len(hits) == 1
-        page_index, prompt = hits[0]
+        assert len(pages) == 1
+        page = document[pages[0]]
+        prompt = page.search_for(part.prompt)[-1]
         rules_after_prompt = [
             draw["rect"]
-            for draw in document[page_index].get_drawings()
+            for draw in page.get_drawings()
             if abs(draw["rect"].x0 - 118) < 0.1
             and abs(draw["rect"].x1 - 534) < 0.1
             and draw["rect"].height < 0.1
@@ -446,6 +610,7 @@ def test_truth_variants_print_gates_and_preserve_every_output(tmp_path):
         if expr in expressions:
             continue
         expressions.add(expr)
+        assert question.stimulus is not None
         rows = question.stimulus.rows
         assert all({row[i] for row in rows} == {"0", "1"} for i in range(3))
         full = truth_table(expr, variables=("A", "B", "C"))
@@ -469,6 +634,27 @@ def test_truth_variants_print_gates_and_preserve_every_output(tmp_path):
             assert expr in " ".join(doc[22].get_text().split())
             assert "BOOKING rows (repeated)" in doc[12].get_text()
             assert "BOOKING rows (repeated)" in doc[15].get_text()
+            select_page = doc[14]
+            update_page = doc[15]
+            assert "Write one SELECT query" in select_page.get_text()
+            assert (
+                sum(
+                    abs(draw["rect"].x0 - 118) < 0.1
+                    and abs(draw["rect"].x1 - 534) < 0.1
+                    and draw["rect"].height < 0.1
+                    for draw in select_page.get_drawings()
+                )
+                == 16
+            )
+            booking = update_page.search_for("BOOKING rows (repeated)")[0]
+            update = update_page.search_for("Identify both bookings")[0]
+            assert booking.y1 < update.y0
+            sql_source = blueprint.questions[5].stimulus
+            assert sql_source is not None and sql_source.sql_contract is not None
+            for row in sql_source.sql_contract.sample_tables[0].rows:
+                assert " ".join(str(cell).upper() for cell in row) in " ".join(
+                    update_page.get_text().split()
+                )
             assert all(
                 "Relations and primary keys" in doc[index].get_text()
                 for index in (13, 14)
@@ -477,3 +663,16 @@ def test_truth_variants_print_gates_and_preserve_every_output(tmp_path):
         if len(expressions) == 5:
             break
     assert len(expressions) == 5
+
+
+def test_paper2_references_and_scheme_headers_follow_visual_order(tmp_path):
+    from Backend.Core import pdf
+    from Backend.Core.pdf_validation import _reading_order_score
+
+    paper = build_paper2_blueprint(load_syllabus(), seed=26080109)
+    for render in (render_question_paper, render_mark_scheme):
+        path = tmp_path / f"{render.__name__}.pdf"
+        render(paper, path)
+        with pdf.open(path) as document:
+            for number, page in enumerate(document, 1):
+                assert _reading_order_score(page) >= 0.95, (path.name, number)

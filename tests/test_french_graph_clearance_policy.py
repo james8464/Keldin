@@ -58,7 +58,7 @@ def test_inline_prose_survives_both_current_and_retained_policy(tmp_path, policy
 def test_renderer_and_validator_select_the_same_geometry_policy(
     tmp_path, monkeypatch, policy, expected
 ):
-    calls = {"renderer": [], "validator": []}
+    calls: dict[str, list[bool]] = {"renderer": [], "validator": []}
     for module, name in ((rendering, "renderer"), (llm_pdf, "validator")):
         original = module.graph_layout
 

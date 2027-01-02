@@ -91,6 +91,39 @@ font_asset_paths() {
     \( -name '*.ttf' -o -name '*.otf' -o -name OFL.txt \) -print0 | sort -z
 }
 
+fingerprint_inputs() {
+  printf '%s\0' \
+    "$ROOT_DIR/bridge.py" \
+    "$ROOT_DIR/requirements-build.txt" \
+    "$ROOT_DIR/macOS/Keldin/KeldinBackend.entitlements" \
+    "$ROOT_DIR/macOS/scripts/build_backend.sh" \
+    "$ROOT_DIR/Resources/backend-protocol.schema.json" \
+    "$ROOT_DIR/Resources/generator-capability.schema.json" \
+    "$ROOT_DIR/Resources/empirical-calibration.schema.json" \
+    "$ROOT_DIR/Resources/empirical-calibration-policy.json" \
+    "$ROOT_DIR/Resources/reference-demand-profiles.json" \
+    "$ROOT_DIR/Resources/level-of-response-policies.json" \
+    "$ROOT_DIR/Resources/generator-registry.json" \
+    "$ROOT_DIR/Resources/layout-master-runtime.json" \
+    "$ROOT_DIR/Resources/layout-profiles.json" \
+    "$ROOT_DIR/Resources/ollama-model-recommendations.json" || return
+  find "$ROOT_DIR/Resources/board-profiles" "$ROOT_DIR/Resources/france" \
+    -type f -name '*.json' -print0 || return
+  find "$ROOT_DIR/Backend" -type f -name '*.py' -print0 || return
+  font_asset_paths || return
+  # Generator tests do not ship with the installed generator packages.
+  find "$ROOT_DIR/Resources" -path '*/generator/*' ! -path '*/tests/*' -type f \
+    \( -name '*.py' -o -name 'pyproject.toml' \) -print0 || return
+  local syllabus_paths syllabus_path
+  syllabus_paths="$(
+    "$PYTHON" -c \
+      'from Backend.Core.generator_registry import generator_capabilities; print(*sorted({item.syllabus_path for item in generator_capabilities().values()}), sep="\n")'
+  )" || return
+  while IFS= read -r syllabus_path; do
+    printf '%s\0' "$ROOT_DIR/Resources/$syllabus_path" || return
+  done <<< "$syllabus_paths"
+}
+
 build_fingerprint() {
   # Command substitutions do not reliably inherit errexit. Every input stage
   # must propagate failure explicitly rather than hash an incomplete stream.
@@ -100,14 +133,17 @@ build_fingerprint() {
       "identity=${EXPANDED_CODE_SIGN_IDENTITY:--}" \
       "architectures=${ARCHS:-arm64}" \
       "deployment=${MACOSX_DEPLOYMENT_TARGET:-unknown}" || return
-    "$PYTHON" --version || return
-    "$PYTHON" -c 'import PyInstaller; print(PyInstaller.__version__)' || return
     # Requirement ranges can resolve to newer installed versions without any
     # source change. Include their metadata so the cached helper cannot stay stale.
     "$PYTHON" -c '
 import importlib.metadata
 import json
 import re
+import sys
+import PyInstaller
+
+print(sys.version)
+print(PyInstaller.__version__)
 
 distributions = sorted(
     (re.sub(r"[-_.]+", "-", item.metadata["Name"]).casefold(), item.version)
@@ -115,44 +151,8 @@ distributions = sorted(
 )
 print(json.dumps(distributions, ensure_ascii=True, separators=(",", ":")))
 ' || return
-    shasum \
-      "$ROOT_DIR/bridge.py" \
-      "$ROOT_DIR/requirements-build.txt" \
-      "$ROOT_DIR/macOS/Keldin/KeldinBackend.entitlements" \
-      "$ROOT_DIR/macOS/scripts/build_backend.sh" \
-      "$ROOT_DIR/Resources/backend-protocol.schema.json" \
-      "$ROOT_DIR/Resources/generator-capability.schema.json" \
-      "$ROOT_DIR/Resources/empirical-calibration.schema.json" \
-      "$ROOT_DIR/Resources/empirical-calibration-policy.json" \
-      "$ROOT_DIR/Resources/reference-demand-profiles.json" \
-      "$ROOT_DIR/Resources/level-of-response-policies.json" \
-      "$ROOT_DIR/Resources/generator-registry.json" \
-      "$ROOT_DIR/Resources/layout-master-runtime.json" \
-      "$ROOT_DIR/Resources/layout-profiles.json" \
-      "$ROOT_DIR/Resources/ollama-model-recommendations.json" || return
-    find "$ROOT_DIR/Resources/board-profiles" -type f -name '*.json' -print0 \
-      | sort -z \
-      | xargs -0 shasum || return
-    find "$ROOT_DIR/Resources/france" -type f -name '*.json' -print0 \
-      | sort -z \
-      | xargs -0 shasum || return
-    find "$ROOT_DIR/Backend" -type f -name '*.py' -print0 \
-      | sort -z \
-      | xargs -0 shasum || return
-    font_asset_paths | xargs -0 shasum || return
-    # Generator test modules are outside the installed generator packages.
-    find "$ROOT_DIR/Resources" -path '*/generator/*' ! -path '*/tests/*' -type f \
-      \( -name '*.py' -o -name 'pyproject.toml' \) -print0 \
-      | sort -z \
-      | xargs -0 shasum || return
-    local syllabus_paths
-    syllabus_paths="$(
-      "$PYTHON" -c \
-        'from Backend.Core.generator_registry import generator_capabilities; print(*sorted({item.syllabus_path for item in generator_capabilities().values()}), sep="\n")'
-    )" || return
-    while IFS= read -r syllabus_path; do
-      shasum "$ROOT_DIR/Resources/$syllabus_path" || return
-    done <<< "$syllabus_paths"
+    # Hash one sorted stream, including paths with whitespace, in bounded batches.
+    fingerprint_inputs | LC_ALL=C sort -z | xargs -0 shasum || return
   } | shasum | awk '{print $1}'
 }
 
@@ -186,9 +186,17 @@ PYINSTALLER_ARGS=(
   --specpath "$WORK_DIR"
   --paths "$ROOT_DIR"
   --hidden-import keldin_edexcel.cli
-  # MuPDF's shared libraries are needed at runtime. Its C headers and static
-  # build archive are only used to compile third-party extensions.
-  --collect-binaries pymupdf
+  # Test fixtures use a separate reference reader. Never freeze it.
+  --exclude-module PIL.ImageMath
+  --exclude-module PIL._imagingmath
+  --exclude-module pymupdf
+  --exclude-module fitz
+  --exclude-module pytest
+  --exclude-module _pytest
+  --exclude-module py
+  --collect-all pypdfium2_raw
+  --collect-data pypdfium2
+  --collect-data pdfminer
   --copy-metadata outlines_core
   # Pydantic's static type-checker plugins pull the mypy tools into PyInstaller.
   --exclude-module pydantic.mypy
@@ -282,6 +290,8 @@ fi
 
 # Install the validated staging bundle without leaving a second backend in DerivedData.
 mv "$DIST_DIR/KeldinBackend" "$BACKEND_DIR"
+# Finder can write metadata while the temporary distribution is open.
+rm -f -- "$DIST_DIR/.DS_Store"
 rmdir "$DIST_DIR"
 
 find "$BACKEND_DIR/_internal/Resources" -type f -exec chmod 0644 {} +
@@ -292,7 +302,8 @@ HELPER_EXECUTABLE="$BACKEND_DIR/KeldinBackend"
 HELPER_ENTITLEMENTS="$ROOT_DIR/macOS/Keldin/KeldinBackend.entitlements"
 find "$BACKEND_DIR" -type f -print0 |
   while IFS= read -r -d '' file; do
-    if /usr/bin/file -b "$file" | grep -q 'Mach-O'; then
+    file_kind="$(/usr/bin/file -b "$file")"
+    if [[ "$file_kind" == *Mach-O* ]]; then
       codesign_args=(
         --force
         --sign "$SIGN_IDENTITY"

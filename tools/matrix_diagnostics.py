@@ -37,12 +37,16 @@ def _package(root: Path, row: dict) -> list[dict]:
     path = path.resolve(strict=True)
     if not path.is_relative_to(root):
         raise ValueError(f"{row['id']} package is outside its evidence folder")
+    if not path.is_file():
+        raise ValueError(f"{row['id']} package must be a regular file")
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != row["artifact_sha256"]["assessment_package"]:
         raise ValueError(f"{row['id']} assessment package digest mismatch")
     package = json.loads(data)
     if (
-        any(
+        type(package["seed"]) is not int
+        or type(package["preview"]) is not bool
+        or any(
             package[k] != row[k]
             for k in ("seed", "model", "provider", "preview", "paper")
         )
@@ -135,7 +139,11 @@ def _route(rows: dict[int, tuple[Path, dict]], solver: IndependentSolver) -> dic
         items = _package(root, row)
         passed.append(seed)
         duration = row.get("duration_seconds")
-        if type(duration) in (float, int) and math.isfinite(duration) and duration >= 0:
+        if (
+            (type(duration) is float or type(duration) is int)
+            and math.isfinite(duration)
+            and duration >= 0
+        ):
             durations.append(duration)
         peak = row.get("peak_backend_rss_bytes")
         if type(peak) is int and peak > 0:
@@ -200,12 +208,13 @@ def diagnose(paths: list[Path]) -> dict:
     jobs = {j.id: j for j in matrix_jobs(json.loads(REGISTRY_PATH.read_bytes()))}
     cohorts = set()
     receipts = set()
-    rows = defaultdict(dict)
+    rows: defaultdict[str, dict[int, tuple[Path, dict]]] = defaultdict(dict)
     for path in paths:
         path = path.resolve(strict=True)
         report = json.loads(path.read_bytes())
         if (
-            report["schema_version"] != 1
+            type(report["schema_version"]) is not int
+            or report["schema_version"] != 1
             or type(report["preview"]) is not bool
             or not report["results"]
         ):
@@ -220,6 +229,9 @@ def diagnose(paths: list[Path]) -> dict:
             if (
                 identity["job"] != job.id
                 or type(row["seed"]) is not int
+                or type(identity["seed"]) is not int
+                or type(row["preview"]) is not bool
+                or type(identity["preview"]) is not bool
                 or any(
                     identity[k] != row[k]
                     for k in ("seed", "preview", "provider", "model", "model_digest")

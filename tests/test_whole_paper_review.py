@@ -1,8 +1,11 @@
 import json
 from importlib import import_module
 from itertools import combinations
+from typing import Any
 
 import pytest
+
+from tests.support.fixtures import RequestOnlyClient
 
 
 def _controller():
@@ -551,7 +554,8 @@ def test_compact_uk_packet_retries_shape_but_not_invalid_evidence(
         ("mixed", "no_retry"),
     ],
 )
-def test_numbered_cross_item_review_shares_one_recovery_attempt(tmp_path, replies):
+@pytest.mark.parametrize("numbered", [True, False])
+def test_cross_item_review_shares_one_recovery_attempt(tmp_path, replies, numbered):
     from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
     from tests.test_assessment_checkpoints import identity
 
@@ -585,7 +589,7 @@ def test_numbered_cross_item_review_shares_one_recovery_attempt(tmp_path, replie
                 return {"issues": []}
             evidence = json.loads(request.prompt.rsplit("\n", 1)[1])
             refs = {
-                (owner, field): int(ref)
+                (owner, field): int(ref) if numbered else ref
                 for field, _, owners in evidence["references"]
                 for ref, owner in owners.items()
             }
@@ -598,7 +602,9 @@ def test_numbered_cross_item_review_shares_one_recovery_attempt(tmp_path, replie
                 "reason": "The cited prompt exposes the marking answer.",
             }
             if reply == "wrong_number":
-                return {"findings": [{**finding, "target_ref": 0}]}
+                return {
+                    "findings": [{**finding, "target_ref": 0 if numbered else "P99.1"}]
+                }
             wrong_role = {**finding, "target_ref": refs["Q15.1", "mark_scheme"]}
             if reply == "wrong_role":
                 return {"findings": [wrong_role]}
@@ -615,9 +621,15 @@ def test_numbered_cross_item_review_shares_one_recovery_attempt(tmp_path, replie
             french_transport=False,
             presented={item.id: item for item in items},
             window_checkpoint=store,
-            numbered_references=True,
+            numbered_references=numbered,
         )
 
+    if not numbered and replies[0] == "malformed":
+        with pytest.raises(ValueError):
+            review()
+        assert len(reviewer.requests) == 1
+        assert not store.path.exists()
+        return
     if replies[-1] == "no_retry":
         with pytest.raises(ValueError):
             review()
@@ -697,6 +709,67 @@ def test_prompt_only_compact_review_applies_nonempty_numbered_finding(compact_ow
     assert len(prompts) == 2
 
 
+@pytest.mark.parametrize(
+    ("kind", "target", "peer", "wrong_owner"),
+    [
+        ("self_answer_leakage", "C2.5", "K2.1", "K1.1"),
+        ("credit_mismatch", "P2.1", "K2.1", "K1.1"),
+        ("answer_leakage", "C2.5", "K1.1", "K2.1"),
+        ("duplicate_demand", "P2.1", "P1.1", "P2.1"),
+        ("contradiction", "P2.1", "P1.1", "P2.1"),
+    ],
+)
+def test_numbered_schema_restricts_both_citations_to_their_roles(
+    kind, target, peer, wrong_owner
+):
+    from jsonschema import Draft202012Validator
+
+    controller = _controller()
+    items = tuple(
+        controller.ReviewItem(
+            str(i),
+            f"Explain effect {i}.",
+            "Shared marking text.",
+            ("Shared data.",) * 5,
+        )
+        for i in (1, 2)
+    )
+    windows = controller._within_item_windows(items) + controller._cross_item_windows(
+        items
+    )
+    window = next(window for window in windows if kind in window.kinds)
+    ids = {ref: index for index, ref in enumerate(window.references, 1)}
+
+    class Reviewer:
+        def generate_request(self, request):
+            validator = Draft202012Validator(request.schema)
+            finding = {
+                "kind": kind,
+                "target_ref": ids[target],
+                "peer_ref": ids[peer],
+                "reason": "Specific evidence from the packet.",
+            }
+            assert validator.is_valid({"findings": [finding]})
+            for invalid in (
+                {"target_ref": ids[peer]},
+                {"peer_ref": ids[wrong_owner]},
+                {"peer_ref": ids.get("C2.5", 999)},
+            ):
+                assert not validator.is_valid({"findings": [finding | invalid]})
+            return {"findings": [finding]}
+
+    (finding,) = controller._review_staged(
+        window,
+        Reviewer(),
+        french_transport=False,
+        presented={item.id: item for item in items},
+        window_checkpoint=None,
+        numbered_references=True,
+    )
+    assert finding.target_id == window.references[target].item_id
+    assert finding.peer_id == window.references[peer].item_id
+
+
 def test_staged_owner_aliases_restore_both_cross_question_ids():
     from dataclasses import replace
 
@@ -718,10 +791,11 @@ def test_staged_owner_aliases_restore_both_cross_question_ids():
         def generate_request(self, request):
             payload = json.loads(request.prompt.rsplit("\n", 1)[1])
             assert set(payload["marks"]) <= {"Q12", "Q15.2"}
-            stage = request.schema["properties"]["findings"]["items"]["properties"][
-                "kind"
-            ]
-            if "answer_leakage" not in stage["enum"]:
+            forms = request.schema["properties"]["findings"]["items"]["anyOf"]
+            if not any(
+                form["properties"]["kind"]["const"] == "answer_leakage"
+                for form in forms
+            ):
                 return {"findings": []}
             refs = {
                 (owner, field): int(ref)
@@ -772,29 +846,83 @@ def test_staged_owner_aliases_do_not_hide_ambiguous_printed_numbers(second_id):
     assert controller._review_owner_aliases(items) == {}
 
 
-def test_accounting_paper_two_enables_printed_question_aliases():
+@pytest.mark.parametrize(
+    ("subject", "paper", "seed"),
+    [
+        ("accounting", "1", 26080100),
+        ("accounting", "2", 26080101),
+        ("economics", "1", 26080102),
+        ("economics", "2", 26080103),
+        ("economics", "3", 26080104),
+        ("business", "1", 26080105),
+        ("business", "2", 26080106),
+        ("business", "3", 26080107),
+    ],
+)
+def test_printed_aqa_labels_preserve_every_citation_in_fewer_windows(
+    subject, paper, seed
+):
+    from dataclasses import replace
+    from itertools import product
     from pathlib import Path
 
-    from aqaaccountgen.cli import _LIVE_ADAPTER
+    from aqaaccountgen.cli import _LIVE_ADAPTER as accounting
+    from aqabizgen.cli import ADAPTER as business
+    from aqaecongen.cli import ADAPTER as economics
 
     from Backend.Core.assessment_package import whole_paper_review_items
 
     controller = _controller()
-    adapter = _LIVE_ADAPTER
-    rule = adapter.load_rule("2")
+    adapters = {"accounting": accounting, "business": business, "economics": economics}
+    adapter = adapters[subject]
+    rule = adapter.load_rule(paper)
     policy = adapter.staged_paper_review(rule)
-    assert policy.compact_owner_ids
-    paper_one_policy = adapter.staged_paper_review(adapter.load_rule("1"))
-    assert not paper_one_policy.numbered_references
-    assert not paper_one_policy.compact_owner_ids
+    assert policy.compact_owner_ids and not policy.numbered_references
+    assert policy.verify_same_item_findings and policy.verify_cross_item_findings
     syllabus = adapter.load_syllabus(
-        Path("Resources/accounting/aqa/generator/data/syllabus.json")
+        Path(f"Resources/{subject}/aqa/generator/data/syllabus.json")
     )
-    paper = adapter.build(rule, syllabus, 123)
-    items = whole_paper_review_items(paper, subject="accounting_aqa", paper_number="2")
+    items = whole_paper_review_items(
+        adapter.build(rule, syllabus, seed),
+        subject=adapter.backend_subject,
+        paper_number=paper,
+    )
     aliases = controller._review_owner_aliases(items)
-    assert len(aliases) == len(items) == 24
-    assert "Q15.2" in set(aliases.values())
+    assert aliases == {item.id: "Q" + item.id.split("@")[0] for item in items}
+    if subject == "accounting" and paper == "2":
+        assert len(aliases) == 24 and "Q15.2" in aliases.values()
+
+    def plan(questions):
+        return controller._within_item_windows(
+            questions, payload_bytes=policy.payload_bytes
+        ) + controller._cross_item_windows(
+            questions, payload_bytes=policy.payload_bytes
+        )
+
+    def citations(windows):
+        # Each allowed finding must still be able to cite the same two passages.
+        pairs = set()
+        for window in windows:
+            schema = window.schema["properties"]["findings"]["items"]
+            for form in schema["anyOf"]:
+                fields = form["properties"]
+                kind = fields["kind"]["const"]
+                targets = fields["target_ref"]["enum"]
+                peers = fields["peer_ref"]["enum"]
+                pairs.update(product([kind], targets, peers))
+        return pairs
+
+    full = plan(items)
+    compact = plan(tuple(replace(item, id=aliases[item.id]) for item in items))
+    assert len(compact) < len(full)
+    assert citations(compact) == citations(full)
+    _, references = controller._addressed_payload(items)
+    assert {
+        ref: src for window in compact for ref, src in window.references.items()
+    } == {
+        ref: replace(src, item_id=aliases[src.item_id])
+        for ref, src in references.items()
+    }
 
 
 @pytest.mark.parametrize("paper", ["1", "bank-4.2", "bank-4.10", "bank-4.12"])
@@ -846,7 +974,7 @@ def test_whole_paper_review_reports_each_validated_packet_in_order(tmp_path):
     controller = _controller()
     items = _items(controller)
     store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
-    progress = []
+    progress: list[tuple[int, int, int]] = []
     requests = []
 
     class CompleteReviewer:
@@ -1180,7 +1308,7 @@ def test_within_item_plan_covers_every_source_to_credit_pair(payload_bytes):
     windows = controller._within_item_windows(items, payload_bytes=payload_bytes)
 
     seen = {}
-    actual_pairs = set()
+    actual_pairs: set[tuple[str, str]] = set()
     for window in windows:
         assert len(window.payload.encode()) <= payload_bytes
         seen.update(window.references)
@@ -1413,7 +1541,7 @@ def test_interrupted_whole_paper_review_resumes_only_exact_completed_windows(tmp
         for index in range(3)
     )
     assert len(controller._review_windows(items)) == 3
-    successful = {"findings": []}
+    successful: dict[str, list[dict[str, Any]]] = {"findings": []}
 
     class InterruptedReviewer(ScriptedReviewer):
         def generate_json(self, prompt):
@@ -1591,7 +1719,7 @@ def test_french_review_plan_must_fit_all_remaining_calls(
         for i in range(3)
     )
 
-    class LocalReviewer:
+    class LocalReviewer(RequestOnlyClient):
         def generate_request(self, request):
             return {"findings": []}
 
@@ -1624,7 +1752,7 @@ def test_french_oversized_item_uses_staged_review_without_dropping_evidence():
     )
     requests = []
 
-    class LocalReviewer:
+    class LocalReviewer(RequestOnlyClient):
         def generate_request(self, request):
             requests.append(request)
             return {"findings": []}
@@ -1667,7 +1795,7 @@ def test_french_review_can_choose_a_smaller_complete_plan_before_dispatch(monkey
     )
     requests = []
 
-    class LocalReviewer:
+    class LocalReviewer(RequestOnlyClient):
         def generate_request(self, request):
             requests.append(request)
             return {"findings": []}
@@ -1690,7 +1818,7 @@ def test_uk_export_receipt_verifies_exact_reviewed_content(tmp_path):
 
     controller = _controller()
     path = tmp_path / "paper.json"
-    args = dict(
+    args: dict[str, Any] = dict(
         subject="fixture",
         paper_number="1",
         preview=False,
@@ -1810,7 +1938,7 @@ def test_staged_aqa_rechecks_cross_item_clue_without_the_key():
         defect_present = False
 
         def generate_json(self, prompt):
-            if "Verify one proposed defect independently" in prompt:
+            if "printed_quote" in prompt:
                 assert "cited printed clue" in prompt
                 assert "examiner answer" not in prompt
                 return {
@@ -1884,11 +2012,7 @@ def test_duplicate_recheck_compares_printed_tasks_before_unshared_sources():
             if "first" in payload:
                 assert payload["first"] == calculation.prompt
                 assert set(payload) == {"first", "second"}
-                return {
-                    "relationship": "different_work"
-                    if payload["second"] == essay.prompt
-                    else "same_work"
-                }
+                return {"same_task": payload["second"] != essay.prompt}
             assert payload["first_source"] == list(calculation.context)
             assert payload["second_source"] == ["The index increased from 95 to 115."]
             return {"relationship": "different_work"}
@@ -2103,3 +2227,109 @@ def test_ocr_computing_verifies_claims_before_repairing_fixed_tasks(paper):
     policy = ADAPTER.staged_paper_review(ADAPTER.load_rule(paper))
     assert policy.verify_same_item_findings
     assert policy.verify_cross_item_findings
+
+
+def test_option_leak_verification_sees_all_unmarked_choices_and_keeps_real_clues():
+    controller = _controller()
+    source = controller.ReviewItem(
+        "1",
+        "Which city hosted the games?",
+        "Paris",
+        options=("A. Athens", "B. Paris", "C. Rome", "D. London"),
+    )
+    other = controller.ReviewItem("2", "Name the capital of Greece.", "Athens")
+    finding = controller.PaperFinding(
+        kind="answer_leakage",
+        target_id="1",
+        peer_id="2",
+        target_quote="A. Athens",
+        peer_quote="Athens",
+        reason="Repeated answer",
+    )
+    reviewer = ScriptedReviewer(
+        {"verdict": "unsubstantiated", "printed_quote": ""},
+        {"verdict": "confirmed", "printed_quote": "Athens is the capital of Greece"},
+    )
+    verify = controller._verify_printed_finding
+    assert verify(finding, other, reviewer, None, clue_source=source) is None
+    evidence = json.loads(reviewer.prompts[0].rsplit("\n", 1)[1])
+    assert evidence["source task"] == source.prompt
+    assert evidence["source choices"].splitlines() == list(source.options)
+    text = "A. Athens is the capital of Greece"
+    leak = finding.model_copy(update={"target_quote": text})
+    marked = controller.ReviewItem(
+        "1", source.prompt, "Paris", options=(text, *source.options[1:])
+    )
+    assert verify(leak, other, reviewer, None, clue_source=marked) is not None
+
+
+@pytest.mark.parametrize("paper", ["1", "2"])
+def test_ocr_economics_uses_bounded_numbered_citation_review(paper):
+    from ocregen.cli import ADAPTER
+
+    policy = ADAPTER.staged_paper_review(ADAPTER.load_rule(paper))
+    assert policy.numbered_references
+    assert policy.verify_same_item_findings and policy.verify_cross_item_findings
+
+
+def test_shared_extract_clue_review_restores_context_without_disclosing_key():
+    controller = _controller()
+    shared = "Household consumption fell. Firms reported spare capacity."
+    source = controller.ReviewItem(
+        "1", "Identify a trend.", "Falling.", context=(shared,)
+    )
+    task = controller.ReviewItem(
+        "2", "Explain the impact on jobs.", "Private key", context=(shared,)
+    )
+    finding = controller.PaperFinding(
+        kind="answer_leakage",
+        target_id="1",
+        peer_id="2",
+        target_quote="sehold consumption fell.",
+        peer_quote="Private key",
+        reason="The source repeats a premise.",
+    )
+    reviewer = ScriptedReviewer(
+        {"verdict": "unsubstantiated", "printed_quote": ""},
+        {"verdict": "confirmed", "printed_quote": "consumption fell"},
+    )
+    verify = controller._verify_printed_finding
+    assert verify(finding, task, reviewer, None, clue_source=source) is None
+    evidence = json.loads(reviewer.prompts[0].rsplit("\n", 1)[1])
+    assert evidence["source passage"] == shared
+    assert evidence["shared passage"] is True
+    assert "Private key" not in reviewer.prompts[0]
+    # Shared text can still disclose an answer to a different task.
+    assert verify(finding, source, reviewer, None, clue_source=source) is not None
+
+
+@pytest.mark.parametrize(
+    ("clue", "quote"),
+    [
+        ("Return the count and last matching index.", ""),
+        ("A trace table records variable values.", "records variable values"),
+    ],
+)
+def test_complete_clue_appears_once_and_can_still_disclose_an_answer(clue, quote):
+    controller = _controller()
+    source = controller.ReviewItem("1", clue, "Private source key")
+    task = controller.ReviewItem("2", "Explain a trace table.", "Private task key")
+    finding = controller.PaperFinding(
+        kind="answer_leakage",
+        target_id="1",
+        peer_id="2",
+        target_quote=clue,
+        peer_quote=task.mark_scheme,
+        reason="Possible disclosure.",
+    )
+    reviewer = ScriptedReviewer(
+        {"verdict": "confirmed" if quote else "unsubstantiated", "printed_quote": quote}
+    )
+    result = controller._verify_printed_finding(
+        finding, task, reviewer, None, clue_source=source
+    )
+    assert (result is not None) == bool(quote)
+    assert json.loads(reviewer.prompts[0].rsplit("\n", 1)[1]) == {
+        "task": task.prompt,
+        "cited printed clue": clue,
+    }

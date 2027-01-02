@@ -84,3 +84,14 @@ def test_network_verifier_recomputes_all_results_and_rejects_tampering():
     forged = deepcopy(check)
     forged["contract"]["links"][1][2] += 1
     assert verify_contract(forged)["state"] == "failed"
+
+
+def test_nested_network_values_preserve_exact_scalar_types():
+    data = build_network_contract(270100).to_dict()
+    data["security"]["pre_shared_secret"] = 0
+    with pytest.raises(ValueError):
+        NetworkContract.from_dict(data)
+    data = build_network_contract(270100).to_dict()
+    data["links"][0][2] = float(data["links"][0][2])
+    with pytest.raises(ValueError):
+        NetworkContract.from_dict(data)

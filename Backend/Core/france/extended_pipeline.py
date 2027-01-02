@@ -21,7 +21,10 @@ from Backend.Core.france import (
 )
 from Backend.Core.france.nsi import LANGUAGE_RUBRIC_2027, NSIExercise
 from Backend.Core.france.print_policy import V34_PRINT_POLICY
-from Backend.Core.france.source_identity import implementation_identity
+from Backend.Core.france.source_identity import (
+    catalogue_identity,
+    implementation_identity,
+)
 from Backend.Core.france.synthesized_pipeline import _references
 from Backend.Core.scoped_references import ReferenceIndex
 
@@ -158,9 +161,10 @@ def _catalogue():
         "system_case_families.py",
         "nsi.py",
     )
-    return digest(
+    identity = digest(
         {name: sha256((root / name).read_bytes()).hexdigest() for name in names}
     )
+    return catalogue_identity(identity)
 
 
 def _build(seed, references, history):
@@ -289,7 +293,7 @@ def generate(*, index_path, seed, checkpoint, progress=None, previous_texts=None
         references=digest(references),
         history=digest(history),
     )
-    state = dict(request=request, package=None, failures=[])
+    state: dict = dict(request=request, package=None, failures=[])
     if checkpoint.exists():
         state = json.loads(checkpoint.read_text(encoding="utf-8"))
         if (

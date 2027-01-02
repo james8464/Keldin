@@ -238,12 +238,17 @@ def test_previous_checkpoint_version_cannot_reuse_accepted_items(
     def must_not_resume(*_args):
         raise ReachedAuthoring("pre-fix identity reached authoring")
 
+    def unexpected_review(*_args, **_kwargs):
+        pytest.fail("checkpoint test reached difficulty review")
+
     expected = ReachedAuthoring if policy == OLD_VERSION else CheckpointMismatch
     with pytest.raises(
         expected, match="authoring" if policy == OLD_VERSION else "prompt_version"
     ):
         run_family_adapter(
-            replace(ADAPTER, improve=must_not_resume),
+            replace(
+                ADAPTER, improve=must_not_resume, calibrate_difficulty=unexpected_review
+            ),
             paper="paper_2",
             syllabus_path=syllabus_path,
             output_dir=tmp_path / "output",

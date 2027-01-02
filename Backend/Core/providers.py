@@ -9,11 +9,12 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from itertools import pairwise
-from typing import Any
+from typing import Any, TypedDict
 from urllib.parse import urlparse
 
 from Backend.Core.events import emit, emit_progress
@@ -55,8 +56,12 @@ from Backend.Core.ollama_admission import (
 from Backend.Core.ollama_thinking import structured_thinking_policy
 
 COMPACT_OLLAMA_MODEL = "qwen3.5:2b-q4_K_M"
+SHORT_OLLAMA_CONTEXT = 4_096
 COMPACT_OLLAMA_CONTEXT = 8_192
-COMPACT_OLLAMA_IDLE_SECONDS = 30
+CHAT_TEMPLATE_ALLOWANCE = 512
+# A short idle lease keeps consecutive calls warm and lets Ollama release the
+# weights before the 7.75 s memory recheck. Inference itself has no idle time.
+SERIAL_OLLAMA_IDLE_SECONDS = 4
 
 
 def _small_ollama_model(model: str) -> bool:
@@ -129,23 +134,23 @@ def _admit_ollama_request(
     context: int,
     *,
     operation: str | None = None,
+    workers: int = 1,
     wait_for_memory: bool = False,
     wait_for_idle_release: bool = False,
 ) -> None:
     """Re-sample transient pressure before sending any model request."""
     delays: tuple[float | None, ...]
     if wait_for_idle_release:
-        # The previous compact request can leave its runner resident for 30 s.
-        # Let that lease expire naturally before giving up, but keep sampling
-        # and fail immediately if anything besides transient pressure changes.
-        delays = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 8.0, 8.0, None)
+        # Even after the runner unloads, other applications may still need
+        # memory. Keep the full recovery window and recheck every admission.
+        delays = (0.25, 0.5, 1.0, 2.0, 4.0) + (8.0,) * 14 + (None,)
     elif wait_for_memory:
         delays = (0.25, 0.5, 1.0, 2.0, 4.0, None)
     else:
         delays = (0.25, 0.5, None)
     for index, delay in enumerate(delays):
         try:
-            require_local_ollama_capacity(base_url, model, context)
+            require_local_ollama_capacity(base_url, model, context, workers=workers)
             return
         except ResourceAdmissionError as error:
             error.operation = operation
@@ -205,6 +210,7 @@ class HostedLLMClient:
         self._ollama_policy_lock = threading.Lock()
         self._ollama_policies: dict[str, dict[str, Any] | ValueError] = {}
         self._ollama_context_limits: dict[str, int] = {}
+        self._compact_context = SHORT_OLLAMA_CONTEXT
         self._apple_batcher: (
             CoalescingRunner[tuple[str, dict] | tuple[str, dict, int], str] | None
         ) = None
@@ -217,6 +223,11 @@ class HostedLLMClient:
             and self.parallel_review_workers == 1
             and _is_local_endpoint(self.base_url)
         )
+
+    @property
+    def uses_fixed_workload_checks(self) -> bool:
+        """Use the fixed review schema only with the compact local decoder."""
+        return self.compact_local_ollama
 
     @property
     def supports_parallel_generation(self) -> bool:
@@ -245,7 +256,7 @@ class HostedLLMClient:
     ) -> dict[str, object]:
         if offline_mode():
             check_provider(self.provider, self.model, self.base_url)
-        if not 1 <= retries <= 3:
+        if type(retries) is not int or not 1 <= retries <= 3:
             raise ValueError("Structured-output attempts must be between 1 and 3.")
         if self.provider in {"openai", "anthropic"} and not self.api_key:
             raise ValueError(f"Enter an API key for {provider_title(self.provider)}.")
@@ -260,80 +271,18 @@ class HostedLLMClient:
             and request.operation
             in {"authoring", "authoring_component", "edexcel", "aqa_cs", "solver"}
         )
-        if validate_draft:
+        if request is not None and validate_draft:
             _require_local_schema_references(request.schema)
         current_prompt = prompt
-        last_error: ValueError | None = None
-        for attempt in range(retries):
+        for attempt in range(retries - 1):
             try:
-                if self.provider == "apple_intelligence":
-                    return self._apple_intelligence(current_prompt, request=request)
-                if self.provider == "deepseek":
-                    if request is None:
-                        raise ValueError(
-                            "DeepSeek requires a typed JSON generation request."
-                        )
-                    return self._deepseek(request)
-                if self.provider == "ollama":
-                    if request is not None:
-                        result = self._ollama(
-                            current_prompt,
-                            schema=request.schema,
-                            output_budget=request.output_budget,
-                            seed=request.seed,
-                            temperature=0 if attempt else request.temperature,
-                            operation=request.operation,
-                            **(
-                                {"french_nsi": True}
-                                if request.operation == "french_nsi_authoring"
-                                else {}
-                            ),
-                        )
-                        if validate_draft:
-                            _check_compact_draft(result, request.schema)
-                        return result
-                    return self._ollama(current_prompt)
-                if self.provider == "openai":
-                    if request is not None:
-                        return self._openai(
-                            current_prompt,
-                            output_budget=request.output_budget,
-                            **(
-                                {"single_attempt": True}
-                                if request.operation == "french_nsi_authoring"
-                                else {}
-                            ),
-                        )
-                    return self._openai(current_prompt)
-                if self.provider == "anthropic":
-                    if request is not None:
-                        return self._anthropic(
-                            current_prompt,
-                            output_budget=request.output_budget,
-                            **(
-                                {"single_attempt": True}
-                                if request.operation == "french_nsi_authoring"
-                                else {}
-                            ),
-                        )
-                    return self._anthropic(current_prompt)
-                if self.provider == "apple":
-                    if request is not None:
-                        return self._apple(
-                            current_prompt,
-                            schema=request.schema,
-                            identifiers=request.expected_ids,
-                            output_budget=request.output_budget,
-                        )
-                    return self._apple(current_prompt)
-                raise RuntimeError(f"Unsupported provider: {self.provider}")
+                return self._request_once(
+                    current_prompt, request, attempt, validate_draft
+                )
             except ValueError as error:
                 if isinstance(error, GenerationEvidenceError) and error.details.get(
                     "kind"
                 ) in {"context_capacity", "provider_capability"}:
-                    raise
-                last_error = error
-                if attempt == retries - 1:
                     raise
                 emit_progress(
                     "Provider returned invalid structured output; requesting a "
@@ -364,9 +313,65 @@ class HostedLLMClient:
                         "the requested batch. Return exactly one item for every supplied id, "
                         "copying each id unchanged. Do not invent or repeat questions."
                     )
-        raise ValueError(
-            "Provider could not return valid structured output."
-        ) from last_error
+        # Let the final provider error propagate unchanged, without retaining
+        # earlier exception tracebacks or preparing another repair prompt.
+        return self._request_once(current_prompt, request, retries - 1, validate_draft)
+
+    def _request_once(
+        self,
+        current_prompt: str,
+        request: GenerationRequest | None,
+        attempt: int,
+        validate_draft: bool,
+    ) -> dict[str, object]:
+        if self.provider == "apple_intelligence":
+            return self._apple_intelligence(current_prompt, request=request)
+        if self.provider == "deepseek":
+            if request is None:
+                raise ValueError("DeepSeek requires a typed JSON generation request.")
+            return self._deepseek(request)
+        if self.provider == "ollama":
+            if request is not None:
+                result = self._ollama(
+                    current_prompt,
+                    schema=request.schema,
+                    output_budget=request.output_budget,
+                    seed=request.seed,
+                    temperature=0 if attempt else request.temperature,
+                    operation=request.operation,
+                    **(
+                        {"french_nsi": True}
+                        if request.operation == "french_nsi_authoring"
+                        else {}
+                    ),
+                )
+                if validate_draft:
+                    _check_compact_draft(result, request.schema)
+                return result
+            return self._ollama(current_prompt)
+        if self.provider in {"openai", "anthropic"}:
+            send = self._openai if self.provider == "openai" else self._anthropic
+            if request is None:
+                return send(current_prompt)
+            return send(
+                current_prompt,
+                output_budget=request.output_budget,
+                **(
+                    {"single_attempt": True}
+                    if request.operation == "french_nsi_authoring"
+                    else {}
+                ),
+            )
+        if self.provider == "apple":
+            if request is not None:
+                return self._apple(
+                    current_prompt,
+                    schema=request.schema,
+                    identifiers=request.expected_ids,
+                    output_budget=request.output_budget,
+                )
+            return self._apple(current_prompt)
+        raise RuntimeError(f"Unsupported provider: {self.provider}")
 
     def _apple_intelligence(self, prompt: str, *, request=None) -> dict:
         from Backend.Core import apple_intelligence
@@ -414,7 +419,8 @@ class HostedLLMClient:
             if self.model not in self._ollama_policies:
                 envelope = None
                 try:
-                    with (request_function or urllib_request)(
+                    send: Callable[..., Any] = request_function or urllib_request
+                    with send(
                         f"{self.base_url}/api/show",
                         json.dumps({"model": self.model}).encode("utf-8"),
                         {"Content-Type": "application/json"},
@@ -422,9 +428,7 @@ class HostedLLMClient:
                         timeout_seconds=5,
                         **({"direct_ollama": True} if request_function is None else {}),
                     ) as response:
-                        envelope = _read_json_response(
-                            response, reject_duplicate_fields=True
-                        )
+                        envelope = _read_json_response(response)
                 except _AmbiguousResponseEnvelope:
                     # Losing a cloud marker would make an ambiguous alias look local.
                     raise
@@ -456,110 +460,20 @@ class HostedLLMClient:
                 ) from cached
             return deepcopy(cached)
 
-    def _ollama(
+    def _send_ollama_chat(
         self,
-        prompt: str,
+        payload: bytes,
         *,
-        schema: dict | None = None,
-        output_budget: int | None = None,
-        seed: int | None = None,
-        request_function: Any | None = None,
-        strict_json: bool = False,
-        temperature: float | None = None,
-        french_nsi: bool = False,
-        respect_model_context: bool = True,
-        operation: str | None = None,
-    ) -> dict[str, object]:
-        schema = _ollama_json_schema(prompt) if schema is None else schema
-        budget = (
-            _ollama_output_budget(schema) if output_budget is None else output_budget
-        )
-        if french_nsi and (
-            type(budget) is not int or not 1 <= budget <= PAPER_OLLAMA_CONTEXT_TOKENS
-        ):
-            raise ValueError(
-                f"French NSI output budget must be from 1 to {PAPER_OLLAMA_CONTEXT_TOKENS}."
-            )
-        require_local_ollama_route(self.base_url, self.model)
-        use_model_context = respect_model_context
-        if not use_model_context:
-            _admit_ollama_request(
-                self.base_url, self.model, PAPER_OLLAMA_CONTEXT_TOKENS
-            )
-        thinking_policy = self._ollama_thinking_policy(request_function)
-        context = (
-            PAPER_OLLAMA_CONTEXT_TOKENS
-            if not use_model_context
-            else self._ollama_context_limits.get(
-                self.model, PAPER_OLLAMA_CONTEXT_TOKENS
-            )
-        )
-        serial_local_authoring = (
-            operation is not None
-            and not french_nsi
-            and self.parallel_review_workers == 1
-            and _is_local_endpoint(self.base_url)
-        )
-        compact_profile = (
-            use_model_context and serial_local_authoring and self.compact_local_ollama
-        )
-        if compact_profile:
-            context = min(context, COMPACT_OLLAMA_CONTEXT)
-        reduced_context = context < PAPER_OLLAMA_CONTEXT_TOKENS
-        checked_context = french_nsi or reduced_context
-        if reduced_context and (type(budget) is not int or not 1 <= budget < context):
-            raise GenerationEvidenceError(
-                "La réserve de sortie ne tient pas dans le contexte de ce modèle Ollama. Aucun appel de génération n'a été envoyé."
-                if french_nsi
-                else "The full output allowance cannot fit in this Ollama model's context. No request was sent.",
-                details={
-                    "kind": "context_capacity",
-                    "provider": "ollama",
-                    "context_window": context,
-                    "output_budget": budget,
-                },
-            )
-        if use_model_context:
-            _admit_ollama_request(
-                self.base_url,
-                self.model,
-                context,
-                operation=operation,
-                wait_for_memory=serial_local_authoring,
-                wait_for_idle_release=compact_profile,
-            )
-        payload = json.dumps(
-            {
-                "model": self.model,
-                "messages": [{"role": "user", "content": prompt}],
-                "stream": False,
-                "think": thinking_policy["requested"],
-                "format": schema,
-                **({"truncate": False, "shift": False} if checked_context else {}),
-                # Let the shared server reclaim idle memory. Do not stop or
-                # restart Ollama, or shorten a running inference.
-                **(
-                    {"keep_alive": COMPACT_OLLAMA_IDLE_SECONDS}
-                    if compact_profile
-                    else {}
-                ),
-                "options": {
-                    "temperature": _ollama_temperature(prompt)
-                    if temperature is None
-                    else temperature,
-                    "top_p": 0.9,
-                    "num_ctx": context,
-                    "num_predict": budget,
-                    "repeat_last_n": 256,
-                    "repeat_penalty": 1.0
-                    if french_nsi or (compact_profile and operation == "difficulty")
-                    else 1.15,
-                    "seed": _ollama_seed(prompt) if seed is None else seed,
-                },
-            }
-        ).encode("utf-8")
+        prompt: str,
+        request_function: Callable[..., Any] | None,
+        french_nsi: bool,
+        checked_context: bool,
+        context: int,
+        budget: int,
+    ) -> object:
         try:
-            request = (request_function or urllib_request)(
+            send: Callable[..., Any] = request_function or urllib_request
+            request = send(
                 f"{self.base_url}/api/chat",
                 payload,
                 {"Content-Type": "application/json"},
@@ -568,16 +482,10 @@ class HostedLLMClient:
                     if french_nsi
                     else {"attempts": 2}
                 ),
-                **(
-                    {"direct_ollama": True}
-                    if checked_context and request_function is None
-                    else {}
-                ),
+                **({"direct_ollama": True} if request_function is None else {}),
             )
             with request as response:
-                raw = _read_json_response(
-                    response, reject_duplicate_fields=checked_context
-                )
+                return _read_json_response(response)
         except RuntimeError as error:
             from urllib.error import HTTPError
 
@@ -609,94 +517,136 @@ class HostedLLMClient:
                     },
                 ) from error
             raise
-        raw_dict = raw if isinstance(raw, dict) else {}
-        diagnostic = {
-            "kind": "provider_structure",
-            "provider": "ollama",
-            "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
-            "stop_reason": raw_dict.get("done_reason"),
-            "done": raw_dict.get("done"),
-            "output_tokens": raw_dict.get("eval_count"),
-            "thinking_policy": thinking_policy,
-        }
-        message = raw_dict.get("message")
-        thinking = message.get("thinking") if isinstance(message, dict) else None
-        diagnostic["thinking_present"] = isinstance(thinking, str)
-        diagnostic["thinking_characters"] = (
-            len(thinking) if isinstance(thinking, str) else 0
+
+    def _ollama(
+        self,
+        prompt: str,
+        *,
+        schema: dict | None = None,
+        output_budget: int | None = None,
+        seed: int | None = None,
+        request_function: Any | None = None,
+        strict_json: bool = False,
+        temperature: float | None = None,
+        french_nsi: bool = False,
+        respect_model_context: bool = True,
+        retain_failed_response: bool = False,
+        operation: str | None = None,
+    ) -> dict[str, object]:
+        schema = _ollama_json_schema(prompt) if schema is None else schema
+        budget = (
+            _ollama_output_budget(schema) if output_budget is None else output_budget
         )
-        response_text = message.get("content") if isinstance(message, dict) else None
-        if isinstance(response_text, str):
-            diagnostic["raw_response"] = response_text
-            diagnostic["raw_response_sha256"] = hashlib.sha256(
-                response_text.encode("utf-8")
-            ).hexdigest()
-        if checked_context:
-            input_count, output_count = (
-                raw_dict.get("prompt_eval_count"),
-                raw_dict.get("eval_count"),
+        if french_nsi and (
+            type(budget) is not int or not 1 <= budget <= PAPER_OLLAMA_CONTEXT_TOKENS
+        ):
+            raise ValueError(
+                f"French NSI output budget must be from 1 to {PAPER_OLLAMA_CONTEXT_TOKENS}."
             )
-            diagnostic.update(
-                input_tokens=input_count,
-                output_budget=budget,
-                context_window=context,
-                truncate=False,
-                shift=False,
+        require_local_ollama_route(self.base_url, self.model)
+        use_model_context = respect_model_context
+        if not use_model_context:
+            _admit_ollama_request(
+                self.base_url, self.model, PAPER_OLLAMA_CONTEXT_TOKENS
             )
+        thinking_policy = self._ollama_thinking_policy(request_function)
+        context = (
+            PAPER_OLLAMA_CONTEXT_TOKENS
+            if not use_model_context
+            else self._ollama_context_limits.get(
+                self.model, PAPER_OLLAMA_CONTEXT_TOKENS
+            )
+        )
+        serial_local = (
+            use_model_context
+            and not french_nsi
+            and self.parallel_review_workers == 1
+            and _is_local_endpoint(self.base_url)
+        )
+        serial_local_authoring = serial_local and operation is not None
+        compact_profile = serial_local_authoring and self.compact_local_ollama
+        if compact_profile:
+            # Budget one token per UTF-8 byte plus room for the chat template.
+            # Grow once to avoid reloading the runner between short and long parts.
             if (
-                type(input_count) is not int
-                or input_count < 1
-                or type(output_count) is not int
-                or output_count < 0
-                or (reduced_context and output_count == 0)
-                or input_count + budget > context
-                or input_count + output_count > context
-                or output_count > budget
+                self._compact_context == SHORT_OLLAMA_CONTEXT
+                and type(budget) is int
+                and len(prompt.encode()) + budget + CHAT_TEMPLATE_ALLOWANCE
+                > SHORT_OLLAMA_CONTEXT
             ):
-                diagnostic["kind"] = "context_capacity"
-                raise GenerationEvidenceError(
-                    "Capacité du contexte non vérifiée ou insuffisante pour cet exercice. Aucun brouillon accepté."
-                    if french_nsi
-                    else "Ollama did not verify enough context for the full request. No result was accepted.",
-                    details=diagnostic,
-                )
-            if french_nsi:
-                emit_progress(
-                    f"Contexte du modèle : {input_count} jetons d'entrée, "
-                    f"{output_count} de sortie, limite {context}.",
-                    stage="provider_context",
-                )
-        if raw_dict.get("done") is not True or raw_dict.get("done_reason") not in {
-            None,
-            "stop",
-        }:
+                self._compact_context = COMPACT_OLLAMA_CONTEXT
+            context = min(context, self._compact_context)
+        reduced_context = context < PAPER_OLLAMA_CONTEXT_TOKENS
+        checked_context = french_nsi or reduced_context
+        if reduced_context and (type(budget) is not int or not 1 <= budget < context):
             raise GenerationEvidenceError(
-                "Ollama returned incomplete structured output.", details=diagnostic
+                "La réserve de sortie ne tient pas dans le contexte de ce modèle Ollama. Aucun appel de génération n'a été envoyé."
+                if french_nsi
+                else "The full output allowance cannot fit in this Ollama model's context. No request was sent.",
+                details={
+                    "kind": "context_capacity",
+                    "provider": "ollama",
+                    "context_window": context,
+                    "output_budget": budget,
+                },
             )
-        if not isinstance(response_text, str):
-            raise GenerationEvidenceError(
-                "Ollama returned no generated JSON text.", details=diagnostic
+        if use_model_context:
+            _admit_ollama_request(
+                self.base_url,
+                self.model,
+                context,
+                operation=operation,
+                workers=self.parallel_review_workers
+                if operation is not None and not french_nsi
+                else 1,
+                wait_for_memory=serial_local_authoring,
+                wait_for_idle_release=compact_profile,
             )
-        try:
-            if strict_json or french_nsi or compact_profile:
-                if len(response_text.encode("utf-8")) > 1_048_576:
-                    raise ValueError("Model response exceeded the 1 MB JSON limit.")
-                parsed = json.loads(
-                    response_text,
-                    object_pairs_hook=_unique_json_fields,
-                    parse_constant=_reject_json_constant,
-                    parse_float=_finite_json_float,
-                )
-                if not isinstance(parsed, dict):
-                    raise ValueError("Model returned JSON, but not an object.")
-                return parsed
-            return parse_json_object(response_text)
-        except ValueError as error:
-            reason = str(raw_dict.get("done_reason") or "unknown")
-            raise GenerationEvidenceError(
-                f"Ollama returned invalid structured output (stop reason: {reason}).",
-                details=diagnostic,
-            ) from error
+        payload = json.dumps(
+            {
+                "model": self.model,
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": False,
+                "think": thinking_policy["requested"],
+                "format": schema,
+                **({"truncate": False, "shift": False} if checked_context else {}),
+                # Let the shared server reclaim idle memory. Do not stop or
+                # restart Ollama, or shorten a running inference.
+                **({"keep_alive": SERIAL_OLLAMA_IDLE_SECONDS} if serial_local else {}),
+                "options": {
+                    "temperature": _ollama_temperature(prompt)
+                    if temperature is None
+                    else temperature,
+                    "top_p": 0.9,
+                    "num_ctx": context,
+                    "num_predict": budget,
+                    "repeat_last_n": 256,
+                    "repeat_penalty": 1.0
+                    if french_nsi or (compact_profile and operation == "difficulty")
+                    else 1.15,
+                    "seed": _ollama_seed(prompt) if seed is None else seed,
+                },
+            }
+        ).encode("utf-8")
+        raw = self._send_ollama_chat(
+            payload,
+            prompt=prompt,
+            request_function=request_function,
+            french_nsi=french_nsi,
+            checked_context=checked_context,
+            context=context,
+            budget=budget,
+        )
+        return _decode_ollama_chat(
+            raw,
+            prompt=prompt,
+            thinking_policy=thinking_policy,
+            context=context,
+            budget=budget,
+            french_nsi=french_nsi,
+            strict_json=strict_json or french_nsi or compact_profile,
+            retain_failed_response=retain_failed_response or french_nsi,
+        )
 
     def _apple(
         self,
@@ -709,6 +659,8 @@ class HostedLLMClient:
         mlx_output_budget(output_budget)
         source_prompt = prompt
         schema = _ollama_json_schema(prompt) if schema is None else schema
+        _require_local_schema_references(schema)
+
         if schema.get("required"):
             from Backend.Core.apple_intelligence import complete_prompt
 
@@ -736,18 +688,19 @@ class HostedLLMClient:
             # Never salvage a truncated constrained response or duplicate fields.
             if len(response.encode("utf-8")) > 1_048_576:
                 raise ValueError("Model response exceeded the 1 MB JSON limit.")
-            parsed = json.loads(response, object_pairs_hook=_unique_json_fields)
+            parsed = _decode_provider_json(response)
             if not isinstance(parsed, dict):
                 raise ValueError("Model returned JSON, but not an object.")
         else:
             parsed = parse_json_object(response)
         identifiers = (
-            _prompt_item_identifiers(source_prompt)
+            tuple(_prompt_item_identifiers(source_prompt))
             if identifiers is None
             else identifiers
         )
         for field in ("questions", "reviews"):
-            if identifiers and field in schema.get("required", []):
+            required = schema.get("required", [])
+            if identifiers and isinstance(required, list) and field in required:
                 items = parsed.get(field)
                 actual = (
                     [
@@ -808,10 +761,11 @@ class HostedLLMClient:
                 from mlx_lm import load
             except (ImportError, OSError):
                 raise MLXRuntimeError(MLXRuntimeStatus.UNAVAILABLE) from None
-            self._apple_model, self._apple_tokenizer = load(
+            loaded: tuple[Any, ...] = load(
                 model_path,
                 tokenizer_config={"trust_remote_code": False, "local_files_only": True},
             )
+            self._apple_model, self._apple_tokenizer = loaded
 
     def _apple_response(
         self, prompt: str, schema: dict, output_budget: int | None = None
@@ -827,6 +781,7 @@ class HostedLLMClient:
                 )
             from mlx_lm import generate
 
+            assert self._apple_model is not None and self._apple_tokenizer is not None
             return generate(
                 self._apple_model,
                 self._apple_tokenizer,
@@ -880,10 +835,12 @@ class HostedLLMClient:
                 "the guided setup, or update the app, then try again."
             ) from None
         if self._apple_structured_model is None:
+            assert self._apple_model is not None and self._apple_tokenizer is not None
             self._apple_structured_model = outlines.from_mlxlm(
                 self._apple_model, self._apple_tokenizer
             )
-            self._apple_structured_model.type_adapter.has_chat_template = False
+            adapter: Any = self._apple_structured_model.type_adapter
+            adapter.has_chat_template = False
         backend = LLGuidanceBackend(self._apple_structured_model)
         processors = []
         prompts = []
@@ -899,7 +856,7 @@ class HostedLLMClient:
                 raise BatchUnavailable("A request grammar needs individual validation.")
             processors.append(backend.get_json_schema_logits_processor(decoder_schema))
             prompts.append(_mlx_json_prompt(self._apple_tokenizer, prompt))
-        options = {}
+        options: _BatchOptions = {}
         if any(len(request) == 3 for request in requests):
             options["output_budgets"] = [
                 mlx_output_budget(request[2] if len(request) == 3 else None)
@@ -932,13 +889,15 @@ class HostedLLMClient:
                 "the guided setup, or update the app, then try again."
             ) from None
         if self._apple_structured_model is None:
+            assert self._apple_model is not None and self._apple_tokenizer is not None
             self._apple_structured_model = outlines.from_mlxlm(
                 self._apple_model, self._apple_tokenizer
             )
             # Outlines 1.3.3 otherwise applies the default thinking template.
             # Own formatting here so JSON starts in the model's answer channel,
             # with exactly one chat template and no mutation of its tokenizer.
-            self._apple_structured_model.type_adapter.has_chat_template = False
+            adapter: Any = self._apple_structured_model.type_adapter
+            adapter.has_chat_template = False
         # A fresh decoder per call avoids carrying accepted tokens into repairs.
         # llguidance avoids the large finite-state compilation cost of bounded
         # strings/arrays in the default Outlines backend (see retained timings).
@@ -965,7 +924,7 @@ class HostedLLMClient:
             mx.clear_cache()
         if len(response.encode("utf-8")) > 1_048_576:
             raise ValueError("Model response exceeded the 1 MB JSON limit.")
-        parsed = json.loads(response, object_pairs_hook=_unique_json_fields)
+        parsed = _decode_provider_json(response)
         try:
             Draft202012Validator(schema).validate(parsed)
         except ValidationError as error:
@@ -1035,7 +994,9 @@ class HostedLLMClient:
                 "DeepSeek returned no structured response.",
                 details={"kind": "provider_structure", "provider": "deepseek"},
             )
-        usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else {}
+        usage = raw.get("usage")
+        if not isinstance(usage, dict):
+            usage = {}
         inputs, outputs = usage.get("input_tokens"), usage.get("output_tokens")
         cached = usage.get("input_tokens_details", {})
         cached = cached.get("cached_tokens", 0) if isinstance(cached, dict) else 0
@@ -1103,7 +1064,7 @@ class HostedLLMClient:
             output = raw.get("output")
             if not isinstance(output, list) or any(
                 not isinstance(item, dict)
-                or item.get("type") not in {"message", "reasoning"}
+                or item.get("type") not in ("message", "reasoning")
                 for item in output
             ):
                 raise ValueError("Unexpected response items")
@@ -1111,7 +1072,7 @@ class HostedLLMClient:
             if (
                 len(messages) != 1
                 or messages[0].get("role") != "assistant"
-                or messages[0].get("status") not in {None, "completed"}
+                or messages[0].get("status") not in (None, "completed")
             ):
                 raise ValueError("Missing complete assistant response")
             parts = messages[0].get("content")
@@ -1135,12 +1096,7 @@ class HostedLLMClient:
                 details={**diagnostic, "kind": "provider_structure"},
             ) from error
         try:
-            candidate = json.loads(
-                text,
-                object_pairs_hook=_unique_json_fields,
-                parse_constant=_reject_json_constant,
-                parse_float=_finite_json_float,
-            )
+            candidate = _decode_provider_json(text)
             if not isinstance(candidate, dict):
                 raise ValueError("Response is not a JSON object")
             Draft202012Validator(schema).validate(candidate)
@@ -1192,12 +1148,11 @@ class HostedLLMClient:
             },
             fixed_host="api.openai.com",
             secrets=(self.api_key,),
-            **({"attempts": 1, "timeout_seconds": 600} if single_attempt else {}),
+            **_attempt_options(single_attempt),
         )
         with request as response:
             raw = _read_json_response(response)
         raw_dict = raw if isinstance(raw, dict) else {}
-        text = raw_dict.get("output_text") or _openai_output_text(raw_dict)
         if raw_dict.get("status") != "completed":
             raise GenerationEvidenceError(
                 "OpenAI returned incomplete structured output.",
@@ -1208,7 +1163,7 @@ class HostedLLMClient:
                     "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
                 },
             )
-        candidate = parse_json_object(str(text))
+        candidate = parse_json_object(_openai_output_text(raw_dict))
         self._record_hosted_model_identity(raw_dict.get("model"))
         return candidate
 
@@ -1243,12 +1198,12 @@ class HostedLLMClient:
             },
             fixed_host="api.anthropic.com",
             secrets=(self.api_key,),
-            **({"attempts": 1, "timeout_seconds": 600} if single_attempt else {}),
+            **_attempt_options(single_attempt),
         )
         with request as response:
             raw = _read_json_response(response)
         raw_dict = raw if isinstance(raw, dict) else {}
-        if raw_dict.get("stop_reason") not in {"end_turn", "stop_sequence"}:
+        if raw_dict.get("stop_reason") not in ("end_turn", "stop_sequence"):
             raise GenerationEvidenceError(
                 "Anthropic returned incomplete structured output.",
                 details={
@@ -1258,11 +1213,7 @@ class HostedLLMClient:
                     "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
                 },
             )
-        text = "".join(
-            item.get("text", "")
-            for item in raw_dict.get("content", [])
-            if isinstance(item, dict) and item.get("type") == "text"
-        )
+        text = _provider_text_blocks(raw_dict.get("content"), "text")
         candidate = parse_json_object(text)
         self._record_hosted_model_identity(raw_dict.get("model"))
         return candidate
@@ -1328,6 +1279,19 @@ def provider_title(provider: str) -> str:
     }.get(provider, provider.title())
 
 
+class _BatchOptions(TypedDict, total=False):
+    output_budgets: list[int]
+
+
+class _RequestOptions(TypedDict, total=False):
+    attempts: int
+    timeout_seconds: int
+
+
+def _attempt_options(single_attempt: bool) -> _RequestOptions:
+    return {"attempts": 1, "timeout_seconds": 600} if single_attempt else {}
+
+
 def urllib_request(
     url: str,
     data: bytes,
@@ -1342,11 +1306,13 @@ def urllib_request(
     import urllib.error
     import urllib.request
 
+    if type(attempts) is not int or not 1 <= attempts <= 3:
+        raise ValueError("Provider attempts must be an integer from 1 to 3.")
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 600:
         raise ValueError("Provider timeout must be an integer from 1 to 600 seconds.")
     if direct_ollama and fixed_host is not None:
         raise ValueError("Provider transport policies cannot be combined.")
-    open_request = urllib.request.urlopen
+    open_request: Callable[..., Any] = urllib.request.urlopen
     if direct_ollama:
         # Use the same proxy-free, redirect-refusing path as French model lookup.
         from Backend.Core.france.network import open_ollama_request
@@ -1371,13 +1337,15 @@ def urllib_request(
 
         open_request = urllib.request.build_opener(NoRedirect()).open
     request = urllib.request.Request(url, data=data, headers=headers, method="POST")
-    last_error: Exception | None = None
     for attempt in range(attempts):
         try:
-            return open_request(request, timeout=timeout_seconds)
+            response = open_request(request, timeout=timeout_seconds)
+            break
         except urllib.error.HTTPError as error:
-            last_error = error
-            detail = error.read(2048).decode("utf-8", errors="ignore")
+            try:
+                detail = error.read(2048).decode("utf-8", errors="ignore")
+            finally:
+                error.close()
             for secret in secrets:
                 if secret:
                     detail = detail.replace(secret, "[redacted]")
@@ -1413,7 +1381,6 @@ def urllib_request(
                 isinstance(error, urllib.error.URLError)
                 and isinstance(error.reason, TimeoutError)
             )
-            last_error = error
             if attempt == attempts - 1:
                 raise RuntimeError(
                     f"Provider timed out after {attempts} attempts."
@@ -1429,7 +1396,20 @@ def urllib_request(
                 stage="provider_retry",
             )
             time.sleep(delay)
-    raise RuntimeError("Provider request failed.") from last_error
+    return response
+
+
+def _decode_provider_json(text: str) -> object:
+    """Apply the same JSON value rules to transport envelopes and model output."""
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=_unique_json_fields,
+            parse_constant=_reject_json_constant,
+            parse_float=_finite_json_float,
+        )
+    except RecursionError as error:
+        raise ValueError("Provider JSON nesting exceeds the decoder limit.") from error
 
 
 def parse_json_object(text: str) -> dict[str, object]:
@@ -1440,16 +1420,14 @@ def parse_json_object(text: str) -> dict[str, object]:
         raw = re.sub(r"^```(?:json)?", "", raw, flags=re.IGNORECASE).strip()
         raw = re.sub(r"```$", "", raw).strip()
     try:
-        value = json.loads(raw, object_pairs_hook=_unique_json_fields)
+        value = _decode_provider_json(raw)
     except json.JSONDecodeError:
         start = raw.find("{")
         end = raw.rfind("}")
         if start == -1 or end == -1 or end <= start:
             raise ValueError("Model returned response with no JSON object.") from None
         try:
-            value = json.loads(
-                raw[start : end + 1], object_pairs_hook=_unique_json_fields
-            )
+            value = _decode_provider_json(raw[start : end + 1])
         except json.JSONDecodeError:
             raise ValueError(
                 "Model returned response that could not be parsed as JSON."
@@ -1501,7 +1479,7 @@ def _unique_json_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     value: dict[str, Any] = {}
     for key, child in pairs:
         if key in value:
-            raise _DuplicateJSONField(f"Model returned duplicate JSON field: {key}")
+            raise _DuplicateJSONField("Model returned duplicate JSON field")
         value[key] = child
     return value
 
@@ -1591,7 +1569,13 @@ def _ollama_json_schema(
             pass
     if solver_item:
         item = solver_item
-        slots = item.get("response_slots") or []
+        slots = item.get("response_slots", [])
+        if (
+            not isinstance(slots, list | tuple)
+            or any(not isinstance(slot, str) or not slot.strip() for slot in slots)
+            or len(set(slots)) != len(slots)
+        ):
+            raise ValueError("Invalid response slots")
         if slots:
             answers = {
                 "type": "object",
@@ -1625,7 +1609,7 @@ def _ollama_json_schema(
                 "additionalProperties": False,
             }
     if operation == "solver":
-        properties = {
+        properties: dict[str, dict[str, Any]] = {
             "steps": {"type": "array", "items": reasoning_step, "maxItems": 16},
             "answer": {"type": "string", "minLength": 1, "maxLength": 2400},
             "mark_points": {"type": "array", "items": short_text, "maxItems": 16},
@@ -1645,7 +1629,7 @@ def _ollama_json_schema(
             # Constrain the format to public options, never to the private key.
             # Reconciliation still rejects a wrong answer or contradictory point.
             properties["has_single_valid_choice"] = {"type": "boolean"}
-            option = {"type": "string", "enum": choices}
+            option: dict[str, object] = {"type": "string", "enum": choices}
             properties["answer"] = option
             properties["mark_points"] = {
                 "type": "array",
@@ -1659,414 +1643,21 @@ def _ollama_json_schema(
                 properties["alternatives"] = {**text_list, "maxItems": 0}
         required = list(properties)
     elif operation == "authoring":
-        item_count = (
-            len(contract.identifiers)
-            if contract is not None
-            else _prompt_item_count(prompt)
+        properties, required = _ollama_authoring_fields(
+            prompt, contract, short_text, text_list
         )
-        all_mark_schemes_locked = (
-            contract.mark_schemes_locked
-            if contract is not None
-            else (
-                '"mark_scheme_locked": true' in prompt
-                and '"mark_scheme_locked": false' not in prompt
-            )
-        )
-        mark_point = {
-            "type": "object",
-            "properties": {
-                "text": {"type": "string", "maxLength": 400},
-                "marks": {"type": "integer", "minimum": 0, "maximum": 100},
-                "credit_type": {
-                    "type": "string",
-                    "enum": ["answer", "point", "level", "guidance"],
-                },
-                "assessment_objective": {
-                    "anyOf": [
-                        {
-                            "type": "string",
-                            "enum": ["AO1", "AO2", "AO3", "AO4"],
-                        },
-                        {"type": "null"},
-                    ]
-                },
-                "alternatives": text_list,
-                "allow": text_list,
-                "do_not_accept": text_list,
-                "ignore": text_list,
-                "depends_on": text_list,
-            },
-            "required": [
-                "text",
-                "marks",
-                "credit_type",
-                "assessment_objective",
-            ],
-            "additionalProperties": False,
-        }
-        question = {
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "string",
-                    "maxLength": 64,
-                    "enum": list(contract.identifiers),
-                }
-                if contract is not None
-                else _batch_identifier_schema(prompt),
-                "prompt": {"type": "string", "maxLength": 1200},
-                "choices": {
-                    "type": "array",
-                    "items": short_text,
-                    "maxItems": 4,
-                },
-                "correct_choice": {
-                    "anyOf": [
-                        {"type": "integer", "minimum": 0, "maximum": 3},
-                        {"type": "null"},
-                    ]
-                },
-                "mark_scheme": {
-                    "type": "array",
-                    "items": mark_point,
-                    "maxItems": 0 if all_mark_schemes_locked else 10,
-                },
-            },
-            "required": [
-                "id",
-                "prompt",
-                "choices",
-                "correct_choice",
-                "mark_scheme",
-            ],
-            "additionalProperties": False,
-        }
-        if contract is not None and contract.authoring_shapes:
-            variants = []
-            for identifier, kind in contract.authoring_shapes:
-                variant = deepcopy(question)
-                fields = variant["properties"]
-                fields["id"]["enum"] = [identifier]
-                if kind == "multiple_choice":
-                    fields["choices"].update(minItems=4, maxItems=4, uniqueItems=True)
-                    fields["choices"]["items"] = {**short_text, "minLength": 1}
-                    fields["correct_choice"] = {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 3,
-                    }
-                else:
-                    fields["choices"].update(minItems=0, maxItems=0)
-                    fields["correct_choice"] = {"type": "null"}
-                variants.append(variant)
-            question = variants[0] if len(variants) == 1 else {"anyOf": variants}
-        properties = {
-            "questions": {
-                "type": "array",
-                "items": question,
-                "minItems": item_count,
-                "maxItems": item_count,
-            }
-        }
-        required = ["questions"]
     elif operation == "batch_review":
-        item_count = (
-            len(contract.identifiers)
-            if contract is not None
-            else _prompt_item_count(prompt)
-        )
-        review = {
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "string",
-                    "maxLength": 64,
-                    "enum": list(contract.identifiers),
-                }
-                if contract is not None
-                else _batch_identifier_schema(prompt),
-                "approved": {"type": "boolean"},
-                "factual_issues": text_list,
-                "marking_issues": text_list,
-                "source_issues": text_list,
-                "difficulty_issues": text_list,
-                "ambiguity_issues": text_list,
-            },
-            "required": [
-                "id",
-                "approved",
-                "factual_issues",
-                "marking_issues",
-                "source_issues",
-                "difficulty_issues",
-                "ambiguity_issues",
-            ],
-            "additionalProperties": False,
-        }
-        properties = {
-            "reviews": {
-                "type": "array",
-                "items": review,
-                "minItems": item_count,
-                "maxItems": item_count,
-            }
-        }
-        required = ["reviews"]
+        properties, required = _ollama_batch_review_fields(prompt, contract, text_list)
     elif operation == "difficulty":
-        cognitive_operation = {
-            "type": "string",
-            "enum": list(CANONICAL_COGNITIVE_OPERATIONS),
-        }
-        properties = {
-            "approved": {"type": "boolean"},
-            "estimated_demand": {
-                "type": "string",
-                "enum": ["low", "standard", "high"],
-            },
-            "reasoning_steps": {"type": "integer", "minimum": 0, "maximum": 12},
-            "tariff_fit": {"type": "boolean"},
-            "command_word_fit": {"type": "boolean"},
-            "context_fit": {"type": "boolean"},
-            "profile_fit": {"type": "boolean"},
-            "observed_cognitive_operations": {
-                "type": "array",
-                "items": cognitive_operation,
-                "maxItems": 12,
-                "uniqueItems": True,
-            },
-            "cognitive_operations_fit": {"type": "boolean"},
-            "reasoning_range_fit": {"type": "boolean"},
-            "shortcut_resistant": {"type": "boolean"},
-            "timing_fit": {"type": "boolean"},
-            "scaffolding_fit": {"type": "boolean"},
-            "estimated_minutes": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 180,
-            },
-            "issues": text_list,
-            "rationale": reasoning_step,
-        }
-        required = [
-            "approved",
-            "estimated_demand",
-            "reasoning_steps",
-            "tariff_fit",
-            "command_word_fit",
-            "context_fit",
-            "profile_fit",
-            "observed_cognitive_operations",
-            "cognitive_operations_fit",
-            "reasoning_range_fit",
-            "shortcut_resistant",
-            "timing_fit",
-            "scaffolding_fit",
-            "estimated_minutes",
-            "issues",
-            "rationale",
-        ]
+        properties, required = _ollama_difficulty_fields(reasoning_step, text_list)
     elif operation == "open_credit":
-        if contract is None:
-            raise ValueError("semantic credit schema requires owned allocations")
-        allocations = contract.credit_allocations
-        criterion = {
-            "type": "object",
-            "properties": {
-                "criterion_id": {
-                    "type": "string",
-                    "enum": [row[0] for row in allocations],
-                },
-                "decision": {
-                    "type": "string",
-                    "enum": ["supported", "unsupported", "uncertain"],
-                },
-                "answer_quote": {"type": "string", "maxLength": 2400},
-                "scheme_quote": {"type": "string", "maxLength": 2400},
-                "point_index": {
-                    "type": "integer",
-                    "enum": list(dict.fromkeys(row[1] for row in allocations)),
-                },
-                "marks": {
-                    "type": "integer",
-                    "enum": list(dict.fromkeys(row[2] for row in allocations)),
-                },
-            },
-            "required": [
-                "criterion_id",
-                "decision",
-                "answer_quote",
-                "scheme_quote",
-                "point_index",
-                "marks",
-            ],
-            "additionalProperties": False,
-        }
-        properties = {
-            "criteria": {
-                "type": "array",
-                "items": criterion,
-                "minItems": len(allocations),
-                "maxItems": len(allocations),
-            },
-            "issues": text_list,
-            "advisory_conflicts": text_list,
-        }
-        required = ["criteria", "issues", "advisory_conflicts"]
+        properties, required = _ollama_open_credit_fields(contract, text_list)
     elif operation == "review":
-        properties = {
-            "approved": {"type": "boolean"},
-            "factual_issues": {"type": "array", "items": {"type": "string"}},
-            "marking_issues": {"type": "array", "items": {"type": "string"}},
-            "source_issues": {"type": "array", "items": {"type": "string"}},
-            "difficulty_issues": {"type": "array", "items": {"type": "string"}},
-            "ambiguity_issues": {"type": "array", "items": {"type": "string"}},
-        }
-        required = [
-            "approved",
-            "factual_issues",
-            "marking_issues",
-            "source_issues",
-            "difficulty_issues",
-            "ambiguity_issues",
-        ]
+        properties, required = _ollama_review_fields()
     elif operation == "edexcel":
-        immutable_marking = (
-            contract.immutable_marking
-            if contract is not None
-            else "VERIFIED MARKING IS IMMUTABLE" in prompt
-        )
-        if immutable_marking:
-            part_count = (
-                contract.part_count
-                if contract is not None
-                else _edexcel_part_count(prompt)
-            )
-            part = {
-                "type": "object",
-                "properties": {
-                    "label": {"type": "string", "maxLength": 16},
-                    "prompt": {"type": "string", "maxLength": 640},
-                },
-                "required": ["label", "prompt"],
-                "additionalProperties": False,
-            }
-            properties = {
-                "question_text": {"type": "string", "maxLength": 900},
-                "graph_params": object_items,
-                "parts": {
-                    "type": "array",
-                    "items": part,
-                    "minItems": part_count,
-                    "maxItems": part_count,
-                },
-            }
-            required = list(properties)
-        else:
-            option = {
-                "type": "object",
-                "properties": {
-                    "label": {"type": "string", "maxLength": 8},
-                    "text": {"type": "string", "maxLength": 240},
-                },
-                "required": ["label", "text"],
-                "additionalProperties": False,
-            }
-            part = {
-                "type": "object",
-                "properties": {
-                    "label": {"type": "string", "maxLength": 16},
-                    "prompt": {"type": "string", "maxLength": 800},
-                    "mark_breakdown": {"type": "string", "maxLength": 160},
-                    "mark_scheme": {
-                        "type": "array",
-                        "items": {"type": "string", "maxLength": 320},
-                        "maxItems": 10,
-                    },
-                    "indicative_content": {
-                        "type": "array",
-                        "items": {"type": "string", "maxLength": 320},
-                        "maxItems": 10,
-                    },
-                    "options": {"type": "array", "items": option, "maxItems": 4},
-                    "correct_option": {"type": "string", "maxLength": 8},
-                },
-                "required": [
-                    "label",
-                    "prompt",
-                    "mark_breakdown",
-                    "mark_scheme",
-                    "indicative_content",
-                    "options",
-                    "correct_option",
-                ],
-                "additionalProperties": False,
-            }
-            properties = {
-                "question_text": {"type": "string", "maxLength": 1200},
-                "source_text": {"type": "string", "maxLength": 2400},
-                "source_reference": {"type": "string", "maxLength": 80},
-                "mark_breakdown": {"type": "string", "maxLength": 160},
-                "indicative_content": {
-                    "type": "array",
-                    "items": {"type": "string", "maxLength": 320},
-                    "maxItems": 10,
-                },
-                "mark_scheme": {
-                    "type": "array",
-                    "items": {"type": "string", "maxLength": 320},
-                    "maxItems": 10,
-                },
-                "graph_params": object_items,
-                "parts": {"type": "array", "items": part, "maxItems": 6},
-            }
-            required = list(properties)
+        properties, required = _ollama_edexcel_fields(prompt, contract, object_items)
     elif operation == "aqa_cs":
-        compact = (
-            contract.immutable_marking
-            if contract is not None
-            else "VERIFIED MARKING IS IMMUTABLE" in prompt
-        )
-        part_properties = {
-            "label": {"type": "string", "maxLength": 16},
-            "prompt": {"type": "string", "maxLength": 800},
-        }
-        if not compact:
-            part_properties.update(
-                {
-                    "marking_points": {
-                        "type": "array",
-                        "items": {"type": "string", "maxLength": 320},
-                        "maxItems": 8,
-                    },
-                    "accept": text_list,
-                    "reject": text_list,
-                }
-            )
-        part = {
-            "type": "object",
-            "properties": part_properties,
-            "required": list(part_properties),
-            "additionalProperties": False,
-        }
-        part_count = (
-            (0 if contract.scenario_only else (contract.part_count if compact else 8))
-            if contract is not None
-            else (
-                0
-                if "Do not repeat, rewrite or answer the parts" in prompt
-                else (_aqa_cs_part_count(prompt) if compact else 8)
-            )
-        )
-        properties = {
-            "stem": {"type": "string", "maxLength": 1000},
-            "parts": {
-                "type": "array",
-                "items": part,
-                "minItems": part_count if compact else 0,
-                "maxItems": part_count,
-            },
-        }
-        required = ["stem", "parts"]
+        properties, required = _ollama_aqa_cs_fields(prompt, contract, text_list)
     else:
         properties = {}
         required = []
@@ -2078,6 +1669,456 @@ def _ollama_json_schema(
     if required:
         schema["required"] = required
     return schema
+
+
+def _ollama_authoring_fields(
+    prompt: str,
+    contract: OutputContract | None,
+    short_text: dict[str, Any],
+    text_list: dict[str, Any],
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    properties: dict[str, dict[str, Any]]
+    item_count = (
+        len(contract.identifiers)
+        if contract is not None
+        else _prompt_item_count(prompt)
+    )
+    all_mark_schemes_locked = (
+        contract.mark_schemes_locked
+        if contract is not None
+        else (
+            '"mark_scheme_locked": true' in prompt
+            and '"mark_scheme_locked": false' not in prompt
+        )
+    )
+    mark_point = {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "maxLength": 400},
+            "marks": {"type": "integer", "minimum": 0, "maximum": 100},
+            "credit_type": {
+                "type": "string",
+                "enum": ["answer", "point", "level", "guidance"],
+            },
+            "assessment_objective": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "enum": ["AO1", "AO2", "AO3", "AO4"],
+                    },
+                    {"type": "null"},
+                ]
+            },
+            "alternatives": text_list,
+            "allow": text_list,
+            "do_not_accept": text_list,
+            "ignore": text_list,
+            "depends_on": text_list,
+        },
+        "required": [
+            "text",
+            "marks",
+            "credit_type",
+            "assessment_objective",
+        ],
+        "additionalProperties": False,
+    }
+    question: dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "id": {
+                "type": "string",
+                "maxLength": 64,
+                "enum": list(contract.identifiers),
+            }
+            if contract is not None
+            else _batch_identifier_schema(prompt),
+            "prompt": {"type": "string", "maxLength": 1200},
+            "choices": {
+                "type": "array",
+                "items": short_text,
+                "maxItems": 4,
+            },
+            "correct_choice": {
+                "anyOf": [
+                    {"type": "integer", "minimum": 0, "maximum": 3},
+                    {"type": "null"},
+                ]
+            },
+            "mark_scheme": {
+                "type": "array",
+                "items": mark_point,
+                "maxItems": 0 if all_mark_schemes_locked else 10,
+            },
+        },
+        "required": [
+            "id",
+            "prompt",
+            "choices",
+            "correct_choice",
+            "mark_scheme",
+        ],
+        "additionalProperties": False,
+    }
+    if contract is not None and contract.authoring_shapes:
+        variants = []
+        for identifier, kind in contract.authoring_shapes:
+            variant = deepcopy(question)
+            fields = variant["properties"]
+            fields["id"]["enum"] = [identifier]
+            if kind == "multiple_choice":
+                fields["choices"].update(minItems=4, maxItems=4, uniqueItems=True)
+                fields["choices"]["items"] = {**short_text, "minLength": 1}
+                fields["correct_choice"] = {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3,
+                }
+            else:
+                fields["choices"].update(minItems=0, maxItems=0)
+                fields["correct_choice"] = {"type": "null"}
+            variants.append(variant)
+        question = variants[0] if len(variants) == 1 else {"anyOf": variants}
+    properties = {
+        "questions": {
+            "type": "array",
+            "items": question,
+            "minItems": item_count,
+            "maxItems": item_count,
+        }
+    }
+    required = ["questions"]
+    return properties, required
+
+
+def _ollama_batch_review_fields(
+    prompt: str, contract: OutputContract | None, text_list: dict[str, Any]
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    properties: dict[str, dict[str, Any]]
+    item_count = (
+        len(contract.identifiers)
+        if contract is not None
+        else _prompt_item_count(prompt)
+    )
+    review = {
+        "type": "object",
+        "properties": {
+            "id": {
+                "type": "string",
+                "maxLength": 64,
+                "enum": list(contract.identifiers),
+            }
+            if contract is not None
+            else _batch_identifier_schema(prompt),
+            "approved": {"type": "boolean"},
+            "factual_issues": text_list,
+            "marking_issues": text_list,
+            "source_issues": text_list,
+            "difficulty_issues": text_list,
+            "ambiguity_issues": text_list,
+        },
+        "required": [
+            "id",
+            "approved",
+            "factual_issues",
+            "marking_issues",
+            "source_issues",
+            "difficulty_issues",
+            "ambiguity_issues",
+        ],
+        "additionalProperties": False,
+    }
+    properties = {
+        "reviews": {
+            "type": "array",
+            "items": review,
+            "minItems": item_count,
+            "maxItems": item_count,
+        }
+    }
+    required = ["reviews"]
+    return properties, required
+
+
+def _ollama_difficulty_fields(
+    reasoning_step: dict[str, Any], text_list: dict[str, Any]
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    properties: dict[str, dict[str, Any]]
+    cognitive_operation = {
+        "type": "string",
+        "enum": list(CANONICAL_COGNITIVE_OPERATIONS),
+    }
+    properties = {
+        "approved": {"type": "boolean"},
+        "estimated_demand": {
+            "type": "string",
+            "enum": ["low", "standard", "high"],
+        },
+        "reasoning_steps": {"type": "integer", "minimum": 0, "maximum": 12},
+        "tariff_fit": {"type": "boolean"},
+        "command_word_fit": {"type": "boolean"},
+        "context_fit": {"type": "boolean"},
+        "profile_fit": {"type": "boolean"},
+        "observed_cognitive_operations": {
+            "type": "array",
+            "items": cognitive_operation,
+            "maxItems": 12,
+            "uniqueItems": True,
+        },
+        "cognitive_operations_fit": {"type": "boolean"},
+        "reasoning_range_fit": {"type": "boolean"},
+        "shortcut_resistant": {"type": "boolean"},
+        "timing_fit": {"type": "boolean"},
+        "scaffolding_fit": {"type": "boolean"},
+        "estimated_minutes": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 180,
+        },
+        "issues": text_list,
+        "rationale": reasoning_step,
+    }
+    required = [
+        "approved",
+        "estimated_demand",
+        "reasoning_steps",
+        "tariff_fit",
+        "command_word_fit",
+        "context_fit",
+        "profile_fit",
+        "observed_cognitive_operations",
+        "cognitive_operations_fit",
+        "reasoning_range_fit",
+        "shortcut_resistant",
+        "timing_fit",
+        "scaffolding_fit",
+        "estimated_minutes",
+        "issues",
+        "rationale",
+    ]
+    return properties, required
+
+
+def _ollama_open_credit_fields(
+    contract: OutputContract | None, text_list: dict[str, Any]
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    properties: dict[str, dict[str, Any]]
+    if contract is None:
+        raise ValueError("semantic credit schema requires owned allocations")
+    allocations = contract.credit_allocations
+    criterion = {
+        "type": "object",
+        "properties": {
+            "criterion_id": {
+                "type": "string",
+                "enum": [row[0] for row in allocations],
+            },
+            "decision": {
+                "type": "string",
+                "enum": ["supported", "unsupported", "uncertain"],
+            },
+            "answer_quote": {"type": "string", "maxLength": 2400},
+            "scheme_quote": {"type": "string", "maxLength": 2400},
+            "point_index": {
+                "type": "integer",
+                "enum": list(dict.fromkeys(row[1] for row in allocations)),
+            },
+            "marks": {
+                "type": "integer",
+                "enum": list(dict.fromkeys(row[2] for row in allocations)),
+            },
+        },
+        "required": [
+            "criterion_id",
+            "decision",
+            "answer_quote",
+            "scheme_quote",
+            "point_index",
+            "marks",
+        ],
+        "additionalProperties": False,
+    }
+    properties = {
+        "criteria": {
+            "type": "array",
+            "items": criterion,
+            "minItems": len(allocations),
+            "maxItems": len(allocations),
+        },
+        "issues": text_list,
+        "advisory_conflicts": text_list,
+    }
+    required = ["criteria", "issues", "advisory_conflicts"]
+    return properties, required
+
+
+def _ollama_review_fields() -> tuple[dict[str, dict[str, Any]], list[str]]:
+    properties: dict[str, dict[str, Any]]
+    properties = {
+        "approved": {"type": "boolean"},
+        "factual_issues": {"type": "array", "items": {"type": "string"}},
+        "marking_issues": {"type": "array", "items": {"type": "string"}},
+        "source_issues": {"type": "array", "items": {"type": "string"}},
+        "difficulty_issues": {"type": "array", "items": {"type": "string"}},
+        "ambiguity_issues": {"type": "array", "items": {"type": "string"}},
+    }
+    required = [
+        "approved",
+        "factual_issues",
+        "marking_issues",
+        "source_issues",
+        "difficulty_issues",
+        "ambiguity_issues",
+    ]
+    return properties, required
+
+
+def _ollama_edexcel_fields(
+    prompt: str, contract: OutputContract | None, object_items: dict[str, Any]
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    properties: dict[str, dict[str, Any]]
+    immutable_marking = (
+        contract.immutable_marking
+        if contract is not None
+        else "VERIFIED MARKING IS IMMUTABLE" in prompt
+    )
+    if immutable_marking:
+        part_count = (
+            contract.part_count if contract is not None else _edexcel_part_count(prompt)
+        )
+        part = {
+            "type": "object",
+            "properties": {
+                "label": {"type": "string", "maxLength": 16},
+                "prompt": {"type": "string", "maxLength": 640},
+            },
+            "required": ["label", "prompt"],
+            "additionalProperties": False,
+        }
+        properties = {
+            "question_text": {"type": "string", "maxLength": 900},
+            "graph_params": object_items,
+            "parts": {
+                "type": "array",
+                "items": part,
+                "minItems": part_count,
+                "maxItems": part_count,
+            },
+        }
+        required = list(properties)
+    else:
+        option = {
+            "type": "object",
+            "properties": {
+                "label": {"type": "string", "maxLength": 8},
+                "text": {"type": "string", "maxLength": 240},
+            },
+            "required": ["label", "text"],
+            "additionalProperties": False,
+        }
+        part = {
+            "type": "object",
+            "properties": {
+                "label": {"type": "string", "maxLength": 16},
+                "prompt": {"type": "string", "maxLength": 800},
+                "mark_breakdown": {"type": "string", "maxLength": 160},
+                "mark_scheme": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 320},
+                    "maxItems": 10,
+                },
+                "indicative_content": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 320},
+                    "maxItems": 10,
+                },
+                "options": {"type": "array", "items": option, "maxItems": 4},
+                "correct_option": {"type": "string", "maxLength": 8},
+            },
+            "required": [
+                "label",
+                "prompt",
+                "mark_breakdown",
+                "mark_scheme",
+                "indicative_content",
+                "options",
+                "correct_option",
+            ],
+            "additionalProperties": False,
+        }
+        properties = {
+            "question_text": {"type": "string", "maxLength": 1200},
+            "source_text": {"type": "string", "maxLength": 2400},
+            "source_reference": {"type": "string", "maxLength": 80},
+            "mark_breakdown": {"type": "string", "maxLength": 160},
+            "indicative_content": {
+                "type": "array",
+                "items": {"type": "string", "maxLength": 320},
+                "maxItems": 10,
+            },
+            "mark_scheme": {
+                "type": "array",
+                "items": {"type": "string", "maxLength": 320},
+                "maxItems": 10,
+            },
+            "graph_params": object_items,
+            "parts": {"type": "array", "items": part, "maxItems": 6},
+        }
+        required = list(properties)
+    return properties, required
+
+
+def _ollama_aqa_cs_fields(
+    prompt: str, contract: OutputContract | None, text_list: dict[str, Any]
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    properties: dict[str, dict[str, Any]]
+    compact = (
+        contract.immutable_marking
+        if contract is not None
+        else "VERIFIED MARKING IS IMMUTABLE" in prompt
+    )
+    part_properties = {
+        "label": {"type": "string", "maxLength": 16},
+        "prompt": {"type": "string", "maxLength": 800},
+    }
+    if not compact:
+        part_properties.update(
+            {
+                "marking_points": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 320},
+                    "maxItems": 8,
+                },
+                "accept": text_list,
+                "reject": text_list,
+            }
+        )
+    part = {
+        "type": "object",
+        "properties": part_properties,
+        "required": list(part_properties),
+        "additionalProperties": False,
+    }
+    part_count = (
+        (0 if contract.scenario_only else (contract.part_count if compact else 8))
+        if contract is not None
+        else (
+            0
+            if "Do not repeat, rewrite or answer the parts" in prompt
+            else (_aqa_cs_part_count(prompt) if compact else 8)
+        )
+    )
+    properties = {
+        "stem": {"type": "string", "maxLength": 1000},
+        "parts": {
+            "type": "array",
+            "items": part,
+            "minItems": part_count if compact else 0,
+            "maxItems": part_count,
+        },
+    }
+    required = ["stem", "parts"]
+    return properties, required
 
 
 def _prompt_batch_items(prompt: str) -> list[object]:
@@ -2145,8 +2186,17 @@ def _aqa_cs_part_count(prompt: str) -> int:
     return min(8, len(re.findall(r"^- Part\s+[^:]+:", prompt, re.MULTILINE)))
 
 
+def _locked_mark_scheme(item: object) -> bool:
+    if not isinstance(item, dict):
+        return False
+    properties = item.get("properties")
+    scheme = properties.get("mark_scheme") if isinstance(properties, dict) else None
+    return isinstance(scheme, dict) and scheme.get("maxItems") == 0
+
+
 def _ollama_output_budget(schema: dict[str, object]) -> int:
-    required = set(schema.get("required", []))
+    fields = schema.get("required", [])
+    required = set(fields) if isinstance(fields, list | tuple) else set()
     if "questions" in required:
         count = _schema_array_count(schema, "questions")
         properties = schema.get("properties")
@@ -2154,13 +2204,12 @@ def _ollama_output_budget(schema: dict[str, object]) -> int:
             properties.get("questions") if isinstance(properties, dict) else None
         )
         items = questions.get("items") if isinstance(questions, dict) else None
-        item_properties = items.get("properties") if isinstance(items, dict) else None
-        mark_scheme = (
-            item_properties.get("mark_scheme")
-            if isinstance(item_properties, dict)
-            else None
-        )
-        if isinstance(mark_scheme, dict) and mark_scheme.get("maxItems") == 0:
+        variants = items.get("anyOf", [items]) if isinstance(items, dict) else []
+        if (
+            isinstance(variants, list)
+            and variants
+            and all(_locked_mark_scheme(item) for item in variants)
+        ):
             return min(1024, 256 + 256 * count)
         return min(4096, 1536 + 768 * count)
     if "reviews" in required:
@@ -2247,17 +2296,111 @@ class _AmbiguousResponseEnvelope(RuntimeError):
     pass
 
 
-def _read_json_response(
-    response: Any, *, reject_duplicate_fields: bool = False
-) -> object:
+def _decode_ollama_chat(
+    raw: object,
+    *,
+    prompt: str,
+    thinking_policy: dict[str, Any],
+    context: int,
+    budget: int,
+    french_nsi: bool,
+    strict_json: bool,
+    retain_failed_response: bool,
+) -> dict[str, object]:
+    """Validate response metadata and content before returning a generated object."""
+    reduced_context = context < PAPER_OLLAMA_CONTEXT_TOKENS
+    raw_dict = raw if isinstance(raw, dict) else {}
+    stop_reason = raw_dict.get("done_reason")
+    done = raw_dict.get("done")
+    output_count = raw_dict.get("eval_count")
+    diagnostic = {
+        "kind": "provider_structure",
+        "provider": "ollama",
+        "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+        "stop_reason": stop_reason
+        if stop_reason in (None, "length", "stop")
+        else "unknown",
+        "done": done if type(done) is bool else None,
+        "output_tokens": output_count if type(output_count) is int else None,
+        "thinking_policy": thinking_policy,
+    }
+    message = raw_dict.get("message")
+    thinking = message.get("thinking") if isinstance(message, dict) else None
+    diagnostic["thinking_present"] = isinstance(thinking, str)
+    diagnostic["thinking_characters"] = (
+        len(thinking) if isinstance(thinking, str) else 0
+    )
+    response_text = message.get("content") if isinstance(message, dict) else None
+    if isinstance(response_text, str):
+        # Only French recovery needs the exact rejected text to replay an attempt.
+        if retain_failed_response:
+            diagnostic["raw_response"] = response_text
+        diagnostic["raw_response_sha256"] = hashlib.sha256(
+            response_text.encode("utf-8")
+        ).hexdigest()
+    if french_nsi or reduced_context:
+        input_count = raw_dict.get("prompt_eval_count")
+        diagnostic.update(
+            input_tokens=input_count if type(input_count) is int else None,
+            output_budget=budget,
+            context_window=context,
+            truncate=False,
+            shift=False,
+        )
+        if (
+            type(input_count) is not int
+            or input_count < 1
+            or type(output_count) is not int
+            or output_count < 0
+            or (reduced_context and output_count == 0)
+            or input_count + budget > context
+            or input_count + output_count > context
+            or output_count > budget
+        ):
+            diagnostic["kind"] = "context_capacity"
+            raise GenerationEvidenceError(
+                "Capacité du contexte non vérifiée ou insuffisante pour cet exercice. Aucun brouillon accepté."
+                if french_nsi
+                else "Ollama did not verify enough context for the full request. No result was accepted.",
+                details=diagnostic,
+            )
+        if french_nsi:
+            emit_progress(
+                f"Contexte du modèle : {input_count} jetons d'entrée, "
+                f"{output_count} de sortie, limite {context}.",
+                stage="provider_context",
+            )
+    if done is not True or stop_reason not in (None, "stop"):
+        raise GenerationEvidenceError(
+            "Ollama returned incomplete structured output.", details=diagnostic
+        )
+    if not isinstance(response_text, str):
+        raise GenerationEvidenceError(
+            "Ollama returned no generated JSON text.", details=diagnostic
+        )
+    try:
+        if strict_json:
+            if len(response_text.encode("utf-8")) > 1_048_576:
+                raise ValueError("Model response exceeded the 1 MB JSON limit.")
+            parsed = _decode_provider_json(response_text)
+            if not isinstance(parsed, dict):
+                raise ValueError("Model returned JSON, but not an object.")
+            return parsed
+        return parse_json_object(response_text)
+    except ValueError as error:
+        reason = str(raw_dict.get("done_reason") or "unknown")
+        raise GenerationEvidenceError(
+            f"Ollama returned invalid structured output (stop reason: {reason}).",
+            details=diagnostic,
+        ) from error
+
+
+def _read_json_response(response: Any) -> object:
     payload = response.read(2_097_153)
     if len(payload) > 2_097_152:
         raise RuntimeError("Provider response exceeded the 2 MB limit.")
     try:
-        return json.loads(
-            payload.decode("utf-8"),
-            object_pairs_hook=_unique_json_fields if reject_duplicate_fields else None,
-        )
+        return _decode_provider_json(payload.decode("utf-8"))
     except _DuplicateJSONField as error:
         raise _AmbiguousResponseEnvelope(
             "Provider returned an invalid JSON response envelope."
@@ -2303,23 +2446,72 @@ def _safe_provider_detail(value: str) -> str:
     return compact[:500] or "No error detail was returned."
 
 
-def _openai_output_text(raw: dict[str, object]) -> str:
+def _provider_text_blocks(content: object, block_type: str) -> str:
+    if not isinstance(content, list):
+        raise ValueError("Invalid provider content")
     chunks: list[str] = []
-    for item in raw.get("output", []):
-        if not isinstance(item, dict):
+    for block in content:
+        if not isinstance(block, dict):
+            raise ValueError("Invalid provider content block")
+        if block.get("type") != block_type:
             continue
-        for content in item.get("content", []):
-            if isinstance(content, dict) and content.get("type") == "output_text":
-                chunks.append(str(content.get("text", "")))
+        text = block.get("text")
+        if not isinstance(text, str):
+            raise ValueError("Invalid provider text")
+        chunks.append(text)
+    if not chunks:
+        raise ValueError("Missing provider text")
     return "".join(chunks)
+
+
+def _openai_output_text(raw: dict[str, object]) -> str:
+    if "output_text" in raw:
+        text = raw["output_text"]
+        if not isinstance(text, str):
+            raise ValueError("Invalid provider text")
+        return text
+    output = raw.get("output")
+    if not isinstance(output, list):
+        raise ValueError("Invalid provider output")
+    message = None
+    for item in output:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid provider output item")
+        if item.get("type") != "message":
+            continue
+        if item.get("role") != "assistant" or message is not None:
+            raise ValueError("Expected one assistant message")
+        message = item
+    if message is None:
+        raise ValueError("Missing assistant message")
+    return _provider_text_blocks(message.get("content"), "output_text")
 
 
 def _normalise_base_url(value: str) -> str:
     raw = value.strip().rstrip("/")
-    parsed = urlparse(raw)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    # Validate the original characters before urlparse can discard tabs or newlines.
+    if re.search(r"[\s\x00-\x1f\x7f\\]", raw):
+        raise ValueError("Invalid character in provider base URL.")
+    try:
+        parsed = urlparse(raw)
+        port = parsed.port
+    except ValueError:
+        # A parsing exception can include the supplied authority.
+        raise ValueError("Invalid host or port in provider base URL.") from None
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.netloc.endswith(":")
+        or ";" in parsed.netloc
+        or port == 0
+    ):
         raise ValueError("Provider base URL must be an http or https URL.")
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if (
+        parsed.username is not None
+        or parsed.password is not None
+        or "?" in raw
+        or "#" in raw
+    ):
         raise ValueError(
             "Provider base URL must not contain credentials, a query, or a fragment."
         )

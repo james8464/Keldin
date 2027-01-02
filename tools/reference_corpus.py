@@ -11,14 +11,20 @@ import re
 import ssl
 import statistics
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
 from collections import Counter
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING or __package__:
+    from .atomic_json import write_json_atomically
+else:
+    from atomic_json import write_json_atomically
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CORPUS = ROOT / "Reference Corpus"
@@ -68,11 +74,42 @@ PEARSON_SPEC_ALIASES = {
 }
 
 
-def fetch(url: str, *, timeout: int = 60) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def _check_destination(url: str, hosts: set[str]) -> None:
+    parts = urllib.parse.urlsplit(url)
+    if (
+        parts.scheme != "https"
+        or parts.hostname not in hosts
+        or parts.username is not None
+        or parts.password is not None
+        or parts.port not in (None, 443)
+    ):
+        raise ValueError("Refusing non-official download host")
+
+
+class _BoardRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req is not None and req.get_method() != "GET":
+            raise ValueError("Search requests must not be redirected")
+        _check_destination(newurl, ALLOWED_DOWNLOAD_HOSTS | {"www.aqa.org.uk"})
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _read_response(request: urllib.request.Request, timeout: int, limit: int) -> bytes:
     context = ssl.create_default_context(cafile=_certificate_bundle())
-    with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-        return response.read()
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=context), _BoardRedirects()
+    )
+    with opener.open(request, timeout=timeout) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Reference download exceeds the size limit")
+    return data
+
+
+def fetch(url: str, *, timeout: int = 60) -> bytes:
+    _check_destination(url, ALLOWED_DOWNLOAD_HOSTS | {"www.aqa.org.uk"})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    return _read_response(request, timeout, 128 * 1024 * 1024)
 
 
 def _certificate_bundle() -> str | None:
@@ -96,9 +133,11 @@ def post_json(
         },
         method="POST",
     )
-    context = ssl.create_default_context(cafile=_certificate_bundle())
-    with urllib.request.urlopen(request, timeout=60, context=context) as response:
-        return json.load(response)
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if not re.fullmatch(r"[a-z0-9]+-dsn[.]algolia[.]net", host):
+        raise ValueError("Unexpected search service")
+    _check_destination(url, {host})
+    return json.loads(_read_response(request, 60, 16 * 1024 * 1024))
 
 
 def discover_aqa(*, include_accessible: bool = False) -> list[dict[str, Any]]:
@@ -173,7 +212,9 @@ def discover_pearson() -> list[dict[str, Any]]:
         spec_matches = PEARSON_SPEC_PATTERN.findall(page)
         if not spec_matches:
             continue
-        page_specification_code = sorted(set(spec_matches), key=len)[0].lower()
+        page_specification_code = sorted(
+            set(spec_matches), key=lambda code: (len(code), code)
+        )[0].lower()
         specification_code = PEARSON_SPEC_ALIASES.get(
             page_specification_code, page_specification_code
         )
@@ -212,7 +253,10 @@ def discover_pearson() -> list[dict[str, Any]]:
                 if item is not None:
                     documents.append(item)
             page_number += 1
-            if page_number >= int(result.get("nbPages", 0)):
+            pages = result.get("nbPages", 0)
+            if type(pages) is not int or not 0 <= pages <= 1000:
+                raise ValueError("Invalid search page count")
+            if page_number >= pages:
                 break
     return _deduplicate(documents)
 
@@ -364,10 +408,12 @@ def parse_pearson_resource(
     path = str(hit.get("url") or hit.get("id") or "")
     if not path.lower().endswith(".pdf"):
         return None
-    if "/secure/" in path.lower():
+    if "/secure/" in urllib.parse.unquote(path).lower():
         return None
     quoted_path = urllib.parse.quote(path, safe="/:%()_+-")
     url = urllib.parse.urljoin("https://qualifications.pearson.com", quoted_path)
+    if urllib.parse.urlsplit(url).netloc != "qualifications.pearson.com":
+        return None
     filename = _safe_filename(urllib.parse.urlparse(url).path)
     return {
         "id": f"pearson-{hit.get('objectID') or hashlib.sha1(url.encode()).hexdigest()[:16]}",
@@ -399,8 +445,7 @@ def write_manifest(documents: Iterable[dict[str, Any]], path: Path) -> None:
             ),
         ),
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    write_json_atomically(path, payload, ensure_ascii=True)
 
 
 def merge_manifest(documents: Iterable[dict[str, Any]], path: Path) -> None:
@@ -417,6 +462,11 @@ def merge_manifest(documents: Iterable[dict[str, Any]], path: Path) -> None:
 def replace_board_manifest(
     documents: Iterable[dict[str, Any]], path: Path, *, board: str
 ) -> None:
+    documents = list(documents)
+    if not documents or any(item["board"] != board for item in documents):
+        raise ValueError(
+            "Refusing to replace board inventory with empty or unrelated results"
+        )
     existing: list[dict[str, Any]] = []
     if path.exists():
         existing = [
@@ -496,16 +546,13 @@ def profile_manifest(
             for item in selected
             if document_path(item, corpus_root).with_suffix(".layout.json").exists()
         }
-        seen_missing: set[tuple[str, str]] = set()
-        selected = [
-            item
-            for item in selected
-            if (item["board"], item["subject"]) not in covered
-            and not (
-                (item["board"], item["subject"]) in seen_missing
-                or seen_missing.add((item["board"], item["subject"]))
-            )
-        ]
+        unprofiled = []
+        for item in selected:
+            group = (item["board"], item["subject"])
+            if group not in covered:
+                unprofiled.append(item)
+                covered.add(group)
+        selected = unprofiled
     if max_per_subject is not None:
         counts: Counter[tuple[str, str]] = Counter()
         limited = []
@@ -519,7 +566,8 @@ def profile_manifest(
     created = 0
     missing = 0
     failures: list[dict[str, str]] = []
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+    # Native PDF parser state must not be shared by concurrent threads.
+    with ProcessPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = {}
         for item in selected:
             pdf_path = document_path(item, corpus_root)
@@ -546,12 +594,7 @@ def profile_manifest(
 
 def _profile_one(pdf_path: Path) -> None:
     profile_path = pdf_path.with_suffix(".layout.json")
-    temporary = profile_path.with_suffix(profile_path.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(profile_pdf(pdf_path), indent=2) + "\n",
-        encoding="utf-8",
-    )
-    temporary.replace(profile_path)
+    write_json_atomically(profile_path, profile_pdf(pdf_path), ensure_ascii=True)
 
 
 def profile_pdf(path: Path) -> dict[str, Any]:
@@ -562,57 +605,57 @@ def profile_pdf(path: Path) -> dict[str, Any]:
             "PyMuPDF is required: python3 -m pip install pymupdf"
         ) from error
 
-    document = fitz.open(path)
-    sizes: Counter[tuple[float, float]] = Counter()
-    fonts: Counter[tuple[str, float]] = Counter()
-    stroke_widths: Counter[float] = Counter()
-    page_margins: list[dict[str, float]] = []
-    image_count = 0
-    drawing_count = 0
-    text_blocks = 0
+    with fitz.open(path) as document:
+        sizes: Counter[tuple[float, float]] = Counter()
+        fonts: Counter[tuple[str, float]] = Counter()
+        stroke_widths: Counter[float] = Counter()
+        page_margins: list[dict[str, float]] = []
+        image_count = 0
+        drawing_count = 0
+        text_blocks = 0
 
-    for page in document:
-        width = round(page.rect.width, 2)
-        height = round(page.rect.height, 2)
-        sizes[(width, height)] += 1
-        boxes: list[tuple[float, float, float, float]] = []
-        text = page.get_text("dict")
-        for block in text.get("blocks", []):
-            if block.get("type") != 0:
-                continue
-            text_blocks += 1
-            for line in block.get("lines", []):
-                for span in line.get("spans", []):
-                    value = span.get("text", "").strip()
-                    if not value:
-                        continue
-                    box = tuple(float(value) for value in span["bbox"])
-                    boxes.append(box)
-                    fonts[
-                        (
-                            span.get("font", "unknown"),
-                            round(float(span.get("size", 0)), 1),
-                        )
-                    ] += len(value)
-        for drawing in page.get_drawings():
-            drawing_count += 1
-            stroke_widths[round(float(drawing.get("width") or 0), 2)] += 1
-        image_count += len(page.get_images(full=True))
-        if boxes:
-            left = min(box[0] for box in boxes)
-            top = min(box[1] for box in boxes)
-            right = max(box[2] for box in boxes)
-            bottom = max(box[3] for box in boxes)
-            page_margins.append(
-                {
-                    "left": round(left, 2),
-                    "top": round(top, 2),
-                    "right": round(width - right, 2),
-                    "bottom": round(height - bottom, 2),
-                }
-            )
+        for number in range(document.page_count):
+            page = document[number]
+            width = round(page.rect.width, 2)
+            height = round(page.rect.height, 2)
+            sizes[(width, height)] += 1
+            boxes: list[tuple[float, float, float, float]] = []
+            text = page.get_text("dict", flags=fitz.TEXTFLAGS_TEXT)
+            for block in text.get("blocks", []):
+                if block.get("type") != 0:
+                    continue
+                text_blocks += 1
+                for line in block.get("lines", []):
+                    for span in line.get("spans", []):
+                        value = span.get("text", "").strip()
+                        if not value:
+                            continue
+                        left, top, right, bottom = map(float, span["bbox"])
+                        boxes.append((left, top, right, bottom))
+                        fonts[
+                            (
+                                span.get("font", "unknown"),
+                                round(float(span.get("size", 0)), 1),
+                            )
+                        ] += len(value)
+            for drawing in page.get_drawings():
+                drawing_count += 1
+                stroke_widths[round(float(drawing.get("width") or 0), 2)] += 1
+            image_count += len(page.get_images(full=True))
+            if boxes:
+                left = min(box[0] for box in boxes)
+                top = min(box[1] for box in boxes)
+                right = max(box[2] for box in boxes)
+                bottom = max(box[3] for box in boxes)
+                page_margins.append(
+                    {
+                        "left": round(left, 2),
+                        "top": round(top, 2),
+                        "right": round(width - right, 2),
+                        "bottom": round(height - bottom, 2),
+                    }
+                )
 
-    document.close()
     return {
         "schema_version": 1,
         "source_sha256": _digest(path, "sha256"),
@@ -645,6 +688,10 @@ def summarize_profiles(
         if item["kind"] != "question-papers":
             continue
         profile_path = document_path(item, corpus_root).with_suffix(".layout.json")
+        if profile_path.is_symlink() or (
+            profile_path.exists() and not profile_path.is_file()
+        ):
+            raise ValueError("Expected a regular reference layout profile")
         if not profile_path.exists():
             continue
         grouped.setdefault((item["board"], item["subject"]), []).append(
@@ -706,8 +753,7 @@ def summarize_profiles(
         "derived_data_only": True,
         "profiles": profiles,
     }
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    write_json_atomically(output_path, payload, ensure_ascii=True)
     return len(profiles)
 
 
@@ -725,25 +771,29 @@ def _percentile(values: list[int], quantile: float) -> float:
 
 
 def document_path(item: dict[str, Any], corpus_root: Path) -> Path:
-    return (
-        corpus_root
-        / item["qualification"]
-        / item["board"]
-        / item["subject"]
-        / item["qualification_slug"]
-        / item["kind"]
-        / _safe_filename(item["filename"])
-    )
+    components = [
+        item[key]
+        for key in ("qualification", "board", "subject", "qualification_slug", "kind")
+    ]
+    for part in components:
+        if (
+            not isinstance(part, str)
+            or part in {"", ".", ".."}
+            or "/" in part
+            or chr(92) in part
+        ):
+            raise ValueError("Invalid reference directory")
+    path = corpus_root.joinpath(*components, _safe_filename(item["filename"]))
+    if not path.resolve().is_relative_to(corpus_root.resolve()):
+        raise ValueError("Reference path leaves the corpus")
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("Expected a regular reference file")
+    return path
 
 
 def _download_one(item: dict[str, Any], corpus_root: Path) -> bool:
     url = item["url"]
-    host = (urllib.parse.urlparse(url).hostname or "").lower()
-    if (
-        urllib.parse.urlparse(url).scheme != "https"
-        or host not in ALLOWED_DOWNLOAD_HOSTS
-    ):
-        raise ValueError(f"Refusing non-official download host: {url}")
+    _check_destination(url, ALLOWED_DOWNLOAD_HOSTS)
     target = document_path(item, corpus_root)
     if target.exists():
         expected_existing = item.get("sha1")
@@ -763,9 +813,14 @@ def _download_one(item: dict[str, Any], corpus_root: Path) -> bool:
     if expected and hashlib.sha1(content).hexdigest() != expected:
         raise ValueError(f"SHA-1 mismatch for {url}")
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_suffix(target.suffix + ".download")
-    temporary.write_bytes(content)
-    temporary.replace(target)
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(content)
+            handle.close()
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
     return True
 
 
@@ -887,6 +942,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Discovered {len(documents)} Pearson Edexcel A-level reference PDFs.")
         return 0
     if args.command == "download":
+        if args.board is not None and not re.fullmatch(r"[a-zA-Z0-9_-]+", args.board):
+            raise ValueError("Invalid board name")
         downloaded, existing, failures = download_manifest(
             args.manifest,
             args.corpus,
@@ -897,10 +954,7 @@ def main(argv: list[str] | None = None) -> int:
         suffix = f"-{args.board}" if args.board else ""
         failure_path = args.corpus / f"download-errors{suffix}.json"
         if failures:
-            failure_path.parent.mkdir(parents=True, exist_ok=True)
-            failure_path.write_text(
-                json.dumps(failures, indent=2) + "\n", encoding="utf-8"
-            )
+            write_json_atomically(failure_path, failures, ensure_ascii=True)
         elif failure_path.exists():
             failure_path.unlink()
         print(

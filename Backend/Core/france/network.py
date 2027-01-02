@@ -35,7 +35,7 @@ class NoRedirects(HTTPRedirectHandler):
         raise ValueError("Une redirection du serveur Ollama est interdite")
 
 
-def open_ollama_request(request: Request, *, timeout: int):
+def open_ollama_request(request: Request, *, timeout: float):
     return build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=timeout)
 
 

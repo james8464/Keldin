@@ -14,9 +14,12 @@ def test_seeded_domains_are_distinct_deterministic_and_all_remain_available():
     assert plans == [subject.curriculum_plan(seed) for seed in range(30)]
     assert all(len(plan) == len(set(plan)) == 3 for plan in plans)
     assert set().union(*map(set, plans)) == subject.TOPICS
-    for invalid in (True, "42", None):
-        with pytest.raises(ValueError):
-            subject.curriculum_plan(invalid)
+
+
+@pytest.mark.parametrize("invalid", [True, "42", None])
+def test_invalid_seed_is_rejected(invalid):
+    with pytest.raises(ValueError):
+        subject.curriculum_plan(invalid)
 
 
 def test_scoped_package_binds_plan_sources_and_all_nine_model_calls(tmp_path):

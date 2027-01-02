@@ -22,7 +22,13 @@ from Backend.Core.france.graph_tree_prose import (
     validate_selection,
 )
 from Backend.Core.france.nsi import NSIQuestion
-from Backend.Core.generation_diagnostics import GenerationEvidenceError
+from Backend.Core.france.selection_evidence import (
+    french_retry_prompt as french_retry_prompt,
+)
+from Backend.Core.france.selection_evidence import (
+    transport_attempts,
+    valid_transport_attempts,
+)
 
 
 def _hash(value: object) -> str:
@@ -31,17 +37,6 @@ def _hash(value: object) -> str:
             value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode()
     ).hexdigest()
-
-
-def french_retry_prompt(prompt: str, retry_index: int) -> str:
-    if retry_index == 0:
-        return prompt
-    if retry_index not in (1, 2):
-        raise ValueError("Numéro de nouvelle tentative invalide")
-    return (
-        prompt + "\nRéparation : la réponse précédente était incomplète. "
-        "Renvoyer un objet JSON complet, sans commentaire ni omission."
-    )
 
 
 def _run_identity_hash(identity: dict) -> str:
@@ -60,7 +55,7 @@ def _check_failed_attempts(value: object) -> None:
         if (
             not isinstance(failure, dict)
             or not isinstance(failure.get("part"), str)
-            or failure["part"] not in "ABC"
+            or failure["part"] not in ("A", "B", "C")
             or not isinstance(failure.get("error"), str)
             or not failure["error"]
             or ("response" in failure) != ("response_sha256" in failure)
@@ -89,7 +84,7 @@ def _save(path: Path, payload: dict) -> None:
 
 # Exact Ollama format for one two-question response.
 def part_response_schema(part: str) -> dict:
-    if part not in "ABC" or len(part) != 1:
+    if part not in ("A", "B", "C"):
         raise ValueError("Partie NSI inconnue")
     question = deepcopy(NSIQuestion.model_json_schema())
     definitions = question.pop("$defs", {})
@@ -235,10 +230,12 @@ def author_graph_tree_parts(
         "reference_sha256": _hash(references),
         "run_identity_sha256": _run_identity_hash(run_identity),
     }
-    draft = {**identity, "parts": [], "failed_attempts": []}
+    draft: dict = {**identity, "parts": [], "failed_attempts": []}
     if draft_path is not None and draft_path.exists():
         draft = json.loads(draft_path.read_text(encoding="utf-8"))
-        if any(draft.get(key) != value for key, value in identity.items()):
+        if not isinstance(draft, dict) or any(
+            draft.get(key) != value for key, value in identity.items()
+        ):
             raise ValueError("Identité du brouillon de parties modifiée")
         if (
             not isinstance(draft.get("parts"), list)
@@ -253,7 +250,8 @@ def author_graph_tree_parts(
         if len(draft["parts"]) > index:
             saved = draft["parts"][index]
             if (
-                saved.get("part") != part
+                not isinstance(saved, dict)
+                or saved.get("part") != part
                 or saved.get("prompt_sha256")
                 != _hash(part_prompt(part, task, contract, references))
                 or saved.get("response_sha256") != _hash(saved.get("response"))
@@ -280,7 +278,7 @@ def author_graph_tree_parts(
             if draft_path is not None:
                 _save(draft_path, draft)
         except Exception as error:
-            failure = {"part": part, "error": str(error)}
+            failure = {"part": part, "error": str(error) or type(error).__name__}
             if received:
                 failure["response"] = response
                 failure["response_sha256"] = _hash(response)
@@ -371,6 +369,8 @@ def apply_graph_tree_repair(
         )
     ):
         raise ValueError("La réparation a modifié un champ verrouillé")
+    if replacement == original:
+        raise ValueError("La réparation n'a rien changé")
     revised = deepcopy(raw)
     revised["questions"][index] = deepcopy(replacement)
     bind_graph_tree_contract(revised, contract)
@@ -484,54 +484,12 @@ def _check_closed_failures(
             )
             or (
                 "transport_attempts" in failure
-                and not _valid_transport_attempts(
+                and not valid_transport_attempts(
                     failure["transport_attempts"], prompts[failure["part"]]
                 )
             )
         ):
             raise ValueError("Preuve d'échec de sélection modifiée")
-
-
-def _valid_transport_attempts(value: object, prompt: str) -> bool:
-    return (
-        isinstance(value, list)
-        and bool(value)
-        and all(
-            isinstance(item, dict)
-            and set(item)
-            == {
-                "attempt",
-                "raw_response",
-                "raw_response_sha256",
-                "prompt_sha256",
-                "stop_reason",
-                "error",
-            }
-            and type(item["attempt"]) is int
-            and item["attempt"] == index
-            and isinstance(item["raw_response"], str)
-            and item["raw_response_sha256"]
-            == sha256(item["raw_response"].encode("utf-8")).hexdigest()
-            and item["prompt_sha256"]
-            == sha256(
-                french_retry_prompt(prompt, index - 1).encode("utf-8")
-            ).hexdigest()
-            and (item["stop_reason"] is None or isinstance(item["stop_reason"], str))
-            and isinstance(item["error"], str)
-            and bool(item["error"])
-            for index, item in enumerate(value, start=1)
-        )
-        and len(value) <= 3
-    )
-
-
-def _transport_attempts(
-    client, prompt: str, error: BaseException | None = None
-) -> list[dict]:
-    attempts = getattr(client, "last_transport_attempts", None)
-    if attempts is None and isinstance(error, GenerationEvidenceError):
-        attempts = error.details.get("attempts")
-    return deepcopy(attempts) if _valid_transport_attempts(attempts, prompt) else []
 
 
 def _check_closed_saved_part(
@@ -570,7 +528,9 @@ def author_closed_prose_parts(
     draft = {**identity, "parts": [], "failed_attempts": []}
     if draft_path is not None and draft_path.exists():
         draft = json.loads(draft_path.read_text(encoding="utf-8"))
-        if any(draft.get(key) != value for key, value in identity.items()):
+        if not isinstance(draft, dict) or any(
+            draft.get(key) != value for key, value in identity.items()
+        ):
             raise ValueError("Identité du brouillon de sélection modifiée")
         if (
             set(draft) != {*identity, "parts", "failed_attempts"}
@@ -592,7 +552,7 @@ def author_closed_prose_parts(
         try:
             response = client.generate_json(prompt)
             received = True
-            attempts = _transport_attempts(client, prompt)
+            attempts = transport_attempts(client, prompt)
             if attempts:
                 draft["failed_attempts"].append(
                     {
@@ -626,7 +586,7 @@ def author_closed_prose_parts(
             if received:
                 failure.update(response=response, response_sha256=_hash(response))
             else:
-                attempts = _transport_attempts(client, prompt, error)
+                attempts = transport_attempts(client, prompt, error)
                 if attempts:
                     failure["transport_attempts"] = attempts
             draft["failed_attempts"].append(failure)

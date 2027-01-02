@@ -60,6 +60,13 @@ def test_configured_preview_notice_preserves_default_body(
         with pymupdf.open(plain_path) as plain, pymupdf.open(preview_path) as preview:
             assert len(plain) == len(preview)
             assert "LAYOUT PREVIEW" not in plain[0].get_text()
+            if role == "question":
+                board_name = "AQA" if board == "aqa" else "Cambridge International"
+                for pdf in (plain, preview):
+                    cover = " ".join(pdf[0].get_text().split())
+                    assert f"not endorsed by {board_name}." in cover
+                    if board == "aqa":
+                        assert "CAMBRIDGE" not in cover.upper()
             # The fitted branding line is the sole intentional cover change.
             branding_bottom = max(
                 page.search_for("KELDIN")[0].y1 for page in (plain[0], preview[0])
@@ -361,3 +368,42 @@ def test_aqa_mathematics_preview_covers_pure_mechanics_and_statistics(
             question.authoring_context["preserve_mark_scheme"] is True
             for question in questions
         )
+
+
+def test_economics_choices_bind_the_printed_mark_to_the_key() -> None:
+    syllabus = load_syllabus(_syllabus("economics"))
+    for paper in ("1", "3"):
+        generated = build_paper(syllabus.rule(paper), syllabus, seed=9708)
+        for option in generated.sections[0].options:
+            question = option.questions[0]
+            assert len(set(question.choices)) == 4
+            assert question.correct_choice is not None
+            answer = question.choices[question.correct_choice]
+            label = chr(65 + question.correct_choice)
+            assert question.structured_mark_scheme[0].text.endswith(
+                f"{label} – {answer}"
+            )
+
+
+def test_mathematics_short_tariffs_keep_the_requested_results() -> None:
+    syllabus = load_syllabus(_family_syllabus("mathematics", "aqa"))
+    for paper in ("1", "2", "3"):
+        generated = build_paper(syllabus.rule(paper), syllabus, seed=7357)
+        for section in generated.sections:
+            for question in section.options[0].questions:
+                scheme = " ".join(question.mark_scheme)
+                if question.choices:
+                    assert len(set(question.choices)) == 4
+                if "population standard deviation" in question.prompt:
+                    assert "population standard deviation" in scheme
+                    assert "(3 d.p.)" in scheme
+                if "displacement" in question.prompt:
+                    assert "obtains s =" in scheme
+                if "resultant force" in question.prompt:
+                    assert "obtains F =" in scheme
+                if "momentum" in question.prompt:
+                    assert "obtains momentum =" in scheme
+                if "axis of symmetry" in question.prompt:
+                    assert "obtains the axis" in scheme
+                if "Verify your result" in question.prompt:
+                    assert "obtains" in scheme

@@ -183,3 +183,48 @@ def test_run_plan_resumes_verified_application_owned_artifacts(
     assert report["application_owned_integrity_passes"] == 1
     assert report["model_first_passes"] == 0
     assert report["educational_qualification"] == "not_run"
+
+
+def test_benchmark_hardware_omits_unique_device_identifiers(monkeypatch):
+    from tools import french_nsi_benchmark as benchmark
+
+    def inspect(command):
+        assert "system_profiler" not in command
+        return "16000000000" if "hw.memsize" in command else "test"
+
+    monkeypatch.setattr(benchmark, "_command_output", inspect)
+    hardware = benchmark.hardware_record()["hardware"]
+    assert hardware["memory_bytes"] == 16_000_000_000
+    assert hardware["cpu_count"] is not None
+
+
+def test_benchmark_json_is_private_and_does_not_use_fixed_staging(tmp_path):
+    from tools import french_nsi_benchmark as benchmark
+
+    target = tmp_path / "session.json"
+    previous = tmp_path / "session.json.tmp"
+    previous.write_text("unrelated")
+    benchmark._atomic_json(target, {"metadata": "private"})
+    assert previous.read_text() == "unrelated"
+    assert target.stat().st_mode & 0o777 == 0o600
+
+
+def test_benchmark_lock_leaves_existing_links_alone(tmp_path, monkeypatch):
+    from tools import french_nsi_benchmark as benchmark
+
+    monkeypatch.setattr(benchmark, "REPO_ROOT", tmp_path)
+    original = tmp_path / "other"
+    original.write_text("unrelated")
+    lock = tmp_path / "tmp" / "french-nsi-benchmark.lock"
+    lock.parent.mkdir()
+    lock.symlink_to(original)
+    with pytest.raises(OSError), benchmark.exclusive_runner_lock():
+        pass
+    assert original.read_text() == "unrelated"
+    lock.unlink()
+    with (
+        benchmark.exclusive_runner_lock(),
+        pytest.raises(RuntimeError, match="déjà active"),
+        benchmark.exclusive_runner_lock(),
+    ):
+        pass

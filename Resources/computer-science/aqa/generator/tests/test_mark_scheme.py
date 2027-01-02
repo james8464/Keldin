@@ -105,7 +105,7 @@ def test_paper_2_mark_scheme_contains_each_question_without_padding(
 
     document = fitz.open(output)
     try:
-        text = " ".join(" ".join(page.get_text().split()) for page in document)
+        text = " ".join(" ".join(page.get_text().split()) for page in document.pages())
         for question in blueprint.questions:
             assert f"{question.number:02d}" in text
         assert "Indicative content continued" not in text
@@ -127,11 +127,11 @@ def test_paper_2_mark_scheme_keeps_reference_like_specific_content_density(
 
     document = fitz.open(output)
     try:
-        text = " ".join(page.get_text() for page in document).casefold()
+        text = " ".join(page.get_text() for page in document.pages()).casefold()
         assert text.count("apply the guidance specifically") == 0
         assert text.count("credit precise technical terminology") <= 1
         assert text.count("do not award the same technical point more than once") <= 1
-        for page in list(document)[5:]:
+        for page in list(document.pages())[5:]:
             for block in page.get_text("blocks"):
                 if block[4].strip().isdigit():
                     continue
@@ -152,13 +152,13 @@ def test_paper_1_mark_scheme_has_content_driven_rows_without_repeated_padding(tm
     document = fitz.open(output)
     try:
         assert document.page_count < 41
-        text = "\n".join(page.get_text() for page in document)
+        text = "\n".join(page.get_text() for page in document.pages())
         assert "Indicative content continued" not in text
         assert "Example solution guidance continued" not in text
         assert text.count("Example Python 3 solution") == 5
         for question in blueprint.questions:
             assert f"{question.number:02d}" in text
-        for page in list(document)[5:]:
+        for page in list(document.pages())[5:]:
             body = page.get_text().replace("MARK SCHEME", "").strip()
             assert len(body.split()) > 10
     finally:
@@ -183,7 +183,7 @@ def test_paper_1_mark_scheme_renders_question_specific_answer_artifacts(
 
     document = fitz.open(output)
     try:
-        text = "\n".join(page.get_text() for page in document)
+        text = "\n".join(page.get_text() for page in document.pages())
         assert ("Alternative valid matrix" in text) is legacy_matrix
         assert ("Alternative lower-triangle representation" in text) is legacy_matrix
         assert "Completed adjacency matrix" in text
@@ -201,10 +201,55 @@ def test_paper_1_mark_scheme_renders_question_specific_answer_artifacts(
         assert "Expected: requirement satisfied" not in text
         solution_heading = next(
             page.search_for("Question 04: Example Python 3 solution")[0]
-            for page in document
+            for page in document.pages()
             if page.search_for("Question 04: Example Python 3 solution")
         )
         assert solution_heading.x0 <= 50
         assert solution_heading.y0 <= 110
     finally:
         document.close()
+
+
+@pytest.mark.parametrize("paper", ["1", "2", "bank"])
+def test_pagination_and_drawing_share_wrapped_marking_lines(
+    paper, monkeypatch, tmp_path
+):
+    from cspapergen import render_pdf
+    from cspapergen.generator import build_topic_question_bank
+
+    syllabus = load_syllabus()
+    if paper == "1":
+        blueprint, _ = build_paper1_blueprint(syllabus, seed=42)
+    elif paper == "2":
+        blueprint = build_paper2_blueprint(syllabus, seed=99)
+        # Levels fit on their own page but not below the credit points.
+        first = blueprint.questions[0].parts[0].marking
+        first.levels = [f"Descriptor {i:02d}" for i in range(36)]
+    else:
+        blueprint = build_topic_question_bank(syllabus, topic_id="4.2", seed=42)
+
+    expected = []
+    for question in blueprint.questions:
+        for part in question.parts:
+            marking = part.marking
+            expected.extend(printed_credit_points(marking.model_dump(mode="json")))
+            expected.extend(f"A. {item}" for item in marking.accept)
+            expected.extend(f"R. {item}" for item in marking.reject)
+            expected.extend(marking.levels)
+
+    wrapped = []
+    wrap = render_pdf._wrap_scheme_text
+
+    def record_wrap(text):
+        wrapped.append(text)
+        return wrap(text)
+
+    monkeypatch.setattr(render_pdf, "_wrap_scheme_text", record_wrap)
+    output = tmp_path / "scheme.pdf"
+    render_mark_scheme(blueprint, output)
+    assert wrapped == expected
+    if paper == "2":
+        text = extract_pdf_text(output)
+        assert text.count("Extended response levels") == 1
+        for descriptor in blueprint.questions[0].parts[0].marking.levels:
+            assert text.count(descriptor) == 1

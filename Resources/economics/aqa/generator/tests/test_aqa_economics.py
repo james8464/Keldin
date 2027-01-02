@@ -52,6 +52,7 @@ from Backend.Core.subjects.economics_contracts import (
     verify_aqa_economics_diagram_credit,
 )
 from Backend.Core.subjects.selected_response import solve_selected_response
+from tests.generator_fixtures import OfflineClient, json_array, required
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
@@ -197,9 +198,9 @@ def test_live_explanation_binds_extract_a_without_locking_stem_wording() -> None
     assert authored.prompt == valid_prompt != question.prompt
     assert authored.structured_mark_scheme == question.structured_mark_scheme
     assert question.source_references == ["Extract A"]
-    assert {"id": "Extract A", "text": option.stimulus[0]} in task_source(task)[
-        "evidence"
-    ]
+    assert {"id": "Extract A", "text": option.stimulus[0]} in json_array(
+        task_source(task)["evidence"]
+    )
 
 
 def test_rail_freight_external_cost_is_solved_from_printed_exhibit():
@@ -261,8 +262,8 @@ def test_rail_freight_diagram_keeps_market_output_and_reduces_efficient_output()
     assert solution.verified_scope == AQA_ECONOMICS_DIAGRAM_SCOPE
     assert "does not change market output" in solution.answer
     assert "socially efficient output falls" in solution.answer
-    model, _steps = aqa_economics_diagram(
-        question.prompt, aqa_economics_extract_fact(extract.text)
+    model, _steps = required(
+        aqa_economics_diagram(question.prompt, aqa_economics_extract_fact(extract.text))
     )
     verify_aqa_economics_diagram_credit(question.model_dump(mode="json"), model)
 
@@ -280,19 +281,18 @@ def test_rail_freight_diagram_keeps_market_output_and_reduces_efficient_output()
             return {"direction": "fall"}
 
     editor = Editor()
-    arguments = dict(
-        axes=(("socially efficient output", "fall"), ("market output", "unchanged")),
-        marking=[
-            point for point in question.mark_scheme if "market output Qm" in point
-        ],
-    )
-    assert review_economics_diagram(editor, **arguments).approved
+
+    axes = (("socially efficient output", "fall"), ("market output", "unchanged"))
+    marking = [point for point in question.mark_scheme if "market output Qm" in point]
+
+    assert review_economics_diagram(editor, axes=axes, marking=marking).approved
     assert not review_economics_diagram(
         editor,
-        **(arguments | {"marking": ["Show socially efficient output falling."]}),
+        axes=axes,
+        marking=["Show socially efficient output falling."],
     ).approved
     editor.market_direction = "fall"
-    assert not review_economics_diagram(editor, **arguments).approved
+    assert not review_economics_diagram(editor, axes=axes, marking=marking).approved
 
 
 def test_rail_freight_tax_discussion_requires_both_printed_sources():
@@ -504,6 +504,32 @@ def test_distribution_contexts_are_economies_not_unrelated_industries() -> None:
     assert "distribution of disposable income" in diagram_question.prompt.casefold()
 
 
+@pytest.mark.parametrize(
+    "paper_id,seed",
+    [
+        ("paper_1", 26080102),
+        ("paper_2", 26080103),
+        ("paper_2", 1),
+        ("paper_3", 26080104),
+    ],
+)
+def test_written_cases_add_distinct_evidence_across_the_paper(paper_id, seed):
+    paper = build_paper(RULES[paper_id], SYLLABUS, seed=seed)
+    section = paper.sections[1 if paper_id == "paper_3" else 0]
+    sentences = [
+        sentence
+        for case in section.options
+        for paragraph in case.stimulus
+        for sentence in re.split(r"(?<=\.) ", paragraph)
+    ]
+    assert len(sentences) == len(set(sentences))
+
+
+def test_unrecognised_extract_cannot_borrow_evidence_from_another_case():
+    with pytest.raises(ValueError, match="Unknown economics extract"):
+        aqa_generator._evidence_depth(random.Random(1), "E", expanded=False)
+
+
 def test_each_written_source_is_built_around_its_topic_specific_case() -> None:
     for topic in SYLLABUS.topics:
         profile = PROFILES[topic.id]
@@ -513,7 +539,6 @@ def test_each_written_source_is_built_around_its_topic_specific_case() -> None:
             1234,
             [100.0, 102.0, 99.0, 104.0, 106.0],
             random.Random(42),
-            expanded=False,
             task_profile=profile,
         )
         combined = " ".join(extracts)
@@ -804,6 +829,40 @@ def test_actual_tasks_have_explicit_candidate_objective_vectors() -> None:
     assert exported == exact_operations
 
 
+@pytest.mark.parametrize("number", [5, 15, 30])
+def test_index_choices_cannot_be_solved_by_sorting(number: int) -> None:
+    ranks = set()
+    answers = set()
+    for base in range(55, 181):
+        for change in (5, 8, 10, 12, 15, 20):
+            prompt, answer, choices, context = aqa_generator._index_mcq(
+                number, base, change
+            )
+            values = [Decimal(choice.removesuffix("%")) for choice in choices]
+            assert len(set(values)) == 4
+            assert min(values) > 0
+            item = {
+                "kind": "multiple_choice",
+                "marks": 1,
+                "prompt": prompt,
+                "choices": choices[::-1],
+                "authoring_context": context,
+            }
+            assert required(solve_selected_response(item))["answer"] == answer
+            value = Decimal(answer.removesuffix("%"))
+            if number == 30:
+                exact = Decimal(100 * change) / base
+            else:
+                exact = (
+                    Decimal(base) * (100 + (-change if number == 15 else change)) / 100
+                )
+            assert [v for v in values if abs(v - exact) <= Decimal("0.05")] == [value]
+            answers.add(value)
+            ranks.add(sorted(values).index(value))
+    assert len(ranks) >= 3
+    assert len(answers) > 100
+
+
 def test_index_mcqs_have_public_numeric_contract_and_semantically_unique_choices() -> (
     None
 ):
@@ -1074,9 +1133,9 @@ def test_applied_source_mutation_reaches_rendered_candidate_text_and_key(
     question = paper.sections[0].options[0].questions[0]
     assert "falls from 80 to 60 units" in question.prompt
     assert question.choices[question.correct_choice] == "20 units of product Y"
-    assert solve_selected_response(question.model_dump(mode="json"))["answer"] == (
-        "20 units of product Y"
-    )
+    assert required(solve_selected_response(question.model_dump(mode="json")))[
+        "answer"
+    ] == ("20 units of product Y")
 
     output = tmp_path / "mutated-applied-source.pdf"
     render_question_paper(paper, output)
@@ -1100,7 +1159,7 @@ def test_opportunity_cost_rejects_stem_labels_inconsistent_with_options(
 ):
     paper = build_paper(RULES["paper_3"], SYLLABUS, seed=26092844)
     item = paper.sections[0].options[0].questions[0].model_dump(mode="json")
-    assert solve_selected_response(item)["answer"] == "12 units of product Y"
+    assert required(solve_selected_response(item))["answer"] == "12 units of product Y"
     item["prompt"] = (
         item["prompt"].replace("product X", primary).replace("product Y", secondary)
     )
@@ -1116,7 +1175,7 @@ def test_opportunity_cost_accepts_case_and_whitespace_variants_of_public_labels(
         .replace("product X", "PRODUCT  X")
         .replace("product Y", "Product\nY")
     )
-    assert solve_selected_response(item)["answer"] == "12 units of product Y"
+    assert required(solve_selected_response(item))["answer"] == "12 units of product Y"
 
 
 @pytest.mark.parametrize(
@@ -1164,7 +1223,7 @@ def test_independent_validation_rejects_product_rename_without_calling_model():
         }
     )
     with pytest.raises(ValueError, match="product labels"):
-        _independently_validate_candidate(task, candidate, client=None)
+        _independently_validate_candidate(task, candidate, client=OfflineClient())
 
 
 def test_checkpoint_replay_rejects_product_rename():
@@ -1229,7 +1288,7 @@ def test_opportunity_cost_rejects_changed_public_fact_roles_at_every_boundary(
             )
 
 
-@pytest.mark.parametrize("entrypoint", ["solver", "checkpoint"])
+@pytest.mark.parametrize("entrypoint", ["solver", "checkpoint", "authoring"])
 @pytest.mark.parametrize(
     "prompt",
     [
@@ -1250,11 +1309,19 @@ def test_opportunity_cost_fact_binding_allows_source_preserving_wording(
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
     candidate = task.question.model_copy(update={"prompt": prompt})
     assert (
-        solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+        required(solve_selected_response(candidate.model_dump(mode="json")))["answer"]
         == "12 units of product Y"
     )
     if entrypoint == "checkpoint":
         _validate_checkpoint_item(task, candidate)
+    elif entrypoint == "authoring":
+        authored = _candidate_question(
+            task,
+            {"prompt": prompt},
+            client=SimpleNamespace(provider="fixture", model="fixture"),
+            policy=GenerationPolicy(),
+        )
+        _validate_checkpoint_item(task, authored)
 
 
 def test_opportunity_cost_parser_accepts_source_preserving_reordered_clauses():
@@ -1273,7 +1340,7 @@ def test_opportunity_cost_parser_accepts_source_preserving_reordered_clauses():
         policy=GenerationPolicy(),
     )
     assert (
-        solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+        required(solve_selected_response(candidate.model_dump(mode="json")))["answer"]
         == "12 units of product Y"
     )
 
@@ -1290,8 +1357,10 @@ def test_opportunity_cost_writer_receives_the_validators_public_stem_grammar():
 
     paper = build_paper(RULES["paper_3"], SYLLABUS, seed=26092844)
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
-    arguments = dict(subject="Economics", seed=26092844, attempt=1, previous_failure="")
-    prompt = _generation_prompt([tasks[0]], **arguments)
+
+    prompt = _generation_prompt(
+        [tasks[0]], subject="Economics", seed=26092844, attempt=1, previous_failure=""
+    )
     data = json.loads(prompt.split("BLUEPRINT_DATA=", 1)[1])[0]
     shape = data["public_stem_constraints"]
     assert shape["operation"] == "opportunity_cost_change"
@@ -1337,11 +1406,13 @@ def test_opportunity_cost_writer_receives_the_validators_public_stem_grammar():
         policy=GenerationPolicy(),
     )
     assert (
-        solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+        required(solve_selected_response(candidate.model_dump(mode="json")))["answer"]
         == "12 units of product Y"
     )
 
-    unrelated = _generation_prompt([tasks[1]], **arguments)
+    unrelated = _generation_prompt(
+        [tasks[1]], subject="Economics", seed=26092844, attempt=1, previous_failure=""
+    )
     unrelated_data = json.loads(unrelated.split("BLUEPRINT_DATA=", 1)[1])[0]
     assert "public_stem_constraints" not in unrelated_data
     assert "public_stem_constraints" not in unrelated.split("BLUEPRINT_DATA=", 1)[0]
@@ -1457,7 +1528,9 @@ def test_legacy_shared_verb_opportunity_cost_keeps_bound_roles(entrypoint, varia
             _validate_checkpoint_item(task, candidate)
         else:
             assert (
-                solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+                required(solve_selected_response(candidate.model_dump(mode="json")))[
+                    "answer"
+                ]
                 == "12 units of product Y"
             )
 
@@ -1526,7 +1599,9 @@ def test_legacy_preposed_verb_opportunity_cost_keeps_bound_roles(entrypoint, var
             _validate_checkpoint_item(task, candidate)
         else:
             assert (
-                solve_selected_response(candidate.model_dump(mode="json"))["answer"]
+                required(solve_selected_response(candidate.model_dump(mode="json")))[
+                    "answer"
+                ]
                 == "12 units of product Y"
             )
 
@@ -1577,6 +1652,34 @@ def test_opportunity_cost_ambiguous_or_conflicting_facts_fail_closed(change):
         solve_selected_response(item)
 
 
+@pytest.mark.parametrize("seed,key", [(2, "A"), (26080104, "B"), (5, "C"), (1, "D")])
+def test_opportunity_cost_choices_hide_the_key_after_shuffling(seed, key):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, seed=seed)
+    question = paper.sections[0].options[0].questions[0]
+    assert "ABCD"[question.correct_choice] == key
+    answer = question.choices[question.correct_choice]
+    source = aqa_generator.APPLIED_SOURCE_BY_NUMBER[1]
+    assert isinstance(source, aqa_generator.OpportunityCostSource)
+    loss = source.secondary_before - source.secondary_after
+    assert answer == f"{loss} units of product Y"
+    assert question.mark_scheme == [f"Option {key}: {answer}."]
+    solution = required(solve_selected_response(question.model_dump(mode="json")))
+    assert solution["answer"] == answer
+
+    printed = set(re.findall(r"\b\d+\b", question.prompt))
+    values = {option.split()[0] for option in question.choices}
+    assert len(values) == 4
+    assert values - printed == {"12", "22"}
+
+
+def test_opportunity_cost_rejects_combined_change_matching_another_choice():
+    source = aqa_generator.APPLIED_SOURCE_BY_NUMBER[1]
+    # Losing 35 units of Y and gaining 10 of X would repeat the final 45 units.
+    changed = source.model_copy(update={"secondary_after": Decimal(45)})
+    with pytest.raises(ValueError, match="duplicate choices"):
+        aqa_generator.project_applied_mcq(changed)
+
+
 @pytest.mark.parametrize("seed", [0, 1, 26092844, 2**31 - 1])
 def test_current_opportunity_cost_source_projections_keep_valid_roles(seed):
     question = (
@@ -1586,7 +1689,7 @@ def test_current_opportunity_cost_source_projections_keep_valid_roles(seed):
         .questions[0]
     )
     assert (
-        solve_selected_response(question.model_dump(mode="json"))["answer"]
+        required(solve_selected_response(question.model_dump(mode="json")))["answer"]
         == question.choices[question.correct_choice]
     )
     source = aqa_generator.APPLIED_SOURCE_BY_NUMBER[1]
@@ -1602,7 +1705,7 @@ def test_current_opportunity_cost_source_projections_keep_valid_roles(seed):
             authoring_context=projection.authoring_context,
         )
         assert (
-            solve_selected_response(item)["answer"]
+            required(solve_selected_response(item))["answer"]
             == projection.choices[projection.correct_choice]
         )
 
@@ -1625,7 +1728,12 @@ def test_paper_three_mcq_tariffs_and_long_choices_have_clear_geometry(
         blocks = page_six.get_text("blocks")
         note = next(block for block in blocks if "Do not write" in block[4])
         first_tariff = next(block for block in blocks if "[1 mark]" in block[4])
-        first_choice = next(block for block in blocks if block[4].startswith("A\n83.2"))
+        options = paper.sections[0].options
+        first_choice = next(
+            block
+            for block in blocks
+            if block[4].startswith("A\n" + options[4].questions[0].choices[0])
+        )
         frame = max(
             (d["rect"] for d in page_six.get_drawings()), key=lambda r: r.get_area()
         )
@@ -1644,7 +1752,11 @@ def test_paper_three_mcq_tariffs_and_long_choices_have_clear_geometry(
         blocks = page_thirty.get_text("blocks")
         prompt = next(block for block in blocks if "percentage\nchange" in block[4])
         tariff = next(block for block in blocks if "[1 mark]" in block[4])
-        choice = next(block for block in blocks if block[4].startswith("A\n5.0%"))
+        choice = next(
+            block
+            for block in blocks
+            if block[4].startswith("A\n" + options[29].questions[0].choices[0])
+        )
         assert choice[1] - max(prompt[3], tariff[3]) >= 18
 
 
@@ -1703,6 +1815,35 @@ def test_paper_three_has_no_semantically_repeated_mcq_tasks_across_seeds() -> No
         questions = [option.questions[0] for option in paper.sections[0].options]
         signatures = [_semantic_mcq_signature(question) for question in questions]
         assert len(signatures) == len(set(signatures)) == 30
+
+
+@pytest.mark.parametrize("paper_id", RULES)
+def test_fresh_and_validated_rules_give_the_same_written_timings(paper_id):
+    fresh = RULES[paper_id].model_copy(deep=True)
+    for section in fresh.sections:
+        for rules in [section.questions, *section.question_overrides.values()]:
+            for question in rules:
+                question.expected_minutes = None
+                question.intended_demand = None
+    original = fresh.model_copy(deep=True)
+    validated = fresh.model_copy(deep=True)
+    validate_rule(validated, SYLLABUS.topic_ids)
+
+    paper = build_paper(fresh, SYLLABUS, seed=123)
+    assert paper == build_paper(validated, SYLLABUS, seed=123)
+    assert fresh == original
+    for section in paper.sections:
+        for option in section.options:
+            for question in option.questions:
+                if question.kind != "multiple_choice":
+                    minutes = round(
+                        paper.duration_minutes * question.marks / paper.total_marks, 2
+                    )
+                    assert (
+                        question.authoring_context["completion_time_minutes"]
+                        == question.expected_minutes
+                        == minutes
+                    )
 
 
 def test_each_paper_is_valid_and_seed_changes_content() -> None:

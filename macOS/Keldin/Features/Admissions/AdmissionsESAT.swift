@@ -344,7 +344,7 @@ extension AdmissionsVariants {
         items.append(problem("An ion X²⁺ has mass number \(mass) and atomic number \(z). By how many does the number of neutrons exceed the number of electrons?",
             mass-2*z+2, "There are \(mass-z) neutrons and \(z-2) electrons. Subtract the second number from the first."))
         let p = 1 + draw(4)
-        items.append(problem("An element has only two isotopes of mass 20 and 25. For every five atoms, \(p) are of mass 25. Find the mean relative atomic mass.",
+        items.append(problem("An element has only two isotopes of mass 20 and 25. For every five atoms, \(p) \(p == 1 ? "has" : "have") mass 25. Find the mean relative atomic mass.",
             20+p, "The mean is 20 plus \(p)/5 of the mass difference of 5."))
         items.append(choice("Which pair of particles has the same number of electrons but different numbers of protons?",
             "Na⁺ and O²⁻", ["Na and Na⁺", "Mg and Na", "F⁻ and Na", "O and O²⁻"],

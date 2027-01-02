@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable
@@ -16,8 +17,13 @@ from Backend.Core.assessment_contracts import EvidenceRecord
 from Backend.Core.assessment_quality import (
     validate_economics_causal_direction,
 )
-from Backend.Core.candidate_identity import edexcel_difficulty_candidate_projection
+from Backend.Core.candidate_identity import (
+    DifficultyCandidateProjection,
+    edexcel_difficulty_candidate_projection,
+)
 from Backend.Core.events import GenerationUpdate
+from Backend.Core.family_contracts import ProgressCallback
+from Backend.Core.generation_diagnostics import GenerationEvidenceError
 from Backend.Core.generation_requests import (
     GenerationRequest,
     OutputContract,
@@ -29,7 +35,9 @@ from Backend.Core.independent_solver import (
     require_solution_matches_scheme,
 )
 from Backend.Core.json_client import JSONGenerationClient
+from Backend.Core.json_io import decode_evidence, same_json
 from Backend.Core.model_review import (
+    ReviewResult,
     assert_materially_new,
     require_difficulty_review,
     require_independent_review,
@@ -42,12 +50,18 @@ from Backend.Core.review_workers import (
     map_hosted_jobs,
     map_reviews,
 )
+from Backend.Core.subjects.economics_contracts import (
+    calculation_working,
+    case_figure_title,
+    paper_three_extracts,
+)
+from Backend.Core.subjects.edexcel_source_reasoning import specialist_labour_measures
 from Backend.Core.whole_paper_review import (
     PaperFinding,
     multipart_review_owner,
     repair_evidence,
 )
-from pastpapergen.extended_scenarios import SCENARIOS
+from pastpapergen.extended_scenarios import SCENARIOS, Scenario
 from pastpapergen.models import (
     PaperBlueprint,
     QuestionBlueprint,
@@ -59,11 +73,32 @@ from pastpapergen.render_pdf import candidate_stimulus_data
 from pastpapergen.validation import admit_parent_prompt
 
 
+def _open_effect(question: QuestionBlueprint) -> Scenario | None:
+    """Only the standard five-mark stem leaves the direction entirely open."""
+    scenario = SCENARIOS.get(question.topic_id)
+    if (
+        not scenario
+        or question.parts
+        or question.marks != 5
+        or not question.source_reference
+    ):
+        return None
+    standard = (
+        f"With reference to {question.source_reference}, explain one likely "
+        f"effect of {scenario.event} on {scenario.outcome}."
+    )
+    return scenario if question.prompt == standard else None
+
+
 def build_question_prompt(
     question: QuestionBlueprint,
     topic: SyllabusTopic,
     paper_id: str | None = None,
+    *,
+    compact: bool = False,
 ) -> str:
+    if compact and (stem := _compact_stem(question)):
+        return stem.instruction
     points = "\n".join(f"- {point}" for point in topic.points)
     demand_target = ""
     if paper_id is not None:
@@ -80,6 +115,59 @@ def build_question_prompt(
             f"{json.dumps(targets, sort_keys=True)}\n"
             "Match each target's cognitive depth, reasoning chain, context use, "
             "and judgement requirement exactly; do not make it easier or harder.\n"
+        )
+    scenario = SCENARIOS.get(question.topic_id)
+    if (
+        scenario is not None
+        and question.command_word.lower() == "explain"
+        and question.marks == 5
+        and question.source_reference
+        and scenario.event in question.prompt
+        and scenario.outcome in question.prompt
+        and "one likely effect" in question.prompt
+        and question.topic_id != "2.6"
+    ):
+        demand_target += (
+            f"Begin with 'With reference to {question.source_reference}, explain'. "
+            f"Put the outcome '{scenario.outcome}' before the cause '{scenario.event}'. "
+            "Ask for one likely change in the outcome resulting from the cause. "
+            "Leave its direction open."
+        )
+    if (
+        scenario is not None
+        and question.command_word.casefold() == "discuss"
+        and question.marks == 12
+        and question.source_reference
+        and scenario.event in question.prompt
+        and scenario.outcome in question.prompt
+        and "mainly beneficial" in question.prompt
+    ):
+        demand_target += (
+            f"Begin with 'With reference to {question.source_reference}, discuss whether'. "
+            f"Place '{scenario.outcome}' before '{scenario.event}'. "
+            "Ask whether the likely benefits outweigh the costs. Keep the balance "
+            "open for debate and avoid repeating the draft's 'mainly beneficial' wording."
+        )
+    if "one chain of effects" in question.prompt:
+        demand_target += (
+            "Ask for one connected sequence covering firms, consumers and the wider economy, "
+            "not three separate answers. Name the affected groups before the reduction "
+            "in trade barriers. Ask how the groups are affected, not how an effect responds."
+        )
+    if _hospitality_labour_task(question):
+        demand_target += (
+            f"Begin with 'With reference to {question.source_reference}, examine two "
+            "labour-market factors'. Ask about the effects of two labour-market "
+            "factors on staffing and costs in tourism and hospitality. Reorder the sector "
+            "and outcomes within the stem. Pay and non-wage factors must remain possible."
+        )
+    if "government intervention may change incentives in " in question.prompt:
+        demand_target += (
+            "Discuss whether intervention can alter incentives in the named sector. "
+            "Keep all policy instruments open, including regulation. Place incentives "
+            "in the named sector before government intervention. Ask about the sector "
+            "as a whole, covering both producers and consumers. Do not limit the task "
+            "to firms, prescribe particular measures or assume incentives improve."
         )
     return f"""You are writing an unofficial A-Level Economics paper.
 
@@ -116,7 +204,7 @@ Style rules:
 - Do not include '(4 marks)' or similar mark text in any question or part text.
 - If parts are supplied, rewrite each part separately rather than combining the parts into the main question text.
 - Do not start part prompts with labels such as '(a)', 'a)' or 'Question 1(a)' because labels are rendered separately.
-- If stimulus_kind is set, include a graph_params object with numeric values for equilibrium price and quantity that match the question context. This makes the diagram specific to the question data.
+- Graph data is fixed. Return an empty graph_params object.
 - Return every supplied part label exactly once. Return an empty parts array when Parts is none.
 
 VERIFIED MARKING IS IMMUTABLE. Return only the compact authoring fields below.
@@ -124,17 +212,8 @@ VERIFIED MARKING IS IMMUTABLE. Return only the compact authoring fields below.
 Return JSON only with this schema:
 {{
   "question_text": "string",
-  "graph_params": {{
-    "eq_price": <integer between 20 and 200, matching source data>,
-    "eq_quantity": <integer between 30 and 300, matching source data>,
-    "kind": <string: "demand_supply", "ad_as", "keynesian", "monopoly", "laffer", "labour", "externality", "ppf", "trade_cycle", "phillips", "lorenz", or "cost_revenue">
-  }},
-  "parts": [
-    {{
-      "label": "a",
-      "prompt": "string"
-    }}
-  ]
+  "graph_params": {{}},
+  "parts": {json.dumps([{"label": part.label, "prompt": "string"} for part in question.parts])}
 }}
 """
 
@@ -148,14 +227,283 @@ def _parts_for_prompt(question: QuestionBlueprint) -> str:
     )
 
 
+def _resume_question(
+    question: QuestionBlueprint, stored: dict[str, object]
+) -> QuestionBlueprint:
+    """Check the exact saved JSON before model validation can coerce input."""
+    immutable = _uses_review_only_generation(question)
+    expected = question.model_dump(mode="json")
+    if immutable:
+        expected["provenance"] = "reviewed-deterministic-contract"
+    else:
+        expected["provenance"] = "ai-authored-stem-reviewed-contract"
+        expected["prompt"] = stored.get("prompt")
+    if not same_json(stored, expected):
+        raise ValueError("stored question differs from its reviewed contract")
+    candidate = QuestionBlueprint.model_validate(stored)
+    if not immutable:
+        _validate_ai_question(
+            question, candidate.model_copy(update={"provenance": question.provenance})
+        )
+    return candidate
+
+
+def _independent_working(question: QuestionBlueprint) -> dict[str, str]:
+    """Attach public calculations to the editor request only after reconciling credit."""
+    working = {}
+    for part in question.parts:
+        if part.command_word not in {"mcq", "calculate"}:
+            continue
+        projection = _question_solver_projection(question, part)
+        solution = IndependentSolver().solve_if_deterministic(
+            projection.item, projection.evidence
+        )
+        if solution is None or question.source_instance is None:
+            raise ValueError(
+                f"Part {part.label} cannot be solved from the printed data"
+            )
+        require_solution_matches_scheme(
+            solution, projection.item, expected_choice=projection.expected_choice
+        )
+        if part.command_word == "calculate":
+            calculation = calculation_working(question.source_instance, part.marks)
+            (answer,) = solution.answer_slots.values()
+            working[part.label] = f"{calculation} = {answer}"
+        else:
+            working[part.label] = " ".join(solution.steps)
+    return working
+
+
+def _review_immutable_question(
+    client: JSONGenerationClient,
+    blueprint: PaperBlueprint,
+    question: QuestionBlueprint,
+    topic: SyllabusTopic,
+) -> QuestionBlueprint:
+    compact = getattr(client, "compact_local_ollama", False) is True
+    if compact and (
+        question.stimulus_kind
+        in {
+            "ped_data_table",
+            "financial_market_context",
+            "shutdown_cost_table",
+            "labour_inactivity_context",
+            "imperfect_information_context",
+        }
+        or (
+            question.stimulus_kind == "ad_as_diagram"
+            and any(
+                "conflicts between inflation" in part.prompt for part in question.parts
+            )
+        )
+        or (
+            question.stimulus_kind == "context_extract"
+            and any(
+                part.prompt.startswith("Draw a negative production externality")
+                for part in question.parts
+            )
+        )
+    ):
+        _review_printed_source_parts(client, question)
+    else:
+        specification = _review_specification(topic, question, blueprint)
+        if compact and question.stimulus_kind in {
+            "elasticity_data_table",
+            "current_account_line_chart",
+        }:
+            specification["independent_working_by_part"] = _independent_working(
+                question
+            )
+        require_independent_review(
+            client,
+            item_id=f"question-{question.number}",
+            subject="Edexcel A-level Economics A",
+            blueprint=_multipart_review_view(question),
+            candidate=_multipart_review_view(question),
+            specification=specification,
+        )
+    reviewed = question.model_copy(
+        update={"provenance": "reviewed-deterministic-contract"}
+    )
+    return reviewed
+
+
+def _compact_stem(question: QuestionBlueprint) -> _BoundSourceStem | None:
+    if (
+        (question.topic_id, question.marks) == ("1.3", 5)
+        and (question.section, question.source_reference)
+        in {
+            ("A", "Figure 1 and Extract A"),
+            ("B", "Figure 3 and Extract D"),
+        }
+        and not question.parts
+        and "negative production externality" in question.prompt
+        and "untreated chemical waste" in question.source_text.casefold()
+    ):
+        return _BoundSourceStem(
+            "Choose a verb to describe the producers' action in this extract. "
+            "Return verb as discharging or releasing.\n"
+            + next(
+                line
+                for line in re.split(r"(?<=[.!?])\s+", question.source_text)
+                if "untreated chemical waste" in line.casefold()
+            ),
+            ("discharging", "releasing"),
+            "explain how a negative production externality from {focus} untreated chemical waste affects market output and economic welfare.",
+            _review_printed_externality,
+            field="verb",
+            output_budget=96,
+            feedback="Choose discharging or releasing from the supplied extract.",
+        )
+    if (
+        (question.topic_id, question.marks) == ("3.5", 8)
+        and (question.section, question.source_reference)
+        in {
+            ("A", "Figure 2 and Extract A"),
+            ("B", "Extract E"),
+        }
+        and not question.parts
+        and "unfilled specialist vacancies in healthcare and pharmaceuticals"
+        in question.source_text.casefold()
+    ):
+        return _BoundSourceStem(
+            "Choose a concise focus for a two-factor question about specialist vacancies. "
+            "Return focus as 'staffing and operating costs' or 'capacity and costs'.",
+            ("staffing and operating costs", "capacity and costs"),
+            "examine two labour-market factors that could affect {focus} in healthcare and pharmaceuticals.",
+            _review_printed_labour_case,
+            feedback="Choose one of the supplied labour-market focuses.",
+        )
+    bound = _bound_source_stem(question)
+    if bound is not None or question.topic_id == "2.6":
+        return bound
+    if scenario := _open_effect(question):
+        links = ("impact on", "consequence for")
+        frame = f"explain one likely {{focus}} {scenario.outcome} arising from {scenario.event}."
+        return _BoundSourceStem(
+            f"With reference to {question.source_reference}, {frame.format(focus='___')}\n"
+            f"Leave its direction open. Return focus as '{links[0]}' or '{links[1]}'.",
+            links,
+            frame,
+            review=None,  # Use the full independent review.
+        )
+    return None
+
+
+def _author_question(
+    client: JSONGenerationClient,
+    blueprint: PaperBlueprint,
+    question: QuestionBlueprint,
+    topic: SyllabusTopic,
+    repair_feedback: str,
+) -> QuestionBlueprint:
+    compact = getattr(client, "compact_local_ollama", False) is True
+    bound_stem = _compact_stem(question) if compact else None
+    base_prompt = (
+        bound_stem.instruction
+        if bound_stem is not None
+        else build_question_prompt(question, topic, blueprint.paper_id)
+    )
+    failure = repair_feedback
+    rejected: dict[tuple[str, str], str] = {}
+    for attempt in range(1, 4):
+        retry_prompt = (
+            base_prompt
+            if not failure
+            else f"{base_prompt}\nPrevious attempt rejected: {failure}\nCorrect every issue in the next response."
+        )
+        request = (
+            bound_stem.request(retry_prompt, seed=blueprint.seed, attempt=attempt)
+            if bound_stem is not None
+            else make_request(
+                retry_prompt,
+                OutputContract(
+                    "edexcel",
+                    immutable_marking=True,
+                    part_count=min(6, len(question.parts)),
+                ),
+                generation_seed=blueprint.seed,
+                attempt=attempt,
+            )
+        )
+        payload = request_json(client, request)
+        if bound_stem is not None:
+            focus = payload.get(bound_stem.field)
+            if focus not in bound_stem.choices:
+                failure = bound_stem.feedback
+                if attempt == 3:
+                    raise ValueError(f"question-{question.number}: {failure}")
+                continue
+            wording = bound_stem.frame.format(focus=focus)
+            question_text = (
+                f"With reference to {question.source_reference}, {wording}"
+                if question.source_reference
+                else wording[0].upper() + wording[1:]
+            )
+        else:
+            question_text = _merge_question_text(
+                question, str(payload.get("question_text") or ""), for_review=True
+            )
+        source_text = (
+            question.source_text
+            if repair_feedback
+            else _merge_source_text(
+                str(payload.get("source_text") or ""),
+                question.source_text,
+                question,
+            )
+        )
+        # A repeated stem and source must keep the editor's original veto.
+        key = (question_text, source_text)
+        if key in rejected:
+            failure = rejected[key]
+            continue
+        # Never copy generated graph geometry, credit or allocation data.
+        candidate = question.model_copy(
+            update={"prompt": question_text, "source_text": source_text}
+        )
+        try:
+            _validate_ai_question(question, candidate)
+            if bound_stem is not None and bound_stem.review is not None:
+                bound_stem.review(client, candidate)
+            else:
+                require_independent_review(
+                    client,
+                    item_id=f"question-{question.number}",
+                    subject="Edexcel A-level Economics A",
+                    blueprint=_multipart_review_view(question),
+                    candidate=_multipart_review_view(candidate),
+                    specification=_review_specification(topic, candidate, blueprint),
+                )
+            return candidate.model_copy(
+                update={"provenance": "ai-authored-stem-reviewed-contract"}
+            )
+        except GenerationEvidenceError as error:
+            kind = error.details.get("kind")
+            if kind in {"context_capacity", "provider_capability"}:
+                raise
+            failure = str(error)
+            if bound_stem is not None and kind == "independent_editor_rejection":
+                failure += " Choose a different focus."
+                rejected[key] = failure
+        except ValueError as error:
+            failure = str(error)
+            if bound_stem is not None:
+                rejected[key] = failure
+    raise ValueError(
+        f"question-{question.number} failed after 3 authoring attempts: {failure}"
+    )
+
+
 def generate_questions_with_ollama(
     client: JSONGenerationClient,
     blueprint: PaperBlueprint,
     syllabus: Syllabus,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     checkpoint_store: AssessmentCheckpointStore | None = None,
     *,
     repair_feedback: str = "",
+    source_blueprint: PaperBlueprint | None = None,
 ) -> PaperBlueprint:
     emit = progress or (lambda _message: None)
     total = len(blueprint.questions)
@@ -180,21 +528,7 @@ def generate_questions_with_ollama(
             stored = checkpoint_store.load_payload(checkpoint_key)
             if stored is not None:
                 try:
-                    candidate = QuestionBlueprint.model_validate(stored)
-                    if _uses_review_only_generation(question):
-                        if (
-                            candidate.model_copy(
-                                update={"provenance": question.provenance}
-                            )
-                            != question
-                        ):
-                            raise ValueError("stored immutable question changed")
-                    else:
-                        if candidate.provenance != "ai-authored-stem-reviewed-contract":
-                            raise ValueError(
-                                "stored question has no reviewed authored stem"
-                            )
-                        _validate_ai_question(question, candidate)
+                    candidate = _resume_question(question, stored)
                 except (ValueError, TypeError):
                     checkpoint_store.discard_item(checkpoint_key)
                 else:
@@ -214,43 +548,7 @@ def generate_questions_with_ollama(
                 f"(Section {question.section}, {question.marks} marks, {topic.title})"
             )
         if _uses_review_only_generation(question):
-            if getattr(client, "compact_local_ollama", False) is True and (
-                question.stimulus_kind
-                in {
-                    "ped_data_table",
-                    "financial_market_context",
-                    "shutdown_cost_table",
-                    "labour_inactivity_context",
-                    "imperfect_information_context",
-                }
-                or (
-                    question.stimulus_kind == "ad_as_diagram"
-                    and any(
-                        "conflicts between inflation" in part.prompt
-                        for part in question.parts
-                    )
-                )
-                or (
-                    question.stimulus_kind == "context_extract"
-                    and any(
-                        part.prompt.startswith("Draw a negative production externality")
-                        for part in question.parts
-                    )
-                )
-            ):
-                _review_printed_source_parts(client, question)
-            else:
-                require_independent_review(
-                    client,
-                    item_id=f"question-{question.number}",
-                    subject="Edexcel A-level Economics A",
-                    blueprint=_multipart_review_view(question),
-                    candidate=_multipart_review_view(question),
-                    specification=_review_specification(topic, question),
-                )
-            reviewed = question.model_copy(
-                update={"provenance": "reviewed-deterministic-contract"}
-            )
+            reviewed = _review_immutable_question(client, blueprint, question, topic)
             if checkpoint_store is not None:
                 checkpoint_store.save_payload(
                     checkpoint_key,
@@ -261,199 +559,9 @@ def generate_questions_with_ollama(
                 f"Reviewed immutable question {index}/{total}: "
                 f"{question.number} ({topic.title})",
             )
-        compact_externality = (
-            getattr(client, "compact_local_ollama", False) is True
-            and (question.section, question.topic_id, question.marks) == ("A", "1.3", 5)
-            and not question.parts
-            and "negative production externality" in question.prompt
-            and "untreated chemical waste" in question.source_text.casefold()
+        candidate = _author_question(
+            client, source_blueprint or blueprint, question, topic, repair_feedback
         )
-        compact_labour_case = (
-            getattr(client, "compact_local_ollama", False) is True
-            and (question.section, question.topic_id, question.marks) == ("A", "3.5", 8)
-            and question.source_reference.startswith("Figure ")
-            and "unfilled specialist vacancies" in question.source_text.casefold()
-        )
-        bound_stem = (
-            _bound_source_stem(question)
-            if getattr(client, "compact_local_ollama", False) is True
-            else None
-        )
-        waste_verbs = ("discharging", "releasing")
-        labour_focuses = ("staffing and operating costs", "capacity and costs")
-        base_prompt = (
-            "Choose a verb to describe the producers' action in this extract. "
-            "Return verb as discharging or releasing.\n"
-            + next(
-                line
-                for line in re.split(r"(?<=[.!?])\s+", question.source_text)
-                if "untreated chemical waste" in line.casefold()
-            )
-            if compact_externality
-            else (
-                "Choose a concise focus for a two-factor question about specialist vacancies. "
-                "Return focus as 'staffing and operating costs' or 'capacity and costs'."
-            )
-            if compact_labour_case
-            else bound_stem.instruction
-            if bound_stem is not None
-            else build_question_prompt(question, topic, blueprint.paper_id)
-        )
-        failure = repair_feedback
-        for attempt in range(1, 4):
-            retry_prompt = (
-                base_prompt
-                if not failure
-                else f"{base_prompt}\nPrevious attempt rejected: {failure}\nCorrect every issue in the next response."
-            )
-            request = (
-                GenerationRequest(
-                    retry_prompt,
-                    "authoring_component",
-                    {
-                        "type": "object",
-                        "required": ["verb"],
-                        "additionalProperties": False,
-                        "properties": {
-                            "verb": {"type": "string", "enum": list(waste_verbs)}
-                        },
-                    },
-                    generation_seed=blueprint.seed,
-                    attempt=attempt,
-                    output_budget=96,
-                )
-                if compact_externality
-                else GenerationRequest(
-                    retry_prompt,
-                    "authoring_component",
-                    {
-                        "type": "object",
-                        "required": ["focus"],
-                        "additionalProperties": False,
-                        "properties": {
-                            "focus": {"type": "string", "enum": list(labour_focuses)}
-                        },
-                    },
-                    generation_seed=blueprint.seed,
-                    attempt=attempt,
-                    output_budget=64,
-                )
-                if compact_labour_case
-                else bound_stem.request(
-                    retry_prompt, seed=blueprint.seed, attempt=attempt
-                )
-                if bound_stem is not None
-                else make_request(
-                    retry_prompt,
-                    OutputContract(
-                        "edexcel",
-                        immutable_marking=True,
-                        part_count=min(6, len(question.parts)),
-                    ),
-                )
-            )
-            payload = request_json(client, request)
-            if compact_externality:
-                verb = payload.get("verb")
-                if verb not in waste_verbs:
-                    failure = (
-                        "Choose discharging or releasing from the supplied extract."
-                    )
-                    if attempt == 3:
-                        raise ValueError(f"question-{question.number}: {failure}")
-                    continue
-                question_text = (
-                    f"With reference to {question.source_reference}, explain how a negative "
-                    f"production externality from {verb} untreated chemical waste "
-                    "affects market output and economic welfare."
-                )
-            elif compact_labour_case:
-                focus = payload.get("focus")
-                if focus not in labour_focuses:
-                    failure = "Choose one of the supplied labour-market focuses."
-                    if attempt == 3:
-                        raise ValueError(f"question-{question.number}: {failure}")
-                    continue
-                question_text = (
-                    f"With reference to {question.source_reference}, examine two labour-market "
-                    f"factors that could affect {focus} in healthcare and pharmaceuticals."
-                )
-            elif bound_stem is not None:
-                focus = payload.get("focus")
-                if focus not in bound_stem.choices:
-                    failure = "Choose one of the supplied question focuses."
-                    if attempt == 3:
-                        raise ValueError(f"question-{question.number}: {failure}")
-                    continue
-                wording = bound_stem.frame.format(focus=focus)
-                question_text = (
-                    f"With reference to {question.source_reference}, {wording}"
-                    if question.source_reference
-                    else wording[0].upper() + wording[1:]
-                )
-            else:
-                question_text = _merge_question_text(
-                    question, str(payload.get("question_text") or "")
-                )
-            source_text = (
-                question.source_text
-                if repair_feedback
-                else _merge_source_text(
-                    str(payload.get("source_text") or ""),
-                    question.source_text,
-                    question,
-                )
-            )
-            source_reference = question.source_reference
-            # Source binding, answer data and AO allocation are immutable
-            # properties of the verified paper plan, not creative model output.
-            mark_breakdown = question.mark_breakdown
-            indicative_content = question.indicative_content
-            mark_scheme = question.mark_scheme
-            parts = question.parts
-            # Diagram geometry and numerical parameters are assessment data.
-            # Keep the seeded blueprint values instead of accepting an unrelated
-            # chart type invented by the authoring model.
-            graph_params = question.graph_params
-            candidate = question.model_copy(
-                update={
-                    "prompt": question_text,
-                    "source_text": source_text,
-                    "source_reference": source_reference,
-                    "mark_breakdown": mark_breakdown,
-                    "indicative_content": indicative_content,
-                    "mark_scheme": mark_scheme,
-                    "parts": parts,
-                    "graph_params": graph_params,
-                }
-            )
-            try:
-                _validate_ai_question(question, candidate)
-                if compact_externality:
-                    _review_printed_externality(client, candidate)
-                elif compact_labour_case:
-                    _review_printed_labour_case(client, candidate)
-                elif bound_stem is not None:
-                    bound_stem.review(client, candidate)
-                else:
-                    require_independent_review(
-                        client,
-                        item_id=f"question-{question.number}",
-                        subject="Edexcel A-level Economics A",
-                        blueprint=_multipart_review_view(question),
-                        candidate=_multipart_review_view(candidate),
-                        specification=_review_specification(topic, candidate),
-                    )
-                candidate = candidate.model_copy(
-                    update={"provenance": "ai-authored-stem-reviewed-contract"}
-                )
-                break
-            except ValueError as error:
-                failure = str(error)
-                if attempt == 3:
-                    raise ValueError(
-                        f"question-{question.number} failed after 3 reviewed attempts: {failure}"
-                    ) from error
         if checkpoint_store is not None:
             checkpoint_store.save_payload(
                 checkpoint_key,
@@ -544,7 +652,7 @@ def repair_edexcel_question(
     syllabus: Syllabus,
     _config: object,
     client: JSONGenerationClient,
-    progress: Callable[[str], None] | None,
+    progress: ProgressCallback | None,
     item_id: str,
     findings: tuple[PaperFinding, ...],
 ) -> PaperBlueprint:
@@ -559,6 +667,8 @@ def repair_edexcel_question(
         raise ValueError(
             f"whole-paper review cannot rewrite the fixed Edexcel question at {item_id}"
         )
+    # Restrict the work to the rejected question, but retain the complete
+    # section for both reviewers to reconstruct any shared printed extract.
     selected = original.model_copy(update={"questions": [question]})
     selected = generate_questions_with_ollama(
         client,
@@ -566,8 +676,11 @@ def repair_edexcel_question(
         syllabus,
         progress=progress,
         repair_feedback=repair_evidence(findings),
+        source_blueprint=original,
     )
-    checked = review_blueprint_difficulty(client, selected, syllabus, progress)
+    checked = review_blueprint_difficulty(
+        client, selected, syllabus, progress, source_blueprint=original
+    )
     questions = list(assessment.questions)
     questions[index] = checked.questions[0]
     return assessment.model_copy(update={"questions": questions})
@@ -577,7 +690,9 @@ def review_blueprint_difficulty(
     client: JSONGenerationClient,
     blueprint: PaperBlueprint,
     syllabus: Syllabus,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
+    *,
+    source_blueprint: PaperBlueprint | None = None,
 ) -> PaperBlueprint:
 
     emit = progress or (lambda _message: None)
@@ -591,7 +706,7 @@ def review_blueprint_difficulty(
     jobs = []
     for question in blueprint.questions:
         items = _question_demand_items(question)
-        for item, part in zip(items, question.parts or [question], strict=True):
+        for item, part in zip(items, question.parts or (question,), strict=True):
             label = str(item.get("label") or question.number)
             jobs.append((question, part, item, label))
 
@@ -610,15 +725,16 @@ def review_blueprint_difficulty(
             subject="Edexcel A-level Economics A",
             candidate=_difficulty_candidate(question, part, solver_item=solver_item),
             target=build_item_demand_target(item, profile),
-            specification=_review_specification(topic, question),
+            specification=_review_specification(
+                topic, question, source_blueprint or blueprint
+            ),
             canonical_solution=solution,
         ).model_dump(mode="json")
 
     def report(index, completed):
         question, _, _, label = jobs[index]
-        emit(
-            f"Calibrating difficulty {completed}/{item_count}: {question.number}{label}"
-        )
+        display = f"{question.number}{label}" if question.parts else question.number
+        emit(f"Calibrating difficulty {completed}/{item_count}: {display}")
 
     workers = getattr(client, "parallel_review_workers", 1)
     if workers == 1:
@@ -627,8 +743,6 @@ def review_blueprint_difficulty(
             report(index, index + 1)
             evidence_rows.append(review(job))
     else:
-        if jobs:
-            report(0, 1)
         evidence_rows = map_reviews(jobs, review, workers=workers, progress=report)
 
     reviewed_questions: list[QuestionBlueprint] = []
@@ -665,7 +779,7 @@ def _difficulty_candidate(
     part: QuestionPart | QuestionBlueprint,
     *,
     solver_item: dict[str, object] | None = None,
-) -> object:
+) -> DifficultyCandidateProjection:
     return edexcel_difficulty_candidate_projection(
         question=question,
         part=part,
@@ -705,7 +819,7 @@ def _assert_public_stimulus(value: object) -> None:
             )
         for child in value.values():
             _assert_public_stimulus(child)
-    elif isinstance(value, list):
+    elif isinstance(value, (list, tuple)):
         for child in value:
             _assert_public_stimulus(child)
 
@@ -731,13 +845,14 @@ def _validate_solver_projection(
     if identities != [source_id]:
         raise ValueError("Edexcel evidence identity differs from selected source")
     try:
-        public_source = json.loads(evidence[0].text)
-    except json.JSONDecodeError as error:
+        public_source = decode_evidence(evidence[0].text)
+        matches = same_json(public_source, stimulus)
+    except (ValueError, TypeError, RecursionError) as error:
         raise ValueError(
             "Edexcel evidence must contain the public source JSON"
         ) from error
     _assert_public_stimulus(public_source)
-    if public_source != stimulus:
+    if not matches or public_source != stimulus:
         raise ValueError("Edexcel evidence differs from selected public source")
 
 
@@ -782,7 +897,14 @@ def _question_solver_projection(
                         "marks": part.marks,
                     }
                 }
-                if part.command_word == "calculate" and question.source_instance
+                if question.source_instance
+                and (
+                    part.command_word == "calculate"
+                    or (
+                        part.command_word == "mcq"
+                        and question.stimulus_kind == "terms_of_trade_index_chart"
+                    )
+                )
                 else {}
             ),
         },
@@ -851,11 +973,62 @@ def _multipart_review_view(question: QuestionBlueprint) -> QuestionBlueprint:
     )
 
 
+def _has_printed_quantity(credit: str, quantity: str) -> bool:
+    """Match a whole printed amount, so £4,000 cannot stand in for £4."""
+    return (
+        re.search(
+            rf"(?<![\w£+−-])(?<!\d[.,]){re.escape(quantity)}(?![\w%]|[.,]\d)",
+            credit,
+        )
+        is not None
+    )
+
+
+def _valid_choice(part: QuestionPart) -> bool:
+    labels = [option.label for option in part.options]
+    answers = {" ".join(option.text.casefold().split()) for option in part.options}
+    return (
+        labels == list("ABCD")
+        and part.correct_option in labels
+        and len(answers) == 4
+        and "" not in answers
+    )
+
+
+def _review_contrasts(
+    client: JSONGenerationClient, *, stem: str, choices: list[str]
+) -> ReviewResult:
+    """Require the same economic interpretation in two different positions.
+
+    These private alternatives put the supported interpretation first in source.
+    A student-facing question must instead retain its printed order and key.
+    """
+    # Stable across checkpoint resumes and parallel workers. Neither request
+    # discloses the expected letter or the other presentation's verdict.
+    offset = hashlib.sha256(stem.encode("utf-8")).digest()[0] % 4
+    ordered = choices[offset:] + choices[:offset]
+    key = (-offset) % 4
+    first = review_printed_choice(
+        client, stem=stem, choices=ordered, credited_index=key
+    )
+    if not first.approved:
+        return first
+    return review_printed_choice(
+        client, stem=stem, choices=ordered[::-1], credited_index=3 - key
+    )
+
+
 def _review_printed_source_parts(
     client: JSONGenerationClient, question: QuestionBlueprint
 ) -> None:
-    written = next(part for part in question.parts if not part.options)
-    choice = next(part for part in question.parts if part.options)
+    written_parts = [part for part in question.parts if not part.options]
+    choices_with_options = [part for part in question.parts if part.options]
+    if len(written_parts) != 1 or len(choices_with_options) != 1:
+        raise ValueError("Printed source review needs one written part and one choice")
+    written = written_parts[0]
+    choice = choices_with_options[0]
+    if not _valid_choice(choice):
+        raise ValueError("Printed source review requires a keyed set of A-D options")
     source = candidate_stimulus_data(question)
     if question.stimulus_kind == "ped_data_table":
         rows = source["rows"]
@@ -867,7 +1040,7 @@ def _review_printed_source_parts(
                 "the printed coefficients do not support the stated comparison"
             )
         credit = " ".join(written.mark_scheme)
-        if not all(row[1] in credit for row in rows[1:]):
+        if not all(_has_printed_quantity(credit, row[1]) for row in rows[1:]):
             raise ValueError(
                 "the application credit does not match the printed coefficients"
             )
@@ -900,7 +1073,7 @@ def _review_printed_source_parts(
             )
         credit = " ".join(written.mark_scheme)
         if not all(
-            f"£{value:,}" in credit
+            _has_printed_quantity(credit, f"£{value:,}")
             for value in (contribution, operating_loss, shutdown_loss)
         ):
             raise ValueError("the shutdown credit must use the printed amounts")
@@ -978,11 +1151,10 @@ def _review_printed_source_parts(
             "Higher borrowing costs with no effect on expenditure",
             "Lower interest rates and higher borrowing",
         ]
-    written_review = review_printed_choice(
+    written_review = _review_contrasts(
         client,
         stem="\n".join([check, printed, written.prompt, *written.mark_scheme]),
         choices=choices,
-        credited_index=0,
     )
     if not written_review.approved:
         raise ValueError(
@@ -1065,7 +1237,7 @@ def _review_printed_externality(
     excess = market - efficient
     credit = " ".join(question.mark_scheme)
     if not (cost > 0 and excess > 0) or not all(
-        phrase in credit
+        _has_printed_quantity(credit, phrase)
         for phrase in (
             f"{market} million",
             f"{efficient} million",
@@ -1077,17 +1249,22 @@ def _review_printed_externality(
             "the externality credit must use the printed output and cost data"
         )
     cost_sentence = next(
-        line
-        for line in re.split(r"(?<=[.!?])\s+", source["source_text"])
-        if "external marginal" in line
+        (
+            line
+            for line in re.split(r"(?<=[.!?])\s+", source["source_text"])
+            if "external marginal" in line.casefold()
+        ),
+        None,
     )
+    if cost_sentence is None:
+        raise ValueError("Missing printed external marginal cost sentence")
     _verify_printed_amounts(
         client,
         "Read the extract sentence. Copy the external marginal cost per dose in pounds into cost_per_dose.\n"
         + cost_sentence,
         {"cost_per_dose": cost},
     )
-    credit_review = review_printed_choice(
+    credit_review = _review_contrasts(
         client,
         stem="\n".join(
             [
@@ -1102,7 +1279,6 @@ def _review_printed_externality(
             "Social cost is below private cost, so extra output raises total welfare",
             "The third-party cost has no effect on efficient output",
         ],
-        credited_index=0,
     )
     if not credit_review.approved:
         raise ValueError(f"externality review failed: {credit_review.issues}")
@@ -1112,18 +1288,29 @@ def _review_printed_labour_case(
     client: JSONGenerationClient, question: QuestionBlueprint
 ) -> None:
     source = candidate_stimulus_data(question)["source_text"]
-    vacancy = re.search(
-        r"vacancies in healthcare and pharmaceuticals rose by (\d+)%", source
-    )
-    if vacancy is None or f"{vacancy[1]}%" not in " ".join(question.mark_scheme):
-        raise ValueError("the labour-market credit must use the printed vacancy change")
+    measures = specialist_labour_measures(source)
+    if measures is None:
+        raise ValueError("Missing specialist labour figures in the printed extract")
+    label, vacancies, weeks, pay, turnover = measures
+    credit = " ".join(question.mark_scheme)
+    if not question.source_reference.endswith(f"Extract {label}") or not all(
+        phrase in credit
+        for phrase in (
+            f"Use Extract {label}: vacancies rose by {vacancies},",
+            f"the median vacancy lasted {weeks} weeks,",
+            f"annual staff turnover reached {turnover} despite a {pay} wage rise.",
+        )
+    ):
+        raise ValueError(
+            "the labour-market credit must use the printed vacancy change, duration, pay and turnover"
+        )
     _verify_printed_amounts(
         client,
         "Copy the percentage rise in vacancies into vacancies_percent.\n"
         + source.split(". ", 1)[0],
-        {"vacancies_percent": Decimal(vacancy[1])},
+        {"vacancies_percent": Decimal(vacancies.removesuffix("%"))},
     )
-    semantic = review_printed_choice(
+    semantic = _review_contrasts(
         client,
         stem="\n".join(
             [
@@ -1137,7 +1324,6 @@ def _review_printed_labour_case(
             "Unemployment benefits and central-bank interest rates",
             "Two descriptions of the same vacancy statistic",
         ],
-        credited_index=0,
     )
     if not semantic.approved:
         raise ValueError(f"labour-market review failed: {semantic.issues}")
@@ -1148,7 +1334,10 @@ class _BoundSourceStem:
     instruction: str
     choices: tuple[str, ...]
     frame: str
-    review: Callable[[JSONGenerationClient, QuestionBlueprint], None]
+    review: Callable[[JSONGenerationClient, QuestionBlueprint], None] | None
+    field: str = "focus"
+    output_budget: int = 64
+    feedback: str = "Choose one of the supplied question focuses."
 
     def request(self, prompt: str, *, seed: int, attempt: int) -> GenerationRequest:
         return GenerationRequest(
@@ -1156,14 +1345,28 @@ class _BoundSourceStem:
             "authoring_component",
             {
                 "type": "object",
-                "required": ["focus"],
+                "required": [self.field],
                 "additionalProperties": False,
-                "properties": {"focus": {"type": "string", "enum": list(self.choices)}},
+                "properties": {
+                    self.field: {"type": "string", "enum": list(self.choices)}
+                },
             },
             generation_seed=seed,
             attempt=attempt,
-            output_budget=64,
+            output_budget=self.output_budget,
         )
+
+
+def _short_run_supply_market(question: QuestionBlueprint) -> str:
+    """Use the sector printed in the price/quantity comparison, including on resume."""
+    if (
+        question.topic_id != "1.2.3"
+        or question.marks != 5
+        or not question.source_reference.startswith("Figure ")
+    ):
+        return ""
+    match = re.search(r"prices in (.+?) increased by \d+%", question.source_text)
+    return match[1] if match else ""
 
 
 def _bound_source_stem(question: QuestionBlueprint) -> _BoundSourceStem | None:
@@ -1219,12 +1422,13 @@ def _bound_source_stem(question: QuestionBlueprint) -> _BoundSourceStem | None:
         (question.section, question.topic_id, question.marks) == ("B", "1.2.3", 5)
         and question.source_reference == "Figure 3 and Extract D"
         and "capacity, contracts and access to inputs" in case
+        and (market := _short_run_supply_market(question))
     ):
         return _BoundSourceStem(
             "Choose whether to ask why supply is price inelastic or why it responds weakly "
             "to price in the short run. Return focus.",
             ("is relatively price inelastic", "responds weakly to a price rise"),
-            "explain one reason why supply {focus} in the short run in housing and construction.",
+            f"explain one reason why supply {{focus}} in the short run in {market}.",
             _review_bound_short_run_supply,
         )
     if not question.source_reference.startswith("Extract "):
@@ -1333,14 +1537,17 @@ def _review_bound_short_run_supply(
         raise ValueError("the supply explanation needs both printed changes")
     price, quantity = map(Decimal, data.groups())
     credit = " ".join(question.mark_scheme)
-    if not 0 < quantity < price or not all(
-        term in credit
-        for term in (f"{price}%", f"{quantity}%", "limited capacity", "fixed contracts")
+    if (
+        not 0 < quantity < price
+        or not _has_printed_quantity(credit, f"{price}%")
+        or not _has_printed_quantity(credit, f"{quantity}%")
+        or "limited capacity" not in credit
+        or "fixed contracts" not in credit
     ):
         raise ValueError(
             "the supply credit must match the two figures and the constraints"
         )
-    result = review_printed_choice(
+    result = _review_contrasts(
         client,
         stem="Which mechanism makes this short-run response possible?\n"
         + "\n".join([question.prompt, question.source_text]),
@@ -1350,7 +1557,6 @@ def _review_bound_short_run_supply(
             "Consumers' easier substitution increases the immediate production capacity of firms",
             "A count of active suppliers by itself establishes how elastic supply is",
         ],
-        credited_index=0,
     )
     if not result.approved:
         raise ValueError(f"short-run supply review failed: {result.issues}")
@@ -1359,7 +1565,7 @@ def _review_bound_short_run_supply(
 def _review_bound_assessment(
     client: JSONGenerationClient, question: QuestionBlueprint
 ) -> None:
-    result = review_printed_choice(
+    result = _review_contrasts(
         client,
         stem="Which answer structure satisfies the question and its evaluation credit?\n"
         + "\n".join(
@@ -1379,7 +1585,6 @@ def _review_bound_assessment(
             "Explain one effect and assume it applies equally in every setting",
             "Calculate an outcome without providing an assessment",
         ],
-        credited_index=0,
     )
     if not result.approved:
         raise ValueError(f"assessment review failed: {result.issues}")
@@ -1396,7 +1601,7 @@ def _review_bound_synoptic_scope(
         raise ValueError(
             "the synoptic task requires its printed extract and both mark budgets"
         )
-    result = review_printed_choice(
+    result = _review_contrasts(
         client,
         stem="Which response meets the scope of this question?\n"
         + "\n".join([question.prompt, question.source_text]),
@@ -1406,11 +1611,10 @@ def _review_bound_synoptic_scope(
             "Analyse only the economy-wide impact and omit how individual agents are affected",
             "Summarise the extract without developing any economic arguments",
         ],
-        credited_index=0,
     )
     if not result.approved:
         raise ValueError(f"synoptic source review failed: {result.issues}")
-    result = review_printed_choice(
+    result = _review_contrasts(
         client,
         stem="Which approach meets the top evaluation band for this question?\n"
         + "\n".join([question.prompt, *question.mark_scheme[8:11]]),
@@ -1420,7 +1624,6 @@ def _review_bound_synoptic_scope(
             "Report one figure with no economic argument",
             "Treat both sides as equally important whatever the evidence shows",
         ],
-        credited_index=0,
     )
     if not result.approved:
         raise ValueError(f"synoptic evaluation review failed: {result.issues}")
@@ -1429,7 +1632,7 @@ def _review_bound_synoptic_scope(
 def _review_bound_factors(
     client: JSONGenerationClient, question: QuestionBlueprint
 ) -> None:
-    reviewed = review_printed_choice(
+    reviewed = _review_contrasts(
         client,
         stem="\n".join(
             [
@@ -1445,7 +1648,6 @@ def _review_bound_factors(
             "Give one effect with no condition or alternative",
             "Give an overall judgement without explaining any factors",
         ],
-        credited_index=0,
     )
     if not reviewed.approved:
         raise ValueError(f"factor review failed: {reviewed.issues}")
@@ -1464,7 +1666,7 @@ def _review_bound_price_ceiling(
         )
     ):
         raise ValueError("the price-ceiling credit must use the printed service case")
-    result = review_printed_choice(
+    result = _review_contrasts(
         client,
         stem="\n".join(
             [
@@ -1479,7 +1681,6 @@ def _review_bound_price_ceiling(
             "The equilibrium price necessarily stays legal",
             "The ceiling automatically removes suppliers' costs",
         ],
-        credited_index=0,
     )
     if not result.approved:
         raise ValueError(f"price-ceiling review failed: {result.issues}")
@@ -1498,7 +1699,7 @@ def _review_bound_fdi(
         )
     ):
         raise ValueError("FDI marking must use the printed factory example")
-    result = review_printed_choice(
+    result = _review_contrasts(
         client,
         stem="\n".join(
             [
@@ -1513,7 +1714,6 @@ def _review_bound_fdi(
             "The project has no possible effect on local employment",
             "A foreign factory cannot purchase any locally produced inputs",
         ],
-        credited_index=0,
     )
     if not result.approved:
         raise ValueError(f"FDI review failed: {result.issues}")
@@ -1530,7 +1730,7 @@ def _review_bound_intervention(
         raise ValueError(
             "intervention marking must engage with the printed source and qualifications"
         )
-    result = review_printed_choice(
+    result = _review_contrasts(
         client,
         stem="\n".join(
             [
@@ -1549,7 +1749,6 @@ def _review_bound_intervention(
             "State the name of a tax with no explanation",
             "Calculate the reported price change only",
         ],
-        credited_index=0,
     )
     if not result.approved:
         raise ValueError(f"intervention review failed: {result.issues}")
@@ -1558,8 +1757,39 @@ def _review_bound_intervention(
 def _review_specification(
     topic: SyllabusTopic,
     question: QuestionBlueprint,
+    blueprint: PaperBlueprint | None = None,
 ) -> dict[str, object]:
+    printed_sources: dict[str, object] = {}
+    placement = "Candidate source projection; question stem and part-level responses are reviewed separately."
+    if blueprint is not None and blueprint.paper_id == "paper_3":
+        section = [q for q in blueprint.questions if q.section == question.section]
+        if len(section) == 5:
+            extracts = paper_three_extracts(
+                question.section, [q.source_text for q in section], paragraphs=True
+            )
+            for label, text in extracts.items():
+                if label in question.source_reference:
+                    printed_sources[label] = text
+                    paragraphs = text.splitlines()
+                    if (
+                        len(paragraphs) > 1
+                        and paragraphs.count(question.source_text) == 1
+                    ):
+                        position = paragraphs.index(question.source_text) + 1
+                        placement = (
+                            f"{label} is shared by several questions. For {question.number}, "
+                            f"source_text is paragraph {position} of {len(paragraphs)}. "
+                            "Check this paragraph and any cited figure against the whole "
+                            "extract. Other paragraphs may address different tasks."
+                        )
+        match = re.search(r"Figure (\d+)", question.source_reference)
+        if match and question.source_instance:
+            source = question.source_instance
+            printed_sources[case_figure_title(int(match.group(1)))] = (
+                source.printed_case_rows() if source.rows else source.context
+            )
     return {
+        **({"printed_sources": printed_sources} if printed_sources else {}),
         "topic": topic.model_dump(mode="json"),
         "rendered_stimulus": {
             **candidate_stimulus_data(question),
@@ -1567,7 +1797,7 @@ def _review_specification(
             "source_text": question.source_instance.context
             if question.source_instance
             else question.source_text,
-            "placement": "Candidate source projection; question stem and part-level responses are reviewed separately.",
+            "placement": placement,
         },
     }
 
@@ -1581,7 +1811,7 @@ def _stimulus_description(kind: str) -> str:
     return ""
 
 
-def _clean_prompt(prompt: str) -> str:
+def _clean_prompt(prompt: str, *, keep_source_labels: bool = False) -> str:
     cleaned = re.sub(r"[\(\[]\s*\d+\s*marks?\s*[\)\]]", "", prompt, flags=re.IGNORECASE)
     cleaned = re.sub(
         r"\(Total\s+for\s+(Question\s+)?\d+\s*=\s*\d+\s*marks?\s*\)",
@@ -1589,8 +1819,11 @@ def _clean_prompt(prompt: str) -> str:
         cleaned,
         flags=re.IGNORECASE,
     )
-    cleaned = re.sub(r"\bfigure\s+\d+\b", "the diagram", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\btable\s+\d+\b", "the table", cleaned, flags=re.IGNORECASE)
+    if not keep_source_labels:
+        cleaned = re.sub(
+            r"\bfigure\s+\d+\b", "the diagram", cleaned, flags=re.IGNORECASE
+        )
+        cleaned = re.sub(r"\btable\s+\d+\b", "the table", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(
         r"\bconsider both positive and negative arguments to support your answer\.?",
         "",
@@ -1641,73 +1874,60 @@ def _validate_ai_question(
     original: QuestionBlueprint,
     candidate: QuestionBlueprint,
 ) -> None:
-    immutable = (
-        original.section,
-        original.number,
-        original.marks,
-        original.command_word,
-        original.topic_id,
-        original.stimulus_kind,
-        original.choice_group,
-    )
-    actual = (
-        candidate.section,
-        candidate.number,
-        candidate.marks,
-        candidate.command_word,
-        candidate.topic_id,
-        candidate.stimulus_kind,
-        candidate.choice_group,
-    )
-    if actual != immutable:
-        raise ValueError(
-            f"question-{original.number} changed an immutable blueprint field"
-        )
-    verified_assessment_data = (
-        original.source_reference,
-        original.source_title,
-        original.source_text,
-        original.mark_breakdown,
-        original.mark_scheme,
-        original.indicative_content,
-        original.parts,
-        original.graph_params,
-        original.source_instance,
-        original.assessment_objectives,
-        original.assessment_contract,
-        original.scheme_mode,
-    )
-    actual_assessment_data = (
-        candidate.source_reference,
-        candidate.source_title,
-        candidate.source_text,
-        candidate.mark_breakdown,
-        candidate.mark_scheme,
-        candidate.indicative_content,
-        candidate.parts,
-        candidate.graph_params,
-        candidate.source_instance,
-        candidate.assessment_objectives,
-        candidate.assessment_contract,
-        candidate.scheme_mode,
-    )
-    if actual_assessment_data != verified_assessment_data:
+    """An authored stem may change only the prompt, including on replay."""
+    for field in (
+        "section",
+        "number",
+        "marks",
+        "command_word",
+        "topic_id",
+        "stimulus_kind",
+        "choice_group",
+    ):
+        if not same_json(getattr(original, field), getattr(candidate, field)):
+            raise ValueError(
+                f"question-{original.number} changed an immutable blueprint field"
+            )
+    expected = original.model_copy(update={"prompt": candidate.prompt})
+    # Reject malformed model copies before serialisation. Python equality alone
+    # also treats numeric and Boolean values as interchangeable.
+    if candidate != expected or not same_json(
+        candidate.model_dump(mode="json"), expected.model_dump(mode="json")
+    ):
         raise ValueError(f"question-{original.number} changed verified assessment data")
+    _validate_stem(original, candidate)
+    _validate_question_credit(candidate)
+
+
+def _validate_stem(original: QuestionBlueprint, candidate: QuestionBlueprint) -> None:
+    if not candidate.prompt.strip():
+        raise ValueError(f"question-{original.number} returned empty question text")
     maximum_stem_words = max(12, len(original.prompt.split()) + 2)
     if len(candidate.prompt.split()) > maximum_stem_words:
         raise ValueError(
             f"question-{original.number} exceeds the {maximum_stem_words}-word stem word budget"
         )
     candidate_scope_text = candidate.prompt.casefold().replace("firms'", "firm's")
-    missing_scope_terms = [
-        term
-        for term in _required_scope_terms(original)
-        if term not in candidate_scope_text
-    ]
-    if missing_scope_terms:
+    if scenario := _open_effect(original):
+        # A direction in the printed cause (e.g. a fall in income) is required.
+        # A direction supplied for the outcome gives away part of the answer.
+        framing = candidate_scope_text.replace(scenario.event.casefold(), "").replace(
+            scenario.outcome.casefold(), ""
+        )
+        if re.search(
+            r"\b(increas(?:e[sd]?|ing)|decreas(?:e[sd]?|ing)|ris(?:es?|ing)|falls?|falling|higher|lower|grew|declines?|reduced)\b",
+            framing,
+        ):
+            raise ValueError(
+                f"question-{original.number} must leave the direction open. "
+                f"Ask how {scenario.outcome} might change. Include {scenario.event}."
+            )
+    if "one chain of effects" in original.prompt and not re.search(
+        r"\bone (?:connected |linked |causal )?(?:chain|sequence)\b",
+        candidate_scope_text,
+    ):
         raise ValueError(
-            f"question-{original.number} changed required scope term(s): "
-            + ", ".join(missing_scope_terms)
+            f"question-{original.number} requires one connected chain covering all three groups"
         )
     if (
         original.topic_id == "2.6"
@@ -1720,6 +1940,36 @@ def _validate_ai_question(
         raise ValueError(
             f"question-{original.number} changed the required effect-on-inflation task framing"
         )
+    issues = []
+    if not original.parts and not _matches_expected_question_style(
+        original, candidate.prompt
+    ):
+        opening = (
+            f"With reference to {original.source_reference}, {original.command_word}"
+            if original.source_reference
+            else original.command_word.capitalize()
+        )
+        issues.append(f"must preserve the source and command. Begin with '{opening}'")
+    if _hospitality_labour_task(original) and (
+        not re.search(
+            r"\bexamine two (?:labour[- ]market )?factors\b", candidate_scope_text
+        )
+        or not re.search(r"\blabour[- ]market\b", candidate_scope_text)
+    ):
+        issues.append(
+            "must examine two labour-market factors, including their effects on staffing and costs"
+        )
+    missing_scope_terms = [
+        term
+        for term in _required_scope_terms(original)
+        if term not in candidate_scope_text
+    ]
+    if missing_scope_terms:
+        issues.append(
+            "changed required scope term(s): " + ", ".join(missing_scope_terms)
+        )
+    if issues:
+        raise ValueError(f"question-{original.number} " + ". ".join(issues))
     original_text = " ".join(
         [original.prompt, *(part.prompt for part in original.parts)]
     )
@@ -1747,50 +1997,29 @@ def _validate_ai_question(
         similarity_limit=0.9,
         preserve_numbers=False,
     )
-    if len(candidate.parts) != len(original.parts):
-        raise ValueError(f"question-{original.number} changed its part count")
-    for original_part, candidate_part in zip(
-        original.parts, candidate.parts, strict=True
-    ):
-        if (
-            candidate_part.label,
-            candidate_part.marks,
-            candidate_part.command_word,
-        ) != (
-            original_part.label,
-            original_part.marks,
-            original_part.command_word,
-        ):
-            raise ValueError(
-                f"question-{original.number}-{original_part.label} changed "
-                "its blueprint"
-            )
+
+
+def _validate_question_credit(candidate: QuestionBlueprint) -> None:
+    for candidate_part in candidate.parts:
         _validate_content_lists(
             candidate_part.marks,
             candidate_part.mark_scheme,
             candidate_part.indicative_content,
-            item_id=f"question-{original.number}-{original_part.label}",
+            item_id=f"question-{candidate.number}-{candidate_part.label}",
         )
-        if candidate_part.options:
-            labels = [option.label for option in candidate_part.options]
-            answers = [
-                option.text.casefold().strip() for option in candidate_part.options
-            ]
-            if (
-                labels != ["A", "B", "C", "D"]
-                or len(set(answers)) != 4
-                or candidate_part.correct_option not in labels
-            ):
-                raise ValueError(
-                    f"question-{original.number}-{original_part.label} "
-                    "has invalid multiple-choice data"
-                )
+        if (
+            candidate_part.options or candidate_part.correct_option
+        ) and not _valid_choice(candidate_part):
+            raise ValueError(
+                f"question-{candidate.number}-{candidate_part.label} "
+                "has invalid multiple-choice data"
+            )
     if not candidate.parts:
         _validate_content_lists(
             candidate.marks,
             candidate.mark_scheme,
             candidate.indicative_content,
-            item_id=f"question-{original.number}",
+            item_id=f"question-{candidate.number}",
         )
     if (
         candidate.stimulus_kind
@@ -1807,7 +2036,7 @@ def _validate_ai_question(
         )
     ):
         raise ValueError(
-            f"question-{original.number} has out-of-range graph parameters"
+            f"question-{candidate.number} has out-of-range graph parameters"
         )
 
 
@@ -1831,12 +2060,31 @@ def _validate_content_lists(
         raise ValueError(f"{item_id} has insufficient indicative content")
 
 
+def _hospitality_labour_task(question: QuestionBlueprint) -> bool:
+    return (
+        question.topic_id == "3.5"
+        and question.marks == 8
+        and "chef and hospitality-supervisor vacancies" in question.source_text
+    )
+
+
 def _required_scope_terms(question: QuestionBlueprint) -> tuple[str, ...]:
     prompt = question.prompt.casefold().replace("firms'", "firm's")
     terms = [
         "non-profit objectives",
         "training, childcare and infrastructure",
     ]
+    if market := _short_run_supply_market(question):
+        terms.append(market.casefold())
+    if _hospitality_labour_task(question):
+        terms.extend(
+            ("examine two", "factors", "staffing", "costs", "tourism and hospitality")
+        )
+    if "government intervention may change incentives in " in prompt:
+        sector = prompt.partition("government intervention may change incentives in ")[
+            2
+        ].rstrip(".?")
+        terms.extend(("government intervention", f"incentives in {sector}"))
     scenario = SCENARIOS.get(question.topic_id)
     if scenario is not None:
         for scope in (
@@ -1850,7 +2098,9 @@ def _required_scope_terms(question: QuestionBlueprint) -> tuple[str, ...]:
     return tuple(dict.fromkeys(term for term in terms if term in prompt))
 
 
-def _merge_question_text(question: QuestionBlueprint, generated: str) -> str:
+def _merge_question_text(
+    question: QuestionBlueprint, generated: str, *, for_review: bool = False
+) -> str:
     if question.parts:
         if question.section == "A" and question.stimulus_kind:
             return question.prompt
@@ -1859,10 +2109,12 @@ def _merge_question_text(question: QuestionBlueprint, generated: str) -> str:
             sentence = re.split(r"(?<=[.!?])\s+", source, maxsplit=1)[0]
             return " ".join(sentence.split()[:50])
         return f"This question concerns {question.source_title or question.topic_id}."
-    cleaned = _clean_prompt(generated or question.prompt)
-    if not _matches_expected_question_style(question, cleaned):
+    cleaned = _clean_prompt(generated, keep_source_labels=True)
+    restored = _restore_source_reference(cleaned, question.source_reference)
+    # Validation needs the actual reply to give useful feedback on rejected attempts.
+    if not for_review and not _matches_expected_question_style(question, restored):
         return question.prompt
-    return _restore_source_reference(cleaned, question.source_reference)
+    return restored
 
 
 # Keep calibrated Section A stimuli aligned with rendered assessment data.
@@ -1902,63 +2154,46 @@ def _has_word_starts(text: str, *words: str) -> bool:
 
 
 def _matches_expected_question_style(question: QuestionBlueprint, prompt: str) -> bool:
-    lowered = prompt.lower()
-    command = question.command_word.lower()
-
-    ref_lowered = (
-        question.source_reference.lower() if question.source_reference else None
-    )
-    has_ref = True
-    if ref_lowered:
-        if ref_lowered.startswith("extract "):
-            ref_text = "the extract"
-        elif ref_lowered.startswith("figure "):
-            ref_text = "the diagram"
-        elif ref_lowered.startswith("table "):
-            ref_text = "the table"
-        else:
-            ref_text = (
-                "the source material"
-                if ref_lowered == "source material"
-                else ref_lowered
-            )
-        has_ref = (
-            f"with reference to {ref_text}" in lowered
-            or f"with reference to {ref_lowered}" in lowered
-        )
-
-    if question.section == "C":
-        has_ref = True
+    command_text = prompt.strip().casefold()
+    source = question.source_reference.casefold()
+    if source:
+        # A partial match such as "Figure 2" must not stand in for
+        # "Figure 2 and Extract A". Allow the citation at either end.
+        reference = re.escape(source)
+        if source == "source material":
+            reference = rf"(?:the )?{reference}"
+        citation = rf"with reference to {reference}"
+        leading = re.match(rf"{citation},\s+", command_text)
+        if leading:
+            command_text = command_text[leading.end() :]
+        elif not re.search(rf"\b{citation}[.?!]?$", command_text):
+            return False
+    elif question.prompt.casefold().startswith("with reference to the evidence,"):
+        command_text = command_text.removeprefix("with reference to the evidence,")
 
     if question.marks == 15 and question.section == "B":
-        return has_ref and "discuss" in lowered
-
+        return _has_word_starts(command_text, "discuss")
     if question.marks == 12:
-        return (has_ref or not ref_lowered) and (
-            "discuss whether" in lowered
-            or "discuss the extent" in lowered
-            or "to what extent" in lowered
+        return _has_word_starts(
+            command_text, "discuss whether", "discuss the extent", "to what extent"
         )
-
     if question.marks == 10:
-        return (has_ref or not ref_lowered) and (
-            "assess whether" in lowered
-            or "assess the" in lowered
-            or "to what extent" in lowered
+        if command_text.startswith("assess how "):
+            bound = _bound_source_stem(question)
+            return bound is not None and any(
+                command_text == bound.frame.format(focus=focus).casefold()
+                for focus in bound.choices
+            )
+        return _has_word_starts(
+            command_text, "assess whether", "assess the", "to what extent"
         )
-
     if question.marks == 8:
-        return (has_ref or not ref_lowered) and _has_word_starts(lowered, "examine")
-
+        return _has_word_starts(command_text, "examine")
     if question.marks == 5 and question.section in {"A", "B"}:
-        return (has_ref or not ref_lowered) and "explain" in lowered
-
+        return _has_word_starts(command_text, "explain")
     if question.marks == 25:
-        return _has_word_starts(lowered, "evaluate") or "to what extent" in lowered
-
-    if ref_lowered and not has_ref and question.section in {"A", "B"}:
-        return False
-    return command in lowered
+        return _has_word_starts(command_text, "evaluate", "to what extent")
+    return _has_word_starts(command_text, question.command_word.casefold())
 
 
 def _merge_source_text(

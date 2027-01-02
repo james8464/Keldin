@@ -53,6 +53,7 @@ def test_probe_transport_changes_only_thinking_and_explicit_output_budget(
     seen = []
 
     def transport(url, body, headers, **kwargs):
+        assert kwargs["direct_ollama"] is True
         seen.append(json.loads(body))
         return io.BytesIO(
             json.dumps(
@@ -81,6 +82,7 @@ def test_probe_transport_changes_only_thinking_and_explicit_output_budget(
     assert client.calls[0]["thinking_token_count"] is None
     assert client.calls[0]["total_generated_tokens"] == 45
     assert client.calls[0]["thinking_characters"] > 0
+    assert "raisonnement" not in json.dumps(client.calls)
 
 
 def test_truncated_completion_is_preserved_and_not_repaired(monkeypatch):
@@ -138,3 +140,18 @@ def test_existing_evidence_directory_is_preserved(tmp_path, monkeypatch):
             timeout=600,
         )
     assert marker.read_text() == "retained"
+
+
+def test_local_probe_refuses_remote_endpoint_before_metadata(tmp_path, monkeypatch):
+    monkeypatch.setattr(probe, "_model_digest", lambda *_: pytest.fail("metadata"))
+    with pytest.raises(ValueError):
+        probe.run_plan(
+            model="fixture",
+            expected_digest="a" * 64,
+            provider="ollama",
+            output=tmp_path / "run",
+            seeds=[1],
+            ollama_url="https://remote.example",
+            timeout=600,
+        )
+    assert not list(tmp_path.iterdir())

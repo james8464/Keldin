@@ -195,7 +195,7 @@ def scale_level_policy(
     policy: BoardLevelPolicy,
     maximum_mark: int,
 ) -> BoardLevelPolicy:
-    if maximum_mark <= 0:
+    if type(maximum_mark) is not int or maximum_mark <= 0:
         raise ValueError("scaled level policy requires a positive maximum")
     if maximum_mark < sum(level.level > 0 for level in policy.levels):
         raise ValueError(
@@ -213,9 +213,12 @@ def scale_level_policy(
             maximum = (
                 maximum_mark
                 if index == len(policy.levels) - 1
-                else max(
-                    minimum,
-                    round(level.maximum_mark * maximum_mark / policy.maximum_mark),
+                else min(
+                    maximum_mark - (len(policy.levels) - index - 1),
+                    max(
+                        minimum,
+                        round(level.maximum_mark * maximum_mark / policy.maximum_mark),
+                    ),
                 )
             )
         levels.append(

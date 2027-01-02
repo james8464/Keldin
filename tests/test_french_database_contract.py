@@ -99,3 +99,14 @@ def test_database_verifier_recomputes_results_and_rejects_tampering():
     check["expected"] = data["expected"]
     check["contract"]["tables"]["incident"]["rows"][0][2] = 999
     assert verify_contract(check)["state"] == "failed"
+
+
+def test_database_replay_rejects_mistyped_version_and_disordered_incidents():
+    data = build_database_contract(270100).to_dict()
+    for version in (True, 1.0):
+        with pytest.raises(ValueError):
+            DatabaseContract.from_dict({**data, "version": version})
+    rows = data["tables"]["incident"]["rows"]
+    rows[2], rows[3] = rows[3], rows[2]
+    with pytest.raises(ValueError, match="order"):
+        DatabaseContract.from_dict(data)

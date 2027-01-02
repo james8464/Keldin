@@ -4,6 +4,8 @@ import XCTest
 
 final class AppleIntelligenceProviderTests: XCTestCase {
     func testCloudPlaceholderIsLocalisedWithoutAddingASelectableProvider() {
+        XCTAssertFalse(DistributionMode.appStore.showsPlannedFeatures)
+        XCTAssertTrue(DistributionMode.direct.showsPlannedFeatures)
         XCTAssertEqual(InterfaceText.resolve(AppleCloudPlaceholder.title, language: "en"), "Apple cloud models (planned)")
         XCTAssertEqual(InterfaceText.resolve(AppleCloudPlaceholder.title, language: "fr"), "Modèles Apple dans le cloud (prévus)")
         XCTAssertEqual(InterfaceText.resolve(AppleCloudPlaceholder.detail, language: "fr"), "Non disponible dans Keldin. L’accès nécessite une adhésion à l’Apple Developer Program, une inscription à l’App Store Small Business Program, moins de 2 millions de premiers téléchargements d’apps et l’autorisation Private Cloud Compute d’Apple.")

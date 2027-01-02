@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
+from xml.sax.saxutils import escape
 
 from reportlab.graphics.shapes import Drawing, Ellipse, Line, Rect, String
 from reportlab.lib.colors import Color
@@ -51,8 +52,12 @@ def aqa_section_intro(
     return [
         table_class(
             [
-                [Paragraph(f"<b>Section {section.id}</b>", styles["centre_bold"])],
-                [Paragraph(section.instructions, styles["instruction"])],
+                [
+                    Paragraph(
+                        f"<b>Section {escape(section.id)}</b>", styles["centre_bold"]
+                    )
+                ],
+                [Paragraph(escape(section.instructions), styles["instruction"])],
             ],
             colWidths=[167 * mm],
             style=TableStyle(
@@ -112,25 +117,32 @@ def aqa_mcq_intro(
             rx=26.125,
             ry=26.125,
             strokeColor=ink,
-            strokeWidth=0.25,
+            strokeWidth=0.35,
             fillColor=None,
         )
     )
-    for y, instruction in (
-        (136, "Choose one answer for each multiple-choice question."),
-        (111, "Fill the oval beside your chosen answer completely in black ink."),
+    for x, y, size, instruction in (
+        (10, 136, 11, "Choose one answer for each multiple-choice question."),
         (
+            10,
+            111,
+            11,
+            "Fill the oval beside your chosen answer completely in black ink.",
+        ),
+        (10, 86, 7, "CORRECT METHOD"),
+        (155, 86, 7, "WRONG METHODS"),
+        (
+            10,
             60,
+            11,
             "To change your answer, cross out the original box and fill a different oval.",
         ),
-        (34, "To choose a crossed-out answer again, ring the whole box"),
-        (20, "as shown."),
+        (10, 34, 11, "To choose a crossed-out answer again, ring the whole box"),
+        (10, 20, 11, "as shown."),
     ):
         guide.add(
-            String(10, y, instruction, fontName="AQAArial", fontSize=11, fillColor=ink)
+            String(x, y, instruction, fontName="AQAArial", fontSize=size, fillColor=ink)
         )
-    for x, label in ((10, "CORRECT METHOD"), (155, "WRONG METHODS")):
-        guide.add(String(x, 86, label, fontName="AQAArial", fontSize=7, fillColor=ink))
     for state, x, y in (
         ("chosen", 92, 81),
         ("tick", 224, 81),
@@ -208,13 +220,13 @@ def _choice_answer(text: str, style: ParagraphStyle, ink: Color) -> Paragraph | 
         and denominator.replace(" ", "").isalpha()
         and (not multiply or factor.isdecimal())
     ):
-        return Paragraph(text, style)
+        return Paragraph(escape(text), style)
     face, size = style.fontName, style.fontSize
     width = max(stringWidth(t, face, size) for t in (numerator, denominator)) + 6
     suffix = multiply + factor
     overall = width + stringWidth(suffix, face, size)
     if overall > 350:
-        return Paragraph(text, style)
+        return Paragraph(escape(text), style)
     drawing = Drawing(overall, 40)
     for y, part in ((25, numerator), (8, denominator)):
         drawing.add(
@@ -274,12 +286,19 @@ class AQAQuestionHeaderFactory:
         # Keep the tariff below the stem's first text block despite the
         # different body and tariff font metrics.
         top_padding = 3 if self.vertical_padding is None else self.vertical_padding
-        commands.append(("TOPPADDING", (2, 0), (2, 0), top_padding + 0.25))
+        commands.extend(
+            [
+                ("TOPPADDING", (2, 0), (2, 0), top_padding + 0.5),
+                # Raise the complete reference box without changing the row height.
+                ("TOPPADDING", (0, 0), (0, 0), top_padding - 1),
+                ("BOTTOMPADDING", (0, 0), (0, 0), top_padding + 1),
+            ]
+        )
         return self.table_class(
             [
                 [
                     self.question_reference(question.number),
-                    Paragraph(question.prompt, self.body_style),
+                    Paragraph(escape(question.prompt), self.body_style),
                     Paragraph(f"[{question.marks} {mark_label}]", self.marks_style),
                 ]
             ],
@@ -348,7 +367,7 @@ class AQAQuestionHeaderFactory:
                 [
                     self.question_reference(question.number),
                     [
-                        Paragraph(question.prompt, self.body_style),
+                        Paragraph(escape(question.prompt), self.body_style),
                         *context,
                         Paragraph(f"[{question.marks} {unit}]", self.marks_style),
                         *after,
@@ -364,6 +383,8 @@ class AQAQuestionHeaderFactory:
                     ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                     ("TOPPADDING", (0, 0), (-1, -1), 1),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (0, 0), 0),
+                    ("BOTTOMPADDING", (0, 0), (0, 0), 1),
                 ]
             ),
         )
@@ -386,7 +407,10 @@ class AQAQuestionHeaderFactory:
                     ("FONT", (0, 0), (-1, -1), self.bold_font, 9),
                     ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("PADDING", (0, 0), (-1, -1), 0),
+                    # Centre the digit tops against the adjacent prompt. The
+                    # fixed box and surrounding row retain their original height.
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
                 ]
             ),
         )
@@ -417,7 +441,7 @@ class OCRQuestionHeaderFactory:
             [
                 [
                     Paragraph(
-                        f"<b>{display_number}</b> {question.prompt}",
+                        f"<b>{escape(display_number)}</b> {escape(question.prompt)}",
                         self.body_style,
                     ),
                     Paragraph(
@@ -475,7 +499,7 @@ class SingleCellPanelFactory:
                 ("BOX", (0, 0), (-1, -1), self.border_width, self.border_color)
             )
         return self.table_class(
-            [[Paragraph(text, self.paragraph_style)]],
+            [[Paragraph(escape(text), self.paragraph_style)]],
             colWidths=[self.width],
             style=TableStyle(commands),
         )

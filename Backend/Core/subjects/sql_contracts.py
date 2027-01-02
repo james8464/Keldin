@@ -12,8 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SQL_VALIDATION_VERSION = "aqa-candidate-sql-v4"
-SQL_VERIFIED_SCOPE = "bounded-declarative-sql"
+SQL_VALIDATION_VERSION: Literal["aqa-candidate-sql-v4"] = "aqa-candidate-sql-v4"
+SQL_VERIFIED_SCOPE: Literal["bounded-declarative-sql"] = "bounded-declarative-sql"
 _MAX_SQL_LENGTH = 2_000
 _MAX_SQL_TOKENS = 256
 _MAX_PARENTHESES = 8
@@ -40,7 +40,10 @@ class SQLTableContract(_Frozen):
         names = [column.name.casefold() for column in self.columns]
         if len(names) != len(set(names)):
             raise ValueError("SQL table column names must be unique")
-        if not {name.casefold() for name in self.primary_key}.issubset(names):
+        key_columns = {name.casefold() for name in self.primary_key}
+        if len(key_columns) != len(self.primary_key):
+            raise ValueError("SQL primary key columns must be unique")
+        if not key_columns.issubset(names):
             raise ValueError("SQL primary key must use declared columns")
         return self
 
@@ -59,6 +62,7 @@ class SQLSelectIntent(_Frozen):
     group_field: str
     minimum_count: int = Field(gt=0)
     order: Literal["descending"] = "descending"
+    require_analysis: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class SQLLiteralContract(_Frozen):
@@ -81,6 +85,35 @@ class SQLInsertIntent(_Frozen):
     target_table: str
     values: dict[str, SQLLiteralContract]
 
+    def member_values(self) -> tuple[int, str, str]:
+        """Resolve the same case-insensitive fields for validation and printing."""
+        fields = {
+            name.casefold(): literal.value for name, literal in self.values.items()
+        }
+        if len(fields) != len(self.values):
+            raise ValueError("SQL INSERT intent columns must be unique")
+        if self.target_table.casefold() != "member" or fields.keys() != {
+            "memberid",
+            "fullname",
+            "email",
+        }:
+            raise ValueError("SQL INSERT intent requires the three MEMBER columns")
+        member_id, full_name, email = (
+            fields["memberid"],
+            fields["fullname"],
+            fields["email"],
+        )
+        if (
+            type(member_id) is not int
+            or member_id < 0
+            or not isinstance(full_name, str)
+            or not isinstance(email, str)
+        ):
+            raise ValueError(
+                "SQL INSERT intent requires a nonnegative integer MemberID and text FullName and Email"
+            )
+        return member_id, full_name, email
+
 
 class SQLSampleTableContract(_Frozen):
     table: str
@@ -97,7 +130,7 @@ class SQLSampleTableContract(_Frozen):
 
 
 class SQLSourceContract(_Frozen):
-    version: Literal[SQL_VALIDATION_VERSION] = SQL_VALIDATION_VERSION
+    version: Literal["aqa-candidate-sql-v4"] = SQL_VALIDATION_VERSION
     source_id: str = Field(min_length=1)
     tables: list[SQLTableContract] = Field(min_length=1)
     joins: list[SQLJoinContract] = Field(default_factory=list)
@@ -109,11 +142,16 @@ class SQLSourceContract(_Frozen):
         tables = {table.name.casefold(): table for table in self.tables}
         if len(tables) != len(self.tables):
             raise ValueError("SQL table names must be unique")
+        relationships: set[frozenset[str]] = set()
         for join in self.joins:
             left = _contract_column(tables, join.left_table, join.left_column)
             right = _contract_column(tables, join.right_table, join.right_column)
             left_target = f"{join.right_table}.{join.right_column}".casefold()
             right_target = f"{join.left_table}.{join.left_column}".casefold()
+            relationship = frozenset((left_target, right_target))
+            if relationship in relationships:
+                raise ValueError("SQL join relationships must be unique")
+            relationships.add(relationship)
             if not (
                 (left.foreign_key or "").casefold() == left_target
                 or (right.foreign_key or "").casefold() == right_target
@@ -142,10 +180,12 @@ class SQLSourceContract(_Frozen):
         if len(sample_names) != len(set(sample_names)):
             raise ValueError("SQL sample tables must be unique")
         for sample in self.sample_tables:
-            table = tables.get(sample.table.casefold())
-            if table is None:
+            sample_table = tables.get(sample.table.casefold())
+            if sample_table is None:
                 raise ValueError("SQL sample rows use an unknown table")
-            declared_columns = {column.name.casefold() for column in table.columns}
+            declared_columns = {
+                column.name.casefold() for column in sample_table.columns
+            }
             if not {name.casefold() for name in sample.columns}.issubset(
                 declared_columns
             ):
@@ -156,10 +196,13 @@ class SQLSourceContract(_Frozen):
             if isinstance(intent, SQLSelectIntent):
                 _validate_supported_select_intent(intent, tables, self.joins)
             else:
-                table = tables.get(intent.target_table.casefold())
-                if table is None:
+                target_table_entry = tables.get(intent.target_table.casefold())
+                if target_table_entry is None:
                     raise ValueError("SQL INSERT intent uses an unknown table")
-                columns = {column.name.casefold() for column in table.columns}
+                intent.member_values()
+                columns = {
+                    column.name.casefold() for column in target_table_entry.columns
+                }
                 if {name.casefold() for name in intent.values} != columns:
                     raise ValueError("SQL INSERT intent must bind every target column")
         return self
@@ -174,8 +217,8 @@ class SQLValidationFinding(_Frozen):
 
 class SQLValidationResult(_Frozen):
     passed: bool
-    version: Literal[SQL_VALIDATION_VERSION] = SQL_VALIDATION_VERSION
-    verified_scope: Literal[SQL_VERIFIED_SCOPE] = SQL_VERIFIED_SCOPE
+    version: Literal["aqa-candidate-sql-v4"] = SQL_VALIDATION_VERSION
+    verified_scope: Literal["bounded-declarative-sql"] = SQL_VERIFIED_SCOPE
     source_intent_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     findings: list[SQLValidationFinding] = Field(default_factory=list)
 
@@ -362,18 +405,18 @@ def render_sql_intent_prompt(intent: SQLSelectIntent | SQLInsertIntent) -> str:
                 "Activity/SESSION/BOOKING v2 task"
             )
         threshold = "five" if intent.minimum_count == 5 else str(intent.minimum_count)
-        return (
+        instruction = (
             "Write one SELECT query that lists each Activity and the number of "
             f"bookings for it, including only activities with at least {threshold} "
             "bookings. Sort the result from most to fewest bookings."
         )
-    values = intent.values
-    try:
-        member_id = values["MemberID"].value
-        full_name = values["FullName"].value
-        email = values["Email"].value
-    except KeyError as error:
-        raise ValueError("the declared INSERT prompt requires MEMBER values") from error
+        if intent.require_analysis:
+            instruction += (
+                " In separate notes, justify four choices using the schema and report requirements: "
+                "the tables needed, the join fields, what to count and the grouping level."
+            )
+        return instruction
+    member_id, full_name, email = intent.member_values()
     return (
         f"Write one INSERT statement to add member {member_id}, named "
         f"'{full_name}', with email '{email}' to {intent.target_table}."
@@ -426,14 +469,9 @@ def validate_sql_response(
     contract: SQLSourceContract,
     intent_id: str,
 ) -> SQLValidationResult:
+    # An unknown intent has no source digest and is a contract error.
     digest = sql_source_intent_sha256(contract, intent_id)
-    try:
-        intent = contract.intents[intent_id]
-    except KeyError:
-        return _result(
-            digest,
-            [_finding("unknown-intent", "The SQL intent is unavailable.", "answer")],
-        )
+    intent = contract.intents[intent_id]
     findings = _validate_one(answer, contract, intent, "answer")
     for index, point in enumerate(mark_points, start=1):
         statement = _purported_statement(point)
@@ -579,22 +617,47 @@ _TOKEN = re.compile(
     re.DOTALL,
 )
 _KEYWORDS = {
+    "ALL",
+    "AND",
     "AS",
     "ASC",
     "BY",
+    "CASE",
+    "CROSS",
+    "DELETE",
     "DESC",
+    "DISTINCT",
+    "ELSE",
+    "END",
+    "EXCEPT",
     "FROM",
+    "FULL",
     "GROUP",
     "HAVING",
+    "IN",
     "INNER",
     "INSERT",
+    "INTERSECT",
     "INTO",
+    "IS",
     "JOIN",
+    "LEFT",
+    "NOT",
+    "NULL",
     "ON",
+    "OR",
     "ORDER",
+    "OUTER",
+    "RIGHT",
     "SELECT",
+    "TABLE",
+    "THEN",
+    "UNION",
+    "UPDATE",
     "VALUES",
+    "WHEN",
     "WHERE",
+    "WITH",
 }
 
 
@@ -1029,6 +1092,9 @@ def _validate_insert(
             else [column.name for column in table.columns]
         )
     ]
+    for name in names:
+        if name not in declared:
+            raise _SQLProblem("unknown-column", f"Unknown INSERT column {name}.")
     if (
         len(names) != len(set(names))
         or set(names) != set(declared)
@@ -1039,8 +1105,6 @@ def _validate_insert(
         )
     expected = {name.casefold(): literal for name, literal in intent.values.items()}
     for name, value in zip(names, parsed.values, strict=True):
-        if name not in declared:
-            raise _SQLProblem("unknown-column", f"Unknown INSERT column {name}.")
         literal = expected[name]
         if type(value) is not type(literal.value) or value != literal.value:
             raise _SQLProblem(

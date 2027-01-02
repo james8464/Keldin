@@ -15,15 +15,7 @@ from Backend.Core.france.corpus import (  # noqa: E402
     pin_reconciled_hashes,
     reconcile_archive_discovery,
 )
-
-
-def write_json(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".new")
-    temporary.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    temporary.replace(path)
+from tools.atomic_json import write_json_atomically  # noqa: E402
 
 
 def main() -> int:
@@ -49,7 +41,7 @@ def main() -> int:
     else:
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         payload = pin_reconciled_hashes(current, manifest)
-    write_json(args.register, payload)
+    write_json_atomically(args.register, payload)
     print(
         json.dumps(
             {

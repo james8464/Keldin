@@ -4,6 +4,7 @@ import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -15,7 +16,7 @@ from Backend.Core.model_recommendations import (
 )
 
 
-def payload() -> dict[str, object]:
+def payload() -> dict[str, Any]:
     return json.loads(MODEL_RECOMMENDATIONS_PATH.read_text(encoding="utf-8"))
 
 
@@ -50,7 +51,8 @@ def test_live_guidance_checks_headroom_and_disk(
     assert handle_local_model_guidance(None) == 0
     [(kind, report)] = events
     assert kind == "model_guidance"
-    assert report["conditions_verified"] and report["prefer_cloud"]
+    assert report["conditions_verified"]
+    assert report["prefer_cloud"] is (not fitting)
     assert report.get("reason_code") == (None if fitting else "no_model_fits")
     assert [row["model"] for row in report["recommendations"]] == [
         "gemma4:12b",
@@ -89,7 +91,12 @@ def test_fit_guidance_only_waives_download_space_for_verified_installed_model(
 
     gib = 1 << 30
     model = "qwen3.5:4b-q4_K_M"
-    installed = {"name": model, "model": model, "size": 3 * gib, "digest": "a" * 64}
+    installed: dict[str, Any] = {
+        "name": model,
+        "model": model,
+        "size": 3 * gib,
+        "digest": "a" * 64,
+    }
     if catalogue == "larger-variant":
         installed["size"] = 6 * gib
     if catalogue == "remote":
@@ -150,6 +157,19 @@ def test_recommendation_registry_is_contiguous_and_owns_cli_default() -> None:
     ] == [(0, 12), (12, 16), (16, 20), (20, 24), (24, None)]
     assert recommendations.tiers[-1].maximum_memory_gb is None
     assert "results" in recommendations.other_model_warning.casefold()
+
+
+def test_cli_default_fits_the_serial_budget_on_an_eight_gib_mac(monkeypatch):
+    from Backend.Core import ollama_admission as admission
+
+    compact = parse_model_recommendations(payload()).tiers[0]
+    assert default_ollama_model() == compact.model
+    monkeypatch.setattr(admission, "_memory_snapshot", lambda: (8 * admission.GIB, 1))
+    monkeypatch.setattr(admission, "_headroom_snapshot", lambda _: 4 * admission.GIB)
+    monkeypatch.setattr(
+        admission, "_installed_model_state", lambda *_: (compact.download_bytes, False)
+    )
+    admission.require_local_ollama_capacity("http://127.0.0.1:11434", compact.model)
 
 
 def test_recommendation_registry_rejects_memory_gaps() -> None:
@@ -268,7 +288,10 @@ def test_resource_backed_guidance_has_french_translations() -> None:
         "strings"
     ]
     document = payload()
-    keys = [document["other_model_warning"], "About %@ GB download · %@ app context"]
+    keys = [
+        document["other_model_warning"],
+        "About %@ GB download · up to %@ tokens in serial mode",
+    ]
     for tier in document["tiers"]:
         keys.extend(tier[field] for field in ["title", "detail", "quality_note"])
     for key in keys:

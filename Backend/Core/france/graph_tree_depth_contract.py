@@ -49,7 +49,7 @@ def _dijkstra_steps(
 ) -> tuple[list[dict], dict]:
     best: dict[str, tuple[int, tuple[str, ...]]] = {"A": (0, ("A",))}
     previous: dict[str, str] = {}
-    queue = [(0, ("A",), "A")]
+    queue: list[tuple[int, tuple[str, ...], str]] = [(0, ("A",), "A")]
     settled: set[str] = set()
     steps: list[dict] = []
     while queue:

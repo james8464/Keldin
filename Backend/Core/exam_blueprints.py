@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictInt, model_validator
 
 from Backend.Core.assessment_contracts import AssessmentContract
 from Backend.Core.assessment_objectives import objective_policy_for
+from Backend.Core.json_io import same_json
 
 TaskOperation = Literal[
     "retrieve",
@@ -35,6 +36,34 @@ class QuestionRule(BaseModel):
     expected_minutes: float | None = Field(default=None, gt=0)
     task_operation: TaskOperation | None = None
     source_dependency: SourceDependency | None = None
+
+
+def question_rule(
+    id: str,
+    marks: int,
+    kind: str,
+    command: str,
+    ao: dict[str, int],
+    operation: TaskOperation,
+    source: SourceDependency,
+) -> QuestionRule:
+    return QuestionRule(
+        id=id,
+        marks=marks,
+        kind=kind,
+        command_word=command,
+        assessment_objectives=ao,
+        task_operation=operation,
+        source_dependency=source,
+    )
+
+
+def multiple_choice_rule(
+    ao: str, operation: TaskOperation, source: SourceDependency
+) -> QuestionRule:
+    return question_rule(
+        "mcq", 1, "multiple_choice", "Select", {ao: 1}, operation, source
+    )
 
 
 class SectionRule(BaseModel):
@@ -87,9 +116,27 @@ class PaperRule(BaseModel):
     sections: list[SectionRule]
 
 
+_PAPER_ALIASES = {
+    alias: f"paper_{number}"
+    for number in ("1", "2", "3")
+    for alias in (number, f"paper{number}", f"paper_{number}")
+}
+
+
+def load_paper_rule(value: str, rules: Mapping[str, PaperRule]) -> PaperRule:
+    """Return an independent rule because validation enriches nested questions."""
+    key = value.strip().lower().replace("-", "_").replace(" ", "")
+    try:
+        template = rules[_PAPER_ALIASES[key]]
+    except KeyError as error:
+        choices = "1, 2 or 3" if "paper_3" in rules else "1 or 2"
+        raise ValueError(f"paper must be {choices}") from error
+    return template.model_copy(deep=True)
+
+
 class MarkSchemePoint(BaseModel):
     text: str = Field(min_length=1)
-    marks: int = Field(ge=0)
+    marks: int = Field(ge=0, strict=True)
     credit_type: Literal["answer", "point", "level", "guidance"] = "point"
     assessment_objective: str | None = None
     alternatives: list[str] = Field(default_factory=list)
@@ -102,7 +149,7 @@ class MarkSchemePoint(BaseModel):
 class GeneratedQuestion(BaseModel):
     rule_id: str
     number: str
-    marks: int = Field(gt=0)
+    marks: int = Field(gt=0, strict=True)
     kind: str
     command_word: str
     topic_id: str
@@ -111,7 +158,7 @@ class GeneratedQuestion(BaseModel):
     choices: list[str] = Field(default_factory=list)
     correct_choice: int | None = None
     syllabus_outcomes: list[str] = Field(default_factory=list)
-    assessment_objectives: dict[str, int] = Field(default_factory=dict)
+    assessment_objectives: dict[str, StrictInt] = Field(default_factory=dict)
     intended_demand: Literal["low", "standard", "high"] = "standard"
     expected_minutes: float | None = Field(default=None, gt=0)
     scheme_mode: Literal["points", "levels"] = "points"
@@ -179,6 +226,11 @@ class GeneratedSection(BaseModel):
     answer_options: int | None = Field(default=None, gt=0, strict=True)
     candidate_marks: int | None = Field(default=None, gt=0, strict=True)
 
+    def require_candidate_marks(self) -> int:
+        if self.candidate_marks is None:
+            raise ValueError(f"Missing candidate marks for section {self.id}")
+        return self.candidate_marks
+
     @model_validator(mode="after")
     def bind_selection_context(self) -> GeneratedSection:
         if self.answer_options is not None and self.candidate_marks is not None:
@@ -192,7 +244,10 @@ class GeneratedSection(BaseModel):
                     "bundle_id": option.id,
                     "question_ids": [q.number for q in option.questions],
                 }
-                if option.selection_context and option.selection_context != expected:
+                # Dict equality alone treats True, 1 and 1.0 as interchangeable.
+                if option.selection_context and not same_json(
+                    option.selection_context, expected
+                ):
                     raise ValueError("saved option selection context is stale")
                 option.selection_context = expected
         return self
@@ -281,6 +336,188 @@ def validate_rule(rule: PaperRule, syllabus_topic_ids: Iterable[str]) -> None:
         )
 
 
+def _is_exclusion(text: str) -> bool:
+    normalised = " ".join(text.casefold().split())
+    return normalised.startswith(
+        ("ignore ", "ignore:", "do not accept", "do not award", "do not credit")
+    )
+
+
+def _validate_generated_question(
+    question: GeneratedQuestion,
+    question_rule: QuestionRule,
+    *,
+    rule: PaperRule,
+    section_rule: SectionRule,
+    option: GeneratedOption,
+    seen_prompts: set[tuple[str, str]],
+) -> None:
+    if objective_policy_for(rule.code).computational and (
+        not question.assessment_objectives or question.expected_minutes is None
+    ):
+        raise ValueError(
+            "explicit CS objectives and timing are required; saved metadata is stale"
+        )
+    _hydrate_assessment_metadata(
+        question,
+        question_rule=question_rule,
+    )
+    expected = (
+        question_rule.id,
+        question_rule.marks,
+        question_rule.kind,
+        question_rule.command_word,
+    )
+    actual = (
+        question.rule_id,
+        question.marks,
+        question.kind,
+        question.command_word,
+    )
+    if actual != expected:
+        raise ValueError(
+            f"question {question.number} does not match rule {question_rule.id}"
+        )
+    if question.contract is not None and (
+        question.contract.item_id != question_rule.id
+        or question.contract.marks != question_rule.marks
+        or question.contract.assessment_objectives
+        != question_rule.assessment_objectives
+    ):
+        raise ValueError(
+            f"question {question.number} assessment contract does "
+            f"not match rule {question_rule.id}"
+        )
+    if question.contract is not None:
+        question.contract.validate_evidence_ids(question.source_references)
+    if (
+        question.assessment_objectives != question_rule.assessment_objectives
+        or question.intended_demand != question_rule.intended_demand
+        or question.expected_minutes != question_rule.expected_minutes
+        or question.task_operation != question_rule.task_operation
+        or question.source_dependency != question_rule.source_dependency
+    ):
+        raise ValueError(
+            f"question {question.number} assessment metadata does not "
+            f"match rule {question_rule.id}"
+        )
+    if question.authoring_context.get("selected_response_contract") is not None:
+        from Backend.Core.subjects.selected_response import (
+            solve_selected_response,
+        )
+
+        normalized_choices = {
+            " ".join(choice.casefold().split()) for choice in question.choices
+        }
+        if "" in normalized_choices or len(normalized_choices) != 4:
+            raise ValueError(
+                f"question {question.number} must have four distinct choices"
+            )
+        selected = solve_selected_response(question.model_dump(mode="json"))
+        if (
+            selected is None
+            or question.correct_choice is None
+            or question.correct_choice not in range(len(question.choices))
+            or selected["answer"].casefold()
+            != question.choices[question.correct_choice].strip().casefold()
+        ):
+            raise ValueError(
+                f"question {question.number} selected-response key differs from public inputs"
+            )
+    section_topics = section_rule.allowed_topic_ids or rule.allowed_topic_ids
+    if question.topic_id not in section_topics:
+        raise ValueError(
+            f"question {question.number} uses an out-of-scope topic "
+            f"for section {section_rule.id}"
+        )
+    unknown_outcomes = set(question.syllabus_outcomes) - section_topics
+    if unknown_outcomes:
+        raise ValueError(
+            f"question {question.number} uses out-of-scope syllabus "
+            f"outcomes: {sorted(unknown_outcomes)}"
+        )
+    prompt_key = " ".join(question.prompt.casefold().split())
+    stimulus_key = " ".join(" ".join(option.stimulus).casefold().split())
+    uniqueness_key = (prompt_key, stimulus_key)
+    if not prompt_key or uniqueness_key in seen_prompts:
+        raise ValueError(f"question {question.number} is empty or duplicated")
+    seen_prompts.add(uniqueness_key)
+    if question.kind != "multiple_choice" and not _prompt_uses_command_word(
+        question.prompt,
+        question_rule.command_word,
+    ):
+        raise ValueError(
+            f"question {question.number} prompt does not use command "
+            f"word {question_rule.command_word!r}"
+        )
+    if not question.mark_scheme or not any(
+        point.strip() for point in question.mark_scheme
+    ):
+        raise ValueError(f"question {question.number} has no mark scheme")
+    if all(_is_exclusion(point) for point in question.mark_scheme if point.strip()):
+        raise ValueError(
+            f"question {question.number} mark scheme contains only exclusions"
+        )
+    if sum(question.assessment_objectives.values()) != question.marks:
+        raise ValueError(
+            f"question {question.number} assessment objectives total "
+            f"{sum(question.assessment_objectives.values())}, "
+            f"expected {question.marks}"
+        )
+    # Expand credit only after checking marks and objectives against
+    # the trusted rule and confirming that the scheme has content.
+    if not question.structured_mark_scheme:
+        question.structured_mark_scheme = _structured_scheme(question)
+    if sum(point.marks for point in question.structured_mark_scheme) != question.marks:
+        raise ValueError(
+            f"question {question.number} structured scheme does not trace every mark"
+        )
+    awarded_objectives: dict[str, int] = {}
+    for point in question.structured_mark_scheme:
+        if point.marks and _is_exclusion(point.text):
+            raise ValueError(f"question {question.number} credits an exclusion")
+        if point.marks and not point.assessment_objective:
+            raise ValueError(
+                f"question {question.number} has an awarded mark "
+                "without an assessment objective"
+            )
+        if point.assessment_objective:
+            awarded_objectives[point.assessment_objective] = (
+                awarded_objectives.get(point.assessment_objective, 0) + point.marks
+            )
+    if awarded_objectives != question.assessment_objectives:
+        raise ValueError(
+            f"question {question.number} structured scheme AO "
+            f"allocation {awarded_objectives} does not match "
+            f"{question.assessment_objectives}"
+        )
+    normalised_points = {
+        " ".join(point.text.casefold().split())
+        for point in question.structured_mark_scheme
+    }
+    if len(normalised_points) != len(question.structured_mark_scheme):
+        raise ValueError(f"question {question.number} repeats a mark-scheme point")
+    if question.kind == "multiple_choice":
+        if (
+            len(question.choices) != 4
+            or not all(choice.strip() for choice in question.choices)
+            or len({" ".join(choice.split()).casefold() for choice in question.choices})
+            != 4
+            or type(question.correct_choice) is not int
+            or question.correct_choice not in range(4)
+        ):
+            raise ValueError(
+                f"question {question.number} has invalid multiple-choice data"
+            )
+        correct = question.choices[question.correct_choice].casefold()
+        scheme = " ".join(question.mark_scheme).casefold()
+        if correct not in scheme:
+            raise ValueError(
+                f"question {question.number} scheme does not identify "
+                "the correct option"
+            )
+
+
 def validate_generated_paper(
     paper: GeneratedPaper,
     rule: PaperRule,
@@ -306,9 +543,11 @@ def validate_generated_paper(
             raise ValueError(
                 f"expected section {section_rule.id}, got {generated_section.id}"
             )
-        if (generated_section.answer_options, generated_section.candidate_marks) != (
-            section_rule.answer_options,
-            section_rule.candidate_marks,
+        if (
+            type(generated_section.answer_options) is not int
+            or type(generated_section.candidate_marks) is not int
+            or generated_section.answer_options != section_rule.answer_options
+            or generated_section.candidate_marks != section_rule.candidate_marks
         ):
             raise ValueError(
                 "generated section selection topology differs from its rule"
@@ -333,169 +572,14 @@ def validate_generated_paper(
             for question, question_rule in zip(
                 option.questions, resolved_rules, strict=True
             ):
-                if objective_policy_for(rule.code).computational and (
-                    not question.assessment_objectives
-                    or question.expected_minutes is None
-                ):
-                    raise ValueError(
-                        "explicit CS objectives and timing are required; saved metadata is stale"
-                    )
-                _hydrate_assessment_metadata(
+                _validate_generated_question(
                     question,
-                    question_rule=question_rule,
+                    question_rule,
+                    rule=rule,
+                    section_rule=section_rule,
+                    option=option,
+                    seen_prompts=seen_prompts,
                 )
-                expected = (
-                    question_rule.id,
-                    question_rule.marks,
-                    question_rule.kind,
-                    question_rule.command_word,
-                )
-                actual = (
-                    question.rule_id,
-                    question.marks,
-                    question.kind,
-                    question.command_word,
-                )
-                if actual != expected:
-                    raise ValueError(
-                        f"question {question.number} does not match rule {question_rule.id}"
-                    )
-                if question.contract is not None and (
-                    question.contract.item_id != question_rule.id
-                    or question.contract.marks != question_rule.marks
-                    or question.contract.assessment_objectives
-                    != question_rule.assessment_objectives
-                ):
-                    raise ValueError(
-                        f"question {question.number} assessment contract does "
-                        f"not match rule {question_rule.id}"
-                    )
-                if question.contract is not None:
-                    question.contract.validate_evidence_ids(question.source_references)
-                if (
-                    question.assessment_objectives
-                    != question_rule.assessment_objectives
-                    or question.intended_demand != question_rule.intended_demand
-                    or question.expected_minutes != question_rule.expected_minutes
-                    or question.task_operation != question_rule.task_operation
-                    or question.source_dependency != question_rule.source_dependency
-                ):
-                    raise ValueError(
-                        f"question {question.number} assessment metadata does not "
-                        f"match rule {question_rule.id}"
-                    )
-                if (
-                    question.authoring_context.get("selected_response_contract")
-                    is not None
-                ):
-                    from Backend.Core.subjects.selected_response import (
-                        solve_selected_response,
-                    )
-
-                    normalized_choices = {
-                        " ".join(choice.casefold().split())
-                        for choice in question.choices
-                    }
-                    if len(normalized_choices) != 4:
-                        raise ValueError(
-                            f"question {question.number} must have four distinct choices"
-                        )
-                    selected = solve_selected_response(question.model_dump(mode="json"))
-                    if (
-                        selected is None
-                        or question.correct_choice is None
-                        or selected["answer"].casefold()
-                        != question.choices[question.correct_choice].strip().casefold()
-                    ):
-                        raise ValueError(
-                            f"question {question.number} selected-response key differs from public inputs"
-                        )
-                section_topics = (
-                    section_rule.allowed_topic_ids or rule.allowed_topic_ids
-                )
-                if question.topic_id not in section_topics:
-                    raise ValueError(
-                        f"question {question.number} uses an out-of-scope topic "
-                        f"for section {section_rule.id}"
-                    )
-                unknown_outcomes = set(question.syllabus_outcomes) - section_topics
-                if unknown_outcomes:
-                    raise ValueError(
-                        f"question {question.number} uses out-of-scope syllabus "
-                        f"outcomes: {sorted(unknown_outcomes)}"
-                    )
-                prompt_key = " ".join(question.prompt.casefold().split())
-                stimulus_key = " ".join(" ".join(option.stimulus).casefold().split())
-                uniqueness_key = (prompt_key, stimulus_key)
-                if not prompt_key or uniqueness_key in seen_prompts:
-                    raise ValueError(
-                        f"question {question.number} is empty or duplicated"
-                    )
-                seen_prompts.add(uniqueness_key)
-                if question.kind != "multiple_choice" and not _prompt_uses_command_word(
-                    question.prompt,
-                    question_rule.command_word,
-                ):
-                    raise ValueError(
-                        f"question {question.number} prompt does not use command "
-                        f"word {question_rule.command_word!r}"
-                    )
-                if not question.mark_scheme:
-                    raise ValueError(f"question {question.number} has no mark scheme")
-                if sum(question.assessment_objectives.values()) != question.marks:
-                    raise ValueError(
-                        f"question {question.number} assessment objectives total "
-                        f"{sum(question.assessment_objectives.values())}, "
-                        f"expected {question.marks}"
-                    )
-                if (
-                    sum(point.marks for point in question.structured_mark_scheme)
-                    != question.marks
-                ):
-                    raise ValueError(
-                        f"question {question.number} structured scheme does not "
-                        "trace every mark"
-                    )
-                awarded_objectives: dict[str, int] = {}
-                for point in question.structured_mark_scheme:
-                    if point.marks and not point.assessment_objective:
-                        raise ValueError(
-                            f"question {question.number} has an awarded mark "
-                            "without an assessment objective"
-                        )
-                    if point.assessment_objective:
-                        awarded_objectives[point.assessment_objective] = (
-                            awarded_objectives.get(point.assessment_objective, 0)
-                            + point.marks
-                        )
-                if awarded_objectives != question.assessment_objectives:
-                    raise ValueError(
-                        f"question {question.number} structured scheme AO "
-                        f"allocation {awarded_objectives} does not match "
-                        f"{question.assessment_objectives}"
-                    )
-                normalised_points = {
-                    " ".join(point.text.casefold().split())
-                    for point in question.structured_mark_scheme
-                }
-                if len(normalised_points) != len(question.structured_mark_scheme):
-                    raise ValueError(
-                        f"question {question.number} repeats a mark-scheme point"
-                    )
-                if question.kind == "multiple_choice":
-                    if len(
-                        question.choices
-                    ) != 4 or question.correct_choice not in range(4):
-                        raise ValueError(
-                            f"question {question.number} has invalid multiple-choice data"
-                        )
-                    correct = question.choices[question.correct_choice].casefold()
-                    scheme = " ".join(question.mark_scheme).casefold()
-                    if correct not in scheme:
-                        raise ValueError(
-                            f"question {question.number} scheme does not identify "
-                            "the correct option"
-                        )
 
 
 def _hydrate_assessment_metadata(
@@ -519,8 +603,6 @@ def _hydrate_assessment_metadata(
         for point in question.mark_scheme
     ):
         question.scheme_mode = "levels"
-    if not question.structured_mark_scheme:
-        question.structured_mark_scheme = _structured_scheme(question)
 
 
 # Return the immutable rules for one printed option (one-based).
@@ -592,6 +674,10 @@ def level_allocation_text(objective: str) -> str:
 def _level_budget(
     point: MarkSchemePoint | Mapping[str, object],
 ) -> tuple[str, int] | None:
+    text: object
+    marks: object
+    credit_type: object
+    objective: object
     if isinstance(point, MarkSchemePoint):
         text, marks, credit_type, objective = (
             point.text,
@@ -685,13 +771,25 @@ def _structured_scheme(question: GeneratedQuestion) -> list[MarkSchemePoint]:
             for text in question.mark_scheme
             if text not in budget_text
         ]
-    content_indices = [
+    eligible = [
         index
         for index, text in enumerate(question.mark_scheme)
-        if not text.casefold().startswith(guidance_prefixes)
+        if text.strip() and not _is_exclusion(text)
+    ]
+    if not eligible:
+        raise ValueError("No credit available outside mark-scheme exclusions")
+    content_indices = [
+        index
+        for index in eligible
+        if not question.mark_scheme[index]
+        .casefold()
+        .lstrip()
+        .startswith(guidance_prefixes)
     ]
     if not content_indices:
-        content_indices = [0]
+        # Legacy schemes can express a positive point as "Award ... if ...".
+        # Never attach its marks to an introductory exclusion.
+        content_indices = eligible[:1]
     objectives = [
         objective
         for objective, count in question.assessment_objectives.items()
@@ -707,7 +805,7 @@ def _structured_scheme(question: GeneratedQuestion) -> list[MarkSchemePoint]:
     for index, text in enumerate(question.mark_scheme):
         lowered = text.casefold()
         if lowered.startswith(("level ", "levels-based")):
-            credit_type = "level"
+            credit_type: Literal["level", "guidance", "point"] = "level"
         elif index not in content_indices:
             credit_type = "guidance"
         else:

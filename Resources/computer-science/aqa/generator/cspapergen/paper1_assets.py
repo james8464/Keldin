@@ -6,6 +6,8 @@ from pathlib import Path
 
 from reportlab.lib import colors
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.acroform import PDFFromString
+from reportlab.pdfbase.pdfdoc import PDFDictionary
 from reportlab.pdfgen import canvas
 
 from Backend.Core.fonts import register_fonts
@@ -16,6 +18,7 @@ from Backend.Core.preview_presentation import (
     validate_preview_pdf,
 )
 from Backend.Core.render_transaction import render_pdf_atomically
+from Backend.Core.subjects.aqa_paper_one_skeleton import paper_one_supporting_lines
 from cspapergen.models import Paper1Context, PaperBlueprint
 
 A4 = (595.32, 841.92)
@@ -37,7 +40,10 @@ def write_paper1_supporting_files(
             and question.stimulus.kind == "external-skeleton"
             and (
                 question.stimulus.code != context.skeleton_program
-                or question.stimulus.lines != [blueprint.questions[8].stem]
+                or question.stimulus.lines
+                != paper_one_supporting_lines(
+                    blueprint.questions[8].stem, context.data_file
+                )
             )
         ):
             raise ValueError(
@@ -81,7 +87,7 @@ def render_preliminary_material(
     pdf.drawString(55, 706, f"Paper {blueprint.paper_number}: {context.scenario_title}")
     pdf.setFont(FONT, 10)
     pdf.drawString(55, 680, formatted_generation_date())
-    y = 640
+    y = 640.0
     y = _paragraph(
         pdf,
         y,
@@ -124,7 +130,7 @@ def render_preliminary_material(
     _practice_header(pdf, "PRELIMINARY MATERIAL", blueprint.paper_code)
     pdf.setFont(FONT_BOLD, 13)
     pdf.drawString(55, 750, "Supplied files")
-    y = 720
+    y = 720.0
     supplied = [
         ("cs-paper-1-skeleton-program.py", "Python 3 Skeleton Program"),
         ("cs-paper-1-practice-data.txt", "comma-separated practice data"),
@@ -273,9 +279,23 @@ def render_electronic_answer_document(
                 )
             _page_footer(pdf, page, blueprint.paper_code)
             pdf.showPage()
+    _set_answer_form_resources(pdf)
     pdf.save()
     if is_layout_preview():
         validate_preview_pdf(output_path)
+
+
+def _set_answer_form_resources(pdf: canvas.Canvas) -> None:
+    # ReportLab emits a separate /Font key per field font. Readers can then
+    # discard Helvetica or Courier when regenerating a filled field's appearance.
+    form = pdf.acroForm
+    fonts = {name: PDFFromString(ref) for name, ref in form.fonts.items()}
+    form.extras["DR"] = PDFDictionary(
+        {
+            "Encoding": PDFDictionary({"RLAFencoding": PDFFromString(form.encRefStr)}),
+            "Font": PDFDictionary(fonts),
+        }
+    )
 
 
 def _answer_prompt_pages(text: str) -> list[tuple[str, ...]]:

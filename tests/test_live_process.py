@@ -33,7 +33,7 @@ def test_interruption_during_post_spawn_initialization_kills_and_reaps_child(
 ):
     from tools import live_process
 
-    calls = []
+    calls: list[str | tuple] = []
     interruption = SystemExit(143)
 
     class Process:
@@ -96,6 +96,7 @@ def test_backend_progress_is_written_before_process_finishes(tmp_path):
     assert not worker.is_alive()
     assert result[0].return_code == 0
     assert result[0].stdout == "progress\ndone\n"
+    assert result[0].peak_backend_rss_bytes is not None
     assert result[0].peak_backend_rss_bytes > 0
 
 
@@ -145,6 +146,7 @@ def test_backend_timeout_keeps_partial_output_and_reaps_process(
     assert result.timed_out is True
     assert result.return_code == 124
     assert result.stdout == "started\n"
+    assert result.peak_backend_rss_bytes is not None
     assert result.peak_backend_rss_bytes > 0
     assert len(children) == 1
     with pytest.raises(ChildProcessError):
@@ -207,6 +209,8 @@ def test_sigterm_of_runner_stops_its_backend(tmp_path):
             raise AssertionError("backend did not start")
         runner.send_signal(signal.SIGTERM)
         runner.wait(timeout=3)
+        assert runner.returncode == 143
+        backend_pid = None  # Avoid signalling a reused PID after reaping.
         time.sleep(1.2)
         assert not marker.exists(), (
             "backend outlived the terminated qualification runner"

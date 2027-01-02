@@ -10,6 +10,7 @@ import pytest
 from aqabizgen.cli import generate_package
 from aqabizgen.configs import load_rule
 from aqabizgen.generator import build_paper
+from aqabizgen.paper_two_cases import verified_explanation_credit
 from aqabizgen.render_pdf import render_mark_scheme
 from aqabizgen.syllabus import load_syllabus
 
@@ -20,9 +21,12 @@ from Backend.Core.business_scheme_content import (
     BUSINESS_PAPER_TWO_CASE_ANALYSIS,
     BUSINESS_PAPER_TWO_CASE_EVALUATION,
     BUSINESS_PAPER_TWO_CASE_EXPLANATION,
+    BUSINESS_PAPER_TWO_MARKET_SERIES,
+    BUSINESS_PAPER_TWO_VOLUME,
     BUSINESS_SCHEME_DATE,
     BUSINESS_SCHEME_MARKER,
     BUSINESS_SCHEME_PAGINATION,
+    business_printed_credit_lines,
     verify_business_paper_three_scheme,
     verify_business_paper_two_scheme,
 )
@@ -34,8 +38,58 @@ from Backend.Core.layout_conformance import (
 )
 from Backend.Core.layout_master import LayoutConformanceError
 from Backend.Core.preview_presentation import preview_presentation
+from tests.support.fixtures import required
 
 SYLLABUS = Path("Resources/business/aqa/generator/data/syllabus.json")
+
+
+def test_partnership_has_three_marks_for_each_side_and_checks_the_cap():
+    syllabus = load_syllabus(SYLLABUS)
+
+    def partnership(revision):
+        paper = build_paper(load_rule("2"), syllabus, 26080106, case_revision=revision)
+        return next(
+            (option.title, q)
+            for section in paper.sections
+            for option in section.options
+            for q in option.questions
+            if q.number == "02.2"
+        )
+
+    owner, question = partnership(BUSINESS_PAPER_TWO_VOLUME)
+    scope = "aqa-business-case-partnership-v1"
+    points = question.structured_mark_scheme
+    assert question.assessment_objectives == {"AO1": 3, "AO2": 3}
+    assert [p.marks for p in points] == [1] * 6
+    assert [p.assessment_objective for p in points[:3]] == ["AO1", "AO1", "AO2"]
+    assert [p.assessment_objective for p in points[3:]] == ["AO1", "AO2", "AO2"]
+    assert "regional markets" in points[2].text
+    assert "investment" in points[4].text
+    assert "delay" in points[5].text
+    printed = business_printed_credit_lines(question)
+    assert printed[1:7] == [point.text for point in points]
+    cap = "3 marks for the benefit (2 AO1, 1 AO2) and 3 for the drawback (1 AO1, 2 AO2)"
+    assert cap in printed[0]
+    assert (
+        verified_explanation_credit(
+            question, scope, owner, revision=BUSINESS_PAPER_TWO_VOLUME
+        )
+        == printed[1:7]
+    )
+    boundaries = question.authoring_context["partial_credit_boundaries"]
+    assert cap in boundaries[-1]
+    boundaries.pop()
+    assert (
+        verified_explanation_credit(
+            question, scope, owner, revision=BUSINESS_PAPER_TWO_VOLUME
+        )
+        is None
+    )
+
+    _, prior = partnership(BUSINESS_PAPER_TWO_MARKET_SERIES)
+    assert prior.prompt == question.prompt
+    assert cap not in " ".join(prior.mark_scheme)
+    assert prior.mark_scheme[2].startswith("Splitting control")
 
 
 @pytest.mark.parametrize("number", ["2", "3"])
@@ -265,6 +319,55 @@ def _rewrite_package(paths, mutate, *, refresh_items=False):
     return package
 
 
+@pytest.mark.parametrize(
+    "mutation", ["seed", "missing_seed", "period", "provider", "prompt", "substitution"]
+)
+def test_sales_period_is_bound_to_the_question_and_credit(paths, mutation):
+    def change(package):
+        q = package["blueprint"]["sections"][1]["options"][0]["questions"][0]
+        if mutation == "seed":
+            package["seed"] += 1
+        elif mutation == "missing_seed":
+            del package["seed"]
+        elif mutation in {"period", "provider"}:
+            q["authoring_context"]["sales_period"] = "2022 to 2024"
+            if mutation == "provider":
+                package.update(preview=False, provider="openai")
+        elif mutation == "prompt":
+            q["prompt"] = q["prompt"].replace("2021", "2022")
+        else:
+            q["structured_mark_scheme"][1]["text"] = "Substitute different readings."
+
+    _rewrite_package(paths, change, refresh_items=True)
+    with pytest.raises(
+        LayoutConformanceError, match=r"case seed|live Ollama|printed sales series"
+    ):
+        verify_business_paper_two_scheme(
+            paths["mark_scheme"], paths["assessment_package"], 20
+        )
+
+
+def test_saved_market_series_rejects_revised_numeric_credit(paths):
+    paper = build_paper(
+        load_rule("2"),
+        load_syllabus(SYLLABUS),
+        123,
+        case_revision=BUSINESS_PAPER_TWO_MARKET_SERIES,
+    )
+
+    def change(package):
+        package["seed"] = paper.seed
+        package["blueprint"] = paper.model_dump(mode="json")
+        first = package["blueprint"]["sections"][0]["options"][0]["questions"][0]
+        first["mark_scheme"][0] = "Accept a different result."
+
+    _rewrite_package(paths, change, refresh_items=True)
+    with pytest.raises(LayoutConformanceError, match="immutable numeric credit"):
+        verify_business_paper_two_scheme(
+            paths["mark_scheme"], paths["assessment_package"], 20
+        )
+
+
 def test_business_public_policy_preserves_reference_and_all_printed_credit(paths):
     package = json.loads(paths["assessment_package"].read_text())
     dates = {
@@ -299,10 +402,13 @@ def test_business_case_marking_starts_each_question_on_its_own_page(paths):
         for index, direction in (
             (8, "Turn over for the next question"),
             (14, "Turn over for the next question"),
-            (21, "Turn over for additional answer space"),
+            (21, "Additional answer space is on the next two pages"),
         ):
             assert direction in pdf[index].get_text()
             assert "DO NOT WRITE ON THIS PAGE" in pdf[index].get_text()
+        assert "Turn over" not in pdf[21].get_text()
+        for index in (22, 23):
+            assert "Additional page, if required" in pdf[index].get_text()
 
 
 def test_business_retained_marked_cover_date_does_not_follow_later_environment(
@@ -314,8 +420,10 @@ def test_business_retained_marked_cover_date_does_not_follow_later_environment(
     ][BUSINESS_SCHEME_DATE]
     monkeypatch.setenv("KELDIN_GENERATED_ON", "2040-02-03")
     assert recorded != "2040-02-03"
-    assert verify_business_paper_two_scheme(
-        paths["mark_scheme"], paths["assessment_package"], 20
+    assert required(
+        verify_business_paper_two_scheme(
+            paths["mark_scheme"], paths["assessment_package"], 20
+        )
     )["complete_printed_credit"]
 
 
@@ -349,6 +457,7 @@ def test_business_content_policy_also_verifies_bounded_other_seed_cases(tmp_path
     result = verify_business_paper_two_scheme(
         paths["mark_scheme"], paths["assessment_package"], 20
     )
+    assert result is not None
     assert result["complete_printed_credit"]
     assert result["checked_parts"] == 11
 
@@ -528,6 +637,7 @@ def test_business_content_policy_preserves_mode_and_content_driven_size(
     result = verify_business_paper_two_scheme(
         paths["mark_scheme"], paths["assessment_package"], 20
     )
+    assert result is not None
     assert result["complete_printed_credit"]
     if enlarged_table:
         assert result["actual_page_count"] > normal_page_count
@@ -574,8 +684,10 @@ def test_business_policy_authored_credit_cannot_change_source_owned_credit(
             GeneratedPaper.model_validate(package["blueprint"]), paths["mark_scheme"]
         )
     if historical:
-        assert verify_business_paper_two_scheme(
-            paths["mark_scheme"], paths["assessment_package"], 20
+        assert required(
+            verify_business_paper_two_scheme(
+                paths["mark_scheme"], paths["assessment_package"], 20
+            )
         )["complete_printed_credit"]
     else:
         with pytest.raises(

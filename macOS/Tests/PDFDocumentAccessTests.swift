@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 import PDFKit
 import SwiftUI
@@ -820,6 +821,38 @@ final class PDFDocumentAccessTests: XCTestCase {
     }
 
     @MainActor
+    func testReopeningPDFRejectsLinksAndOversizedFilesBeforeParsing() async throws {
+        let paper = try makePDF()
+        let access = PDFDocumentAccess(defaults: defaults(), makeBookmark: { Data($0.path.utf8) },
+            resolveBookmark: { _ in (paper, false) })
+        XCTAssertEqual(try access.load(paper).get().bytes, try Data(contentsOf: paper))
+        let link = root.appendingPathComponent("linked.pdf")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: paper)
+        assertFailure(access.load(link), .unreadable)
+
+        // Extend the saved file sparsely so no oversized test buffer is allocated.
+        let handle = try FileHandle(forWritingTo: paper)
+        try handle.truncate(atOffset: UInt64(PDFDocumentAccess.maximumPDFBytes + 1))
+        try handle.close()
+        do {
+            let loaded = try await access.loadAsync(paper)
+            loaded.lease.release()
+            XCTFail("The history reader accepted an oversized PDF")
+        } catch {
+            XCTAssertEqual(error as? PDFLoadFailure, .unreadable)
+        }
+    }
+
+    @MainActor
+    func testDescriptorPermissionErrorsOfferPDFRecovery() throws {
+        let paper = try makePDF()
+        for code in [POSIXErrorCode.EACCES, .EPERM] {
+            let access = PDFDocumentAccess(defaults: defaults(), readData: { _ in throw POSIXError(code) })
+            assertFailure(access.load(paper), .permissionDenied)
+        }
+    }
+
+    @MainActor
     func testMissingInvalidAndLockedInputsAreNotReadyDocuments() throws {
         let access = PDFDocumentAccess(defaults: defaults())
         assertFailure(access.load(root.appendingPathComponent("missing.pdf")), .missing)
@@ -1100,6 +1133,40 @@ final class PDFDocumentAccessTests: XCTestCase {
     }
 
     private func defaults() -> UserDefaults { isolatedDefaults() }
+
+    func testReadingTextKeepsPageOrderAndUnicodeBoundaries() throws {
+        let bytes = NSMutableData()
+        let consumer = try XCTUnwrap(CGDataConsumer(data: bytes))
+        var bounds = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &bounds, nil))
+        for value in ["Économie", "Second question", ""] {
+            context.beginPDFPage(nil)
+            context.textPosition = CGPoint(x: 20, y: 300)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: value))
+            CTLineDraw(line, context)
+            context.endPDFPage()
+        }
+        context.closePDF()
+        let reading = try XCTUnwrap(PDFReadingText(bytes: bytes as Data, locale: Locale(identifier: "en")))
+        XCTAssertEqual(reading.accessibilityLabel, "PDF text")
+        XCTAssertEqual(reading.ranges.count, 3)
+        XCTAssertEqual(reading.page(0), "Page 1 of 3\nÉconomie")
+        XCTAssertEqual(reading.page(1), "Page 2 of 3\nSecond question")
+        XCTAssertEqual(reading.page(2), "Page 3 of 3\nThis page has no extractable text.")
+        XCTAssertNil(reading.page(-1))
+        XCTAssertNil(reading.page(3))
+        XCTAssertEqual(reading.text, (0..<3).compactMap { reading.page($0) }.joined(separator: "\n\n"))
+        XCTAssertEqual(NSMaxRange(try XCTUnwrap(reading.ranges.last)), reading.text.utf16.count)
+        for identifier in ["fr", "fr_CA"] {
+            let french = try XCTUnwrap(PDFReadingText(bytes: bytes as Data, locale: Locale(identifier: identifier)))
+            XCTAssertEqual(french.accessibilityLabel, "Texte du PDF")
+            XCTAssertEqual(french.page(0), "Page 1 sur 3\nÉconomie")
+            XCTAssertEqual(french.page(1), "Page 2 sur 3\nSecond question")
+            XCTAssertEqual(french.page(2), "Page 3 sur 3\nCette page ne contient aucun texte extractible.")
+            XCTAssertEqual(NSMaxRange(try XCTUnwrap(french.ranges.last)), french.text.utf16.count)
+        }
+        XCTAssertNil(PDFReadingText(bytes: Data(), locale: .current))
+    }
 
     private func makePDF(name: String = "paper.pdf", pages: Int = 1) throws -> URL {
         let url = root.appendingPathComponent(name)

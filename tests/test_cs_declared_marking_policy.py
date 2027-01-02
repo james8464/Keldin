@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import Any
 
 import pymupdf
 import pytest
@@ -14,6 +15,7 @@ from cspapergen.syllabus import load_syllabus
 from Backend.Core import assessment_package
 from Backend.Core.open_credit import printed_credit_points
 from Backend.Core.whole_paper_review import ReviewedPaper
+from tests.support.fixtures import required
 
 
 def normalise(value):
@@ -82,7 +84,7 @@ def test_recursive_call_credit_names_the_exact_arguments(seed, tmp_path):
     blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=seed)
     question = next(q for q in blueprint.questions if q.number == 5)
     part = question.parts[0]
-    start = int(re.search(r"for n = (\d+)", part.prompt).group(1))
+    start = int(required(re.search(r"for n = (\d+)", part.prompt)).group(1))
     calls = [f"value({start - 1})", f"value({start - 2})"]
 
     assert part.marks == 2
@@ -195,7 +197,9 @@ def test_paper1_legacy_review_is_readable_but_cannot_certify_new_publication(
     )
     blueprint, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     family = {"subject": "computer_science", "paper_number": "1"}
-    identity = dict(**family, preview=False, provider="fixture", model="fixture")
+    identity: dict[str, Any] = dict(
+        **family, preview=False, provider="fixture", model="fixture"
+    )
     legacy_policy = "whole-paper-review-v2"
     legacy = ReviewedPaper(
         assessment_package.whole_paper_review_items(

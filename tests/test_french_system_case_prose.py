@@ -2,8 +2,11 @@
 
 from copy import deepcopy
 from decimal import Decimal
+from typing import Any
 
 import pytest
+
+from tests.support.fixtures import required
 
 
 def test_routing_debug_prompt_does_not_claim_a_numerical_difference():
@@ -46,7 +49,7 @@ def test_whole_e3_sequences_pass_originality_without_relaxing_history():
     from Backend.Core.france.pipeline import _originality, exercise_candidate_text
     from Backend.Core.france.system_case_prose import render_case
 
-    history = []
+    history: list[str] = []
     for seed in range(270100, 270103):
         exercise = NSIExercise.model_validate(render_case(seed))
         _originality(exercise, [], history)
@@ -72,13 +75,13 @@ def test_printed_system_algorithm_runs_and_preserves_inputs(seed):
 
     case = build_case(seed)
     answer = render_case(seed)["questions"][3]["answer"]
-    code = re.search(r"```python\n(.*?)\n```", answer, re.S)[1]
-    namespace = {}
+    code = required(re.search(r"```python\n(.*?)\n```", answer, re.S))[1]
+    namespace: dict[str, Any] = {}
     # Fixed application-owned correction only, never model-supplied code.
     exec(compile(code, "<application-system-solution>", "exec"), namespace)
     public = deepcopy(case["public"])
     if case["family"] == "routing":
-        adjacency = {n: [] for n in public["initial"]}
+        adjacency: dict[str, list[tuple[str, int]]] = {n: [] for n in public["initial"]}
         for a, b, cost in public["links"]:
             if [a, b] != public["failed_link"]:
                 adjacency[a].append((b, cost))
@@ -112,14 +115,14 @@ def test_correction_helpers_match_independent_foundation_checks():
     random = Random(713)
     for _ in range(100):
         links = [
-            [a, b, random.randint(1, 5)]
+            (a, b, random.randint(1, 5))
             for i, a in enumerate("ABCD")
             for b in "ABCD"[i + 1 :]
             if random.random() < 0.5
         ]
         previous = {n: random.choice([None, 1, 5]) for n in "ABCD"}
         previous["D"] = 0
-        adjacency = {n: [] for n in previous}
+        adjacency: dict[str, list[tuple[str, int]]] = {n: [] for n in previous}
         for a, b, cost in links:
             adjacency[a].append((b, cost))
             adjacency[b].append((a, cost))

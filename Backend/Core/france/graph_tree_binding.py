@@ -17,7 +17,7 @@ _EDGE_WEIGHT = re.compile(
     re.IGNORECASE,
 )
 _BFS_ANSWER = re.compile(
-    r"(?:ordre\s+du\s+parcours\s+en\s+largeur|ordre\s+BFS)\s*[:=]\s*"
+    r"(?:ordre\s+du\s+parcours\s+en\s+largeur|ordre\s+BFS)\s*(?:[:=]|\best\b)\s*"
     r"([A-F](?:\s*(?:,|→|->)\s*[A-F]){2,})",
     re.IGNORECASE,
 )
@@ -191,29 +191,23 @@ def bind_graph_tree_contract(
             raise ValueError(
                 f"Le barème ne contient pas le résultat vérifié : {task_id}"
             )
-        _check_graph_prose(
-            prompt
-            + "\n"
-            + answer
-            + "\n"
-            + "\n".join(
+        prose = "\n".join(
+            [prompt, answer]
+            + [
                 item["criterion"]
                 for item in marking
                 if isinstance(item, dict) and isinstance(item.get("criterion"), str)
-            ),
-            declared_edges,
-            edge_weights,
+            ]
         )
+        _check_graph_prose(prose, declared_edges, edge_weights)
         if task_id == "1d":
-            stated_order = _BFS_ANSWER.search(answer)
-            if (
-                stated_order
-                and re.findall(r"[A-F]", stated_order.group(1))
-                != data["expected"][task_id]["order"]
-            ):
-                raise ValueError(
-                    "La réponse du parcours en largeur contredit le graphe"
-                )
+            # Check every stated order, including claims outside the canonical answer.
+            expected_order = data["expected"][task_id]["order"]
+            for stated in _BFS_ANSWER.finditer(prose):
+                if re.findall(r"[A-F]", stated.group(1).upper()) != expected_order:
+                    raise ValueError(
+                        "La réponse du parcours en largeur contredit le graphe"
+                    )
         records.append(
             {
                 "task_id": task_id,

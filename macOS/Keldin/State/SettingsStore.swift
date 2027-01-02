@@ -126,7 +126,7 @@ final class SettingsStore {
         writeCredential(value, account: account)
     }
 
-    private func writeCredential(_ value: String, account: String) {
+    func writeCredential(_ value: String, account: String) {
         do {
             try secrets.save(value, account: account)
             savedCredentials[account] = value

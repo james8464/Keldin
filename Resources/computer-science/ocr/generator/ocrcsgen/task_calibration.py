@@ -5,10 +5,12 @@
 # features; the separate discussion tasks retain best-fit evaluation.
 from __future__ import annotations
 
+from Backend.Core.subjects.ocr_algorithm_tasks import OCR_BOUNDARY_PROMPT
 from Backend.Core.subjects.ocr_analysis_tasks import (
     ANALYSIS_TASKS,
     OCR_DATA_RULES_PROMPT,
     OCR_LICENSE_PROMPT,
+    OCR_MEMORY_READ_PROMPT,
     OCR_NORMAL_FORMS_PROMPT,
     OCR_QUEUE_URGENCY_PROMPT,
     OCR_RECORD_TRANSFER_PROMPT,
@@ -19,13 +21,8 @@ from Backend.Core.subjects.ocr_analysis_tasks import (
 # Keys are (component, group, part); marks and syllabus coverage live in configs.
 TASKS: dict[tuple[int, str, int], tuple[str, list[str]]] = {
     (1, "1", 1): (
-        "Explain the separate roles of the address, data and control buses in reading a value from memory, including how the processor indicates that a read is required.",
-        [
-            "The address bus carries the address of the required memory location from the processor.",
-            "The data bus carries the value returned from memory to the processor.",
-            "The control bus carries signals coordinating the transfer.",
-            "A memory-read control signal requests reading rather than writing the addressed location.",
-        ],
+        OCR_MEMORY_READ_PROMPT,
+        list(ANALYSIS_TASKS[OCR_MEMORY_READ_PROMPT].points),
     ),
     (1, "1", 3): (
         "Explain how a larger cache, a higher clock speed and additional processor cores can each improve processor performance.",
@@ -114,7 +111,7 @@ TASKS: dict[tuple[int, str, int], tuple[str, list[str]]] = {
         list(ANALYSIS_TASKS[OCR_RECORD_TRANSFER_PROMPT].points),
     ),
     (2, "1", 3): (
-        "Explain why a reading equal to the threshold does not change total in the supplied code, and how replacing > with >= would change this boundary behaviour.",
+        OCR_BOUNDARY_PROMPT,
         [
             "Equality fails the strict greater-than condition, so the addition is skipped.",
             "With greater-than-or-equal, equality passes and the boundary reading is added.",
@@ -133,11 +130,11 @@ TASKS: dict[tuple[int, str, int], tuple[str, list[str]]] = {
         "Develop pseudocode to search an unsorted array of record identifiers for a target. Return both the number of matches and the last matching index. Return an index of -1 if there is no match.",
         [
             "Accept the array and target.",
-            "Initialise the match count to zero.",
-            "Initialise the last index to -1.",
-            "Visit each valid index.",
-            "Compare the identifier at that index with the target.",
-            "On a match, increment the count and retain that index.",
+            "Initialise the count to zero (1 mark) and independently set the last index to -1 (1 mark).",
+            "Visit every valid index, including those after a match.",
+            "Compare each identifier with the target.",
+            "Increment the count once per match and never for a non-match.",
+            "Retain the most recent matching index, leaving it unchanged on a non-match.",
             "Return the count and last index after completing the search.",
         ],
     ),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -364,18 +365,29 @@ def diagram_svg(title: str, nodes: tuple[tuple[str, str], ...]) -> str:
     return "".join(parts) + "</svg>"
 
 
+def _write_new(path: Path, text: str, encoding: str) -> None:
+    # Applicant details are private. Exclusive creation also rejects dangling links.
+    with open(
+        path,
+        "x",
+        encoding=encoding,
+        opener=lambda name, flags: os.open(name, flags, 0o600),
+    ) as stream:
+        stream.write(text)
+
+
 def build(output: Path = DEFAULT_OUTPUT) -> tuple[Path, ...]:
     output.mkdir(parents=True, exist_ok=True)
     paths = tuple(output / report.filename for report in REPORTS)
     illustrations = tuple(output / name for name in DIAGRAMS)
-    if any(path.exists() for path in (*paths, *illustrations)):
+    if any(path.exists() or path.is_symlink() for path in (*paths, *illustrations)):
         raise FileExistsError(
             "Pages inputs already exist; choose a fresh output folder."
         )
     for report, path in zip(REPORTS, paths, strict=True):
-        path.write_text(render(report), encoding="ascii")
+        _write_new(path, render(report), "ascii")
     for name, (title, nodes) in DIAGRAMS.items():
-        (output / name).write_text(diagram_svg(title, nodes), encoding="utf-8")
+        _write_new(output / name, diagram_svg(title, nodes), "utf-8")
     return paths
 
 

@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from itertools import pairwise, permutations
+from typing import Any
 
 import pytest
 
@@ -101,7 +102,7 @@ def test_three_successive_packages_pass_with_preserved_history(tmp_path):
 
     index = tmp_path / "references.sqlite"
     make_index(index)
-    history = []
+    history: list[str] = []
     for seed in range(270100, 270103):
         package = generate_assessment(
             index_path=index,
@@ -173,7 +174,7 @@ def test_three_seeds_select_materially_different_algorithms():
 def test_budget_selector_inclusive_order_empty_and_preservation():
     from Backend.Core.france.route_task_families import BUDGET_CODE, HELPER_CODE
 
-    namespace = {}
+    namespace: dict[str, Any] = {}
     exec(HELPER_CODE + "\n" + BUDGET_CODE, namespace)
     base = [["A", "B", "D"], ["A", "C", "D"], ["A", "D"]]
     for routes in permutations(base):
@@ -202,7 +203,7 @@ def test_budget_selector_inclusive_order_empty_and_preservation():
 def test_continuity_matches_independent_first_intersection_oracle():
     from Backend.Core.france.route_task_families import CONTINUITY_CODE, HELPER_CODE
 
-    namespace = {}
+    namespace: dict[str, Any] = {}
     exec(HELPER_CODE + "\n" + CONTINUITY_CODE, namespace)
     routes = [["A", "B", "D"], ["A", "C", "D"], ["A", "D"]]
     events = [["B", "A"], ["A", "D"], ["D", "C"], ["X", "Y"]]
@@ -224,7 +225,13 @@ def test_continuity_matches_independent_first_intersection_oracle():
                     )
                     for path in paths
                 ]
-                expected = 0 if not paths else None if None in hits else max(hits)
+                expected = (
+                    0
+                    if not paths
+                    else None
+                    if None in hits
+                    else max(hit for hit in hits if hit is not None)
+                )
                 assert namespace["premiere_coupure"](paths, closures) == expected
                 assert (paths, closures) == original
     assert namespace["premiere_coupure"](routes, [events[0], events[0]]) is None
@@ -243,7 +250,7 @@ def test_printed_family_cases_match_fixed_reference_code(seed):
 
     data = build_graph_two_outage_contract(seed).to_dict()
     facts = family_expected(data)
-    namespace = {}
+    namespace: dict[str, Any] = {}
     exec(HELPER_CODE + "\n" + CODES[facts["family"]], namespace)
     routes, costs = facts["base"]["routes"], facts["base"]["costs"]
     closed = facts["closures"][:2]

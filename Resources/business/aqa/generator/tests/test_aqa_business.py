@@ -10,20 +10,27 @@ from types import SimpleNamespace
 
 import pymupdf as fitz
 import pytest
-from aqabizgen.cli import generate_package
-from aqabizgen.configs import RULES
+from aqabizgen.cli import _select_sales_period, generate_package
+from aqabizgen.configs import RULES, load_rule
 from aqabizgen.financials import (
     FinancialPosition,
     format_number,
     restructuring_printed_rows,
 )
-from aqabizgen.generator import MARKETS, _written_question, build_paper, validate_paper
+from aqabizgen.generator import (
+    MARKETS,
+    _written_question,
+    build_paper,
+    sales_periods,
+    validate_paper,
+)
 from aqabizgen.render_pdf import (
     _chart,
     _cover_profile,
     _paper_two_grouped_bar_chart,
     render_mark_scheme,
 )
+from aqabizgen.source_figures import market_chart_values
 from aqabizgen.syllabus import load_syllabus
 from pypdf import PdfReader
 
@@ -60,6 +67,7 @@ from Backend.Core.subjects.business_analysis import (
     business_evaluation_work,
 )
 from Backend.Core.subjects.selected_response import solve_selected_response
+from tests.generator_fixtures import OfflineClient
 
 ROOT = Path(__file__).resolve().parents[1]
 SYLLABUS = load_syllabus(ROOT / "data" / "syllabus.json")
@@ -69,8 +77,9 @@ def test_fiscal_policy_uses_blind_conditional_analysis_and_checks_credit():
     paper = build_paper(RULES["paper_1"], SYLLABUS, 26091805)
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(task for task in tasks if task.question.number == "19")
+    assert task.question.topic_id == "business-7"
 
-    class Editor:
+    class Editor(OfflineClient):
         compact_local_ollama = True
 
         def __init__(self):
@@ -113,7 +122,7 @@ def test_fiscal_policy_uses_blind_conditional_analysis_and_checks_credit():
     assert not result.approved
     assert "raising margins" in result.marking_issues[0]
 
-    class DemandReviewer:
+    class DemandReviewer(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -165,7 +174,7 @@ def test_customer_retention_evaluation_keeps_the_printed_outcome_and_evidence():
     assert question.authoring_context["preserve_prompt"] is True
     assert reconcile_solution(solution, question).passed
 
-    class NoModel:
+    class NoModel(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -177,7 +186,7 @@ def test_customer_retention_evaluation_keeps_the_printed_outcome_and_evidence():
     assert production_solution.answer == solution.answer
     assert production_solution.solution_source == "deterministic-candidate-inputs"
 
-    class Editor:
+    class Editor(OfflineClient):
         compact_local_ollama = True
         outcome = "customer_retention"
 
@@ -203,7 +212,7 @@ def test_customer_retention_evaluation_keeps_the_printed_outcome_and_evidence():
     editor.outcome = "staff_retention"
     assert not _checkpointed_review(*arguments).approved
 
-    class DemandReviewer:
+    class DemandReviewer(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -255,7 +264,7 @@ def test_business_essay_routes_follow_each_printed_objective(
     )
     question = task.question
 
-    class NoModel:
+    class NoModel(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -303,14 +312,14 @@ def test_accessible_tourism_essay_keeps_the_unnamed_case_and_profit_objective():
         if task.question.number == "21"
     )
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(task, question, client=OfflineClient())
     assert question.authoring_context["preserve_prompt"] is True
     assert "accessible transport" in solution.answer
     assert "opportunity cost" in solution.answer
     assert "operating profit" in solution.answer
     assert "36.8%" in solution.answer and "£9m" in solution.answer
 
-    class Editor:
+    class Editor(OfflineClient):
         compact_local_ollama = True
         outcome = "operating_profit"
         judging = "open"
@@ -337,7 +346,7 @@ def test_innovation_analysis_distinguishes_hiring_and_training_credit():
     tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
     task = next(task for task in tasks if task.question.number == "20")
 
-    class Editor:
+    class Editor(OfflineClient):
         compact_local_ollama = True
 
         def generate_request(self, request):
@@ -351,6 +360,13 @@ def test_innovation_analysis_distinguishes_hiring_and_training_credit():
 
     editor = Editor()
     solution = _independently_validate_candidate(task, task.question, client=editor)
+    assert task.question.topic_id == "business-6"
+    assert "manual assembly with robots" in task.question.prompt
+    assert "robot programmers" in solution.answer
+    assert any("program and test" in line for line in task.question.mark_scheme)
+    assert any(
+        "operate the robots safely" in line for line in task.question.mark_scheme
+    )
     assert solution.verified_scope == AQA_BUSINESS_INNOVATION_HR_SCOPE
     assert len(solution.steps) == 4
     assert not solution.mark_points_exhaustive
@@ -369,6 +385,92 @@ def test_innovation_analysis_distinguishes_hiring_and_training_credit():
     ).approved
 
 
+def test_sales_period_uses_printed_years_and_replays(tmp_path, monkeypatch):
+    class Designer(OfflineClient):
+        compact_local_ollama = True
+        requests = 0
+
+        def generate_request(self, request):
+            assert request.operation == "authoring_component"
+            assert "2022 = 91.8" in request.prompt and "2024 = 106.7" in request.prompt
+            assert "Answer:" not in request.prompt
+            options = request.schema["properties"]["period"]["enum"]
+            assert "2021 to 2025" not in options
+            assert "2022 to 2024" in options
+            self.requests += 1
+            return {"period": "2022 to 2024"}
+
+    class BeforeReview(Exception):
+        pass
+
+    selected = []
+
+    def capture(paper, **kwargs):
+        selected.append(paper)
+        raise BeforeReview
+
+    monkeypatch.setattr("Backend.Core.family_adapter.generate_unique_paper", capture)
+    client = Designer()
+    for _ in range(2):
+        with pytest.raises(BeforeReview):
+            generate_package(
+                paper="2",
+                seed=26080106,
+                output_dir=tmp_path,
+                client=client,
+                dry_run=False,
+                syllabus_path=ROOT / "data" / "syllabus.json",
+                checkpoint_path=tmp_path / "resume.json",
+            )
+    assert client.requests == 1
+    assert selected[0] == selected[1]
+    original = build_paper(RULES["paper_2"], SYLLABUS, 26080106)
+    question = selected[0].sections[1].options[0].questions[0]
+    assert "from 2022 to 2024" in question.prompt
+    assert question.authoring_context["calculation_variables"] == {
+        "start": 91.8,
+        "end": 106.7,
+    }
+    assert question.mark_scheme[1:3] == [
+        "Substitution: (106.7 − 91.8) ÷ 91.8 × 100.",
+        "Answer: 16.2%.",
+    ]
+    assert question.assessment_objectives == {"AO1": 3}
+    assert reconcile_solution(IndependentSolver().solve(question, []), question).passed
+    original.sections[1].options[0].questions[0] = question
+    assert selected[0] == original
+
+
+def test_sales_periods_skip_uninformative_comparisons_and_other_papers():
+    assert sales_periods([92, 92, 100, 92, 104]) == {"2022 to 2023": (92, 100)}
+    client = OfflineClient()
+    for name in ("paper_1", "paper_2", "paper_3"):
+        rule = RULES[name]
+        paper = build_paper(rule, SYLLABUS, 26080106)
+        if name == "paper_2":
+            paper.sections[1].options[0].chart_values = [87.0] * 5
+        assert _select_sales_period(paper, rule, SYLLABUS, client) is paper
+    with pytest.raises(ValueError, match="requires the current"):
+        build_paper(RULES["paper_1"], SYLLABUS, 20, sales_period="2022 to 2023")
+
+
+@pytest.mark.parametrize(
+    "value", [None, [], "2025 to 2022", "2020 to 2022", "2021 to 2025"]
+)
+def test_sales_period_rejects_unknown_or_reversed_years(value):
+    class Designer(OfflineClient):
+        def generate_request(self, request):
+            return {"period": value}
+
+    rule = RULES["paper_2"]
+    paper = build_paper(rule, SYLLABUS, 26080106)
+    with pytest.raises(ValueError, match="listed sales period"):
+        _select_sales_period(paper, rule, SYLLABUS, Designer())
+    if value is not None:
+        with pytest.raises(ValueError, match="Invalid comparison period"):
+            build_paper(rule, SYLLABUS, paper.seed, sales_period=value)
+
+
 def test_fixed_business_calculation_reviewer_receives_its_printed_chart():
     paper = build_paper(RULES["paper_2"], SYLLABUS, 270134)
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[0]
@@ -382,6 +484,46 @@ def test_fixed_business_calculation_reviewer_receives_its_printed_chart():
     assert source["chart_labels"] == task.option.chart_labels
     assert source["chart_values"] == task.option.chart_values
     assert f"{task.option.id}:chart" in {row["id"] for row in source["evidence"]}
+
+
+@pytest.mark.parametrize("seed", [20, 270134, 26080106, 101, 87, 204])
+def test_market_growth_cannot_earn_business_sales_credit(seed: int) -> None:
+    option = build_paper(RULES["paper_2"], SYLLABUS, seed).sections[0].options[0]
+    market = market_chart_values(option)
+    sales = option.chart_values
+    market_growth = 100 * (market[-1] - market[0]) / market[0]
+    sales_growth = 100 * (sales[-1] - sales[0]) / sales[0]
+    assert len(market) == len(sales) == len(option.chart_labels)
+    assert abs(market_growth - sales_growth) >= 5
+    assert all(value > 0 for value in market)
+
+
+@pytest.mark.parametrize("values", [[], [0.0] * 5, [float("nan")] * 5, [100.0] * 6])
+def test_market_comparison_rejects_invalid_indices(values: list[float]) -> None:
+    option = build_paper(RULES["paper_2"], SYLLABUS, 20).sections[0].options[0]
+    option.chart_values = values
+    with pytest.raises(ValueError, match="five positive"):
+        market_chart_values(option)
+
+
+def test_market_comparison_requires_a_question() -> None:
+    option = build_paper(RULES["paper_2"], SYLLABUS, 20).sections[0].options[0]
+    option.questions.clear()
+    with pytest.raises(ValueError, match="case question"):
+        market_chart_values(option)
+
+
+def test_saved_business_chart_retains_its_original_market_series() -> None:
+    paper = build_paper(
+        RULES["paper_2"],
+        SYLLABUS,
+        26080106,
+        case_revision="business-paper2-case-marking-v8",
+    )
+    option = paper.sections[0].options[0]
+    assert market_chart_values(option) == [
+        round(value * 5.4, 1) for value in option.chart_values
+    ]
 
 
 def test_opening_business_review_source_identifies_both_rendered_series():
@@ -405,9 +547,7 @@ def test_opening_business_review_source_identifies_both_rendered_series():
     market, sales = chart["series"]
     assert market["label"] == "Market value index" and market["label"] in texts
     assert market["values_are_labels"] is False
-    assert market["values"] == [
-        round(value * 5.4, 1) for value in task.option.chart_values
-    ]
+    assert market["values"] == market_chart_values(task.option)
     assert sales["label"] == "Business sales index" and sales["label"] in texts
     assert sales["values_are_labels"] is True
     assert sales["values"] == task.option.chart_values
@@ -700,6 +840,18 @@ def test_paper_one_analysis_uses_only_the_printed_source_for_each_question():
     ]
     assert all("stimulus" not in source for source in sources.values())
     assert all("evidence" not in sources[number] for number in ("19", "20"))
+    assert all("title" not in sources[number] for number in ("19", "20"))
+
+
+def test_capacity_decision_rewards_either_conclusion_with_scenario_evidence():
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 26080107)
+    question = paper.sections[0].options[0].questions[-1]
+    assert question.number == "06"
+    judgement = next(
+        row for row in question.mark_scheme if row.startswith("AO4, judgement:")
+    )
+    assert "either conclusion supported by a comparison of the scenarios" in judgement
+    assert "investing now" in judgement and "staging investment" in judgement
 
 
 def test_financial_position_is_balanced_from_displayed_source_values() -> None:
@@ -725,6 +877,72 @@ def test_financial_position_is_balanced_from_displayed_source_values() -> None:
 )
 def test_financial_answer_format_matches_half_up_contract(value, expected):
     assert format_number(value) == expected
+
+
+def test_paper_one_enriches_from_validated_timing_without_mutating_the_rule():
+    rule = load_rule("1")
+    for section in rule.sections:
+        for question in section.questions:
+            question.expected_minutes = None
+            question.intended_demand = None
+    original = rule.model_copy(deep=True)
+    first = build_paper(rule, SYLLABUS, 26094607)
+    assert rule == original
+    assert first == build_paper(rule, SYLLABUS, 26094607)
+    validate_rule(original, SYLLABUS.topic_ids)
+    assert first == build_paper(original, SYLLABUS, 26094607)
+    for section in first.sections:
+        for option in section.options:
+            for question in option.questions:
+                if question.kind != "multiple_choice":
+                    assert (
+                        question.authoring_context["completion_time_minutes"]
+                        == question.expected_minutes
+                    )
+                    assert question.expected_minutes == round(
+                        rule.duration_minutes * question.marks / rule.total_marks, 2
+                    )
+
+
+def test_paper_one_replay_keeps_legacy_authoring_times_unchanged():
+    paper = build_paper(load_rule("1"), SYLLABUS, 26094607)
+    # The original first build had correct question timings but empty authoring times.
+    for section in paper.sections:
+        for option in section.options:
+            for question in option.questions:
+                if question.kind != "multiple_choice":
+                    question.authoring_context["completion_time_minutes"] = None
+    original = paper.model_dump_json()
+    validate_paper(paper, load_rule("1"), SYLLABUS)
+    assert paper.model_dump_json() == original
+
+
+def test_analysis_validates_source_without_building_unrelated_calculations(monkeypatch):
+    from aqabizgen import generator
+
+    def unexpected(*args):
+        pytest.fail(
+            "Unrelated financial calculations should not run for an analysis task"
+        )
+
+    monkeypatch.setattr(generator, "percentage_change_context", unexpected)
+    monkeypatch.setattr(FinancialPosition, "from_chart_values", unexpected)
+    rule = RULES["paper_1"].sections[1].questions[2]
+
+    def generate(values):
+        return _written_question(
+            rule, "18", SYLLABUS.topics[0], "Audit Cycles", 1, values, random.Random(0)
+        )
+
+    assert generate([100, 90, 80, 70, 60]).rule_id == "analysis_1"
+    for invalid in (
+        [100, 90],
+        [100, -1, 80, 70, 60],
+        [100, float("nan"), 80, 70, 60],
+        [0, 90, 80, 70, 60],
+    ):
+        with pytest.raises(ValueError):
+            generate(invalid)
 
 
 def test_halfway_current_ratio_agrees_with_its_independent_numeric_contract():
@@ -956,6 +1174,43 @@ def test_paper_two_calculations_name_the_displayed_sales_series() -> None:
     assert all("2021 to 2025" in question.prompt for question in calculations)
 
 
+def test_paper_two_index_credit_matches_the_chart_and_review_criteria():
+    from Backend.Core.assessment_prompts import review_prompt
+
+    paper = build_paper(RULES["paper_2"], SYLLABUS, 26080106)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    charts = [task for task in tasks if task.question.rule_id == "calculate"]
+    assert [task.question.number for task in charts] == ["01.1", "02.1"]
+    for task, series_count, objectives in zip(
+        charts, [2, 1], [("AO1", "AO2", "AO1"), ("AO1", "AO1", "AO1")], strict=True
+    ):
+        question = task.question
+        assert question.topic_id == "business-5"
+        chart = candidate_review_content(_difficulty_candidate(task, question))[
+            "parent_source"
+        ]["printed_index_chart"]
+        assert len(chart["series"]) == series_count
+        assert (
+            tuple(
+                row.assessment_objective
+                for row in question.structured_mark_scheme
+                if row.marks
+            )
+            == objectives
+        )
+        guidance = " ".join(question.mark_scheme)
+        assert ("rather than market values" in guidance) == (series_count == 2)
+        assert ("initial value as the denominator" in guidance) == (series_count == 1)
+        review = review_prompt([task], [question], subject="AQA A-level Business")
+        assert "June 2025 mark scheme" in review and "actual chart" in review
+        assert reconcile_solution(
+            IndependentSolver().solve(question, []), question
+        ).passed
+    assert "June 2025 mark scheme" not in review_prompt(
+        [tasks[1]], [tasks[1].question], subject="AQA A-level Business"
+    )
+
+
 def test_paper_two_seed_twenty_percentage_change_reconciles() -> None:
     paper = build_paper(RULES["paper_2"], SYLLABUS, 20)
     option = paper.sections[0].options[0]
@@ -992,10 +1247,19 @@ def test_paper_one_analysis_uses_the_printed_nine_mark_bands() -> None:
     tasks = paper.sections[1].options[0].questions[2:]
     assert [q.number for q in tasks] == ["18", "19", "20"]
     for question in tasks:
-        assert (
-            question.authoring_context["level_policy_id"]
-            == "aqa-business-9-mark-analysis"
-        )
+        top = next(line for line in question.mark_scheme if line.startswith("Level 3"))
+        if question.number == "18":
+            assert "case evidence" in top
+            assert (
+                question.authoring_context["level_policy_id"]
+                == "aqa-business-9-mark-analysis"
+            )
+        else:
+            assert "specific business examples" in top
+            assert (
+                question.authoring_context["level_policy_id"]
+                == "aqa-business-9-mark-standalone"
+            )
         assert [
             line.split(":", 1)[0]
             for line in question.mark_scheme
@@ -1410,6 +1674,9 @@ def test_fixed_business_mcqs_have_one_typed_source_for_task_key_and_renderer() -
 
     assert "strategic drift" not in questions[12].prompt.casefold()
     assert "relationship shown" in questions[12].prompt.casefold()
+    assert questions[15].topic_id == questions[12].topic_id
+    assert "Strategic drift" not in questions[15].choices
+    assert "Organisational culture" in questions[15].choices
     assert all(
         not option.chart_title and not option.chart_values
         for option in paper.sections[0].options
@@ -1448,11 +1715,7 @@ def test_business_selected_responses_are_independently_derived_and_fail_closed()
         raw = question.model_dump(mode="json")
         raw["correct_choice"] = (question.correct_choice + 1) % 4
         solution = IndependentSolver().solve(raw, [])
-        assert solution.answer == next(
-            choice
-            for choice in question.choices
-            if choice.casefold() in solution.answer.casefold()
-        )
+        assert solution.answer == question.choices[question.correct_choice]
         assert solution.solution_source == "deterministic-candidate-inputs"
 
     malformed = questions[7].model_dump(mode="json")
@@ -1596,15 +1859,26 @@ def test_mark_schemes_print_task_owned_credit_once(tmp_path: Path) -> None:
         output_dir=tmp_path / "paper-2",
         seed=123,
     )
-    paper_two_text = re.sub(
-        r"\s+",
-        " ",
-        " ".join(
-            page.extract_text() or ""
-            for page in PdfReader(paper_two_paths["mark_scheme"]).pages
-        ),
-    )
+    scheme_pages = [
+        " ".join((page.extract_text() or "").split())
+        for page in PdfReader(paper_two_paths["mark_scheme"]).pages
+    ]
+    paper_two_text = " ".join(scheme_pages)
     paper_two = build_paper(RULES["paper_2"], SYLLABUS, 123)
+    pages = [text for text in scheme_pages if "application and judgement" in text]
+    assert len(pages) == 3
+    for page, (number, fact, check) in zip(
+        pages,
+        [
+            ("01.4", "payment within 14 days", "larger orders"),
+            ("02.4", "first orders for six weeks", "full price"),
+            ("03.3", "cover only part of demand", "volume discount"),
+        ],
+        strict=True,
+    ):
+        assert f"Question {number} application and judgement" in page
+        assert fact in page
+        assert check in page.split("Judgement Check")[1]
     for section in paper_two.sections:
         for option in section.options:
             for question in (item for item in option.questions if item.marks == 9):
@@ -1713,14 +1987,23 @@ def test_paper_one_mcq_labels_and_question_text_stay_inside_print_geometry(
 
     with fitz.open(paths["question_paper"]) as document:
         cover = document[0].get_text("words")
-        grid = [word for word in cover if word[0] > 440 and 485 < word[1] < 680]
+        grid = [word for word in cover if 693 < word[1] < 711]
         assert [word[4] for word in grid] == [
+            "Question",
             "Section",
             "A",
             *(str(q) for q in range(16, 25)),
             "TOTAL",
         ]
-        assert all(word[2] < 501 for word in grid)  # examiner's mark column stays blank
+        assert all(a[2] < b[0] for a, b in pairwise(grid))
+        # The examiner's mark row stays blank beyond its heading.
+        assert [word[4] for word in cover if 711 < word[1] < 739] == ["Mark"]
+        from Backend.Core import pdf
+        from Backend.Core.pdf_validation import _reading_order_score
+
+        with pdf.open(paths["question_paper"]) as rendered:
+            assert _reading_order_score(rendered[0]) >= 0.95
+            assert _reading_order_score(rendered[10]) >= 0.95
         assert "CORRECT METHOD" in document[1].get_text()
         assert "WRONG METHODS" in document[1].get_text()
         lines = [
@@ -1764,3 +2047,66 @@ def test_paper_one_mcq_labels_and_question_text_stay_inside_print_geometry(
         ]
         assert body_drawings
         assert min(rect.x0 for rect in body_drawings) >= 39.58
+
+
+def test_business_review_exposes_the_printed_multiple_choice_tables():
+    from Backend.Core.assessment_prompts import _editorial_review_inputs
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26080105)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    tables = {}
+    figures = {}
+    for task in tasks:
+        if task.question.kind == "multiple_choice":
+            source, _ = _editorial_review_inputs(task, task.question)
+            if "printed_figure" in source:
+                figures[int(task.question.number)] = source["printed_figure"]
+            if "printed_table" in source:
+                tables[int(task.question.number)] = source["printed_table"]
+    assert set(figures) == {6}
+    assert all(
+        any(line.startswith(label + ":") for line in figures[6])
+        for label in ("M", "N", "TR1", "TC1", "TR2", "TC2")
+    )
+    assert set(tables) == {7, 10, 12, 13}
+    assert tables[7] == [
+        ["Financial data", "£m"],
+        ["Sales revenue", "20"],
+        ["Cost of sales", "6"],
+        ["Operating expenses", "4"],
+        ["Taxation", "7"],
+    ]
+    assert tables[10][0] == ["Factory", "Output", "Employees"]
+    assert tables[12][0] == ["Evidence", "Observed rate of change"]
+    assert tables[13][0] == ["Measure of performance", "Target", "Actual"]
+
+
+def test_paper_two_distinguishes_units_sold_from_revenue() -> None:
+    from Backend.Core.business_scheme_content import BUSINESS_PAPER_TWO_MARKET_SERIES
+
+    current = build_paper(RULES["paper_2"], SYLLABUS, 26080106)
+    saved = build_paper(
+        RULES["paper_2"],
+        SYLLABUS,
+        26080106,
+        case_revision=BUSINESS_PAPER_TWO_MARKET_SERIES,
+    )
+    first = current.sections[0].options[0].stimulus[0]
+    assert "Aster Cycles competes in the cargo bike accessories market" in first
+    assert "selling price is £62, compared with a unit cost of £18" in first
+    assert "cargo bicycle market" in saved.sections[0].options[0].stimulus[0]
+    for new, old in zip(current.sections, saved.sections, strict=True):
+        case, prior = new.options[0], old.options[0]
+        assert "revenue growth" in case.stimulus[0]
+        assert (
+            "business sales index tracks the number of units sold" in case.stimulus[0]
+        )
+        assert "units sold" not in prior.stimulus[0]
+        assert (
+            case.chart_title
+            == prior.chart_title
+            == f"Business sales index for {case.title}"
+        )
+        assert case.chart_labels == prior.chart_labels
+        assert case.chart_values == prior.chart_values
+        assert market_chart_values(case) == market_chart_values(prior)

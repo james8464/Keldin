@@ -211,12 +211,7 @@ def calibrate_responses(
         <= item["facility"]
         <= thresholds["maximum_acceptable_facility"]
     ]
-    dif_flags = [
-        flag
-        for item in items
-        for flag in item["differential_item_functioning"]
-        if flag["flagged"]
-    ]
+    comparisons = [item["differential_item_functioning"] for item in items]
     checks = {
         "policy_approved": policy.approved,
         "candidate_sample": len(candidates) >= thresholds["minimum_candidates"],
@@ -234,7 +229,9 @@ def calibrate_responses(
             and marker["agreement"] is not None
             and marker["agreement"] >= thresholds["minimum_marker_agreement"]
         ),
-        "group_fairness_screen": not dif_flags,
+        "group_fairness_screen": bool(comparisons)
+        and all(comparisons)
+        and not any(pair["flagged"] for pairs in comparisons for pair in pairs),
         "independent_manual_review": bool(manual_review["approved"]),
     }
     verified = all(checks.values())
@@ -510,19 +507,16 @@ def _marker_agreement(responses: list[Response]) -> dict[str, Any]:
 
 def _normalise_review(review: dict[str, Any] | None) -> dict[str, Any]:
     raw = review or {}
+    if not isinstance(raw, dict):
+        raise ValueError("manual review must be an object")
     approved = raw.get("approved") is True
-    reviewer = str(raw.get("reviewer", "")).strip()
-    role = str(raw.get("role", "")).strip()
-    date = str(raw.get("date", "")).strip()
-    if approved and not all((reviewer, role, date)):
+    fields = {}
+    for name in ("reviewer", "role", "date", "notes"):
+        value = raw.get(name)
+        fields[name] = (value.strip() or None) if isinstance(value, str) else None
+    if approved and not all(fields[key] for key in ("reviewer", "role", "date")):
         raise ValueError("an approved manual review requires reviewer, role, and date")
-    return {
-        "approved": approved,
-        "reviewer": reviewer or None,
-        "role": role or None,
-        "date": date or None,
-        "notes": str(raw.get("notes", "")).strip() or None,
-    }
+    return {"approved": approved, **fields}
 
 
 def _pearson(left: list[float], right: list[float]) -> float | None:

@@ -6,6 +6,7 @@ import hashlib
 import json
 from copy import deepcopy
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -14,12 +15,16 @@ from Backend.Core.ai_assessment import (
     _candidate_question,
     _validate_checkpoint_item,
 )
+from Backend.Core.assessment_package import _extract_items
+from Backend.Core.assessment_prompts import demand_item
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.reference_demand import build_item_demand_target, profile_for
 from Backend.Core.subjects.accounting import BUDGET_PUBLIC_ASSUMPTIONS
 from Backend.Core.subjects.accounting_selected_response import (
     accounting_selected_response_contract,
 )
 from Backend.Core.subjects.selected_response import solve_selected_response
+from tests.support.fixtures import OfflineAssessmentClient, required
 from tests.test_shared_numeric_integrity import (
     accounting_tasks,
     restore_prior_abc_working,
@@ -27,8 +32,8 @@ from tests.test_shared_numeric_integrity import (
 )
 
 PRE_BINDING_BASELINE_SHA256 = (
-    # Includes the standalone standards task, variance credits and ABC comparator.
-    "fc207316f9334d9f6136d08d01ec5484f0245ff8795763f1547f3ca1da667b2c"
+    # Includes the standalone standards task, variance credits, ABC comparator, revised choices and client-specific decisions.
+    "dfb865ab411dc5651a76646f79500c466641853a535db9e2cabadfc5418a09ed"
 )
 
 
@@ -113,7 +118,7 @@ def restore_prior_costing_demands(question, business):
     question["structured_mark_scheme"][0]["text"] = old_credit
 
 
-class NoModelClient:
+class NoModelClient(OfflineAssessmentClient):
     provider = "fixture"
     model = "unused"
 
@@ -138,6 +143,91 @@ def test_numeric_choices_are_bound_to_public_facts_not_private_keys(number, oper
     assert result.solution_source == "deterministic-candidate-inputs"
     assert result.answer == question.choices[question.correct_choice]
     assert reconcile_solution(result, question.model_dump(mode="json")).passed
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_accounting_arithmetic_choices_require_transforming_printed_amounts(live):
+    tasks = [
+        task
+        for task in accounting_tasks("paper_2", 270101, live_choice_credit=live)
+        if task.question.number in {"04", "05"}
+    ]
+    assert [task.question.number for task in tasks] == ["04", "05"]
+    profile = profile_for("aqa/accounting", "2")
+    for task in tasks:
+        question = task.question
+        assert question.task_operation == "transform"
+        assert question.source_dependency == "stem"
+        target = build_item_demand_target(demand_item(task), profile)
+        assert target.required_cognitive_operations == ["transform", "contextualise"]
+        assert target.requires_context and target.requires_data_transformation
+        assert target.response_mode == "selected-response"
+        assert target.maximum_reasoning_steps == 2
+
+
+def test_saved_arithmetic_choices_keep_their_original_demand_metadata():
+    option = selected_task("04").option.model_dump(mode="json")
+    blueprint = {"sections": [{"options": [option]}]}
+
+    def metadata():
+        return {
+            item["id"].split("@")[0]: (
+                item["task_operation"],
+                item["source_dependency"],
+            )
+            for item in _extract_items(
+                blueprint, subject="accounting_aqa", paper_number="2"
+            )
+            if item["id"].startswith(("04@", "05@"))
+        }
+
+    assert metadata() == dict.fromkeys(("04", "05"), ("transform", "stem"))
+    for question in option["questions"]:
+        if question["number"] in {"04", "05"}:
+            question.update(task_operation=None, source_dependency=None)
+    assert metadata() == dict.fromkeys(("04", "05"), (None, None))
+
+
+def restore_prior_system_marking(question, source):
+    """Restore the three prior credit lines only after verifying their exact replacements."""
+    costs = source["costs"]
+    salary, software, training, fee, loss = (
+        costs[key]
+        for key in (
+            "annual_bookkeeper_salary",
+            "annual_software_cost",
+            "initial_training_cost",
+            "annual_accountant_fee",
+            "estimated_lost_profit",
+        )
+    )
+    replacements = {
+        f"AO2: The annual accountant fee of £{fee:,} is common to all three. Compare the annual salary of £{salary:,} with software at £{software:,} annually plus £{training:,} training once (£{software + training:,} in year one).": f"AO2: Compare the annual bookkeeper salary of £{salary:,} with annual software cost of £{software:,}, initial training of £{training:,} and the current accountant fee of £{fee:,}.",
+        f"AO2: Link last year's estimated lost profit of £{loss:,} to control weaknesses. Credit justified scenarios, not guaranteed recovery.": f"AO2: Apply the estimated lost profit of £{loss:,} and the stated record, reconciliation and credit-control weaknesses.",
+        "AO3: Develop how cloud automation could improve invoicing and bank reconciliation, while training, cyber security, subscription and internet risks may reduce the benefit.": "AO3: Develop how cloud automation could improve invoicing and bank reconciliation at lower annual cost, while training, cyber security, subscription and internet risks may reduce the benefit.",
+    }
+    context = question.get("authoring_context")
+    groups = [question["mark_scheme"], question["structured_mark_scheme"]]
+    if context:
+        groups.extend(
+            [context["accounting_source_content"], context["observable_mark_points"]]
+        )
+        for key in ("candidate_source", "source_data"):
+            assert context[key].pop("cost_basis") == (
+                "The annual accountant fee is unchanged under all three options, including any cloud support. "
+                "How much lost profit either change could prevent is unknown."
+            )
+    for group in groups:
+        seen = set()
+        for i, row in enumerate(group):
+            line = row if isinstance(row, str) else row["text"]
+            if line in replacements:
+                seen.add(line)
+                if isinstance(row, str):
+                    group[i] = replacements[line]
+                else:
+                    row["text"] = replacements[line]
+        assert seen == replacements.keys()
 
 
 def restore_prior_shareholder_marking(question, source):
@@ -186,7 +276,12 @@ def restore_prior_shareholder_marking(question, source):
 
 
 def restore_prior_calculation_units(question):
-    """Keep historical digests sensitive to everything except the two wording fixes."""
+    """Reverse only the verified changes to calculation metadata and wording."""
+    if question["rule_id"] in {"mcq_4", "mcq_5"}:
+        assert question["task_operation"] == "transform"
+        assert question["source_dependency"] == "stem"
+        question.update(task_operation=None, source_dependency=None)
+        return
     prompt = question["prompt"]
     if question["rule_id"] == "variance_2":
         prior = prompt.replace(
@@ -219,6 +314,16 @@ def restore_prior_calculation_units(question):
 
 
 def restore_prior_special_order_credit(projection, context):
+    suffix = " The special order has a positive contribution but needs machine time already reserved for regular customers."
+    assert projection["prompt"].endswith(suffix)
+    projection["prompt"] = projection["prompt"].removesuffix(suffix)
+    if "authoring_context" in projection:
+        facts = projection["authoring_context"]
+        assert (
+            facts["max_prompt_words"]
+            == len(projection["prompt"].split()) + len(suffix.split()) + 2
+        )
+        facts["max_prompt_words"] -= len(suffix.split())
     business = context["candidate_source"]["business"]
     previous = (
         "Contribution includes variable costs but does not by itself identify every relevant fixed or opportunity cost;",
@@ -296,6 +401,10 @@ def _pre_binding_content_digest():
             assert projection["prompt"].count(BUDGET_PUBLIC_ASSUMPTIONS) == 1
             projection["prompt"] = projection["prompt"].replace(
                 " " + BUDGET_PUBLIC_ASSUMPTIONS, "", 1
+            )
+        if question.rule_id == "decision_1":
+            restore_prior_system_marking(
+                projection, question.authoring_context["candidate_source"]
             )
         if question.rule_id == "decision_2":
             restore_prior_shareholder_marking(
@@ -407,13 +516,15 @@ def test_new_source_operations_match_independent_decimal_working(seed):
             else facts["selling_price"] - facts["variable_cost"]
         )
         assert (
-            solve_selected_response(question.model_dump(mode="json"))["answer"]
+            required(solve_selected_response(question.model_dump(mode="json")))[
+                "answer"
+            ]
             == f"£{expected:,.0f}"
         )
 
 
 def test_contribution_excludes_allocated_fixed_cost_and_no_private_override_exists():
-    public = {
+    public: dict[str, Any] = {
         "kind": "multiple_choice",
         "marks": 1,
         "choices": ["£35", "£30", "£55", "£45"],
@@ -428,7 +539,7 @@ def test_contribution_excludes_allocated_fixed_cost_and_no_private_override_exis
             )
         },
     }
-    assert solve_selected_response(public)["answer"] == "£35"
+    assert required(solve_selected_response(public))["answer"] == "£35"
     malformed = deepcopy(public)
     malformed["choices"][0] = "£40"
     with pytest.raises(ValueError, match="exactly one derived answer"):
@@ -472,13 +583,20 @@ def test_cash_overdraft_and_changed_fixed_allocation_keep_public_arithmetic():
     item = {
         "kind": "multiple_choice",
         "marks": 1,
-        "choices": ["-£1,000", "£1,000", "£3,000", "£7,000"],
+        "choices": ["-£1,000", "-£2,000", "£3,000", "£7,000"],
         "authoring_context": {"selected_response_contract": contract},
     }
-    assert solve_selected_response(item)["answer"] == "-£1,000"
+    assert required(solve_selected_response(item))["answer"] == "-£1,000"
     question = selected_task("05").question.model_dump(mode="json")
-    before = solve_selected_response(question)["answer"]
-    question["authoring_context"]["selected_response_contract"]["inputs"][
-        "allocated_fixed_cost"
-    ] = "9000"
-    assert solve_selected_response(question)["answer"] == before
+    before = required(solve_selected_response(question))["answer"]
+    inputs = question["authoring_context"]["selected_response_contract"]["inputs"]
+    contribution = int(inputs["selling_price"]) - int(inputs["variable_cost"])
+    old_profit = contribution - int(inputs["allocated_fixed_cost"])
+    inputs["allocated_fixed_cost"] = "9000"
+    question["prompt"] = question["prompt"].replace("£5 per unit", "£9,000 per unit")
+    with pytest.raises(ValueError, match="distractors"):
+        solve_selected_response(question)
+    # The profit distractor changes with the fixed allocation. Contribution does not.
+    choices = question["choices"]
+    choices[choices.index(f"£{old_profit}")] = f"-£{9000 - contribution:,}"
+    assert required(solve_selected_response(question))["answer"] == before

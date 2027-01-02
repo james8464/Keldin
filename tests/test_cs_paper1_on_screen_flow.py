@@ -215,8 +215,9 @@ def test_graph_edges_and_blank_workspaces_follow_the_printed_list(rendered):
                     pair = tuple(
                         by_centre.get((round(p.x), round(p.y))) for p in (a, b)
                     )
-                    if None not in pair:
-                        edges.add(tuple(sorted(pair)))
+                    left, right = pair
+                    if left is not None and right is not None:
+                        edges.add(tuple(sorted((left, right))))
         assert edges == {(i, j) for i in adjacency for j in adjacency[i] if i < j}
         work = document[page.number + 1]
         cells = [

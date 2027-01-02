@@ -7,7 +7,7 @@ from concurrent.futures import CancelledError
 from contextlib import suppress
 from dataclasses import dataclass, field
 from queue import Empty, Queue
-from threading import BoundedSemaphore, Event, Lock, Thread
+from threading import TIMEOUT_MAX, BoundedSemaphore, Event, Lock, Thread
 from typing import Any, cast
 
 from Backend.Core.events import emit_progress
@@ -40,6 +40,8 @@ class CoalescingRunner[T, R]:
         *,
         wait_seconds: float = 0.025,
     ) -> None:
+        if not 0 <= wait_seconds <= TIMEOUT_MAX:
+            raise ValueError("MLX batch wait must be a supported nonnegative timeout.")
         self._batch = batch
         self._wait_seconds = wait_seconds
         self._pending: Queue[_Pending[T, R]] = Queue(maxsize=2)
@@ -123,7 +125,13 @@ def generate_batch(
         or any(type(value) is not int for value in output_budgets)
     ):
         raise ValueError("MLX batching requires exactly two output budgets.")
-    budgets = [output_budget(value) for value in (output_budgets or [None, None])]
+    budgets = (
+        [output_budget(None)] * 2
+        if output_budgets is None
+        else [output_budget(value) for value in output_budgets]
+    )
+    if cancelled.is_set():
+        raise CancelledError("MLX generation was cancelled.")
     tokens = [
         tokenizer.encode(
             prompt,
@@ -149,7 +157,7 @@ def generate_batch(
         generator_factory = BatchGenerator
     generator = generator_factory(
         model,
-        stop_tokens=set(tokenizer.eos_token_ids),
+        stop_tokens=[[token] for token in tokenizer.eos_token_ids],
         max_tokens=max(budgets),
         completion_batch_size=2,
         prefill_batch_size=2,
@@ -158,7 +166,7 @@ def generate_batch(
     try:
         uids = generator.insert(
             tokens,
-            max_tokens=4096 if output_budgets is None else budgets,
+            max_tokens=budgets.copy(),
             logits_processors=[[processor] for processor in processors],
         )
         if (
@@ -167,13 +175,14 @@ def generate_batch(
             or len(set(uids)) != 2
         ):
             raise ValueError("MLX batch returned invalid sequence identifiers.")
+        limits = dict(zip(uids, budgets, strict=True))
         output: dict[int, list[int]] = {uid: [] for uid in uids}
         finished: dict[int, str | BaseException] = {}
         announced_batch = False
         while True:
             if cancelled.is_set():
                 raise CancelledError("MLX generation was cancelled.")
-            responses = generator.next()
+            responses = generator.next_generated()
             if not responses:
                 break
             if len(responses) == 2 and not announced_batch:
@@ -182,11 +191,17 @@ def generate_batch(
                 )
                 announced_batch = True
             for response in responses:
-                if response.uid not in output or response.uid in finished:
+                if (
+                    type(response.uid) is not int
+                    or response.uid not in output
+                    or response.uid in finished
+                ):
                     raise ValueError(
                         "MLX batch returned an unexpected sequence identifier."
                     )
                 if response.finish_reason != "stop":
+                    if len(output[response.uid]) >= limits[response.uid]:
+                        raise ValueError("MLX exceeded the sequence output budget.")
                     output[response.uid].append(response.token)
                 if response.finish_reason is not None:
                     finished[response.uid] = (

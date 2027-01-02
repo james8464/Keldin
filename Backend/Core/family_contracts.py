@@ -7,10 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+from Backend.Core.events import ProgressCallback as ProgressCallback
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.paper_review_contract import BoundedStagedReview, PaperFinding
-
-ProgressCallback = Callable[[str], None]
 
 
 @dataclass(frozen=True)
@@ -49,6 +48,9 @@ class FamilyAdapter[Syllabus, Rule, Assessment, Context]:
     resolve_seed: Callable[[int | None], int | None] | None = None
     seed_message: Callable[[int | None], str] | None = None
     validate: Callable[[Assessment, Rule, Syllabus], None] | None = None
+    select_variant: (
+        Callable[[Assessment, Rule, Syllabus, JSONGenerationClient], Assessment] | None
+    ) = None
     improve: (
         Callable[
             [

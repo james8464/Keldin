@@ -16,6 +16,48 @@ final class HistoryStorageTests: XCTestCase {
     }
 
     @MainActor
+    func testLargeValidRecordLoadsAndOversizedRecordStaysRecoverable() throws {
+        let job = record()
+        let url = recordURL(job)
+        var bytes = try encoded(job)
+        bytes.append(Data(repeating: 32, count: 1024 * 1024))
+        try bytes.write(to: url)
+        let store = RecentDocumentStore(directory: directory, retentionLimit: 10)
+        try store.load()
+        XCTAssertEqual(store.records.map(\.id), [job.id])
+        let prior = store.records
+
+        bytes.append(Data(repeating: 32, count: 8 * 1024 * 1024))
+        try bytes.write(to: url)
+        XCTAssertThrowsError(try store.load()) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadTooLarge)
+        }
+        XCTAssertEqual(store.records, prior)
+        XCTAssertEqual(store.quarantinedRecordCount, 0)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+    }
+
+    @MainActor
+    func testHistoryRejectsSymbolicLinksButQuarantinesEmptyFiles() throws {
+        let job = record()
+        let url = recordURL(job)
+        let target = directory.appendingPathComponent("source")
+        let bytes = try encoded(job)
+        try bytes.write(to: target)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        let store = RecentDocumentStore(directory: directory, retentionLimit: 10)
+        XCTAssertThrowsError(try store.load())
+        XCTAssertTrue(store.records.isEmpty)
+        XCTAssertEqual(store.quarantinedRecordCount, 0)
+        XCTAssertEqual(try Data(contentsOf: target), bytes)
+
+        try FileManager.default.removeItem(at: url)
+        try Data().write(to: url)
+        try store.load()
+        XCTAssertEqual(store.quarantinedRecordCount, 1)
+    }
+
+    @MainActor
     func testNoncanonicalValidRecordFailsClosedWithoutBeingQuarantinedOrRewritten() throws {
         let valid = record()
         let bytes = try encoded(valid)
@@ -194,7 +236,7 @@ final class HistoryStorageTests: XCTestCase {
             let summary = completed.provenanceSummary(locale: Locale(identifier: "en"))
             XCTAssertTrue(summary.contains("PDF validation: Passed"))
             XCTAssertTrue(summary.contains("Visual qualification of this file: Not run"))
-            XCTAssertTrue(summary.contains("Catalogue qualification"))
+            XCTAssertTrue(summary.contains("Earlier catalogue checks"))
             XCTAssertTrue(summary.contains("Visual: Qualified"))
         }
         let validForAnotherJob = try writePackage(for: record(state: .pending))
@@ -328,8 +370,89 @@ final class HistoryStorageTests: XCTestCase {
         )
     }
 
-    private func writePackage(for job: GenerationJobRecord) throws -> [GeneratedFile] {
-        let folder = directory.appendingPathComponent(job.id.uuidString, isDirectory: true)
+    @MainActor
+    func testRestoredFolderFollowsOnlyAnIntactPublicationAndKeepsHiddenRecents() throws {
+        let (store, job, oldRoot, newRoot, defaults) = try movedPublication()
+        let hidden = try XCTUnwrap(job.artifacts.first { $0.role == "question_paper" })
+        defaults.set([hidden.url.path, "/unrelated"], forKey: AppStorageKey.hiddenRecentDocumentPaths)
+        try store.load()
+        XCTAssertEqual(store.records.first?.state, .missingArtifacts)
+        try store.load(outputMove: OutputFolderMove(previous: oldRoot, restored: newRoot))
+        let restored = try XCTUnwrap(store.records.first)
+        XCTAssertEqual(restored.state, .completed)
+        XCTAssertEqual(restored.artifacts.map(\.id), job.artifacts.map(\.id))
+        let updated = try XCTUnwrap(restored.artifacts.first { $0.id == hidden.id })
+        XCTAssertEqual(updated.url.deletingLastPathComponent().deletingLastPathComponent().path, newRoot.path)
+        XCTAssertEqual(Set(defaults.stringArray(forKey: AppStorageKey.hiddenRecentDocumentPaths) ?? []),
+                       [updated.url.path, "/unrelated"])
+        XCTAssertNotNil(GenerationQualityReport.loadVerified(for: restored, artifacts: restored.artifacts))
+        try store.load()
+        XCTAssertEqual(store.records, [restored])
+    }
+
+    @MainActor
+    func testRestoredFolderRefusesReplacedFilesAndSymlinkedPublication() throws {
+        let (store, job, oldRoot, newRoot, _) = try movedPublication()
+        let move = OutputFolderMove(previous: oldRoot, restored: newRoot)
+        let original = try XCTUnwrap(job.artifacts.first { $0.role == "question_paper" })
+        let published = newRoot.appendingPathComponent(original.url.deletingLastPathComponent().lastPathComponent)
+        let paper = published.appendingPathComponent(original.url.lastPathComponent)
+        let data = try Data(contentsOf: paper)
+        try Data(repeating: 0, count: data.count).write(to: paper)
+        try store.load(outputMove: move)
+        XCTAssertEqual(store.records.first?.artifacts, job.artifacts)
+        XCTAssertEqual(store.records.first?.state, .missingArtifacts)
+
+        try data.write(to: paper)
+        let outside = directory.appendingPathComponent("outside")
+        try FileManager.default.moveItem(at: published, to: outside)
+        try FileManager.default.createSymbolicLink(at: published, withDestinationURL: outside)
+        try store.load(outputMove: move)
+        XCTAssertEqual(store.records.first?.artifacts, job.artifacts)
+        XCTAssertEqual(store.records.first?.state, .missingArtifacts)
+    }
+
+    @MainActor
+    func testUnrelatedFolderAndUncommittedMoveCannotRedirectHistory() throws {
+        let (store, job, oldRoot, newRoot, defaults) = try movedPublication()
+        let unrelated = directory.appendingPathComponent("Other output")
+        try store.load(outputMove: OutputFolderMove(previous: unrelated, restored: newRoot))
+        XCTAssertEqual(store.records.first?.artifacts, job.artifacts)
+        let original = try Data(contentsOf: recordURL(job))
+        let hidden = try XCTUnwrap(job.artifacts.first { $0.role == "question_paper" }).url.path
+        defaults.set([hidden], forKey: AppStorageKey.hiddenRecentDocumentPaths)
+        let failing = RecentDocumentStore(directory: directory, retentionLimit: 10, defaults: defaults,
+                                          recordWriter: { _, _ in throw InjectedHistoryFailure.write })
+        XCTAssertThrowsError(try failing.load(outputMove: OutputFolderMove(previous: oldRoot, restored: newRoot)))
+        XCTAssertEqual(try Data(contentsOf: recordURL(job)), original)
+        XCTAssertEqual(defaults.stringArray(forKey: AppStorageKey.hiddenRecentDocumentPaths), [hidden])
+    }
+
+    @MainActor
+    private func movedPublication() throws -> (RecentDocumentStore, GenerationJobRecord, URL, URL, UserDefaults) {
+        let defaults = isolatedDefaults()
+        let store = RecentDocumentStore(
+            directory: directory, retentionLimit: 10,
+            clock: HistoryStorageClock(now: Date(timeIntervalSince1970: 200)), defaults: defaults
+        )
+        var job = record(preview: true)
+        let privateRoot = directory.appendingPathComponent("Generation records", isDirectory: true)
+        try FileManager.default.createDirectory(at: privateRoot, withIntermediateDirectories: true)
+        let files = try writePackage(for: job, root: privateRoot)
+        let oldRoot = directory.appendingPathComponent("Original output", isDirectory: true)
+        let newRoot = directory.appendingPathComponent("Moved output", isDirectory: true)
+        let exported = try UKArtifactPublisher().publishUserDocuments(files, to: oldRoot)
+        job.artifacts = files.map { file in exported.first { $0.id == file.id } ?? file }
+        try store.save(job)
+        try FileManager.default.moveItem(at: oldRoot, to: newRoot)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let persisted = try decoder.decode(GenerationJobRecord.self, from: Data(contentsOf: recordURL(job)))
+        return (store, persisted, oldRoot, newRoot, defaults)
+    }
+
+    private func writePackage(for job: GenerationJobRecord, root: URL? = nil) throws -> [GeneratedFile] {
+        let folder = (root ?? directory).appendingPathComponent(job.id.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let bytes = Data("fixture!".utf8)
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()

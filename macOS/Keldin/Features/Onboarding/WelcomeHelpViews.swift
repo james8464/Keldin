@@ -277,7 +277,7 @@ private struct HelpTopicPage: View {
 
             HelpCallout(
                 title: "Use Topic Practice for focused revision",
-                message: "A topic bank is matched to reviewed topic and task-operation records, not full-paper AO percentages. Sparse, mixed or missing source evidence is shown as Insufficient. A bank may be built after structural, correctness, source-content and item-review checks pass while calibration remains insufficient; this is not a calibration pass or external qualification. Data structures, databases, and functional programming are available for AQA Computer Science.",
+                message: "For AQA Computer Science, choose data structures, databases or functional programming. Keldin compares each question with reviewed tasks on the same topic. You can preview a bank with insufficient source evidence, but live generation requires evidence for every question. These checks do not establish the difficulty of a full paper or replace an examiner’s review.",
                 systemImage: "square.stack.3d.up"
             )
         }

@@ -10,8 +10,8 @@ FISCAL_POLICY_PROMPT = (
 )
 AQA_BUSINESS_FISCAL_SCOPE = "aqa-business-fiscal-policy-effects-v1"
 INNOVATION_HR_PROMPT = (
-    "Analyse how adopting an innovation strategy might affect the human "
-    "resources function of a business."
+    "A factory plans to replace manual assembly with robots. Analyse how adopting "
+    "this innovation strategy might affect its human resources function."
 )
 AQA_BUSINESS_INNOVATION_HR_SCOPE = "aqa-business-innovation-hr-v1"
 AQA_BUSINESS_CUSTOMER_RETENTION_SCOPE = "aqa-business-customer-retention-v1"
@@ -296,14 +296,14 @@ _ANALYSES = {
     INNOVATION_HR_PROMPT: (
         AQA_BUSINESS_INNOVATION_HR_SCOPE,
         [
-            "If the proposed innovation needs expertise the workforce lacks, HR can identify "
+            "If the factory lacks robot programmers, HR can identify "
             "the missing skills and specify them in recruitment criteria.",
-            "Hiring people who already have those skills can help the business introduce and "
-            "test new processes, though it increases recruitment and staffing costs.",
-            "Where staff can develop the skills internally, HR can organise practice and "
-            "training in the new systems.",
-            "Training can help employees switch to the new working methods, but it can take "
-            "them away from routine work while they learn.",
+            "Hiring programmers can help the factory introduce and "
+            "test automated assembly, though it increases recruitment and staffing costs.",
+            "For manual assemblers moving to robot supervision, HR can organise practice and "
+            "training in safe operation.",
+            "Training can reduce assembly errors, but it takes "
+            "assemblers off the line, so HR may need to arrange shift cover.",
         ],
     ),
 }

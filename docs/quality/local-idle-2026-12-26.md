@@ -1,0 +1,9 @@
+# Local generation lifetime and runtime contracts
+
+The 16,384 and 8,192 token Dolphin runs both left an idle runner resident while later requests failed admission. The standard serial path only waits 7.75 seconds. For serial local paper requests using the model context, a four-second idle lifetime gives the server time to release the previous runner before the final admission check. The configured lifetime applies after a response. It does not cancel work or issue a stop command. The compact profile retains its 30-second lifetime and longer admission wait. Legacy and typed full-context calls share the same idle lifetime. Only typed serial jobs use the longer admission wait. Parallel jobs, remote providers and French NSI keep their previous policy.
+
+A successful retry still requires a fresh capacity check. The timing tests simulate both recovery and continuing pressure and check that the transport receives no request after a final refusal. Separate transport tests verify prompt identity, complete output budgets and the full context on standard requests. No model size, pressure thresholds, scoring, review or acceptance rules changed.
+
+The generation request previously needed a caller-supplied annotation namespace. The progress callback now lives next to its event type and emitter, with the former family import retained for existing clients. The entry point imports the lightweight callback and JSON client types directly. Assessment contracts now own the shared numeric pattern, removing the reverse dependency on quality validation. The pattern and its flags are unchanged. The validator and request annotations resolve through ordinary Python introspection.
+
+Three guarded imports remain for plotting, PDF rendering and the computing generator. Those optional dependencies should stay lazy. Runtime line coverage continues to count the imports and is measured separately from static type checks.

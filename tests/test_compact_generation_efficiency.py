@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -12,6 +13,8 @@ import pytest
 from Backend.Core import generation, model_review
 from Backend.Core.ai_assessment import (
     GenerationPolicy,
+    _checkpointed_review,
+    _independently_validate_candidate,
     _require_unique_mcq_choices,
     generate_unique_paper,
 )
@@ -20,6 +23,7 @@ from Backend.Core.assessment_prompts import (
     AssessmentPromptTask,
     generation_prompt,
     repair_prompt,
+    review_question_payload,
 )
 from Backend.Core.candidate_identity import difficulty_candidate_projection
 from Backend.Core.exam_blueprints import GeneratedOption, MarkSchemePoint
@@ -31,6 +35,7 @@ from Backend.Core.generation_requests import (
 from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.item_stage_checkpoints import checkpoint_stage
 from Backend.Core.model_review import ReviewResult
+from tests.support.fixtures import OfflineAssessmentClient, RequestOnlyClient
 from tests.support.solver_responses import complete_solver_response
 from tests.test_assessment_checkpoints import (
     FirstPassClient,
@@ -38,6 +43,7 @@ from tests.test_assessment_checkpoints import (
     paper_fixture,
     question,
 )
+from tests.test_shared_numeric_integrity import accounting_tasks
 
 
 def task(**updates) -> AssessmentPromptTask:
@@ -81,7 +87,7 @@ def task(**updates) -> AssessmentPromptTask:
 )
 def test_compact_prompts_preserve_every_blueprint_field(updates, required, absent):
     item = task(**updates)
-    options = dict(
+    options: dict[str, Any] = dict(
         subject="Economics",
         seed=1,
         attempt=2,
@@ -91,7 +97,9 @@ def test_compact_prompts_preserve_every_blueprint_field(updates, required, absen
     compact = generation_prompt([item], **options, compact=True)
 
     assert len(compact.encode()) < 0.6 * len(normal.encode())
-    assert compact.count("\nBLUEPRINT_DATA=") == 1
+    for prompt in (normal, compact):
+        assert prompt.count("\nBLUEPRINT_DATA=") == 1
+        assert json.dumps(options["previous_failure"]) in prompt
     assert required in compact and absent not in compact
     assert json.loads(compact.split("\nBLUEPRINT_DATA=")[1]) == json.loads(
         normal.rsplit("\nBLUEPRINT_DATA=", 1)[1]
@@ -164,6 +172,71 @@ def test_compact_item_keeps_response_grammar_and_independent_editor():
     }
 
 
+def test_interrupted_accounting_item_reuses_only_an_approved_compact_review(tmp_path):
+    item = accounting_tasks("paper_2", 26080101, live_choice_credit=True)[0]
+    solution = _independently_validate_candidate(
+        item, item.question, client=OfflineAssessmentClient()
+    )
+    editor = Mock(compact_local_ollama=True, request_metrics=RequestMetrics())
+    editor.generate_json.side_effect = [
+        {"verdict": "defect", "issue": "Ambiguous wording"},
+        {"verdict": "sound", "issue": ""},
+    ]
+
+    def review():
+        store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
+        return _checkpointed_review(
+            item, item.question, editor, "accounting", solution, store
+        )
+
+    assert not review().approved
+    assert review().approved
+    assert review().approved
+    metrics = editor.request_metrics.snapshot()["review"]
+    assert metrics["calls"] == 2 and metrics["replayed"] == 1
+
+
+def test_compact_authoring_replays_only_the_identical_request(tmp_path):
+    store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
+    client = Mock()
+    client.generate_json.side_effect = [{"term": "selection"}, {"term": "iteration"}]
+
+    def author(seed):
+        request = GenerationRequest(
+            "Choose a construct",
+            "authoring_component",
+            {"type": "object"},
+            generation_seed=seed,
+        )
+        return checkpoint_stage(
+            store, "item", "authoring", lambda: request_json(client, request)["term"]
+        )
+
+    assert author(1) == author(1) == "selection"
+    assert author(2) == "iteration"
+    assert client.generate_json.call_count == 2
+
+
+def test_compact_multi_request_authoring_never_caches_a_partial_result(tmp_path):
+    store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
+    client = Mock()
+    client.generate_json.return_value = {"text": "fixture"}
+
+    def author():
+        return [
+            request_json(
+                client,
+                GenerationRequest(prompt, "authoring_component", {"type": "object"}),
+            )
+            for prompt in ("Write a question", "Write the marking points")
+        ]
+
+    for _ in range(2):
+        checkpoint_stage(store, "item", "authoring", author)
+    assert client.generate_json.call_count == 4
+    assert store.load_payload("item-stage-v1:item:authoring") is None
+
+
 def test_request_metrics_distinguish_replays_and_revalidate(tmp_path):
     store = AssessmentCheckpointStore(tmp_path / "checkpoint.json", identity())
     client = Mock(request_metrics=RequestMetrics())
@@ -221,15 +294,17 @@ def test_optional_cli_metrics_emit_on_failed_generation_without_content(
         )
 
     monkeypatch.setattr(generation, "load_generator_entry_point", lambda *_: plugin)
-    capability = SimpleNamespace(
+    from argparse import Namespace
+    from dataclasses import replace
+
+    from Backend.Core.generator_registry import generator_capability
+
+    capability = replace(
+        generator_capability("accounting_aqa"),
         id="fixture",
-        uses_ai=True,
-        python_path="",
-        syllabus_path="",
-        entry_point="",
         entry_point_contract="request-v1",
     )
-    args = SimpleNamespace(
+    args = Namespace(
         provider="ollama",
         model="fixture",
         api_key="private key",
@@ -346,7 +421,7 @@ def test_compact_difficulty_deduplicates_only_exact_source_and_credit(conflict):
         assert payload["candidate"]["parent_source"] == source
         raise RuntimeError("inspection complete")
 
-    class Client:
+    class Client(RequestOnlyClient):
         def generate_request(self, request):
             return capture(request)
 
@@ -370,7 +445,7 @@ def test_authoring_and_demand_share_one_source_projection(monkeypatch):
     source = Mock(wraps=assessment_prompts.task_source)
     monkeypatch.setattr(assessment_prompts, "task_source", source)
     item = task()
-    arguments = dict(
+    arguments: dict[str, Any] = dict(
         subject="Economics",
         seed=1,
         attempt=1,
@@ -383,3 +458,17 @@ def test_authoring_and_demand_share_one_source_projection(monkeypatch):
     blueprint = json.loads(compact.split("\nBLUEPRINT_DATA=")[1])
     assert blueprint == json.loads(full.split("\nBLUEPRINT_DATA=")[1])
     assert blueprint[0]["demand_target"]["required_cognitive_operations"]
+
+
+@pytest.mark.parametrize("index", [True, -1, 4])
+def test_review_does_not_invent_invalid_choice_labels(index):
+    invalid = question().model_copy(
+        update={
+            "kind": "multiple_choice",
+            "choices": ["one", "two", "three", "four"]
+            + (["extra"] if index == 4 else []),
+            "correct_choice": index,
+        }
+    )
+    with pytest.raises(ValueError, match="multiple-choice"):
+        review_question_payload(invalid)

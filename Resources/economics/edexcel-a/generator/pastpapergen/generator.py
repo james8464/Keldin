@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import random
 import re
+import secrets
 
 from Backend.Core.subjects.edexcel_source_reasoning import (
     PED_CHOICE_ANSWER,
@@ -13,6 +14,7 @@ from Backend.Core.subjects.edexcel_source_reasoning import (
 )
 from pastpapergen.assessment_contracts import bind_question
 from pastpapergen.models import (
+    CandidateSectionRule,
     MultipleChoiceOption,
     PaperBlueprint,
     PaperConfig,
@@ -27,11 +29,54 @@ from pastpapergen.source_cases import data_response_extract, section_c_extract
 _SHORT_ANSWER_TOPIC_IDS = frozenset({"1.1", "1.2.1"})
 
 
+def _apply_candidate_plan(
+    config: PaperConfig, questions: list[QuestionBlueprint]
+) -> list[CandidateSectionRule]:
+    """Bind selection groups and time budgets to the generated questions."""
+    path_rules = []
+    for section in config.sections:
+        section_questions = [q for q in questions if q.section == section.name]
+        groups = {}
+        for group_index, group in enumerate(section.choice_groups, start=1):
+            name = _choice_group_name(config.id, section.name, group_index)
+            options = [q for q in section_questions if q.choice_group == name]
+            if len(options) != len(group) or len({q.marks for q in options}) != 1:
+                raise ValueError("Edexcel configured choice bundle mismatch")
+            groups[name] = {
+                "answer_options": 1,
+                "candidate_marks": options[0].marks,
+                "option_ids": [q.number for q in options],
+            }
+        path_rules.append(
+            CandidateSectionRule.model_validate(
+                {"id": section.name, "choice_groups": groups}
+            )
+        )
+        for question in section_questions:
+            question.choice_selection_context = {
+                "section_id": section.name,
+                "groups": groups,
+                "question_ids": [q.number for q in section_questions],
+            }
+            question.expected_minutes = round(
+                config.duration_minutes * question.marks / config.total_marks, 2
+            )
+            for part in question.parts:
+                part.expected_minutes = round(
+                    config.duration_minutes * part.marks / config.total_marks, 2
+                )
+    return path_rules
+
+
 def build_paper_blueprint(
     config: PaperConfig,
     syllabus: Syllabus,
     seed: int | None = None,
 ) -> PaperBlueprint:
+    if seed is None:
+        seed = secrets.randbits(64)
+    elif type(seed) is not int:
+        raise ValueError("Paper seed must be an integer")
     rng = random.Random(seed)
     topics = syllabus.topics_for_themes(config.allowed_themes)
     if not topics:
@@ -85,6 +130,10 @@ def build_paper_blueprint(
                 )
             if case_title:
                 planned_topic_id = _PAPER_3_TOPIC_PLANS[case_title][index]
+                if any(q.topic_id == planned_topic_id for q in questions):
+                    planned_topic_id = _PAPER_3_CASE_ALTERNATIVES.get(
+                        planned_topic_id, planned_topic_id
+                    )
                 planned_topics = [
                     topic for topic in topics if topic.id == planned_topic_id
                 ]
@@ -102,11 +151,13 @@ def build_paper_blueprint(
             available_topics = _topics_suitable_for_template(
                 available_topics, part_commands, stimulus_kind
             )
-            topic = (
-                source_context_topic
-                or _choose_topic(rng, available_topics, excluded_ids)
-                or SyllabusTopic(id="unknown", theme=1, title="Economics", points=[])
+            topic = source_context_topic or _choose_topic(
+                rng, available_topics, excluded_ids
             )
+            if topic is None:
+                raise ValueError(
+                    f"No suitable syllabus topic for section {section.name} question {index + 1}"
+                )
             stimulus_kind = _specialize_stimulus_kind(stimulus_kind, topic.id)
             section_stimulus_kinds.add(stimulus_kind)
             command_word = section.command_words[index]
@@ -202,35 +253,8 @@ def build_paper_blueprint(
             )
         absolute_question_number += _section_question_increment(config.id, section.name)
 
-    questions = [bind_question(question, seed or 0) for question in questions]
-    path_rules = []
-    for section in config.sections:
-        section_questions = [q for q in questions if q.section == section.name]
-        groups = {}
-        for group_index, group in enumerate(section.choice_groups, start=1):
-            name = _choice_group_name(config.id, section.name, group_index)
-            options = [q for q in section_questions if q.choice_group == name]
-            if len(options) != len(group) or len({q.marks for q in options}) != 1:
-                raise ValueError("Edexcel configured choice bundle mismatch")
-            groups[name] = {
-                "answer_options": 1,
-                "candidate_marks": options[0].marks,
-                "option_ids": [q.number for q in options],
-            }
-        path_rules.append({"id": section.name, "choice_groups": groups})
-        for question in section_questions:
-            question.choice_selection_context = {
-                "section_id": section.name,
-                "groups": groups,
-                "question_ids": [q.number for q in section_questions],
-            }
-            question.expected_minutes = round(
-                config.duration_minutes * question.marks / config.total_marks, 2
-            )
-            for part in question.parts:
-                part.expected_minutes = round(
-                    config.duration_minutes * part.marks / config.total_marks, 2
-                )
+    questions = [bind_question(question, seed) for question in questions]
+    path_rules = _apply_candidate_plan(config, questions)
     return PaperBlueprint(
         seed=seed,
         paper_id=config.id,
@@ -352,17 +376,6 @@ def _theme_plan(config: PaperConfig, rng: random.Random) -> dict[str, list[int]]
     }
 
 
-_PAPER_3_CONTEXTS = (
-    "The energy and utilities market",
-    "Housing and construction",
-    "Food production and retail",
-    "Digital platforms and communications",
-    "Transport and aviation",
-    "Healthcare and pharmaceuticals",
-    "Electric vehicles and battery production",
-    "Tourism and hospitality",
-)
-
 _PAPER_3_TOPIC_PLANS = {
     "The energy and utilities market": ("1.2.3", "3.1", "1.3", "2.3", "4.5"),
     "Housing and construction": ("1.2.3", "3.3", "1.4", "2.2", "4.2"),
@@ -375,10 +388,22 @@ _PAPER_3_TOPIC_PLANS = {
 }
 
 
+# A fixed scenario would ask the same question in both sections. Each
+# alternative uses the selected market and keeps the same theme and tariff.
+_PAPER_3_CASE_ALTERNATIVES = {
+    "1.2.2": "1.2.3",
+    "3.3": "3.1",
+    "3.4": "3.1",
+    "2.2": "2.3",
+    "2.5": "2.3",
+    "4.1": "4.5",
+}
+
+
 def _paper_3_context_plan(paper_id: str, rng: random.Random) -> dict[str, str]:
     if paper_id != "paper_3":
         return {}
-    section_a, section_b = rng.sample(_PAPER_3_CONTEXTS, 2)
+    section_a, section_b = rng.sample(tuple(_PAPER_3_TOPIC_PLANS), 2)
     return {"A": section_a, "B": section_b}
 
 
@@ -609,7 +634,7 @@ _DRAW_FIRST_STIMULI = {
 }
 
 
-_DRAW_ONLY_CONTEXTS = set()
+_DRAW_ONLY_CONTEXTS: set[str] = set()
 
 
 _CALCULATION_STIMULI = {
@@ -723,7 +748,7 @@ _STIMULUS_TOPIC_IDS = {
 }
 
 
-_STIMULUS_PART_PROMPTS = {
+_STIMULUS_PART_PROMPTS: dict[str, dict[tuple[int | None, str, int], str]] = {
     "ped_data_table": {
         (
             None,
@@ -815,7 +840,7 @@ _STIMULUS_PART_PROMPTS = {
             None,
             "explain",
             4,
-        ): "With reference to the data above, explain whether the firm should continue producing in the short run.",
+        ): "Using the table, explain why producing 500 units reduces the firm's short-run loss compared with shutting down.",
     },
     "wage_rate_table": {
         (
@@ -961,7 +986,7 @@ _STIMULUS_PART_PROMPTS = {
             None,
             "explain",
             4,
-        ): "Explain one likely effect of the increase in the National Minimum Wage on firms.",
+        ): "Using the pay data, explain one likely effect of the higher National Minimum Wage on the bakery.",
     },
     "household_savings_line_chart": {
         (
@@ -1186,6 +1211,7 @@ _STIMULUS_PART_PROMPTS = {
 
 
 _STIMULUS_MCQ_PROMPTS = {
+    "elasticity_data_table": "Using the table, which one of the following goods has the largest percentage rise in demand for a 1% rise in income, other things equal?",
     "ped_data_table": PED_CHOICE_STEM,
     "pes_data_table": "Using the rural market PES, which one of the following is the percentage increase in price if quantity supplied rises by 3.6%?",
     "market_share_bar_chart": "Which one of the following is the value of the largest firm's market share?",
@@ -1200,7 +1226,7 @@ _STIMULUS_MCQ_PROMPTS = {
     "investment_line_chart": "Which one of the following is the percentage point fall in investment between the two dates shown?",
     "financial_market_context": "Which one of the following is a role of financial markets?",
     "state_policy_context": "Which one of the following is the opportunity cost of the additional healthcare spending?",
-    "trade_cycle": "With reference to Figure 1, which one of the following is most likely during the recovery phase?",
+    "trade_cycle": "In Figure 1, which statement must be true whenever the solid line is above the dashed line?",
     "development_data_table": "Which one of the following is correct? Refer to the table above.",
     "current_account_line_chart": "With reference to the chart above, which one of the following is correct?",
     "inequality_line_chart": "With reference to Figure 1, which one of the following is correct?",
@@ -1220,6 +1246,12 @@ _STIMULUS_MCQ_PROMPTS = {
 
 
 _STIMULUS_MCQ_OPTIONS = {
+    "elasticity_data_table": [
+        ("A", "Cinema"),
+        ("B", "Bus travel"),
+        ("C", "Fuel"),
+        ("D", "All three have the same percentage rise"),
+    ],
     "ped_data_table": [
         ("A", PED_CHOICE_ANSWER),
         (
@@ -1317,10 +1349,10 @@ _STIMULUS_MCQ_OPTIONS = {
         ("D", "The tax revenue collected to finance the policy"),
     ],
     "trade_cycle": [
-        ("A", "Real GDP rises and cyclical unemployment is likely to fall"),
-        ("B", "Real GDP falls and cyclical unemployment is likely to rise"),
-        ("C", "The economy must remain permanently at the trough"),
-        ("D", "The recovery phase eliminates every form of unemployment"),
+        ("A", "There is a positive output gap"),
+        ("B", "There is a negative output gap"),
+        ("C", "Real GDP is rising"),
+        ("D", "Real GDP is falling"),
     ],
     "current_account_line_chart": [
         ("A", "The current account was in deficit in every year shown"),
@@ -1820,8 +1852,8 @@ def _part_guidance(
         and part_index == 2
     ):
         points = [
-            "1 mark for identifying one valid factor or proximate change from the source: higher domestic income/stronger import spending, lower overseas demand/weaker export revenue, or weaker non-price competitiveness. Only one route is required.",
-            "1 development mark for completing the chosen chain: higher domestic income raises imports; lower overseas demand reduces exports; or weaker non-price competitiveness makes foreign consumers buy fewer exports and/or domestic consumers buy more imports. As net exports (X − M) fall, the current account balance becomes more negative. A named factor without this link receives only the first mark.",
+            "1 mark for identifying one valid factor, for example higher domestic income/stronger import spending, lower overseas demand/weaker export revenue, or weaker non-price competitiveness. Accept any other economically valid cause, including currency appreciation or increased net income outflows. Only one route is required.",
+            "1 development mark for linking the factor to a wider deficit. For example, stronger domestic demand raises imports, reducing net exports and worsening the balance. Alternatively, higher profits remitted abroad increase net primary income outflows, widening the deficit. Accept equivalent chains. A named factor alone earns only the first mark.",
         ]
         return points, points
     if stimulus_kind == "terms_of_trade_index_chart":
@@ -1868,6 +1900,18 @@ def _part_guidance(
             "1 mark for a fall of 0.09 in the Gini coefficient.",
         ]
         return points, points
+    if (
+        stimulus_kind == "inequality_line_chart"
+        and command == "calculate"
+        and marks == 4
+    ):
+        points = [
+            "1 mark for identifying the fall: 0.42 − 0.33 = 0.09.",
+            "1 mark for dividing by the initial value: 0.09 ÷ 0.42.",
+            "1 mark for multiplying by 100.",
+            "1 mark for 21.4% (accept 21.43% or a correctly rounded equivalent).",
+        ]
+        return points, points
     if stimulus_kind == "state_policy_context" and command == "explain" and marks == 4:
         points = [
             "AO1 (1 mark): Defines productive capacity as the maximum sustainable output the economy can produce with its available resources and technology.",
@@ -1897,14 +1941,6 @@ def _part_guidance(
             "AO3 (1 mark): Develops the chain to an expansion of domestic supply/output from 40,000 panels, although the exact price and quantity effects depend on demand and supply elasticities and overseas exporters absorbing part of the tariff.",
         ]
         return points, points
-        if marks == 4:
-            points = [
-                "1 mark for identifying the fall: 0.42 − 0.33 = 0.09.",
-                "1 mark for dividing by the initial value: 0.09 ÷ 0.42.",
-                "1 mark for multiplying by 100.",
-                "1 mark for 21.4% (accept 21.43% or a correctly rounded equivalent).",
-            ]
-            return points, points
     if stimulus_kind == "cost_revenue_graph" and command == "draw" and marks == 4:
         points = [
             "AO1 (1 mark): In Figure 1, draws and labels a downward-sloping AR curve and an MR curve below it on axes labelled costs/revenues and output.",
@@ -1928,10 +1964,10 @@ def _part_guidance(
         return points, points
     if stimulus_kind == "shutdown_cost_table" and command == "explain" and marks == 4:
         points = [
-            "AO1 (1 mark): States the short-run shutdown rule: continue producing when price/average revenue is at least average variable cost, even if price is below average cost.",
-            "AO2 (1 mark): Uses the table: price £18 exceeds AVC £14 but is below AC £22 at output 500.",
-            "AO3 (1 mark): Calculates or explains the £4 contribution per unit towards fixed cost, equal to £2,000 across 500 units.",
-            "AO3 (1 mark): Concludes that the firm should continue in the short run because its £2,000 operating loss is smaller than the £4,000 fixed-cost loss from shutting down.",
+            "AO1 (1 mark): Fixed costs must still be paid during a short-run shutdown.",
+            "AO1 (1 mark): Contribution per unit is price minus average variable cost.",
+            "AO2 (1 mark): At 500 units, price £18 exceeds AVC £14 but is below AC £22. Accept an equivalent comparison using totals or a £4 contribution per unit.",
+            "AO3 (1 mark): Link positive contribution to covering part of the unavoidable fixed cost, reducing the loss. Accept the equivalent comparison of a £2,000 operating loss with a £4,000 fixed-cost loss on shutdown. A contribution figure alone is insufficient.",
         ]
         return points, points
     return (
@@ -2149,6 +2185,186 @@ def _paper_two_section_c_guidance(topic_id: str) -> list[str]:
     return []
 
 
+def _paper_three_guidance(
+    topic: SyllabusTopic, marks: int, case_title: str, source_reference: str
+) -> list[str] | None:
+    if topic.id == "1.2.3" and marks == 5:
+        points = [
+            "AO1 (1 mark): Defines price elasticity of supply as the responsiveness of quantity supplied to a change in price.",
+            "AO2 (1 mark): Uses the 15% price change and 6% output change shown in Figure 1.",
+            "AO2 (1 mark): Uses Extract A evidence about capacity, contracts or delayed access to inputs.",
+            "AO3 (1 mark): Explains that the chosen constraint prevents production capacity or inputs expanding quickly after the 15% price rise.",
+            "AO3 (1 mark): Infers from the smaller proportional output response (6% compared with the 15% price rise), or calculates PES = 6% / 15% = 0.4, that supply is price inelastic in the short run. Do not require the calculation when the qualitative comparison is clear.",
+        ]
+        return points
+    if topic.id == "1.3" and marks == 5:
+        points = [
+            "AO1 (1 mark): Defines a negative production externality as an external cost imposed on third parties, so marginal social cost exceeds marginal private cost.",
+            "AO2 (1 mark): Uses Figure 3: market output is 117 million doses, compared with the estimated socially efficient output of 100 million doses where MSB = MSC.",
+            "AO2 (1 mark): Uses Extract D evidence that untreated chemical waste creates an estimated £6 external marginal water-treatment and health cost per dose that producers do not pay.",
+            "AO3 (1 mark): Explains that excluding the £6 third-party cost makes MPC lower than MSC, so the private market price understates the full social cost and encourages excess output.",
+            "AO3 (1 mark): Concludes explicitly that the 17 million doses between the 100 million social optimum and 117 million market output are overproduced, creating deadweight welfare loss because their marginal social cost exceeds their marginal social benefit.",
+        ]
+        return points
+    if topic.id == "3.1" and marks == 8:
+        points = [
+            "Factor 1 — AO1 (1 mark): Identifies a technical economy of scale and explains that it can lower long-run average cost (LRAC) as output increases.",
+            "Factor 1 — AO2 (1 mark): Uses Figure 2 evidence that capital spending increased by 5% in 2025.",
+            "Factor 1 — AO3 (1 mark): Explains that the new capital raises productivity and spreads fixed costs over more units, reducing cost per unit and LRAC.",
+            "Factor 1 — AO3 (1 mark): Examines the limit: if demand is insufficient to use the added capacity, fixed cost per unit may not fall, so the LRAC reduction is conditional.",
+            "Factor 2 — AO1 (1 mark): Identifies a purchasing economy of scale and links bulk buying to a reduction in LRAC.",
+            "Factor 2 — AO2 (1 mark): Uses Extract A evidence that long-term supply contracts reduced unit input costs by 4%.",
+            "Factor 2 — AO3 (1 mark): Explains that the contract discount reduces variable cost per unit as output grows, lowering LRAC.",
+            "Factor 2 — AO3 (1 mark): Examines the limit: rapid expansion may create coordination diseconomies that offset the contract saving, so LRAC may not fall overall.",
+        ]
+        return points
+    if topic.id == "1.3" and marks == 12:
+        points = [
+            "AO1 (1 mark): Defines a negative externality as an external cost imposed on a third party, so marginal social cost exceeds marginal private cost.",
+            "AO1 (1 mark): Explains that allocative efficiency occurs where marginal social benefit equals marginal social cost and total economic welfare is maximised.",
+            "AO2 (1 mark): Uses Extract B evidence that energy prices changed by 29% and represented a larger share of expenditure for some income groups.",
+            "AO2 (1 mark): Uses Extract B evidence about pollution costs, wider benefits from resilient shared networks, or compliance costs deterring entry.",
+            "AO3 Route A (1 mark): Analyses how an unpriced pollution cost gives MSC > MPC, causing private energy output to exceed the socially efficient quantity.",
+            "AO3 Route A (1 mark): Develops that overproduction chain to deadweight welfare loss; a correctly labelled external-cost diagram may support the analysis.",
+            "AO3 Route B (1 mark): Analyses resilient-network investment as a positive spillover where MSB > MPB because firms cannot capture every wider benefit; it need not be classified as a pure public good.",
+            "AO3 Route B (1 mark): Develops that chain to private investment below the socially efficient quantity and a deadweight loss from forgone net social benefits.",
+            "AO4 (1 mark): Examines whether the welfare loss is large by considering the size and valuation of the external cost or benefit.",
+            "AO4 (1 mark): Examines how demand and supply elasticities determine the change in quantity, incidence and resulting welfare effect.",
+            "AO4 (1 mark): Considers a counterargument, such as contracts, reputation, property rights or profitable innovation allowing firms to internalise some effects.",
+            "AO4 (1 mark): Reaches a supported judgement on the size of the overall welfare loss using Extract B. The 29% price change and its distributional effect may supplement, but must not replace, allocative-efficiency analysis.",
+            "Level 3 (9–12): accurate welfare theory, sustained use of Extract B, developed causal analysis, balanced qualification and a supported contextual judgement.",
+            "Level 2 (5–8): generally accurate theory with some context and at least one developed chain, but qualification or judgement is partial.",
+            "Level 1 (1–4): isolated knowledge or assertions with limited use of Extract B and little causal development.",
+            "Level 0 (0): no rewardable material.",
+            "Accept an equivalent valid welfare-analysis route when it uses Extract B and reaches a supported conclusion.",
+            "Do not award the same developed point twice; a response without relevant Extract B application cannot reach Level 3.",
+        ]
+        return points
+    if topic.id == "3.5" and marks == 8:
+        points = [
+            "Factor 1 — AO1 (1 mark): Identifies occupational immobility caused by the qualifications and specialist training required for healthcare roles.",
+            "Factor 1 — AO2 (1 mark): Uses Extract E evidence that vacancies rose by 28% and the median vacancy lasted 14 weeks.",
+            "Factor 1 — AO3 (1 mark): Explains that a slow supply response leaves posts unfilled, constraining treatment capacity and raising recruitment or agency costs.",
+            "Factor 1 — AO3 (1 mark): Examines the limit: funded training places or recognition of overseas qualifications can make labour supply more elastic over time.",
+            "Factor 2 — AO1 (1 mark): Identifies non-wage working conditions as a determinant of labour supply and retention.",
+            "Factor 2 — AO2 (1 mark): Uses Extract E evidence that overtime increased and annual staff turnover reached 12% despite a 9% wage rise.",
+            "Factor 2 — AO3 (1 mark): Explains that workload and unsocial hours can reduce retention, shifting effective labour supply left and increasing wage pressure and provider costs.",
+            "Factor 2 — AO3 (1 mark): Examines the limit: improved staffing, flexible schedules or productivity-enhancing technology may improve conditions and output without continuing wage inflation.",
+        ]
+        return points
+    if topic.id == "1.4" and marks == 12:
+        points = [
+            "AO1 (1 mark): Explains that an indirect tax raises private marginal cost, while a subsidy lowers it; either can change producer and consumer incentives.",
+            "AO1 (1 mark): Defines government failure as intervention producing a net welfare loss through information problems, unintended incentives or excessive administrative cost.",
+            "AO2 (1 mark): Uses Extract E evidence that pharmaceutical prices changed by 28% and the product takes a larger expenditure share for some households.",
+            "AO2 (1 mark): Applies the evidence about third-party pollution costs, wider network benefits, compliance costs or contested subsidy evidence.",
+            "AO3 Route A (1 mark): Analyses how a tax calibrated to marginal external cost can raise price and reduce output towards the socially efficient level.",
+            "AO3 Route A (1 mark): Develops that incentive chain to lower pollution damage and tax revenue that could fund treatment or monitoring.",
+            "AO3 Route B (1 mark): Analyses how a targeted subsidy for research or resilient shared infrastructure can raise activity with positive external benefits.",
+            "AO3 Route B (1 mark): Develops that chain to greater access, innovation or network resilience where private returns understate social benefits.",
+            "AO4 (1 mark): Evaluates incidence and effectiveness using demand and supply elasticities; inelastic demand may leave patients paying much of a tax.",
+            "AO4 (1 mark): Evaluates distribution: higher medicine prices may disproportionately reduce access for lower-income or chronically ill households.",
+            "AO4 (1 mark): Evaluates information and compliance costs, including the risk that a poorly calibrated tax, subsidy or rule deters entry and innovation.",
+            "AO4 (1 mark): Reaches a supported judgement comparing instruments and identifying the market failure, targeting accuracy and time horizon that determine whether incentives improve welfare.",
+        ]
+        return points
+    if topic.id == "2.3" and marks == 25:
+        points = [
+            "AO1 Micro (1 mark): Defines productive capacity as the maximum sustainable output attainable with available capital, labour and technology.",
+            "AO1 Micro (1 mark): Explains how capital investment, specialisation or economies of scale may lower a firm's long-run average cost.",
+            "AO1 Macro (1 mark): Defines LRAS as the economy's productive potential at each price level and distinguishes it from short-run aggregate supply.",
+            "AO1 Macro (1 mark): Identifies investment as a component of aggregate demand and a source of capital deepening that can affect LRAS.",
+            "AO2 Micro (1 mark): Uses Extract C evidence that energy-sector output changed by 5%.",
+            "AO2 Micro (1 mark): Uses the 11% planned-investment figure and links it to new energy capital or infrastructure.",
+            "AO2 Macro (1 mark): Applies Extract C evidence about employment, aggregate demand or productive capacity in the UK economy.",
+            "AO2 Macro (1 mark): Applies one stated condition: spare capacity, business confidence, import dependence or crowding out.",
+            "AO3 Micro (1 mark): Analyses how new capital can raise labour or capital productivity in energy and utilities.",
+            "AO3 Micro (1 mark): Develops that chain to lower unit cost/LRAC, greater sector output and potentially lower energy prices.",
+            "AO3 Micro (1 mark): Analyses how additional generation or network capacity can improve reliability and reduce capacity constraints.",
+            "AO3 Micro (1 mark): Develops a stakeholder effect for consumers or competing firms, such as higher consumer surplus or lower input costs.",
+            "AO3 Macro (1 mark): Analyses how the 11% investment raises AD initially and may increase real GDP and employment through the multiplier.",
+            "AO3 Macro (1 mark): Develops how capital deepening and infrastructure shift LRAS right, increasing potential output.",
+            "AO3 Macro (1 mark): Explains that cheaper or more reliable energy can lower production costs across industries and shift SRAS right.",
+            "AO3 Macro (1 mark): Develops the macro chain to stronger non-inflationary growth or a lower price level than otherwise.",
+            "AO4 Micro (1 mark): Evaluates whether demand is strong enough to utilise the new sector capacity; unused capacity can prevent LRAC falling.",
+            "AO4 Micro (1 mark): Evaluates financing costs, construction delays or coordination diseconomies that may raise costs before benefits arrive.",
+            "AO4 Micro (1 mark): Evaluates market structure: a firm with market power may retain cost savings instead of passing them on through lower prices.",
+            "AO4 Micro (1 mark): Weighs short-run disruption against longer-run productivity, reliability and consumer benefits.",
+            "AO4 Macro (1 mark): Evaluates spare capacity: the AD effect may raise output when spare capacity is high but create demand-pull inflation near full capacity.",
+            "AO4 Macro (1 mark): Evaluates import dependence and multiplier leakages; imported equipment can weaken the domestic GDP effect and current account initially.",
+            "AO4 Macro (1 mark): Evaluates whether higher borrowing or public support crowds out private investment, depending on interest rates and confidence.",
+            "AO4 Macro (1 mark): Evaluates time lags and uncertainty over whether the planned 11% investment is completed and raises productivity.",
+            "AO4 Judgement (1 mark): Reaches a supported conclusion covering both energy-sector outcomes and UK macroeconomic outcomes, identifying the decisive condition and time horizon.",
+            "Level 4 (20–25): precise theory, sustained Extract C application, developed micro and macro analysis, evaluation across both scopes and an integrated judgement.",
+            "Level 3 (13–19): developed analysis of both scopes with relevant context, but evaluation or synthesis is uneven.",
+            "Level 2 (7–12): some accurate contextual analysis, but one scope is underdeveloped or evaluation is largely asserted.",
+            "Level 1 (1–6): isolated knowledge or generic statements with little use of Extract C.",
+            "Level 0 (0): no rewardable material. A response cannot reach Level 4 unless it develops both the microeconomic and macroeconomic effects.",
+        ]
+        points = _adapt_paper_three_case_guidance(
+            points, case_title, source_reference, topic.id
+        )
+        if "healthcare" in case_title.casefold():
+            points = [
+                *points[:16],
+                "AO4 Evaluation strand 1 — up to 2 marks: capacity utilisation and demand. Award 1 mark for identifying spare capacity or uncertain demand; award 2 only when the response develops how low utilisation prevents LRAC/productivity benefits or how strong demand enables them.",
+                "AO4 Evaluation strand 2 — up to 2 marks: finance and crowding out. Award 1 mark for identifying borrowing cost, public support or crowding out; award 2 only when the response develops the effect on private investment, AD or the net capacity increase.",
+                "AO4 Evaluation strand 3 — up to 2 marks: imported equipment and time lags. Award 1 mark for identifying dependence on imported equipment/medicines or implementation delay; award 2 only when the response develops the consequence for domestic multiplier gains, the current account or the timing of LRAS gains.",
+                "AO4 Evaluation strand 4 — up to 2 marks: pass-through and stakeholders. Award 1 mark for identifying market power or unequal stakeholder effects; award 2 only when the response develops whether productivity savings reach patients, taxpayers, workers or rival providers.",
+                "AO4 Judgement — 1 mark: gives a supported conclusion on both the microeconomic effects and the macroeconomic effects, then states their overall balance or explains why they cannot be directly aggregated. It must select one evidenced decisive condition, weigh it against an alternative and state a time horizon; no particular condition is prescribed.",
+                *points[25:],
+            ]
+        return points
+    if topic.id == "4.5" and marks == 25:
+        points = [
+            "AO1 Micro (1 mark): Defines state intervention as government action to alter market prices, output, quality, ownership or resource allocation.",
+            "AO1 Micro (1 mark): Explains how an indirect tax, subsidy, regulation or public provision can address an externality, information failure or market power.",
+            "AO1 Macro (1 mark): Defines discretionary fiscal policy as deliberate changes in government spending or taxation that affect aggregate demand.",
+            "AO1 Macro (1 mark): Explains opportunity cost and government failure as constraints on state allocation of scarce public funds.",
+            "AO2 Micro (1 mark): Uses Extract C's 14% international-price movement and applies it to energy prices, producer costs or consumer affordability.",
+            "AO2 Micro (1 mark): Applies the stated use of taxation, regulation or trade policy in the energy and utilities market.",
+            "AO2 Macro (1 mark): Applies Extract C evidence that public investment may improve resilience, productivity or regional employment.",
+            "AO2 Macro (1 mark): Uses the extract's evidence about imports and exports or the time needed for energy supply to respond.",
+            "AO3 Micro (1 mark): Analyses how targeted subsidy or public infrastructure investment can lower producer costs and increase energy supply.",
+            "AO3 Micro (1 mark): Develops the supply chain to lower prices, higher consumer surplus or improved network reliability.",
+            "AO3 Micro (1 mark): Analyses how regulation or an indirect tax can internalise pollution costs or improve service standards.",
+            "AO3 Micro (1 mark): Develops the intervention chain towards the socially efficient output/quality, while identifying the affected stakeholder.",
+            "AO3 Macro (1 mark): Analyses how public expenditure raises AD directly and may increase real GDP and employment through the multiplier.",
+            "AO3 Macro (1 mark): Analyses how resilient energy infrastructure raises productivity and shifts LRAS right over time.",
+            "AO3 Macro (1 mark): Develops the LRAS chain to greater non-inflationary growth and lower economy-wide production costs.",
+            "AO3 Macro (1 mark): Analyses a trade/current-account route, such as reduced imported-energy dependence improving net exports and resilience.",
+            "AO4 Micro (1 mark): Evaluates policy targeting and elasticities: tax or subsidy effects depend on producer and consumer responsiveness.",
+            "AO4 Micro (1 mark): Evaluates regulatory capture, compliance costs or barriers to entry that could weaken competition and raise prices.",
+            "AO4 Micro (1 mark): Evaluates information limits: government may misestimate external costs, benefits or the appropriate subsidy/tax rate.",
+            "AO4 Micro (1 mark): Compares intervention instruments and identifies which is most proportionate for the stated market failure.",
+            "AO4 Macro (1 mark): Evaluates the opportunity cost of public expenditure and the tax or borrowing needed to finance it.",
+            "AO4 Macro (1 mark): Evaluates crowding out, interest-rate conditions and business confidence when judging the net investment effect.",
+            "AO4 Macro (1 mark): Evaluates import leakages, implementation lags and whether domestic spare capacity is sufficient for a large multiplier.",
+            "AO4 Macro (1 mark): Weighs short-run AD/inflation effects against longer-run LRAS, productivity and resilience benefits.",
+            "AO4 Judgement (1 mark): Reaches a supported conclusion covering both market-level and UK macroeconomic effects, naming the preferred policy mix, decisive condition and time horizon.",
+            "Level 4 (20–25): precise theory, sustained Extract C application, developed micro and macro analysis, evaluation across both scopes and an integrated judgement.",
+            "Level 3 (13–19): developed analysis of both scopes with relevant context, but evaluation or synthesis is uneven.",
+            "Level 2 (7–12): some accurate contextual analysis, but one scope is underdeveloped or evaluation is largely asserted.",
+            "Level 1 (1–6): isolated knowledge or generic policy statements with little use of Extract C.",
+            "Level 0 (0): no rewardable material. A response cannot reach Level 4 unless it develops both microeconomic and macroeconomic effects.",
+        ]
+        points = _adapt_paper_three_case_guidance(
+            points, case_title, source_reference, topic.id
+        )
+        if "healthcare" in case_title.casefold():
+            points = [
+                *points[:16],
+                "AO4 Evaluation strand 1 — up to 2 marks: targeting and elasticities. Award 1 mark for identifying responsiveness or policy targeting; award 2 only when the response develops how this changes price, output, access or external-cost correction.",
+                "AO4 Evaluation strand 2 — up to 2 marks: information and regulatory design. Award 1 mark for identifying information failure, compliance cost or regulatory capture; award 2 only when the response develops the consequence for competition, innovation or welfare.",
+                "AO4 Evaluation strand 3 — up to 2 marks: finance and opportunity cost. Award 1 mark for identifying taxation, borrowing, public-spending opportunity cost or crowding out; award 2 only when the response develops the net effect on private investment, AD or public services.",
+                "AO4 Evaluation strand 4 — up to 2 marks: macro timing and leakages. Award 1 mark for identifying implementation lag, spare capacity or import leakage; award 2 only when the response develops the implication for inflation, the multiplier, LRAS or the current account.",
+                "AO4 Judgement — 1 mark: selects and justifies a healthcare policy mix, integrates micro and macro effects, and identifies an evidenced decisive condition and time horizon. No named instrument or condition is compulsory.",
+                *points[25:],
+            ]
+        return points
+    return None
+
+
 def _question_guidance(
     paper_id: str,
     marks: int,
@@ -2270,180 +2486,12 @@ def _question_guidance(
             "AO4 (1 mark): Reaches a supported overall judgement on the net effects and identifies the decisive objective, stakeholder and time period from Extract D.",
         ]
         return points, points
-    if paper_id == "paper_3" and topic.id == "1.2.3" and marks == 5:
-        points = [
-            "AO1 (1 mark): Defines price elasticity of supply as the responsiveness of quantity supplied to a change in price.",
-            "AO2 (1 mark): Uses the 15% price change and 6% output change shown in Figure 1.",
-            "AO2 (1 mark): Uses Extract A evidence about capacity, contracts or delayed access to inputs.",
-            "AO3 (1 mark): Explains that the chosen constraint prevents production capacity or inputs expanding quickly after the 15% price rise.",
-            "AO3 (1 mark): Infers from the smaller proportional output response (6% compared with the 15% price rise), or calculates PES = 6% / 15% = 0.4, that supply is price inelastic in the short run. Do not require the calculation when the qualitative comparison is clear.",
-        ]
-        return points, points
-    if paper_id == "paper_3" and topic.id == "1.3" and marks == 5:
-        points = [
-            "AO1 (1 mark): Defines a negative production externality as an external cost imposed on third parties, so marginal social cost exceeds marginal private cost.",
-            "AO2 (1 mark): Uses Figure 3: market output is 117 million doses, compared with the estimated socially efficient output of 100 million doses where MSB = MSC.",
-            "AO2 (1 mark): Uses Extract D evidence that untreated chemical waste creates an estimated £6 external marginal water-treatment and health cost per dose that producers do not pay.",
-            "AO3 (1 mark): Explains that excluding the £6 third-party cost makes MPC lower than MSC, so the private market price understates the full social cost and encourages excess output.",
-            "AO3 (1 mark): Concludes explicitly that the 17 million doses between the 100 million social optimum and 117 million market output are overproduced, creating deadweight welfare loss because their marginal social cost exceeds their marginal social benefit.",
-        ]
-        return points, points
-    if paper_id == "paper_3" and topic.id == "3.1" and marks == 8:
-        points = [
-            "Factor 1 — AO1 (1 mark): Identifies a technical economy of scale and explains that it can lower long-run average cost (LRAC) as output increases.",
-            "Factor 1 — AO2 (1 mark): Uses Figure 2 evidence that capital spending increased by 5% in 2025.",
-            "Factor 1 — AO3 (1 mark): Explains that the new capital raises productivity and spreads fixed costs over more units, reducing cost per unit and LRAC.",
-            "Factor 1 — AO3 (1 mark): Examines the limit: if demand is insufficient to use the added capacity, fixed cost per unit may not fall, so the LRAC reduction is conditional.",
-            "Factor 2 — AO1 (1 mark): Identifies a purchasing economy of scale and links bulk buying to a reduction in LRAC.",
-            "Factor 2 — AO2 (1 mark): Uses Extract A evidence that long-term supply contracts reduced unit input costs by 4%.",
-            "Factor 2 — AO3 (1 mark): Explains that the contract discount reduces variable cost per unit as output grows, lowering LRAC.",
-            "Factor 2 — AO3 (1 mark): Examines the limit: rapid expansion may create coordination diseconomies that offset the contract saving, so LRAC may not fall overall.",
-        ]
-        return points, points
-    if paper_id == "paper_3" and topic.id == "1.3" and marks == 12:
-        points = [
-            "AO1 (1 mark): Defines a negative externality as an external cost imposed on a third party, so marginal social cost exceeds marginal private cost.",
-            "AO1 (1 mark): Explains that allocative efficiency occurs where marginal social benefit equals marginal social cost and total economic welfare is maximised.",
-            "AO2 (1 mark): Uses Extract B evidence that energy prices changed by 29% and represented a larger share of expenditure for some income groups.",
-            "AO2 (1 mark): Uses Extract B evidence about pollution costs, wider benefits from resilient shared networks, or compliance costs deterring entry.",
-            "AO3 Route A (1 mark): Analyses how an unpriced pollution cost gives MSC > MPC, causing private energy output to exceed the socially efficient quantity.",
-            "AO3 Route A (1 mark): Develops that overproduction chain to deadweight welfare loss; a correctly labelled external-cost diagram may support the analysis.",
-            "AO3 Route B (1 mark): Analyses resilient-network investment as a positive spillover where MSB > MPB because firms cannot capture every wider benefit; it need not be classified as a pure public good.",
-            "AO3 Route B (1 mark): Develops that chain to private investment below the socially efficient quantity and a deadweight loss from forgone net social benefits.",
-            "AO4 (1 mark): Examines whether the welfare loss is large by considering the size and valuation of the external cost or benefit.",
-            "AO4 (1 mark): Examines how demand and supply elasticities determine the change in quantity, incidence and resulting welfare effect.",
-            "AO4 (1 mark): Considers a counterargument, such as contracts, reputation, property rights or profitable innovation allowing firms to internalise some effects.",
-            "AO4 (1 mark): Reaches a supported judgement on the size of the overall welfare loss using Extract B. The 29% price change and its distributional effect may supplement, but must not replace, allocative-efficiency analysis.",
-            "Level 3 (9–12): accurate welfare theory, sustained use of Extract B, developed causal analysis, balanced qualification and a supported contextual judgement.",
-            "Level 2 (5–8): generally accurate theory with some context and at least one developed chain, but qualification or judgement is partial.",
-            "Level 1 (1–4): isolated knowledge or assertions with limited use of Extract B and little causal development.",
-            "Level 0 (0): no rewardable material.",
-            "Accept an equivalent valid welfare-analysis route when it uses Extract B and reaches a supported conclusion.",
-            "Do not award the same developed point twice; a response without relevant Extract B application cannot reach Level 3.",
-        ]
-        return points, points
-    if paper_id == "paper_3" and topic.id == "3.5" and marks == 8:
-        points = [
-            "Factor 1 — AO1 (1 mark): Identifies occupational immobility caused by the qualifications and specialist training required for healthcare roles.",
-            "Factor 1 — AO2 (1 mark): Uses Extract E evidence that vacancies rose by 28% and the median vacancy lasted 14 weeks.",
-            "Factor 1 — AO3 (1 mark): Explains that a slow supply response leaves posts unfilled, constraining treatment capacity and raising recruitment or agency costs.",
-            "Factor 1 — AO3 (1 mark): Examines the limit: funded training places or recognition of overseas qualifications can make labour supply more elastic over time.",
-            "Factor 2 — AO1 (1 mark): Identifies non-wage working conditions as a determinant of labour supply and retention.",
-            "Factor 2 — AO2 (1 mark): Uses Extract E evidence that overtime increased and annual staff turnover reached 12% despite a 9% wage rise.",
-            "Factor 2 — AO3 (1 mark): Explains that workload and unsocial hours can reduce retention, shifting effective labour supply left and increasing wage pressure and provider costs.",
-            "Factor 2 — AO3 (1 mark): Examines the limit: improved staffing, flexible schedules or productivity-enhancing technology may improve conditions and output without continuing wage inflation.",
-        ]
-        return points, points
-    if paper_id == "paper_3" and topic.id == "1.4" and marks == 12:
-        points = [
-            "AO1 (1 mark): Explains that an indirect tax raises private marginal cost, while a subsidy lowers it; either can change producer and consumer incentives.",
-            "AO1 (1 mark): Defines government failure as intervention producing a net welfare loss through information problems, unintended incentives or excessive administrative cost.",
-            "AO2 (1 mark): Uses Extract E evidence that pharmaceutical prices changed by 28% and the product takes a larger expenditure share for some households.",
-            "AO2 (1 mark): Applies the evidence about third-party pollution costs, wider network benefits, compliance costs or contested subsidy evidence.",
-            "AO3 Route A (1 mark): Analyses how a tax calibrated to marginal external cost can raise price and reduce output towards the socially efficient level.",
-            "AO3 Route A (1 mark): Develops that incentive chain to lower pollution damage and tax revenue that could fund treatment or monitoring.",
-            "AO3 Route B (1 mark): Analyses how a targeted subsidy for research or resilient shared infrastructure can raise activity with positive external benefits.",
-            "AO3 Route B (1 mark): Develops that chain to greater access, innovation or network resilience where private returns understate social benefits.",
-            "AO4 (1 mark): Evaluates incidence and effectiveness using demand and supply elasticities; inelastic demand may leave patients paying much of a tax.",
-            "AO4 (1 mark): Evaluates distribution: higher medicine prices may disproportionately reduce access for lower-income or chronically ill households.",
-            "AO4 (1 mark): Evaluates information and compliance costs, including the risk that a poorly calibrated tax, subsidy or rule deters entry and innovation.",
-            "AO4 (1 mark): Reaches a supported judgement comparing instruments and identifying the market failure, targeting accuracy and time horizon that determine whether incentives improve welfare.",
-        ]
-        return points, points
-    if paper_id == "paper_3" and topic.id == "2.3" and marks == 25:
-        points = [
-            "AO1 Micro (1 mark): Defines productive capacity as the maximum sustainable output attainable with available capital, labour and technology.",
-            "AO1 Micro (1 mark): Explains how capital investment, specialisation or economies of scale may lower a firm's long-run average cost.",
-            "AO1 Macro (1 mark): Defines LRAS as the economy's productive potential at each price level and distinguishes it from short-run aggregate supply.",
-            "AO1 Macro (1 mark): Identifies investment as a component of aggregate demand and a source of capital deepening that can affect LRAS.",
-            "AO2 Micro (1 mark): Uses Extract C evidence that energy-sector output changed by 5%.",
-            "AO2 Micro (1 mark): Uses the 11% planned-investment figure and links it to new energy capital or infrastructure.",
-            "AO2 Macro (1 mark): Applies Extract C evidence about employment, aggregate demand or productive capacity in the UK economy.",
-            "AO2 Macro (1 mark): Applies one stated condition: spare capacity, business confidence, import dependence or crowding out.",
-            "AO3 Micro (1 mark): Analyses how new capital can raise labour or capital productivity in energy and utilities.",
-            "AO3 Micro (1 mark): Develops that chain to lower unit cost/LRAC, greater sector output and potentially lower energy prices.",
-            "AO3 Micro (1 mark): Analyses how additional generation or network capacity can improve reliability and reduce capacity constraints.",
-            "AO3 Micro (1 mark): Develops a stakeholder effect for consumers or competing firms, such as higher consumer surplus or lower input costs.",
-            "AO3 Macro (1 mark): Analyses how the 11% investment raises AD initially and may increase real GDP and employment through the multiplier.",
-            "AO3 Macro (1 mark): Develops how capital deepening and infrastructure shift LRAS right, increasing potential output.",
-            "AO3 Macro (1 mark): Explains that cheaper or more reliable energy can lower production costs across industries and shift SRAS right.",
-            "AO3 Macro (1 mark): Develops the macro chain to stronger non-inflationary growth or a lower price level than otherwise.",
-            "AO4 Micro (1 mark): Evaluates whether demand is strong enough to utilise the new sector capacity; unused capacity can prevent LRAC falling.",
-            "AO4 Micro (1 mark): Evaluates financing costs, construction delays or coordination diseconomies that may raise costs before benefits arrive.",
-            "AO4 Micro (1 mark): Evaluates market structure: a firm with market power may retain cost savings instead of passing them on through lower prices.",
-            "AO4 Micro (1 mark): Weighs short-run disruption against longer-run productivity, reliability and consumer benefits.",
-            "AO4 Macro (1 mark): Evaluates spare capacity: the AD effect may raise output when spare capacity is high but create demand-pull inflation near full capacity.",
-            "AO4 Macro (1 mark): Evaluates import dependence and multiplier leakages; imported equipment can weaken the domestic GDP effect and current account initially.",
-            "AO4 Macro (1 mark): Evaluates whether higher borrowing or public support crowds out private investment, depending on interest rates and confidence.",
-            "AO4 Macro (1 mark): Evaluates time lags and uncertainty over whether the planned 11% investment is completed and raises productivity.",
-            "AO4 Judgement (1 mark): Reaches a supported conclusion covering both energy-sector outcomes and UK macroeconomic outcomes, identifying the decisive condition and time horizon.",
-            "Level 4 (20–25): precise theory, sustained Extract C application, developed micro and macro analysis, evaluation across both scopes and an integrated judgement.",
-            "Level 3 (13–19): developed analysis of both scopes with relevant context, but evaluation or synthesis is uneven.",
-            "Level 2 (7–12): some accurate contextual analysis, but one scope is underdeveloped or evaluation is largely asserted.",
-            "Level 1 (1–6): isolated knowledge or generic statements with little use of Extract C.",
-            "Level 0 (0): no rewardable material. A response cannot reach Level 4 unless it develops both the microeconomic and macroeconomic effects.",
-        ]
-        points = _adapt_paper_three_case_guidance(
-            points, case_title, source_reference, topic.id
+    if paper_id == "paper_3":
+        paper_three_points = _paper_three_guidance(
+            topic, marks, case_title, source_reference
         )
-        if "healthcare" in case_title.casefold():
-            points = [
-                *points[:16],
-                "AO4 Evaluation strand 1 — up to 2 marks: capacity utilisation and demand. Award 1 mark for identifying spare capacity or uncertain demand; award 2 only when the response develops how low utilisation prevents LRAC/productivity benefits or how strong demand enables them.",
-                "AO4 Evaluation strand 2 — up to 2 marks: finance and crowding out. Award 1 mark for identifying borrowing cost, public support or crowding out; award 2 only when the response develops the effect on private investment, AD or the net capacity increase.",
-                "AO4 Evaluation strand 3 — up to 2 marks: imported equipment and time lags. Award 1 mark for identifying dependence on imported equipment/medicines or implementation delay; award 2 only when the response develops the consequence for domestic multiplier gains, the current account or the timing of LRAS gains.",
-                "AO4 Evaluation strand 4 — up to 2 marks: pass-through and stakeholders. Award 1 mark for identifying market power or unequal stakeholder effects; award 2 only when the response develops whether productivity savings reach patients, taxpayers, workers or rival providers.",
-                "AO4 Judgement — 1 mark: gives a supported conclusion on both the microeconomic effects and the macroeconomic effects, then states their overall balance or explains why they cannot be directly aggregated. It must select one evidenced decisive condition, weigh it against an alternative and state a time horizon; no particular condition is prescribed.",
-                *points[25:],
-            ]
-        return points, points
-    if paper_id == "paper_3" and topic.id == "4.5" and marks == 25:
-        points = [
-            "AO1 Micro (1 mark): Defines state intervention as government action to alter market prices, output, quality, ownership or resource allocation.",
-            "AO1 Micro (1 mark): Explains how an indirect tax, subsidy, regulation or public provision can address an externality, information failure or market power.",
-            "AO1 Macro (1 mark): Defines discretionary fiscal policy as deliberate changes in government spending or taxation that affect aggregate demand.",
-            "AO1 Macro (1 mark): Explains opportunity cost and government failure as constraints on state allocation of scarce public funds.",
-            "AO2 Micro (1 mark): Uses Extract C's 14% international-price movement and applies it to energy prices, producer costs or consumer affordability.",
-            "AO2 Micro (1 mark): Applies the stated use of taxation, regulation or trade policy in the energy and utilities market.",
-            "AO2 Macro (1 mark): Applies Extract C evidence that public investment may improve resilience, productivity or regional employment.",
-            "AO2 Macro (1 mark): Uses the extract's evidence about imports and exports or the time needed for energy supply to respond.",
-            "AO3 Micro (1 mark): Analyses how targeted subsidy or public infrastructure investment can lower producer costs and increase energy supply.",
-            "AO3 Micro (1 mark): Develops the supply chain to lower prices, higher consumer surplus or improved network reliability.",
-            "AO3 Micro (1 mark): Analyses how regulation or an indirect tax can internalise pollution costs or improve service standards.",
-            "AO3 Micro (1 mark): Develops the intervention chain towards the socially efficient output/quality, while identifying the affected stakeholder.",
-            "AO3 Macro (1 mark): Analyses how public expenditure raises AD directly and may increase real GDP and employment through the multiplier.",
-            "AO3 Macro (1 mark): Analyses how resilient energy infrastructure raises productivity and shifts LRAS right over time.",
-            "AO3 Macro (1 mark): Develops the LRAS chain to greater non-inflationary growth and lower economy-wide production costs.",
-            "AO3 Macro (1 mark): Analyses a trade/current-account route, such as reduced imported-energy dependence improving net exports and resilience.",
-            "AO4 Micro (1 mark): Evaluates policy targeting and elasticities: tax or subsidy effects depend on producer and consumer responsiveness.",
-            "AO4 Micro (1 mark): Evaluates regulatory capture, compliance costs or barriers to entry that could weaken competition and raise prices.",
-            "AO4 Micro (1 mark): Evaluates information limits: government may misestimate external costs, benefits or the appropriate subsidy/tax rate.",
-            "AO4 Micro (1 mark): Compares intervention instruments and identifies which is most proportionate for the stated market failure.",
-            "AO4 Macro (1 mark): Evaluates the opportunity cost of public expenditure and the tax or borrowing needed to finance it.",
-            "AO4 Macro (1 mark): Evaluates crowding out, interest-rate conditions and business confidence when judging the net investment effect.",
-            "AO4 Macro (1 mark): Evaluates import leakages, implementation lags and whether domestic spare capacity is sufficient for a large multiplier.",
-            "AO4 Macro (1 mark): Weighs short-run AD/inflation effects against longer-run LRAS, productivity and resilience benefits.",
-            "AO4 Judgement (1 mark): Reaches a supported conclusion covering both market-level and UK macroeconomic effects, naming the preferred policy mix, decisive condition and time horizon.",
-            "Level 4 (20–25): precise theory, sustained Extract C application, developed micro and macro analysis, evaluation across both scopes and an integrated judgement.",
-            "Level 3 (13–19): developed analysis of both scopes with relevant context, but evaluation or synthesis is uneven.",
-            "Level 2 (7–12): some accurate contextual analysis, but one scope is underdeveloped or evaluation is largely asserted.",
-            "Level 1 (1–6): isolated knowledge or generic policy statements with little use of Extract C.",
-            "Level 0 (0): no rewardable material. A response cannot reach Level 4 unless it develops both microeconomic and macroeconomic effects.",
-        ]
-        points = _adapt_paper_three_case_guidance(
-            points, case_title, source_reference, topic.id
-        )
-        if "healthcare" in case_title.casefold():
-            points = [
-                *points[:16],
-                "AO4 Evaluation strand 1 — up to 2 marks: targeting and elasticities. Award 1 mark for identifying responsiveness or policy targeting; award 2 only when the response develops how this changes price, output, access or external-cost correction.",
-                "AO4 Evaluation strand 2 — up to 2 marks: information and regulatory design. Award 1 mark for identifying information failure, compliance cost or regulatory capture; award 2 only when the response develops the consequence for competition, innovation or welfare.",
-                "AO4 Evaluation strand 3 — up to 2 marks: finance and opportunity cost. Award 1 mark for identifying taxation, borrowing, public-spending opportunity cost or crowding out; award 2 only when the response develops the net effect on private investment, AD or public services.",
-                "AO4 Evaluation strand 4 — up to 2 marks: macro timing and leakages. Award 1 mark for identifying implementation lag, spare capacity or import leakage; award 2 only when the response develops the implication for inflation, the multiplier, LRAS or the current account.",
-                "AO4 Judgement — 1 mark: selects and justifies a healthcare policy mix, integrates micro and macro effects, and identifies an evidenced decisive condition and time horizon. No named instrument or condition is compulsory.",
-                *points[25:],
-            ]
-        return points, points
+        if paper_three_points is not None:
+            return paper_three_points, paper_three_points
     return (
         _mark_scheme(command, marks, topic.title),
         _indicative_content(topic.title, topic.points),
@@ -2910,6 +2958,15 @@ def _paper_3_question_prompt(
         )
     if marks == 5:
         return f"With reference to {source_reference}, explain one reason why {short_focus} in {context}."
+    if (
+        marks == 8
+        and topic.removeprefix("the ") == "labour market"
+        and "tourism" in context
+    ):
+        return (
+            f"With reference to {source_reference}, examine two factors in the labour market "
+            f"that could influence staffing and costs in {context}."
+        )
     if marks == 8:
         return f"With reference to {source_reference}, examine two factors that may explain why {short_focus} in {context}."
     if marks == 12:
@@ -3111,7 +3168,7 @@ def _paper_3_source_text(
         ),
         (
             f"Changes in {context} affected the wider economy in {year}. Output in the sector changed "
-            f"by {output_change}% and planned investment by {investment}%. Firms ordered replacement machinery "
+            f"by {output_change}%. Firms increased planned investment by {investment}% and ordered replacement machinery "
             "and additional production lines; some equipment would be imported and delivery would take "
             "eighteen months. Plants reported unused shifts, while nearby employers advertised unfilled "
             "maintenance posts. Imported component invoices and negotiated wages both rose. A local college "
@@ -3175,6 +3232,9 @@ def _section_a_context(
     stimulus_kind: str = "",
 ) -> str:
     stimulus_contexts = {
+        "elasticity_data_table": "A market report on bus travel, cinema visits and fuel compares price elasticity of demand (PED) and income elasticity of demand (YED).",
+        "payoff_matrix": "Two firms set prices at the same time. Firm A chooses a row and Firm B chooses a column.",
+        "production_possibility_frontier": "In this economy, firms produce Good X and Good Y using the same pool of skilled workers.",
         "ped_data_table": "The table compares how two age groups buying the same premium coffee product respond to a price change.",
         "pes_data_table": "The table gives PES coefficients showing how quantity supplied responds to price changes in two regional markets. Urban producers have limited spare capacity and contracts delay their access to inputs; rural producers report more flexible capacity and input access.",
         "market_share_bar_chart": "The figures show market shares for the largest firms in an industry where brand recognition and scale may matter.",
@@ -3184,16 +3244,16 @@ def _section_a_context(
         "business_objective_context": "A firm selling a consumer product is considering whether to prioritise revenue growth rather than maximum profit.",
         "xed_context": "The cross elasticity of demand for one good with respect to the price of a related good is positive.",
         "imperfect_information_context": "A regulator received complaints from consumers who could not accurately judge product quality before purchase.",
-        "minimum_wage_context": "The statutory minimum wage increased, raising hourly pay for low-paid workers and changing firms' labour costs.",
-        "household_savings_line_chart": "Households changed their saving behaviour during a period of uncertainty about future income and prices.",
+        "minimum_wage_context": "In this example the National Minimum Wage rises from £11 to £12 an hour. A bakery pays packers the minimum wage and drivers £13 an hour. Drivers' pay stays fixed.",
+        "household_savings_line_chart": "The figures cover households in one economy. Each point shows the saving rate for a single quarter.",
         "investment_line_chart": "Investment changed as firms responded to weaker confidence, higher costs and expectations about future demand.",
         "financial_market_context": "Several banks were fined after traders shared information that could distort prices in a foreign exchange market.",
         "state_policy_context": "The government plans to increase annual spending on preventive healthcare by £12 billion, financed through higher progressive income taxation. It expects earlier treatment to reduce working days lost through illness and improve labour productivity. Funding the programme means that another public investment cannot proceed, and the outcome depends on whether patients can access the additional services.",
-        "trade_cycle": "Figure 1 shows real output falling through recession to a trough before rising during recovery towards a boom. Firms report spare capacity at the trough and stronger orders during recovery. The diagram does not imply that every type of unemployment disappears when output rises.",
+        "trade_cycle": "For this economy, use trend GDP as an estimate of potential output.",
         "development_data_table": "The data can be used to compare living standards and economic development in two emerging economies.",
-        "current_account_line_chart": "The balance changed as domestic income affected import spending, overseas demand affected export revenue, and firms' non-price competitiveness altered over time.",
+        "current_account_line_chart": "The figures cover ten consecutive years in one economy. Each balance is measured against GDP for the same year.",
         "inequality_line_chart": "The Gini coefficient fell from 0.42 in Year 1 to 0.33 in Year 5. Over the same period, the government increased targeted transfers to low-income households, although the chart alone does not show whether every household's real income rose.",
-        "cost_revenue_graph": "A fictional imperfectly competitive firm faces a downward-sloping AR curve. It is comparing the output at which MC equals MR with the higher output at which MR equals zero. A fall in market demand would shift both its AR and MR curves downwards.",
+        "cost_revenue_graph": "A fictional imperfectly competitive firm is choosing between maximising profit and maximising revenue.",
         "context_extract": "A consumer has £30 available. The first event ticket costs £18 and gives an estimated marginal benefit of £24. A second ticket also costs £18 but gives a marginal benefit of only £10. Money not spent can be used for another good.",
         "gdp_growth_bar_chart": "Quarterly real GDP growth varied as consumption, investment and government spending changed.",
         "terms_of_trade_index_chart": "The index compares average export prices with average import prices, using a base year of 100.",

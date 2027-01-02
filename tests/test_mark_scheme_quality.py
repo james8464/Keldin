@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from Backend.Core.mark_scheme_quality import validate_mark_scheme_item
 
 
-def _item(**updates: object) -> dict[str, object]:
-    item: dict[str, object] = {
+def _item(**updates: object) -> dict[str, Any]:
+    item: dict[str, Any] = {
         "id": "1",
         "marks": 2,
         "kind": "short_answer",

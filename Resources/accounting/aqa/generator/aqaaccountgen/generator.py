@@ -51,7 +51,9 @@ from Backend.Core.shared_source_scope import (
 )
 from Backend.Core.subjects.accounting import (
     ACCOUNTING_INSPECTION_TASK,
+    ACCOUNTING_SPECIAL_ORDER_CONTEXT,
     ACCOUNTING_STANDARDS_PROMPT,
+    ACCOUNTING_TRADE_ENTRY_PROMPT,
     BUDGET_PUBLIC_ASSUMPTIONS,
     accounting_abc_marking,
     accounting_abc_prompt,
@@ -62,6 +64,8 @@ from Backend.Core.subjects.accounting import (
     accounting_scarce_labour_prompt,
     invoice_variance_facts,
     management_input_contract,
+    mixed_cost_facts,
+    mixed_cost_marking,
 )
 from Backend.Core.subjects.accounting import (
     accounting_budget_prompt as _budget_prompt,
@@ -90,6 +94,29 @@ PAPER_TWO_SHAREHOLDER_COMPANIES = (
     "Ridgewell Materials plc",
     "Westmere Systems plc",
 )
+
+_PAPER_TWO_FACTS = {
+    0: "credit_sale",
+    1: "capital_employed_return",
+    2: "inventory_efficiency",
+    6: "blanket_absorption",
+    7: "discounted_cash_flows",
+    8: "ordinary_share_issuer",
+    9: "professional_bias",
+}
+
+
+def _paper_two_recall_task(topic: str, index: int) -> tuple[str, str, str, list[str]]:
+    """Keep preview wording and alternatives aligned with the public recall contract."""
+    contract = accounting_selected_response_contract(
+        "paper_two_recall", {"fact": _PAPER_TWO_FACTS[index]}
+    )
+    item = derive_accounting_choice(contract)
+    if not item.paper_one_prompt:
+        raise ValueError("Missing Accounting recall prompt")
+    distractors = [text for text in item.classification_choices if text != item.answer]
+    return topic, item.paper_one_prompt, item.answer, distractors
+
 
 # Each task carries its own topic so changing a component bank cannot leave a
 # separate topic list pointing at an unrelated question.
@@ -179,22 +206,8 @@ MCQ_TASKS = {
                 "Debit purchases, credit payables",
             ],
         ),
-        (
-            "accounting-8",
-            "Which formula calculates gross profit margin?",
-            "Gross profit ÷ revenue × 100",
-            [
-                "Profit for the year ÷ capital × 100",
-                "Current assets ÷ current liabilities",
-                "Revenue ÷ gross profit × 100",
-            ],
-        ),
-        (
-            "accounting-8",
-            "Which ratio measures short-term liquidity?",
-            "Current ratio",
-            ["Gearing", "Return on capital employed", "Asset turnover"],
-        ),
+        _paper_two_recall_task("accounting-8", 1),
+        _paper_two_recall_task("accounting-8", 2),
         (
             "accounting-9",
             "Which transaction reduces the closing balance in a cash budget when paid?",
@@ -247,12 +260,7 @@ MCQ_TASKS = {
                 "An individual trading under a business name",
             ],
         ),
-        (
-            "accounting-18",
-            "Which principle requires professional honesty?",
-            "Integrity",
-            ["Consistency", "Realisation", "Duality"],
-        ),
+        _paper_two_recall_task("accounting-18", 9),
     ],
 }
 
@@ -354,10 +362,10 @@ def build_paper(
         questions: list[GeneratedQuestion] = []
         for index, question_rule in enumerate(section_rule.questions):
             if question_rule.kind == "multiple_choice":
-                topic_id = MCQ_TASKS[rule.id][index][0]
+                topic_id: str | None = MCQ_TASKS[rule.id][index][0]
             else:
                 topic_id = RULE_TOPIC_IDS.get((rule.id, question_rule.id))
-            if topic_id not in topics_by_id:
+            if topic_id is None or topic_id not in topics_by_id:
                 raise ValueError(
                     f"task {question_rule.id} requires unavailable topic {topic_id}"
                 )
@@ -546,10 +554,41 @@ def _place_answer(question: GeneratedQuestion, position: int) -> None:
     key = question.correct_choice
     if type(key) is not int or len(question.choices) != 4 or key not in range(4):
         raise ValueError(f"Question {question.number} has no valid answer to place")
+    if type(position) is not int or position not in range(4):
+        raise ValueError("The answer position must identify one of the four options")
     answer = question.choices.pop(key)
     question.choices.insert(position, answer)
     question.correct_choice = position
     question.mark_scheme = [f"Option {'ABCD'[position]}: {answer}."]
+
+
+def _recall_contract(
+    paper_one: bool, index: int
+) -> tuple[str, dict[str, str], str] | None:
+    if not paper_one:
+        fact = _PAPER_TWO_FACTS.get(index)
+        if fact is None:
+            return None
+        return "paper_two_recall", {"fact": fact}, f"accounting-paper-two-{fact}-v1"
+    if index == 9:
+        return (
+            "professional_integrity",
+            {"ethical_requirement": "professional_honesty"},
+            "accounting-integrity-v1",
+        )
+    return {
+        1: (
+            "gross_profit_margin_formula",
+            {"measure": "gross_profit_margin"},
+            "accounting-gross-margin-v1",
+        ),
+        2: (
+            "accruals_concept",
+            {"recognition_basis": "income_earned"},
+            "accounting-accruals-v1",
+        ),
+        4: ("gearing_finance", {"measure": "gearing"}, "accounting-gearing-v1"),
+    }.get(index)
 
 
 def _mcq(
@@ -566,49 +605,7 @@ def _mcq(
     paper_one = paper_id == "paper_1"
     prime_entry = paper_one and live_choice_credit and index == 0
     liquidity = paper_one and live_choice_credit and index == 3
-    recall = None
-    if live_choice_credit:
-        if index == 9:
-            recall = (
-                "professional_integrity",
-                {"ethical_requirement": "professional_honesty"},
-                "accounting-integrity-v1",
-            )
-        elif paper_one:
-            recall = {
-                1: (
-                    "gross_profit_margin_formula",
-                    {"measure": "gross_profit_margin"},
-                    "accounting-gross-margin-v1",
-                ),
-                2: (
-                    "accruals_concept",
-                    {"recognition_basis": "income_earned"},
-                    "accounting-accruals-v1",
-                ),
-                4: ("gearing_finance", {"measure": "gearing"}, "accounting-gearing-v1"),
-            }.get(index)
-        else:
-            if index == 1:
-                recall = (
-                    "gross_profit_margin_formula",
-                    {"measure": "gross_profit_margin"},
-                    "accounting-paper-two-gross-margin-v1",
-                )
-            else:
-                fact = {
-                    0: "credit_sale",
-                    2: "short_term_liquidity",
-                    6: "blanket_absorption",
-                    7: "discounted_cash_flows",
-                    8: "ordinary_share_issuer",
-                }.get(index)
-                if fact is not None:
-                    recall = (
-                        "paper_two_recall",
-                        {"fact": fact},
-                        f"accounting-paper-two-{fact}-v1",
-                    )
+    recall = _recall_contract(paper_one, index) if live_choice_credit else None
     if (
         recall is not None
         or prime_entry
@@ -745,6 +742,8 @@ def _mcq(
         kind=rule.kind,
         command_word=rule.command_word,
         topic_id=topic.id,
+        task_operation=rule.task_operation,
+        source_dependency=rule.source_dependency,
         prompt=stem,
         choices=choices,
         correct_choice=answer,
@@ -773,22 +772,31 @@ def _consume_previous_choice_draws(index: int, rng: random.Random) -> None:
     rng.shuffle(order)
 
 
-def _written(
+_WrittenContent = tuple[str, list[str], dict[str, object]]
+
+
+def _financial_accounting_content(
     paper_id: str,
     rule: QuestionRule,
-    number: str,
-    topic: Topic,
     business: str,
     case_id: int,
     values: list[float],
-    rng: random.Random,
     *,
-    prior_questions: list[GeneratedQuestion],
-    live_choice_credit: bool = False,
-) -> GeneratedQuestion:
-    point = rng.choice(topic.points)
-    authoring_context: dict[str, object] = {}
-    if rule.id == "explain_trade":
+    live_choice_credit: bool,
+) -> _WrittenContent | None:
+    authoring_context: dict[str, object]
+    if rule.id == "explain_trade" and live_choice_credit:
+        prompt = ACCOUNTING_TRADE_ENTRY_PROMPT
+        scheme = [
+            "Receivables: A trade discount reduces the invoiced amount before the credit sale is recorded;",
+            "Debit the customer's account with the net amount owed;",
+            "Charging the list price would overstate the receivable and could lead to collecting too much;",
+            "Revenue: The seller earns only the agreed net selling price;",
+            "Credit sales with the net amount, without a separate discount allowed entry;",
+            "Recording list price as revenue would overstate sales and distort the reported gross profit;",
+        ]
+        authoring_context = {"preserve_prompt": True, "preserve_mark_scheme": True}
+    elif rule.id == "explain_trade":
         prompt = (
             f"Explain two reasons why {business} might offer this customer a trade "
             "discount only on orders of at least 100 cases. The customer usually "
@@ -799,7 +807,7 @@ def _written(
         scheme = [
             "Sales volume: The usual 80-case order does not qualify;",
             "The lower price per case can encourage the customer to order at least 100 cases;",
-            f"The customer would buy at least 20 more cases, therefore {business} could increase sales volume;",
+            f"If the customer qualifies, the order contains at least 20 more cases than usual, therefore {business} could increase sales volume;",
             "Delivery efficiency: The van can carry up to 120 cases without another trip;",
             "An order of 100 cases can use the same trip as an 80-case order at the same delivery cost;",
             f"The same delivery cost is spread over more cases, therefore {business} pays less per case delivered;",
@@ -902,22 +910,16 @@ def _written(
         }
         scheme = [
             "AO2: Apply the agreement to Riley's retirement and the reallocation of capital between Alex and Morgan;",
-            "AO2: Use the two profit-sharing periods, partners' interest and Morgan's salary as examples of terms requiring agreement;",
+            "AO2: Show how omitting the salary or interest terms would change Morgan's entitlement before residual profits are shared;",
             "AO3: Explain how agreed retirement and remuneration terms reduce disputes about entitlement and protect the continuing partners' liquidity;",
             "AO3: Weigh this certainty against professional costs and the inability to anticipate every future change;",
             "AO3: Reach a supported conclusion on whether relying on default arrangements would meet these partners' particular needs.",
         ]
     elif rule.id == "decision_1":
-        case = AccountingSystemCase.from_chart_values(business, values)
-        prompt = (
-            f"Advise the owner of {business} which approach should be used to improve "
-            "the accounting records. Use the information in the case and reach a "
-            "justified conclusion."
+        return _records_decision(
+            paper_id, AccountingSystemCase.from_chart_values(business, values)
         )
-        scheme = [*case.mark_scheme_points(), *_decision_levels()]
-        authoring_context = case.authoring_context()
     elif rule.id == "decision_2":
-        # This shareholding case is independent of the preceding sole trader.
         # Use the existing case ID so naming does not change any seeded draws.
         company = (
             f"{business} plc"
@@ -926,17 +928,64 @@ def _written(
                 case_id % len(PAPER_TWO_SHAREHOLDER_COMPANIES)
             ]
         )
+        return _investment_decision(
+            paper_id,
+            ShareholderCase.from_chart_values(company, values),
+            live_choice_credit=live_choice_credit,
+        )
+    else:
+        return None
+    return prompt, scheme, authoring_context
+
+
+def _records_decision(paper_id: str, case: AccountingSystemCase) -> _WrittenContent:
+    points = case.mark_scheme_points()
+    if paper_id == "paper_2":
         prompt = (
-            f"Advise the investor whether the shares in {company} should be retained "
-            "or sold. Use the financial and non-financial evidence and reach a "
+            f"Advise the owner of {case.business} how to improve the accounting records. "
+            "The bank now requires monthly management accounts. "
+            "Use the case evidence to justify your recommendation."
+        )
+        points.append(
+            "AO3: Weigh the bookkeeper's expected monthly reports against the bank's deadline. "
+            "The accountant's quarterly reports alone would not suffice. Consider whether "
+            "trained staff could produce reliable monthly accounts using the software."
+        )
+    else:
+        prompt = (
+            f"Advise the owner of {case.business} which approach should be used to improve "
+            "the accounting records. Use the information in the case and reach a "
             "justified conclusion."
         )
-        case = ShareholderCase.from_chart_values(company, values)
-        scheme = [*case.mark_scheme_points(), *_decision_levels()]
-        authoring_context = case.authoring_context()
-        if live_choice_credit:
-            authoring_context["preserve_prompt"] = True
-    elif rule.id == "frc":
+    return prompt, [*points, *_decision_levels()], case.authoring_context()
+
+
+def _investment_decision(
+    paper_id: str, case: ShareholderCase, *, live_choice_credit: bool
+) -> _WrittenContent:
+    prompt = f"Advise the investor whether the shares in {case.business} should be retained or sold. "
+    points = case.mark_scheme_points()
+    if paper_id == "paper_2":
+        prompt += "The investor depends on regular dividend income. "
+        points.append(
+            "AO3: Assess whether the proposed retention of profits threatens reliable income. "
+            "Compare yields, recognising that past payments do not guarantee future dividends "
+            "and that selling would require another source of income."
+        )
+    prompt += (
+        "Use the financial and non-financial evidence and reach a justified conclusion."
+    )
+    context = case.authoring_context()
+    if live_choice_credit:
+        context["preserve_prompt"] = True
+    return prompt, [*points, *_decision_levels()], context
+
+
+def _management_content(
+    rule: QuestionRule, business: str, values: list[float], *, live_choice_credit: bool
+) -> _WrittenContent | None:
+    authoring_context: dict[str, object]
+    if rule.id == "frc":
         prompt = ACCOUNTING_STANDARDS_PROMPT
         scheme = [
             "Accounting standards require consistent recognition, measurement and presentation of transactions;",
@@ -947,6 +996,27 @@ def _written(
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
         }
+    elif rule.id == "contribution" and live_choice_credit:
+        case = CostingCase.from_chart_values(values)
+        low = case.units_sold - 2000
+        high = case.units_sold + 3000
+        production_rate = case.variable_cost_per_unit - 1
+        observations = {
+            "low_units": low,
+            "low_cost": case.fixed_cost + low * production_rate,
+            "high_units": high,
+            "high_cost": case.fixed_cost + high * production_rate,
+            "units_sold": case.units_sold,
+            "selling_price_per_unit": case.selling_price_per_unit,
+            "commission_per_unit": 1,
+        }
+        prompt = f"{business} {mixed_cost_facts(observations)}"
+        scheme = mixed_cost_marking(observations)
+        authoring_context = case.authoring_context()
+        authoring_context["source_data"] = observations
+        authoring_context["numeric_input_contract"] = management_input_contract(
+            "contribution", observations
+        )
     elif rule.id == "contribution":
         case = CostingCase.from_chart_values(values)
         prompt = (
@@ -978,13 +1048,16 @@ def _written(
             ),
         ]
         authoring_context = case.authoring_context()
+        source_data = authoring_context["source_data"]
+        if not isinstance(source_data, dict):
+            raise ValueError("Missing contribution inputs")
         authoring_context["numeric_input_contract"] = management_input_contract(
-            "contribution", authoring_context["source_data"]
+            "contribution", source_data
         )
     elif rule.id == "limitation":
         prompt = (
             f"Explain one limitation of using contribution alone when deciding whether "
-            f"{business} should accept a special order."
+            f"{business} should accept a special order. {ACCOUNTING_SPECIAL_ORDER_CONTEXT}"
         )
         scheme = [
             "Contribution is sales revenue less variable costs. It excludes contribution "
@@ -1047,76 +1120,110 @@ def _written(
             "preserve_prompt": True,
             "preserve_mark_scheme": True,
         }
+    else:
+        return None
+    return prompt, scheme, authoring_context
+
+
+def _costing_comparison(
+    business: str, prior_questions: list[GeneratedQuestion]
+) -> _WrittenContent:
+    abc_task = next(
+        (question for question in prior_questions if question.rule_id == "costing_1"),
+        None,
+    )
+    if abc_task is None:
+        raise ValueError("The costing comparison needs the preceding ABC case")
+    data = abc_task.authoring_context["source_data"]
+    planned_total_units = data["product_units"] * 40
+    absorption = rounded(
+        Decimal(data["setup_cost_pool"] + data["purchase_order_cost_pool"])
+        / planned_total_units,
+        2,
+    )
+    abc = rounded(
+        (
+            Decimal(data["setup_cost_pool"])
+            / data["total_setups"]
+            * data["product_setups"]
+            + Decimal(data["purchase_order_cost_pool"])
+            / data["total_purchase_orders"]
+            * data["product_purchase_orders"]
+        )
+        / data["product_units"],
+        2,
+    )
+    if abc == absorption:
+        difference = "equal to the current charge"
+        price_effect = "stay the same"
+    elif abc > absorption:
+        difference = "higher than the current charge"
+        price_effect = "rise"
+    else:
+        difference = "lower than the current charge"
+        price_effect = "fall"
+    prompt = (
+        f"Assess whether {business} should replace traditional absorption costing "
+        "with activity-based costing when setting this product's price. Under the "
+        "current method the same two overhead pools are spread over a budgeted "
+        f"{planned_total_units:,} units, giving a charge of {_gbp_decimal(absorption)} "
+        f"per unit. Use your result from question {abc_task.number} and the activity "
+        "data in your assessment. Do not repeat the calculation."
+    )
+    scheme = [
+        f"AO2: The ABC overhead charge of {_gbp_decimal(abc)} per unit is {difference} "
+        f"of {_gbp_decimal(absorption)} per unit. Follow through a consistent "
+        f"comparison using the candidate's result from {abc_task.number};",
+        f"AO2: Link the ABC charge to this product's {data['product_setups']:,} set-ups "
+        f"and {data['product_purchase_orders']:,} orders across {data['product_units']:,} units;",
+        "AO3: With the same markup and no change to other costs, the indicated price "
+        f"would therefore {price_effect}. The comparison cannot establish how other "
+        "products consume overheads or how buyers would respond to a price change;",
+        "AO3: Maintaining activity records has a cost and the allocation still depends on choosing appropriate drivers;",
+        "AO3: Where products consume support activities similarly, greater detail may change costs very little and therefore fail to improve pricing decisions;",
+        "AO3: Reach a conditional judgement based on whether better pricing decisions justify implementation and measurement costs.",
+    ]
+    authoring_context: dict[str, object] = {
+        "preserve_prompt": True,
+        "preserve_mark_scheme": True,
+        "candidate_source": {
+            "source_type": "accounting_absorption_comparison_v1",
+            "business": business,
+            "planned_total_units": planned_total_units,
+            "absorption_overhead_per_unit": f"{absorption:.2f}",
+        },
+    }
+    return prompt, scheme, authoring_context
+
+
+def _written(
+    paper_id: str,
+    rule: QuestionRule,
+    number: str,
+    topic: Topic,
+    business: str,
+    case_id: int,
+    values: list[float],
+    rng: random.Random,
+    *,
+    prior_questions: list[GeneratedQuestion],
+    live_choice_credit: bool = False,
+) -> GeneratedQuestion:
+    point = rng.choice(topic.points)
+    authoring_context: dict[str, object] = {}
+    content = _financial_accounting_content(
+        paper_id, rule, business, case_id, values, live_choice_credit=live_choice_credit
+    )
+    if content is None:
+        content = _management_content(
+            rule, business, values, live_choice_credit=live_choice_credit
+        )
+    if content is not None:
+        prompt, scheme, authoring_context = content
     elif rule.id == "costing_4":
-        abc_task = next(
-            (
-                question
-                for question in prior_questions
-                if question.rule_id == "costing_1"
-            ),
-            None,
+        prompt, scheme, authoring_context = _costing_comparison(
+            business, prior_questions
         )
-        if abc_task is None:
-            raise ValueError("The costing comparison needs the preceding ABC case")
-        data = abc_task.authoring_context["source_data"]
-        planned_total_units = data["product_units"] * 40
-        absorption = rounded(
-            Decimal(data["setup_cost_pool"] + data["purchase_order_cost_pool"])
-            / planned_total_units,
-            2,
-        )
-        abc = rounded(
-            (
-                Decimal(data["setup_cost_pool"])
-                / data["total_setups"]
-                * data["product_setups"]
-                + Decimal(data["purchase_order_cost_pool"])
-                / data["total_purchase_orders"]
-                * data["product_purchase_orders"]
-            )
-            / data["product_units"],
-            2,
-        )
-        if abc == absorption:
-            difference = "equal to the current charge"
-            price_effect = "stay the same"
-        elif abc > absorption:
-            difference = "higher than the current charge"
-            price_effect = "rise"
-        else:
-            difference = "lower than the current charge"
-            price_effect = "fall"
-        prompt = (
-            f"Assess whether {business} should replace traditional absorption costing "
-            "with activity-based costing when setting this product's price. Under the "
-            "current method the same two overhead pools are spread over a budgeted "
-            f"{planned_total_units:,} units, giving a charge of {_gbp_decimal(absorption)} "
-            f"per unit. Use your result from question {abc_task.number} and the activity "
-            "data in your assessment. Do not repeat the calculation."
-        )
-        scheme = [
-            f"AO2: The ABC overhead charge of {_gbp_decimal(abc)} per unit is {difference} "
-            f"of {_gbp_decimal(absorption)} per unit. Follow through a consistent "
-            f"comparison using the candidate's result from {abc_task.number};",
-            f"AO2: Link the ABC charge to this product's {data['product_setups']:,} set-ups "
-            f"and {data['product_purchase_orders']:,} orders across {data['product_units']:,} units;",
-            "AO3: With the same markup and no change to other costs, the indicated price "
-            f"would therefore {price_effect}. The comparison cannot establish how other "
-            "products consume overheads or how buyers would respond to a price change;",
-            "AO3: Maintaining activity records has a cost and the allocation still depends on choosing appropriate drivers;",
-            "AO3: Where products consume support activities similarly, greater detail may change costs very little and therefore fail to improve pricing decisions;",
-            "AO3: Reach a conditional judgement based on whether better pricing decisions justify implementation and measurement costs.",
-        ]
-        authoring_context = {
-            "preserve_prompt": True,
-            "preserve_mark_scheme": True,
-            "candidate_source": {
-                "source_type": "accounting_absorption_comparison_v1",
-                "business": business,
-                "planned_total_units": planned_total_units,
-                "absorption_overhead_per_unit": f"{absorption:.2f}",
-            },
-        }
     elif rule.kind == "calculation":
         prompt, scheme, authoring_context = _management_calculation(
             rule.id,
@@ -1147,10 +1254,17 @@ def _written(
         # The candidate sees these same inputs in 14.1, not the adverse labour
         # variances in 14.2. Carry that dependency into independent review/solving.
         price_context = next(
-            question.authoring_context
-            for question in prior_questions
-            if question.rule_id == "variance_1"
+            (
+                question.authoring_context
+                for question in prior_questions
+                if question.rule_id == "variance_1"
+            ),
+            None,
         )
+        if price_context is None or "source_data" not in price_context:
+            raise ValueError(
+                "The price variance needs the preceding material calculation"
+            )
         authoring_context.update(
             {
                 "source_question": "14.1",
@@ -1223,41 +1337,15 @@ def redundant_budget_leakage(
     )
 
 
-def _management_calculation(
-    rule_id: str,
-    business: str,
-    values: list[float],
-    *,
-    contextual_variance: bool = False,
-) -> tuple[str, list[str], dict[str, object]]:
+_VarianceAnswers = dict[str, float | str | dict[str, str]]
+_VarianceContent = tuple[str, list[str], dict[str, int], _VarianceAnswers]
 
-    seeds = [max(2, round(value)) for value in values]
-    if rule_id == "budget":
-        sales = seeds[4] * 1_000
-        variable_cost = seeds[2] * 1_000
-        fixed_cost = seeds[1] * 1_000
-        opening_cash = seeds[0] * 500
-        capital_payment = seeds[3] * 400
-        contribution = sales - variable_cost
-        profit = sales - variable_cost - fixed_cost
-        net_cash_flow = profit - capital_payment
-        closing_cash = opening_cash + net_cash_flow
-        source = {
-            "sales_receipts": sales,
-            "variable_cost_payments": variable_cost,
-            "fixed_cost_payments": fixed_cost,
-            "opening_cash": opening_cash,
-            "capital_payment": capital_payment,
-        }
-        answers = {
-            "contribution": contribution,
-            "budgeted_profit": profit,
-            "net_cash_flow": net_cash_flow,
-            "closing_cash": closing_cash,
-        }
-        prompt = _budget_prompt(business, source)
-        scheme = accounting_budget_marking(source)
-    elif rule_id == "variance_1" and contextual_variance:
+
+def _material_variance(
+    business: str, seeds: list[int], contextual: bool
+) -> _VarianceContent:
+    answers: _VarianceAnswers
+    if contextual:
         standard_price = seeds[0] + 4
         quantity_a = seeds[4] * 25
         quantity_b = seeds[4] * 75
@@ -1297,7 +1385,7 @@ def _management_calculation(
             f"{_gbp(actual)} = {_gbp(abs(variance))} {direction}.",
             "Accept an equivalent calculation using the two invoice variances separately.",
         ]
-    elif rule_id == "variance_1":
+    else:
         standard_price = seeds[0] + 4
         actual_price = max(1, standard_price - 2)
         actual_quantity = seeds[4] * 100
@@ -1325,7 +1413,71 @@ def _management_calculation(
             f"Direct-material price variance: {_gbp(standard_price - actual_price)} × "
             f"{actual_quantity:,} = {_gbp(variance)} favourable.",
         ]
-    elif rule_id == "variance_2":
+    return prompt, scheme, source, answers
+
+
+def _labour_variance(
+    business: str, seeds: list[int], contextual: bool
+) -> _VarianceContent:
+    answers: _VarianceAnswers
+    if contextual:
+        rate = seeds[0] + 8
+        units = seeds[3] * 200
+        minutes = 30
+        hours = units * minutes // 60
+        actual_hours = hours + 100
+        wages = actual_hours * (rate + 2)
+        budget = seeds[4] * 1_000
+        overhead = budget - 2_000
+        allowed_labour = hours * rate
+        at_rate = actual_hours * rate
+        allowed_total = allowed_labour + budget
+        actual_total = wages + overhead
+        rate_variance = at_rate - wages
+        efficiency = allowed_labour - at_rate
+        spending = budget - overhead
+        net = rate_variance + efficiency + spending
+        source = {
+            "output_units": units,
+            "standard_minutes_per_unit": minutes,
+            "standard_hourly_rate": rate,
+            "actual_hours": actual_hours,
+            "actual_wages": wages,
+            "budgeted_fixed_overhead": budget,
+            "actual_fixed_overhead": overhead,
+        }
+        answers = {
+            "standard_labour_cost": allowed_labour,
+            "actual_hours_at_standard_rate": at_rate,
+            "labour_rate_variance": abs(rate_variance),
+            "labour_efficiency_variance": abs(efficiency),
+            "fixed_overhead_expenditure_variance": abs(spending),
+            "allowed_total_cost": allowed_total,
+            "actual_total_cost": actual_total,
+            "net_cost_variance": abs(net),
+            "directions": {
+                "labour_rate_variance": _variance_direction(rate_variance),
+                "labour_efficiency_variance": _variance_direction(efficiency),
+                "fixed_overhead_expenditure_variance": _variance_direction(spending),
+                "net_cost_variance": _variance_direction(net),
+            },
+        }
+        prompt = (
+            "Calculate the direct-labour rate and efficiency variances and the fixed-overhead "
+            f"expenditure variance for {business}. {accounting_labour_variance_facts(source)} "
+            "Show all workings and state whether each variance is favourable or adverse."
+        )
+        scheme = [
+            f"Standard labour cost: {units:,} × {minutes} ÷ 60 × {_gbp(rate)} = {_gbp(allowed_labour)}.",
+            f"Actual hours at standard rate: {actual_hours:,} × {_gbp(rate)} = {_gbp(at_rate)}.",
+            f"Labour rate variance: {_gbp(at_rate)} − {_gbp(wages)} = {_gbp(abs(rate_variance))} {_variance_direction(rate_variance)}.",
+            f"Labour efficiency variance: {_gbp(allowed_labour)} − {_gbp(at_rate)} = {_gbp(abs(efficiency))} {_variance_direction(efficiency)}.",
+            f"Fixed-overhead expenditure variance: {_gbp(budget)} − {_gbp(overhead)} = {_gbp(abs(spending))} {_variance_direction(spending)}.",
+            f"Allowed total cost: {_gbp(allowed_labour)} + {_gbp(budget)} = {_gbp(allowed_total)}.",
+            f"Actual total cost: {_gbp(wages)} + {_gbp(overhead)} = {_gbp(actual_total)}.",
+            f"Net cost variance: match {_gbp(actual_total)} − {_gbp(allowed_total)} to {_gbp(abs(rate_variance))} + {_gbp(abs(efficiency))} − {_gbp(spending)} = {_gbp(abs(net))} {_variance_direction(net)}.",
+        ]
+    else:
         standard_rate = seeds[0] + 8
         actual_rate = standard_rate + 2
         standard_hours = seeds[3] * 100
@@ -1372,6 +1524,54 @@ def _management_calculation(
             f"Direction of fixed-overhead expenditure variance: {overhead_direction}, attached to an amount. "
             "Award each amount mark even if its direction label is wrong or absent.",
         ]
+    return prompt, scheme, source, answers
+
+
+def _management_calculation(
+    rule_id: str,
+    business: str,
+    values: list[float],
+    *,
+    contextual_variance: bool = False,
+) -> tuple[str, list[str], dict[str, object]]:
+
+    seeds = [max(2, round(value)) for value in values]
+    required = 4 if rule_id == "costing_3" else 5
+    if len(seeds) < required and rule_id in CALCULATION_TASKS:
+        raise ValueError(f"{rule_id} needs at least {required} chart values")
+    if rule_id == "budget":
+        sales = seeds[4] * 1_000
+        variable_cost = seeds[2] * 1_000
+        fixed_cost = seeds[1] * 1_000
+        opening_cash = seeds[0] * 500
+        capital_payment = seeds[3] * 400
+        contribution = sales - variable_cost
+        profit = sales - variable_cost - fixed_cost
+        net_cash_flow = profit - capital_payment
+        closing_cash = opening_cash + net_cash_flow
+        source = {
+            "sales_receipts": sales,
+            "variable_cost_payments": variable_cost,
+            "fixed_cost_payments": fixed_cost,
+            "opening_cash": opening_cash,
+            "capital_payment": capital_payment,
+        }
+        answers: dict[str, float | str | dict[str, str]] = {
+            "contribution": contribution,
+            "budgeted_profit": profit,
+            "net_cash_flow": net_cash_flow,
+            "closing_cash": closing_cash,
+        }
+        prompt = _budget_prompt(business, source)
+        scheme = accounting_budget_marking(source)
+    elif rule_id == "variance_1":
+        prompt, scheme, source, answers = _material_variance(
+            business, seeds, contextual_variance
+        )
+    elif rule_id == "variance_2":
+        prompt, scheme, source, answers = _labour_variance(
+            business, seeds, contextual_variance
+        )
     elif rule_id == "costing_1":
         setup_cost_pool = seeds[4] * 6_000
         purchase_order_cost_pool = seeds[2] * 4_000
@@ -1435,7 +1635,7 @@ def _management_calculation(
     else:
         raise ValueError(f"unsupported accounting calculation rule: {rule_id}")
 
-    prompt_values = [value for value in source.values()]
+    prompt_values = list(source.values())
     return (
         prompt,
         scheme,

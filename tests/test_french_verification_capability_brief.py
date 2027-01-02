@@ -98,6 +98,7 @@ def test_supported_trace_still_passes_and_function_definition_still_refuses():
         "expected": 6,
     }
     raw["questions"][0]["verification"] = contract
+    assert isinstance(contract["code"], str)
     raw["questions"][0]["prompt"] += "\n```python\n" + contract["code"] + "\n```"
     assert verify_contract(contract)["passed"] is True
     assert subject.validate_authored_exercise(raw, "1")
@@ -106,3 +107,11 @@ def test_supported_trace_still_passes_and_function_definition_still_refuses():
     assert verify_contract(bad["questions"][0]["verification"])["passed"] is False
     with pytest.raises(ValueError, match="Vérification générique échouée"):
         subject.validate_authored_exercise(bad, "1")
+
+
+def test_malformed_contract_kind_is_unresolved():
+    from Backend.Core.france.verification import verify_contract
+
+    result = verify_contract({"kind": ["sql"]})
+    assert result["state"] == "unresolved"
+    assert result["passed"] is False

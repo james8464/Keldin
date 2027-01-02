@@ -7,6 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
+from reportlab.graphics.shapes import Drawing, Ellipse, Rect
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import PageBreak, Paragraph, Spacer, Table
@@ -79,7 +80,13 @@ def test_shared_flowable_furniture_preserves_the_measured_contract() -> None:
     assert isinstance(intro[0], Table)
     assert isinstance(intro[1], Spacer)
     assert isinstance(practice[0], Spacer)
-    assert isinstance(aqa_lozenge(colors.HexColor("#181818")), object)
+    ink = colors.HexColor("#181818")
+    lozenge = aqa_lozenge(ink)
+    assert isinstance(lozenge, Drawing)
+    assert (lozenge.width, lozenge.height) == (25, 15)
+    border, oval = lozenge.contents
+    assert isinstance(border, Rect) and isinstance(oval, Ellipse)
+    assert border.strokeColor == oval.strokeColor == ink
     assert isinstance(block[-1], Spacer)
     assert [type(flowable) for flowable in pages] == [
         PageBreak,

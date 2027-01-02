@@ -104,6 +104,7 @@ def test_finite_outputs_are_keyed_and_reject_a_changed_value(
     seed = 426 if style_id == "floating_point" else 7
     question = build_question(style, 1, style.totals[0], random.Random(seed))
     if style_id == "floating_point":
+        assert question.stimulus is not None
         assert question.stimulus.rows == [["101010", "0010"]]
     part = question.parts[part_index]
     assert set(part.response_slots) == set(answers)
@@ -119,7 +120,7 @@ def test_finite_outputs_are_keyed_and_reject_a_changed_value(
 @pytest.mark.parametrize(
     "seed,question_index,part_index,answers",
     [
-        (7, 0, 7, {"passes": "55"}),
+        (7, 0, 7, {"passes": "10"}),
         (123, 5, 0, {"S2-input-0": "S1", "S2-input-1": "S2"}),
         (7, 5, 0, {"S2-input-0": "S2", "S2-input-1": "S1"}),
         (7, 5, 4, {"answer": "no"}),
@@ -199,6 +200,7 @@ def test_paper1_recursive_trace_is_recomputed_from_the_listing():
 def test_paper1_recursive_trace_respects_neighbour_order():
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     question = paper.questions[2]
+    assert question.stimulus is not None
     code = question.stimulus.code.replace("3:[2,6]", "3:[6,2]")
     revised = question.model_copy(
         update={"stimulus": question.stimulus.model_copy(update={"code": code})}
@@ -216,6 +218,7 @@ def test_paper1_recursive_trace_respects_neighbour_order():
 def test_paper1_recursive_trace_refuses_a_different_printed_algorithm():
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     question = paper.questions[2]
+    assert question.stimulus is not None
     code = question.stimulus.code.replace(
         "if current == target", "if current != target"
     )
@@ -263,6 +266,7 @@ def test_paper1_recursive_call_arguments_are_checked_against_the_printed_key(n, 
 def test_paper1_recursive_call_arguments_reject_a_different_function():
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     question = paper.questions[4]
+    assert question.stimulus is not None
     code = question.stimulus.code.replace("value(n - 1)", "value(n - 2)")
     revised = question.model_copy(
         update={"stimulus": question.stimulus.model_copy(update={"code": code})}
@@ -304,6 +308,7 @@ def test_paper1_matrix_changes_when_the_printed_graph_changes() -> None:
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     question = paper.questions[2]
     part = question.parts[2]
+    assert question.stimulus is not None
     code = question.stimulus.code.replace("1:[2,4]", "1:[4]").replace(
         "2:[1,3,5]", "2:[3,5]"
     )
@@ -323,6 +328,7 @@ def test_paper1_matrix_changes_when_the_printed_graph_changes() -> None:
 def test_paper1_matrix_refuses_invalid_printed_lists(replacement: str) -> None:
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     question = paper.questions[2]
+    assert question.stimulus is not None
     code = question.stimulus.code.replace("1:[2,4]", replacement)
     changed = question.model_copy(
         update={"stimulus": question.stimulus.model_copy(update={"code": code})}
@@ -343,12 +349,40 @@ def test_paper1_matrix_refuses_an_incomplete_cell_contract() -> None:
 def test_paper1_matrix_refuses_a_second_printed_assignment() -> None:
     paper, _ = build_paper1_blueprint(load_syllabus(), seed=270248)
     question = paper.questions[2]
+    assert question.stimulus is not None
     code = question.stimulus.code + "\nAL = {}"
     changed = question.model_copy(
         update={"stimulus": question.stimulus.model_copy(update={"code": code})}
     )
     with pytest.raises(ValueError, match="adjacency matrix"):
         IndependentSolver().solve(_part_solver_item(changed, question.parts[2]), [])
+
+
+@pytest.mark.parametrize(
+    ("edges", "a", "b"),
+    [
+        ("Edges: A-B, B-C, C-D, D-A", "0,0,1,0", "0,0,0,1"),
+        ("Edges: A-B, B-C, C-D, D-A, A-C", "0,1,1,1", "1,0,1,1"),
+    ],
+)
+def test_topic_graph_two_step_matrix_uses_original_links(edges, a, b):
+    question = build_topic_question_bank(
+        load_syllabus(), topic_id="4.2", seed=26080110
+    ).questions[3]
+    part = question.parts[2]
+    assert "isolated" not in part.prompt
+    question.stimulus.code = edges
+    result = IndependentSolver().solve(_part_solver_item(question, part), [])
+    assert result.answer_slots == {"row-A": a, "row-B": b}
+    scheme = part.marking.model_dump()
+    scheme["points"] = [f"Row A is {a}.", f"Row B is {b}."]
+    scheme["closed_answers"] = {"row-A": [a], "row-B": [b]}
+    assert reconcile_solution(result, scheme).passed
+    scheme["points"][0] = "Row A is 1,1,1,1."
+    assert not reconcile_solution(result, scheme).passed
+    part.response_slots = ["row-A", "column-B"]
+    with pytest.raises(ValueError, match="adjacency matrix"):
+        _part_solver_item(question, part)
 
 
 @pytest.mark.parametrize("vertex", ["E", "F"])
@@ -358,7 +392,7 @@ def test_new_isolated_vertex_row_and_column_need_no_model(vertex) -> None:
     original = question.parts[2]
     part = original.model_copy(
         update={
-            "prompt": original.prompt.replace(" E", f" {vertex}"),
+            "prompt": f"Complete the adjacency matrix after adding isolated vertex {vertex} to the graph by stating its new row {vertex} and new column {vertex}, including the diagonal.",
             "response_slots": [f"row-{vertex}", f"column-{vertex}"],
         }
     )
@@ -371,7 +405,8 @@ def test_new_isolated_vertex_row_and_column_need_no_model(vertex) -> None:
     }
     marking = part.marking.model_dump()
     marking["points"] = [
-        point.replace(" E", f" {vertex}") for point in marking["points"]
+        f"All five entries of row {vertex} are zero.",
+        f"All five entries of column {vertex} are zero because {vertex} is isolated.",
     ]
     marking["closed_answers"] = {slot: ["0 0 0 0 0"] for slot in part.response_slots}
     assert reconcile_solution(solution, marking).passed
@@ -397,7 +432,12 @@ def test_new_isolated_vertex_row_and_column_need_no_model(vertex) -> None:
 def test_isolated_vertex_contract_requires_new_vertex_and_both_slots(change) -> None:
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=26092850)
     question = bank.questions[3]
-    part = question.parts[2].model_copy(update=change)
+    part = question.parts[2].model_copy(
+        update={
+            "prompt": "Complete the adjacency matrix after adding isolated vertex E to the graph by stating its new row E and new column E, including the diagonal.",
+            **change,
+        }
+    )
     with pytest.raises(ValueError, match="adjacency matrix"):
         _part_solver_item(question, part)
 
@@ -432,12 +472,15 @@ def test_topic_matrix_is_derived_from_public_edges_and_requested_order(
 ) -> None:
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=26092850)
     original = bank.questions[3]
+    assert original.stimulus is not None
     question = original.model_copy(
         update={"stimulus": original.stimulus.model_copy(update={"code": edges})}
     )
     original_part = question.parts[0]
     part = original_part.model_copy(
-        update={"prompt": original_part.prompt.replace("A, B, C, D", order)}
+        update={
+            "prompt": f"Complete an adjacency matrix for this graph using the vertex order {order}. Use 1 for an edge and 0 otherwise."
+        }
     )
 
     class NoModel:
@@ -486,11 +529,40 @@ def test_topic_matrix_is_derived_from_public_edges_and_requested_order(
 def test_topic_matrix_refuses_ambiguous_or_out_of_range_printed_edges(edges) -> None:
     bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=26092850)
     original = bank.questions[3]
+    assert original.stimulus is not None
     question = original.model_copy(
         update={"stimulus": original.stimulus.model_copy(update={"code": edges})}
     )
     with pytest.raises(ValueError, match="adjacency matrix"):
         _part_solver_item(question, question.parts[0])
+
+
+@pytest.mark.parametrize("seed", [26080110, 26092850, 26092851])
+def test_topic_matrix_requires_inference_from_changed_degrees(seed):
+    bank = build_topic_question_bank(load_syllabus(), topic_id="4.2", seed=seed)
+    question = bank.questions[3]
+    part = question.parts[0]
+    result = IndependentSolver().solve(_part_solver_item(question, part), [])
+    assert result.solution_source == "deterministic-candidate-inputs"
+    assert reconcile_solution(result, part.marking.model_dump()).passed
+    degrees = part.prompt.split("D are ")[1].split(".")[0].split(", ")
+    rows = [result.answer_slots[f"row-{v}"].split(",") for v in "ABCD"]
+    assert [row.count("1") for row in rows] == list(map(int, degrees))
+    assert all(rows[i][j] == rows[j][i] for i in range(4) for j in range(4))
+    assert sum(map(int, degrees)) == 2 * question.stimulus.code.count(", ")
+
+
+@pytest.mark.parametrize("degrees", ["1, 2, 1, 2", "1, 1, 1, 2", "2, 2, 2, 2"])
+def test_topic_matrix_rejects_impossible_degree_changes(degrees):
+    question = build_topic_question_bank(
+        load_syllabus(), topic_id="4.2", seed=26080110
+    ).questions[3]
+    question.stimulus.code = "Edges: A-B, B-C, C-D, D-A"
+    part = question.parts[0]
+    original = part.prompt.split("D are ")[1].split(".")[0]
+    part.prompt = part.prompt.replace(original, degrees)
+    with pytest.raises(ValueError, match="adjacency matrix degrees"):
+        _part_solver_item(question, part)
 
 
 def test_functional_list_trace_is_derived_without_model_arithmetic() -> None:

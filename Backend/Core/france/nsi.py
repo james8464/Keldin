@@ -130,7 +130,7 @@ COGNITIVE_OPERATIONS = frozenset(
     {"recall", "apply", "analyse", "design", "debug", "justify"}
 )
 
-LANGUAGE_RUBRIC_2027 = {
+LANGUAGE_RUBRIC_2027: dict[str, Any] = {
     "source": "https://www.education.gouv.fr/sites/default/files/document/annexe-attendus-et-observables-redactionnels-520693.pdf",
     "points": "2",
     "allocation_status": "indicative_product_profile",
@@ -361,7 +361,11 @@ class NSIExercise(BaseModel):
             material_id = question.verification.get("material_id")
             if material_id is None:
                 continue
-            material = material_by_id.get(material_id)
+            material = (
+                material_by_id.get(material_id)
+                if isinstance(material_id, str)
+                else None
+            )
             if material_id not in question.material_ids or material is None:
                 raise ValueError("La vérification référence une figure absente")
             if question.verification.get("kind") == "shortest_path":

@@ -201,7 +201,9 @@ def render_case(seed, *, total="6"):
                 prompt=prompt,
                 answer=answer,
                 points=str(
-                    sum(Decimal(item["points"]) for item in marking).normalize()
+                    sum(
+                        (Decimal(item["points"]) for item in marking), Decimal()
+                    ).normalize()
                 ),
                 marking=marking,
                 material_ids=["tree_nodes"] if i in (1, 2, 6, 9) else [],

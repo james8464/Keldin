@@ -1,6 +1,15 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Check the PDF for diagrams and table layout.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Consultez le PDF pour les schémas et la disposition des tableaux."}}}},
+    "Text is unavailable for this document.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Le texte de ce document est indisponible."}}}},
+    "This page has no extractable text.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Cette page ne contient aucun texte extractible."}}}},
+    "Page %lld of %lld": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Page %1$lld sur %2$lld"}}}},
+    "Next page": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Page suivante"}}}},
+    "Previous page": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Page précédente"}}}},
+    "PDF text": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Texte du PDF"}}}},
+    "Read page with VoiceOver": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Lire la page avec VoiceOver"}}}},
+    "Read text": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Lire le texte"}}}},
     "Mathematics 1": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Mathématiques 1"}}}},
     "Mathematics 2": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Mathématiques 2"}}}},
     "Biology": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Biologie"}}}},
@@ -244,6 +253,13 @@
     "Mode": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Mode"}}}},
     "National and international economy": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Économie nationale et internationale"}}}},
     "Needs attention": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"À vérifier"}}}},
+    "Local Ollama availability. Internet checks are off.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Disponibilité locale d’Ollama. Les tests Internet sont désactivés."}}}},
+    "This test contacts www.apple.com to measure connection speed. Turn on Offline Mode in Privacy settings to skip it.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Ce test contacte www.apple.com pour mesurer le débit. Pour l’ignorer, activez le mode hors ligne dans les réglages de confidentialité."}}}},
+    "Save Key": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Enregistrer la clé"}}}},
+    "Remove Key": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Supprimer la clé"}}}},
+    "Remove this API key from Keychain?": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Supprimer cette clé API du trousseau ?"}}}},
+    "Key saved in Keychain. Manage saved keys in Privacy settings.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Clé enregistrée dans le trousseau. Gérez les clés enregistrées dans les réglages de confidentialité."}}}},
+    "Check the provider API key and try again.": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Vérifiez la clé API du fournisseur et réessayez."}}}},
     "Network latency and Ollama availability": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Latence réseau et disponibilité d’Ollama"}}}},
     "No matching papers": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Aucun sujet correspondant"}}}},
     "On-screen programming assessment (Python 3)": {"localizations":{"fr":{"stringUnit":{"state":"translated","value":"Épreuve de programmation sur ordinateur (Python 3)"}}}},
@@ -599,12 +615,12 @@
         }
       }
     },
-    "A topic bank is matched to reviewed topic and task-operation records, not full-paper AO percentages. Sparse, mixed or missing source evidence is shown as Insufficient. A bank may be built after structural, correctness, source-content and item-review checks pass while calibration remains insufficient; this is not a calibration pass or external qualification. Data structures, databases, and functional programming are available for AQA Computer Science." : {
+    "For AQA Computer Science, choose data structures, databases or functional programming. Keldin compares each question with reviewed tasks on the same topic. You can preview a bank with insufficient source evidence, but live generation requires evidence for every question. These checks do not establish the difficulty of a full paper or replace an examiner’s review." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une banque thématique est comparée aux thèmes et opérations des questions relues, pas aux pourcentages par objectif d’une épreuve complète. Des sources rares, hétérogènes ou absentes entraînent le statut Insuffisant. La banque peut être créée après les contrôles de structure, d’exactitude, de contenu des sources et de revue des questions, même si son étalonnage reste insuffisant. Cela ne valide ni son étalonnage ni une qualification externe. Les structures de données, les bases de données et la programmation fonctionnelle sont disponibles pour AQA Computer Science."
+            "value" : "En informatique AQA, choisissez les structures de données, les bases de données ou la programmation fonctionnelle. Keldin compare chaque question à des exercices vérifiés sur le même thème. Si les sources sont insuffisantes, vous pouvez prévisualiser la série. Pour la générer avec l’IA, chaque question doit être étayée par des sources. Ces contrôles ne déterminent pas la difficulté d’une épreuve complète et ne remplacent pas la relecture par un examinateur."
           }
         }
       }
@@ -629,12 +645,12 @@
         }
       }
     },
-    "About %@ GB download · %@ app context" : {
+    "About %@ GB download · up to %@ tokens in serial mode" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Environ %@ Go à télécharger · contexte de %@ dans l’application"
+            "value" : "Environ %@ Go à télécharger · jusqu’à %@ jetons en mode séquentiel"
           }
         }
       }
@@ -1403,12 +1419,12 @@
         }
       }
     },
-    "Catalogue qualification" : {
+    "Earlier catalogue checks" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qualification dans le catalogue"
+            "value" : "Vérifications antérieures du catalogue"
           }
         }
       }
@@ -3452,12 +3468,12 @@
         }
       }
     },
-    "For supported UK papers, generate and review two independent question groups at once. Requires Ollama configured for two parallel requests and uses more memory." : {
+    "For supported UK papers, work on two question groups at once. Ollama must allow two parallel requests. Leave this off to use less memory and enable compact mode for small models." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour les sujets britanniques compatibles, génère et vérifie deux groupes de questions indépendants à la fois. Ollama doit autoriser deux requêtes en parallèle, ce qui utilise davantage de mémoire."
+            "value" : "Pour les sujets britanniques compatibles, traite deux groupes de questions à la fois. Ollama doit autoriser deux requêtes en parallèle. Laissez cette option désactivée pour réduire la consommation de mémoire et activer le mode compact pour les petits modèles."
           }
         }
       }
@@ -7667,12 +7683,22 @@
         }
       }
     },
-    "The paper and mark scheme are in %@." : {
+    "Open Keldin for details." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le sujet et le corrigé se trouvent dans %@."
+            "value" : "Ouvrez Keldin pour en savoir plus."
+          }
+        }
+      }
+    },
+    "Open Documents in Keldin to view the PDFs." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez Documents dans Keldin pour consulter les PDF."
           }
         }
       }
@@ -7971,12 +7997,12 @@
         }
       }
     },
-    "This is a memory and disk estimate, not a paper-quality check." : {
+    "This is a memory and disk estimate with parallel generation off. Paper quality is unverified." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cette estimation porte sur la mémoire et le stockage, pas sur la qualité des sujets."
+            "value" : "Cette estimation de la mémoire et du stockage suppose que la génération en parallèle est désactivée. La qualité des sujets reste à vérifier."
           }
         }
       }
@@ -8540,16 +8566,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Avertissements"
-          }
-        }
-      }
-    },
-    "We recommend a cloud model for full papers. Check the provider’s usage limits and pricing before generating." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nous recommandons un modèle distant pour les sujets complets. Vérifiez les quotas et les tarifs du fournisseur avant de lancer la création."
           }
         }
       }

@@ -7,7 +7,16 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
-from Backend.Core.subject_contracts import SubjectValidation
+from Backend.Core.subject_contracts import (
+    SubjectValidation,
+    has_answer,
+    has_mark_points,
+    has_text,
+)
+
+_MAX_FORMULA_LENGTH = 1024
+_MAX_EQUATION_LENGTH = 4096
+_MAX_GROUP_DEPTH = 32
 
 
 @dataclass(frozen=True)
@@ -17,19 +26,21 @@ class Formula:
 
     @classmethod
     def parse(cls, value: str) -> Formula:
+        if not isinstance(value, str) or len(value) > _MAX_FORMULA_LENGTH:
+            raise ValueError("chemical formula must be text within the length limit")
         compact = value.strip().replace(" ", "")
         if not compact:
             raise ValueError("chemical formula is empty")
         tokens = re.findall(r"[A-Z][a-z]?|\d+|[()]", compact)
         if "".join(tokens) != compact:
             raise ValueError(f"unsupported chemical formula: {value}")
-        elements, index = _parse_group(tokens, 0, expects_closing=False)
-        if index != len(tokens):
-            raise ValueError(f"unmatched closing bracket in {value}")
+        elements, _ = _parse_group(tokens, 0, depth=0)
         return cls(compact, dict(elements))
 
 
 def equation_is_balanced(value: str) -> bool:
+    if not isinstance(value, str) or len(value) > _MAX_EQUATION_LENGTH:
+        raise ValueError("chemical equation must be text within the length limit")
     arrow = "->" if "->" in value else "→" if "→" in value else None
     if arrow is None:
         raise ValueError("chemical equation requires an arrow")
@@ -44,22 +55,22 @@ class ChemistryPlugin:
         if not isinstance(item, dict):
             return SubjectValidation(False, ("item must be an object",))
         diagnostics: list[str] = []
-        if not str(item.get("question", "")).strip():
+        if not has_text(item.get("question")):
             diagnostics.append("question text is required")
         marks = item.get("marks")
         if not isinstance(marks, int) or isinstance(marks, bool) or marks <= 0:
             diagnostics.append("marks must be a positive integer")
-        answer = str(item.get("answer", "")).strip()
-        if not answer:
+        answer = item.get("answer")
+        if not has_answer(answer):
             diagnostics.append("a canonical chemistry answer is required")
         elif item.get("answer_kind") == "chemical-equation":
             try:
-                if not equation_is_balanced(answer):
+                if not equation_is_balanced(str(answer)):
                     diagnostics.append("canonical chemical equation must be balanced")
             except ValueError as error:
                 diagnostics.append(str(error))
-        if item.get("item_kind") == "required-practical" and not item.get(
-            "required_practical_id"
+        if item.get("item_kind") == "required-practical" and not has_text(
+            item.get("required_practical_id")
         ):
             diagnostics.append("required-practical items need a practical ID")
         return SubjectValidation(not diagnostics, tuple(diagnostics))
@@ -71,18 +82,18 @@ class ChemistryPlugin:
         return item["answer"]
 
     def render_visual(self, specification: Any) -> Any:
-        if not isinstance(specification, dict) or specification.get("kind") not in {
+        if not isinstance(specification, dict) or specification.get("kind") not in (
             "apparatus",
             "energy-profile",
             "mechanism",
             "molecule",
             "spectrum",
-        }:
+        ):
             raise ValueError("unsupported chemistry visual kind")
         return specification
 
     def validate_scheme(self, item: Any, scheme: Any) -> SubjectValidation:
-        if not isinstance(scheme, dict) or not scheme.get("mark_points"):
+        if not has_mark_points(scheme):
             return SubjectValidation(False, ("mark scheme requires mark points",))
         return SubjectValidation(True)
 
@@ -100,21 +111,21 @@ def _parse_group(
     tokens: list[str],
     index: int,
     *,
-    expects_closing: bool,
+    depth: int,
 ) -> tuple[Counter[str], int]:
     result: Counter[str] = Counter()
     while index < len(tokens):
         token = tokens[index]
         if token == ")":
-            if not expects_closing:
+            if depth == 0:
                 raise ValueError("unmatched closing bracket")
             if not result:
                 raise ValueError("chemical groups must contain atoms")
             return result, index + 1
         if token == "(":
-            inner, index = _parse_group(tokens, index + 1, expects_closing=True)
-            if index > len(tokens):
-                raise ValueError("unmatched opening bracket")
+            if depth >= _MAX_GROUP_DEPTH:
+                raise ValueError("chemical group nesting limit exceeded")
+            inner, index = _parse_group(tokens, index + 1, depth=depth + 1)
             multiplier, index = _multiplier(tokens, index)
             for element, count in inner.items():
                 result[element] += count * multiplier
@@ -123,7 +134,7 @@ def _parse_group(
             raise ValueError("unexpected coefficient inside formula")
         multiplier, index = _multiplier(tokens, index + 1)
         result[token] += multiplier
-    if expects_closing:
+    if depth:
         raise ValueError("unmatched opening bracket")
     return result, index
 

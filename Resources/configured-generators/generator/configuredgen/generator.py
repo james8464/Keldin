@@ -109,6 +109,51 @@ def build_paper(
     return paper
 
 
+def _economics_choice(
+    topic_id: str, number: int, rng: random.Random
+) -> tuple[str, str, list[str]]:
+    units = rng.randint(8, 24)
+    rate = rng.randint(2, 6)
+    total = units * rate
+    cases = {
+        "as-basic-economic-ideas": (
+            f"An economy gives up {total} tonnes of rice for {units} tonnes of wheat at a constant rate. What is the opportunity cost of one tonne of wheat in tonnes of rice?",
+            rate,
+        ),
+        "as-price-system": (
+            f"A price rises by {units}% and quantity demanded falls by {total}%. What is the absolute value of price elasticity of demand using these percentage changes?",
+            rate,
+        ),
+        "as-government-micro": (
+            f"Consumers buy {units} units after a tax of £{rate} per unit is introduced. What is the total tax revenue in pounds?",
+            total,
+        ),
+        "as-macroeconomy": (
+            f"Nominal GDP is £{total} billion and the population is {units} million. What is nominal GDP per head in thousands of pounds?",
+            rate,
+        ),
+        "a-level-market-structure": (
+            f"A firm sells {units} units at £{rate} each. What is its total revenue in pounds?",
+            total,
+        ),
+        "a-level-labour-market": (
+            f"An extra worker raises output by {units} units. Marginal revenue is constant at £{rate}. What is the marginal revenue product in pounds?",
+            total,
+        ),
+        "a-level-growth-development": (
+            f"Real GDP grows by {units}% and population is unchanged. By what percentage does real GDP per head grow?",
+            units,
+        ),
+        "a-level-policy": (
+            f"In a simple closed economy with no taxes the marginal propensity to save is 1/{rate}. What is the spending multiplier?",
+            rate,
+        ),
+    }
+    question, answer = cases[topic_id]
+    options = [answer, answer + 1, answer - 1, answer * 2]
+    return f"Case {number}. {question}", str(answer), [str(value) for value in options]
+
+
 def _question(
     rule: QuestionRule,
     *,
@@ -127,16 +172,13 @@ def _question(
         )
     exact_points: list[str] = []
     if rule.kind == "multiple_choice":
-        correct = topic.points[0]
-        choices = [correct, *topic.points[1:4]]
+        # Syllabus points are all true. Use one labelled quantity and three
+        # distinct numerical errors so the key is independent of option order.
+        prompt, correct, choices = _economics_choice(topic.id, number, rng)
         rng.shuffle(choices)
         correct_index = choices.index(correct)
-        prompt = (
-            f"For scenario {number}, which statement about "
-            f"{topic.title.casefold()} is correct in "
-            f"the context of {context}?"
-        )
         scheme = [f"{chr(65 + correct_index)} – {correct}"]
+        exact_points = scheme
     else:
         choices = []
         correct_index = None
@@ -265,15 +307,12 @@ def _mathematics_question(
         solution = (number * 3) % 14 - 5
         constant = (number * 5) % 19 - 9
         result = coefficient * solution + constant
-        choices = [solution, solution + 1, solution - 1, -solution or 2]
-        choices = list(dict.fromkeys(choices))
-        while len(choices) < 4:
-            choices.append(choices[-1] + 2)
+        choices = [solution, solution + 1, solution - 1, solution + 2]
         rng.shuffle(choices)
         correct_choice = choices.index(solution)
         prompt = (
             f"In a mathematical model concerning {topic.title}, "
-            f"{coefficient}x + {constant} = {result}. Select the value of x."
+            f"{coefficient}x {constant:+d} = {result}. Select the value of x."
         )
         exact_points = [f"A1: x = {solution}."]
         required_terms = [f"{coefficient}x", str(result)]
@@ -304,10 +343,16 @@ def _mathematics_question(
             f"A1: obtains momentum = {momentum} kg m s⁻¹.",
             "B1: states that the positive values use the stated direction of motion.",
         ]
-        if rule.marks >= 7:
+        if rule.marks == 4:
+            points.pop(3)  # Combine substitution and displacement.
+        if rule.marks >= 6:
             prompt += " Hence find the resultant force."
-        if rule.marks >= 9:
+        if rule.marks == 6:
+            points.pop(5)
+        if rule.marks >= 8:
             prompt += " Also find the particle's final momentum."
+        if rule.marks == 8:
+            points.pop(7)
         exact_points = points[: rule.marks]
         choices = []
         correct_choice = None
@@ -323,7 +368,7 @@ def _mathematics_question(
         prompt = (
             f"The data values {', '.join(str(value) for value in values)} arise "
             f"in a study of {topic.title}. {rule.command_word} the mean and the population "
-            "standard deviation, showing all working."
+            "standard deviation. Give the standard deviation to 3 decimal places and show all working."
         )
         points = [
             f"B1: obtains Σx = {total}.",
@@ -333,12 +378,19 @@ def _mathematics_question(
             f"A1: obtains Σ(x − x̄)² = {squared_sum:g}.",
             "M1: divides the squared-deviation total by 5.",
             f"A1: obtains the variance {variance:g}.",
-            f"A1: obtains the population standard deviation {standard_deviation:.3f} (3 s.f.).",
+            f"A1: obtains the population standard deviation {standard_deviation:.3f} (3 d.p.).",
             f"B1: identifies the median as {values[2]}.",
             f"B1: identifies the range as {values[-1] - values[0]}.",
         ]
+        # Reserve the final credit for the requested result even on short tariffs.
+        if rule.marks < 8:
+            required = {1, 4, 6, 7}
+            required.update((0, 2, 3)[: rule.marks - 4])
+            points = [point for index, point in enumerate(points) if index in required]
         if rule.marks >= 9:
-            prompt += " State the median and range."
+            prompt += " State the median."
+        if rule.marks >= 10:
+            prompt += " State the range."
         exact_points = points[: rule.marks]
         choices = []
         correct_choice = None
@@ -362,6 +414,8 @@ def _mathematics_question(
             "B1: distinguishes verification of an example from the general proof.",
             "B1: uses implication and integer notation consistently.",
         ]
+        if rule.marks == 5:
+            points.pop(0)
         exact_points = points[: rule.marks]
         choices = []
         correct_choice = None
@@ -390,12 +444,16 @@ def _mathematics_question(
             f"B1: verifies that the roots sum to {coefficient}.",
             f"B1: verifies that the roots have product {constant}.",
         ]
-        if rule.marks >= 7:
+        if rule.marks >= 6:
             prompt += " Find the equation of the axis of symmetry."
+        if rule.marks == 6:
+            points.pop(5)
         if rule.marks >= 8:
             prompt += " Hence find the coordinates of the vertex."
         if rule.marks >= 9:
-            prompt += " Verify the sum and product of the roots."
+            prompt += " Verify the sum of the roots."
+        if rule.marks >= 10:
+            prompt += " Verify the product of the roots."
         exact_points = points[: rule.marks]
         choices = []
         correct_choice = None

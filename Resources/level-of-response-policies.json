@@ -70,6 +70,19 @@
       "misconception_cap_level": 1
     },
     {
+      "id": "aqa-business-9-mark-standalone",
+      "board": "aqa",
+      "maximum_mark": 9,
+      "best_fit": true,
+      "levels": [
+        {"level": 0, "minimum_mark": 0, "maximum_mark": 0, "minimum_coverage": 0.0, "descriptor": "No creditworthy material."},
+        {"level": 1, "minimum_mark": 1, "maximum_mark": 3, "minimum_coverage": 0.01, "descriptor": "Some relevant knowledge with a largely descriptive or weakly applied response."},
+        {"level": 2, "minimum_mark": 4, "maximum_mark": 6, "minimum_coverage": 0.35, "descriptor": "Relevant knowledge supports a line of analysis applied to the business. The reasoning addresses some of the demands of the question."},
+        {"level": 3, "minimum_mark": 7, "maximum_mark": 9, "minimum_coverage": 0.75, "descriptor": "Secure, well-selected business knowledge supports developed reasoning applied to the question’s context, using specific business examples."}
+      ],
+      "misconception_cap_level": 1
+    },
+    {
       "id": "aqa-business-12-mark-analysis",
       "board": "aqa",
       "maximum_mark": 12,
@@ -162,6 +175,21 @@
         {"level": 3, "minimum_mark": 11, "maximum_mark": 15, "minimum_coverage": 0.4, "descriptor": "Reasonable analysis with some evaluation, but support or development is uneven."},
         {"level": 4, "minimum_mark": 16, "maximum_mark": 20, "minimum_coverage": 0.65, "descriptor": "Sound, focused analysis with relevant supported evaluation and a reasoned conclusion."},
         {"level": 5, "minimum_mark": 21, "maximum_mark": 25, "minimum_coverage": 0.85, "descriptor": "Precise, sustained contextual analysis with supported evaluation and a fully justified conclusion."}
+      ],
+      "misconception_cap_level": 1
+    },
+    {
+      "id": "ocr-economics-25-mark",
+      "board": "ocr",
+      "maximum_mark": 25,
+      "best_fit": true,
+      "levels": [
+        {"level": 0, "minimum_mark": 0, "maximum_mark": 0, "minimum_coverage": 0.0, "descriptor": "No creditworthy material."},
+        {"level": 1, "minimum_mark": 1, "maximum_mark": 5, "minimum_coverage": 0.01, "descriptor": "Isolated relevant points with little economic reasoning and no supported judgement."},
+        {"level": 2, "minimum_mark": 6, "maximum_mark": 10, "minimum_coverage": 0.2, "descriptor": "Limited knowledge, short chains of reasoning and weak support for evaluation."},
+        {"level": 3, "minimum_mark": 11, "maximum_mark": 15, "minimum_coverage": 0.4, "descriptor": "Sound knowledge and some developed analysis. Evaluation or use of the context is uneven. A required diagram may be incomplete."},
+        {"level": 4, "minimum_mark": 16, "maximum_mark": 20, "minimum_coverage": 0.65, "descriptor": "Good contextual analysis, relevant evaluation and a supported judgement. Any required diagram supports the argument despite minor omissions."},
+        {"level": 5, "minimum_mark": 21, "maximum_mark": 25, "minimum_coverage": 0.85, "descriptor": "Precise knowledge, developed contextual analysis, sustained evaluation and a fully justified judgement. Integrates an accurate diagram where required."}
       ],
       "misconception_cap_level": 1
     },

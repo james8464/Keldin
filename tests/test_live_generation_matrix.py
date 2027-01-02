@@ -4,6 +4,7 @@ import json
 import plistlib
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -40,7 +41,31 @@ def test_runtime_digest_ignores_review_ledger_but_tracks_runtime(tmp_path, monke
 
 @pytest.mark.parametrize(
     "defect",
-    [None, "preview", "missing", "stale", "mixed", "receipt", "edited", "seed"],
+    [
+        None,
+        "preview",
+        "missing",
+        "stale",
+        "mixed",
+        "receipt",
+        "edited",
+        "seed",
+        "different_base",
+        "workers",
+        "binary",
+        "endpoint",
+        "float_count",
+        "summary",
+        "timeout",
+        "missing_files",
+        "failed_process",
+        "errors",
+        "receipt_failure",
+        "receipt_seed_type",
+        "float_seed",
+        "float_version",
+        "blank_command",
+    ],
 )
 def test_release_requires_all_current_live_routes_and_bound_receipts(
     tmp_path, monkeypatch, defect
@@ -48,7 +73,7 @@ def test_release_requires_all_current_live_routes_and_bound_receipts(
     import tools.live_generation_matrix as matrix
 
     jobs = matrix_jobs(json.loads(REGISTRY_PATH.read_text()))
-    rows = []
+    rows: list[dict[str, Any]] = []
     for job in jobs:
         identity = {
             "version": 3,
@@ -58,6 +83,10 @@ def test_release_requires_all_current_live_routes_and_bound_receipts(
             "model": "fixture",
             "provider": "ollama",
             "runtime_sha256": "candidate",
+            "executable_sha256": "b" * 64,
+            "command": ["/test/backend"],
+            "local_generation_workers": 1,
+            "endpoint_sha256": "c" * 64,
             "model_digest": "sha256:" + "a" * 64,
             "expected_roles": list(job.expected_roles),
         }
@@ -74,6 +103,11 @@ def test_release_requires_all_current_live_routes_and_bound_receipts(
                 "model_digest": identity["model_digest"],
                 "request_identity": identity,
                 "status": "completed",
+                "return_code": 0,
+                "timed_out": False,
+                "missing_roles": [],
+                "missing_files": [],
+                "errors": [],
                 "passed": True,
                 "generation_passed": True,
                 "reference_demand_passed": True,
@@ -85,6 +119,7 @@ def test_release_requires_all_current_live_routes_and_bound_receipts(
         "preview": defect == "preview",
         "complete": True,
         "expected_jobs": len(jobs),
+        "summary": {"papers": len(jobs), "passed": len(jobs), "failed": 0},
         "excluded_jobs": [],
         "results": rows,
         "model": "fixture",
@@ -99,10 +134,43 @@ def test_release_requires_all_current_live_routes_and_bound_receipts(
     if defect == "seed":
         rows[0]["request_identity"].pop("seed")
 
+    first = rows[0]
+    identity = first["request_identity"]
+    if defect == "different_base":
+        first["seed"] = identity["seed"] = 123
+    if defect == "float_seed":
+        first["seed"] = float(first["seed"])
+    if defect == "float_version":
+        identity["version"] = 3.0
+    if defect == "blank_command":
+        identity["command"] = []
+    if defect == "workers":
+        identity["local_generation_workers"] = 2
+    if defect == "binary":
+        identity["executable_sha256"] = "d" * 64
+    if defect == "endpoint":
+        identity["endpoint_sha256"] = "e" * 64
+    if defect == "float_count":
+        report["expected_jobs"] = float(len(jobs))
+    if defect == "summary":
+        report["summary"] = {"passed": len(jobs) - 1, "failed": 1, "papers": len(jobs)}
+    if defect == "timeout":
+        first["timed_out"] = True
+    if defect == "missing_files":
+        first["missing_files"] = ["question_paper"]
+    if defect == "failed_process":
+        first["return_code"] = 1
+    if defect == "errors":
+        first["errors"] = ["failed review"]
+
     def retained(_path, *, request_identity):
         if defect == "receipt":
             return None
         row = next(row for row in rows if row["id"] == request_identity["job"])
+        if defect == "receipt_seed_type":
+            return {**row, "seed": float(row["seed"])}
+        if defect == "receipt_failure":
+            return {**row, "generation_passed": False}
         return {**row, "artifact_sha256": {}} if defect == "edited" else row
 
     monkeypatch.setattr(matrix, "_runtime_sha256", lambda: "candidate")
@@ -472,6 +540,15 @@ def test_matrix_requires_an_error_free_terminal_event_stream(
     path.write_text(json.dumps(result))
     resumed = _resumable_result(path, request_identity=result["request_identity"])
     assert (resumed is not None) is expected
+    if expected:
+        identity = result["request_identity"]
+        for change in (
+            {"generation_passed": False},
+            {"reference_demand_passed": False},
+            {"request_identity": {**identity, "seed": float(identity["seed"])}},
+        ):
+            path.write_text(json.dumps({**result, **change}))
+            assert _resumable_result(path, request_identity=identity) is None
 
 
 @pytest.fixture(autouse=True)
@@ -556,6 +633,8 @@ def test_matrix_reports_unavailable_provider_routes_without_dispatch(
     )
     manifest = json.loads((tmp_path / "qualification-run-manifest.json").read_text())
     assert manifest["excluded_jobs"] == report["excluded_jobs"]
+    assert manifest["complete"] is (not expect_blocked)
+    assert report["complete"] is (not expect_blocked)
     assert report["summary"]["failed"] == report["expected_jobs"]
     if expect_blocked:
         subject, paper = restricted_job.split(":")
@@ -589,7 +668,7 @@ def published_files(
     for role in job.expected_roles:
         if role == "assessment_package":
             path = run_dir / f"{role}.json"
-            payload = (
+            assessment = (
                 {}
                 if demand is None
                 else {
@@ -601,7 +680,7 @@ def published_files(
                     }
                 }
             )
-            path.write_text(json.dumps(payload), encoding="utf-8")
+            path.write_text(json.dumps(assessment), encoding="utf-8")
             pdf_validation = None
         else:
             path = run_dir / f"{role}.pdf"
@@ -617,7 +696,7 @@ def published_files(
             pdf_validation=pdf_validation,
         )
     manifest = run_dir / "package.json"
-    payload = {
+    payload: dict[str, Any] = {
         "schema_version": 2,
         "generator": {"id": job.family_id, "version": "1.2.3"},
         "request": {
@@ -636,7 +715,9 @@ def published_files(
     return files
 
 
-@pytest.mark.parametrize("defect", ["none", "seed", "preview", "digest", "not_pdf"])
+@pytest.mark.parametrize(
+    "defect", ["none", "seed", "preview", "digest", "not_pdf", "invalid_utf8"]
+)
 def test_matrix_qualifies_only_the_bound_published_pdfs(tmp_path, monkeypatch, defect):
     job = jobs()[0]
 
@@ -657,7 +738,10 @@ def test_matrix_qualifies_only_the_bound_published_pdfs(tmp_path, monkeypatch, d
             packet["outputs"]["question_paper"].update(
                 bytes=paper.stat().st_size, sha256=_sha256(paper)
             )
-        manifest.write_text(json.dumps(packet), encoding="utf-8")
+        if defect == "invalid_utf8":
+            manifest.write_bytes(b"\xff")
+        else:
+            manifest.write_text(json.dumps(packet), encoding="utf-8")
         return BackendRun(0, False, file_event_stream(files), "", 1000)
 
     monkeypatch.setattr("tools.live_generation_matrix.run_backend", backend)
@@ -772,31 +856,35 @@ def test_live_matrix_is_derived_from_every_advertised_registry_paper() -> None:
     assert all("assessment_package" in job.expected_roles for job in value)
 
 
+@pytest.mark.parametrize("partial", [False, True])
 def test_apple_system_matrix_uses_packaged_backend_and_system_model(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, partial
 ):
     captured = {}
 
     def capture(jobs, **kwargs):
         captured.update(kwargs)
         assert len(jobs) == 21
-        return {"expected_jobs": 10, "summary": {"failed": 0}}
+        count = 10 if partial else len(jobs)
+        return {
+            "complete": not partial,
+            "expected_jobs": count,
+            "excluded_jobs": [job.id for job in jobs[count:]],
+            "summary": {"papers": count, "passed": count, "failed": 0},
+        }
 
     monkeypatch.setattr("tools.live_generation_matrix.run_matrix", capture)
     executable = apple_system_fixture(tmp_path)
-    assert (
-        main(
-            [
-                "--output",
-                str(tmp_path / "results"),
-                "--provider",
-                "apple_intelligence",
-                "--backend-executable",
-                str(executable),
-            ]
-        )
-        == 0
-    )
+    assert main(
+        [
+            "--output",
+            str(tmp_path / "results"),
+            "--provider",
+            "apple_intelligence",
+            "--backend-executable",
+            str(executable),
+        ]
+    ) == (1 if partial else 0)
     assert captured["provider"] == "apple_intelligence"
     assert captured["model"] == "apple-system-on-device"
     assert captured["command_prefix"] == [str(executable.resolve())]
@@ -842,6 +930,13 @@ def test_all_excluded_matrix_returns_failure_without_claiming_pass(
     assert report["expected_jobs"] == 0
     assert report["excluded_jobs"] == ["business_aqa:3"]
     assert report["results"] == []
+    assert report["complete"] is False
+    manifest = json.loads((output / "qualification-run-manifest.json").read_text())
+    assert manifest["complete"] is False
+    markdown = (output / "matrix-report.md").read_text()
+    assert "0/1 requested routes completed" in markdown
+    assert "0/0" not in markdown
+    assert "No papers ran" in markdown
 
 
 def test_apple_system_identity_changes_when_bundled_helper_changes(tmp_path):
@@ -1317,12 +1412,12 @@ def test_resume_never_reuses_a_different_generation_request(
     job = jobs()[0]
     run_dir = tmp_path / job.backend_subject / f"paper-{job.paper}"
     run_dir.mkdir(parents=True)
-    files = {}
-    for role in (*job.expected_roles, "package_manifest"):
-        path = run_dir / f"{role}.json"
-        path.write_text(json.dumps({"reference_demand": {"passed": True}}))
-        files[role] = str(path)
-    (run_dir / "events.jsonl").write_text(file_event_stream(files), encoding="utf-8")
+    attempt = run_dir / "attempt-retained"
+    attempt.mkdir()
+    files = published_files(attempt, job)
+    events = run_dir / "events.jsonl"
+    events.write_text(file_event_stream(files), encoding="utf-8")
+    identity = request_identity(job)
     previous = {
         "id": job.id,
         "family_id": job.family_id,
@@ -1332,32 +1427,27 @@ def test_resume_never_reuses_a_different_generation_request(
         "provider": "ollama",
         "preview": False,
         "passed": True,
+        "generation_attempt": attempt.name,
+        "request_identity": identity,
         "files": files,
+        "artifact_sha256": {role: _sha256(Path(path)) for role, path in files.items()},
+        "events_sha256": _sha256(events),
         "errors": [],
         "duration_seconds": 1,
     }
-    previous[changed] = {"model": "different:model", "seed": 100, "preview": True}.get(
-        changed
-    )
-    previous["request_identity"] = request_identity(
-        job,
-        seed=previous["seed"],
-        model=previous["model"],
-        preview=previous["preview"],
-    )
-    previous["artifact_sha256"] = {
-        role: _sha256(Path(path)) for role, path in files.items()
-    }
-    previous["events_sha256"] = _sha256(run_dir / "events.jsonl")
+    receipt = run_dir / "matrix-result.json"
+    receipt.write_text(json.dumps(previous))
+    assert _resumable_result(receipt, request_identity=identity) is not None
+
     if changed == "runtime":
-        previous["request_identity"]["runtime_sha256"] = "stale-source"
+        identity["runtime_sha256"] = "stale-source"
     elif changed == "artifact":
         Path(files["question_paper"]).write_text("modified after qualification")
     elif changed == "role":
         files.pop("question_paper")
     elif changed == "events":
-        (run_dir / "events.jsonl").write_text('{"type":"progress"}\n')
-    (run_dir / "matrix-result.json").write_text(json.dumps(previous))
+        events.write_text('{"type":"progress"}\n')
+    receipt.write_text(json.dumps(previous))
     monkeypatch.setattr(
         "tools.live_generation_matrix.run_backend",
         lambda command, **kwargs: BackendRun(1, False, "", "fresh attempt", 1000),
@@ -1366,12 +1456,12 @@ def test_resume_never_reuses_a_different_generation_request(
         [job],
         output_root=tmp_path,
         command_prefix=["backend"],
-        model="gemma4:12b",
+        model="different:model" if changed == "model" else "gemma4:12b",
         provider="ollama",
         ollama_url="http://localhost:11434",
-        base_seed=42,
+        base_seed=100 if changed == "seed" else 42,
         timeout_seconds=30,
-        dry_run=False,
+        dry_run=changed == "preview",
         resume=True,
     )
     assert report["results"][0]["passed"] is False
@@ -1533,3 +1623,59 @@ def test_final_matrix_rechecks_earlier_evidence(tmp_path, monkeypatch, drift):
     assert report["complete"] is True
     assert report["results"][0]["passed"] is False
     assert report["results"][0]["errors"]
+
+
+def test_mixed_provider_scope_cannot_display_a_complete_run():
+    report = {
+        "model": "fixture",
+        "complete": True,
+        "expected_jobs": 1,
+        "excluded_jobs": ["subject:2"],
+        "summary": {"papers": 1, "passed": 1, "failed": 0},
+        "results": [
+            {
+                "family_id": "subject",
+                "paper": "1",
+                "passed": True,
+                "duration_seconds": 1,
+                "errors": [],
+            }
+        ],
+    }
+    rendered = matrix_markdown(report)
+    assert "1/2 requested routes completed" in rendered
+    assert "INCOMPLETE" in rendered
+    assert "1/1 papers passed" not in rendered
+    assert "subject:2" in rendered
+
+
+def test_excluded_route_prevents_success_even_when_all_eligible_papers_pass(
+    tmp_path, monkeypatch
+):
+    from dataclasses import replace
+
+    eligible, other = jobs()[:2]
+    blocked = replace(other, blocked_live_providers=("ollama",))
+    monkeypatch.setattr(
+        "tools.live_generation_matrix.matrix_jobs", lambda _: [eligible, blocked]
+    )
+
+    def backend(command, **_kwargs):
+        assert command[command.index("--paper") + 1] == eligible.paper
+        run_dir = Path(command[command.index("--output") + 1])
+        return BackendRun(
+            0, False, file_event_stream(published_files(run_dir, eligible)), "", 1000
+        )
+
+    monkeypatch.setattr("tools.live_generation_matrix.run_backend", backend)
+    assert (
+        main(["--output", str(tmp_path), "--model", "gemma4:12b", "--seed", "42"]) == 1
+    )
+    for name in ("matrix-report.json", "qualification-run-manifest.json"):
+        run = json.loads((tmp_path / name).read_text())
+        assert run["summary"] == {"papers": 1, "passed": 1, "failed": 0}
+        assert run["excluded_jobs"] == [blocked.id]
+        assert run["complete"] is False
+    assert (
+        "1/2 requested routes completed" in (tmp_path / "matrix-report.md").read_text()
+    )

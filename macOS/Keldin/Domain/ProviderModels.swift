@@ -116,6 +116,7 @@ enum DistributionMode: String {
         }
     }
 
+    var showsPlannedFeatures: Bool { self == .direct }
     var canManageOllama: Bool { self == .direct }
     var canGenerateFrenchNSI: Bool { false }
 }

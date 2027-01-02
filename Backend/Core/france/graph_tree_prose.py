@@ -155,7 +155,8 @@ def _task_ids(part: str) -> tuple[str, str]:
     if part not in ("A", "B", "C"):
         raise ValueError("Partie NSI inconnue")
     start = {"A": 0, "B": 2, "C": 4}[part]
-    return tuple(_QUESTIONS)[start : start + 2]
+    ids = tuple(_QUESTIONS)
+    return ids[start], ids[start + 1]
 
 
 def selection_schema(part: str) -> dict:
@@ -249,7 +250,8 @@ def validate_selection(
                 "rubric_form_id",
             }
             or choice["contract_task_id"] != task_id
-            or choice["claimed_result"] != data["expected"][task_id]
+            or json.dumps(choice["claimed_result"], sort_keys=True)
+            != json.dumps(data["expected"][task_id], sort_keys=True)
             or choice["question_form_id"] not in (f"{task_id}-q1", f"{task_id}-q2")
             or choice["rubric_form_id"] not in (f"{task_id}-r1", f"{task_id}-r2")
             or plans[{"A": 0, "B": 2, "C": 4}[part] + index]["id"] != task_id

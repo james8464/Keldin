@@ -124,11 +124,11 @@ def _longest_common_substring(left: str, right: str) -> int:
         while state and character not in transitions[state]:
             state = links[state]
             length = lengths[state]
-        target = transitions[state].get(character)
-        if target is None:
+        transition = transitions[state].get(character)
+        if transition is None:
             state = length = 0
         else:
-            state = target
+            state = transition
             length += 1
             longest = max(longest, length)
     return longest

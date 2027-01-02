@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
 from Backend.Core.family_adapter import ArtifactSpec, FamilyAdapter, run_family_adapter
+from Backend.Core.family_contracts import ProgressCallback
 from Backend.Core.json_client import JSONGenerationClient
 from Backend.Core.model_recommendations import default_ollama_model
 from Backend.Core.paper_review_contract import (
@@ -49,7 +49,7 @@ ADAPTER = FamilyAdapter(
     backend_subject="computer_science_ocr",
     load_message="Loading OCR Computer Science specification map",
     build_message="Building OCR H446 paper blueprint",
-    prompt_version="ai-assessment-v8",
+    prompt_version="ocr-cs-recall-v9",
     load_syllabus=load_syllabus,
     load_rule=load_rule,
     build=partial(build_paper, mode="preview"),
@@ -74,7 +74,7 @@ def generate_package(
     model: str = default_ollama_model(),
     ollama_url: str = "http://localhost:11434",
     dry_run: bool = True,
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
     client: JSONGenerationClient | None = None,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Path]:

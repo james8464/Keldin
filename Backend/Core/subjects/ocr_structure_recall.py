@@ -4,9 +4,11 @@ OCR_STRUCTURE_RECALL_SCOPE = "ocr-cs-paired-structure-recall-v1"
 OCR_ALGORITHM_RECALL_SCOPE = "ocr-cs-single-algorithm-recall-v1"
 
 _ASPECTS = {
+    "calls": "further calls",
+    "progress": "problem size",
     "access": "how stored values are accessed",
     "types": "whether stored values may have different data types",
-    "insertion": "where a new item is inserted",
+    "insertion": "where new items are inserted",
     "removal": "which item is removed next",
     "entry": "where a traversal starts",
     "links": "what links a node may have to subsequent nodes",
@@ -15,12 +17,12 @@ _ASPECTS = {
     "purpose": "the purpose of the algorithm",
     "ordering": "whether the input must already be ordered",
     "function": "the main function",
-    "input": "what each component receives during instruction execution",
+    "input": "inputs during instruction execution",
     "flow": "which way data travels relative to the computer",
     "form": "the type of information each device handles",
     "abstraction": "how closely the code reflects the processor's instructions",
-    "portability": "how readily code can be used on another processor architecture",
-    "reliability": "how the software supports reliable operation",
+    "portability": "code portability across processor architectures",
+    "reliability": "support for reliable operation",
     "delivery": "whether delivery is reliable",
     "base": "the number base",
     "digits": "which digits may be used",
@@ -29,6 +31,20 @@ _ASPECTS = {
 
 # Each pair comes from one syllabus point. The model chooses the shared aspect.
 _PAIRS = {
+    "recursive cases": (
+        "a base case",
+        "a recursive case",
+        {
+            "calls": (
+                "It completes without another recursive call.",
+                "It invokes the routine again on a subproblem.",
+            ),
+            "progress": (
+                "The problem is simple enough to solve directly.",
+                "A smaller instance of the problem is passed to the next call.",
+            ),
+        },
+    ),
     "programming language levels and paradigms": (
         "assembly language",
         "a high-level language",
@@ -297,7 +313,10 @@ def algorithm_recall_options(
 ) -> dict[str, tuple[str, str]]:
     for (topic, instruction), options in _ALGORITHM_FACTS.items():
         if topic == point and original_prompt.startswith(
-            f"State one {instruction} associated with "
+            (
+                f"State one {instruction} associated with ",
+                f"State one technical {instruction} associated with ",
+            )
         ):
             return options
     return {}

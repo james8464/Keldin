@@ -63,11 +63,11 @@ SCENARIOS = {
         ),
         (
             "Supply shifts left, raising equilibrium price and reducing quantity; consumers lose surplus and purchasing power.",
-            "Producers able to maintain output may gain from the higher price, while crop losses and higher unit costs can reduce other growers' profits.",
+            "Protected growers retain more vegetables to sell at the higher price. Exposed growers could lose revenue if the fall in sales outweighs the price gain.",
         ),
         (
-            "Inelastic demand creates a larger price response and a smaller quantity response.",
-            "Imports and later harvests expand supply over time, limiting the duration of the price rise.",
+            "If demand is relatively inelastic, buyers absorb more of the shock through higher prices, favouring growers with crops left to sell.",
+            "If enough imports arrive, consumers regain cheaper alternatives and domestic growers lose some of the initial price premium.",
         ),
     ),
     "1.3": Scenario(
@@ -97,7 +97,7 @@ SCENARIOS = {
         ),
         (
             "The tax shifts supply up, increasing price and reducing output, which can reduce pollution and the associated welfare loss.",
-            "Producers face an incentive to adopt cleaner methods, while tax receipts could finance monitoring or support affected households.",
+            "A flat output tax gives no direct reward for cleaner methods at unchanged output. Receipts could fund monitoring or support affected households.",
         ),
         (
             "Inelastic demand limits the output reduction and shifts more of the burden towards consumers.",
@@ -165,7 +165,7 @@ SCENARIOS = {
         ),
         (
             "Sunk entry costs and restricted distribution deter entry, weakening the competitive threat and allowing incumbents greater pricing discretion.",
-            "Switching costs protect established customers, but cheaper online entry can reduce barriers and pressure firms to improve price or quality.",
+            "Switching costs help incumbents retain customers, but cheaper online entry can reduce barriers and pressure firms to improve price or quality.",
         ),
         (
             "Existing rivalry and substitutes can constrain market power even when entry is difficult.",
@@ -511,6 +511,20 @@ SOURCE_DETAILS = {
 
 
 # Replace only a task whose old credit was generated topic-note boilerplate.
+def _harvest_factors() -> list[str]:
+    # Each factor has a concept, an application, a causal chain and a qualification.
+    return [
+        "Profit equals total revenue less total cost.",
+        "Use the smaller harvest loss on protected farms to explain why they retain more output to sell at the higher price. Quotation alone earns no application credit.",
+        "Higher revenue per unit need not raise total revenue. Exposed growers' lost sales may outweigh the gain on the vegetables they still sell.",
+        "If protected growers' extra heating bills absorb the additional revenue, they may gain little despite consumers paying more. Exposed farms face the larger crop losses.",
+        "Substitutes can meet the same need, so buyers can switch when relative prices change.",
+        "Link the import delay to consumers' limited ability to switch away from scarce domestic vegetables immediately.",
+        "Once imports arrive, greater supply eases the shortage. Buyers pay less than during the shortage and domestic growers lose some of their price premium.",
+        "If few imports meet domestic quality requirements, buyers get little price relief and growers with output left retain more of the premium.",
+    ]
+
+
 def concrete_fallback(question):
     if question.parts or not any(
         "Correctly identifies or defines" in p or "syllabus alignment" in p
@@ -591,6 +605,27 @@ def concrete_fallback(question):
     points = [scenario.concept, *scenario.facts, *scenario.routes]
     if question.marks >= 8:
         points.extend(scenario.limits)
+    if question.topic_id == "1.2.4" and question.section == "B":
+        if question.marks == 8:
+            points = _harvest_factors()
+        elif question.marks in {10, 12}:
+            points.extend(
+                [
+                    "Protected growers' extra heating bills can offset the revenue gain on their remaining crop. Exposed farms lose more of their harvest, so a price rise alone cannot establish a net producer gain.",
+                    "Retailers' stocks can cushion the initial loss of consumer surplus. If few imports meet domestic quality requirements, prices could stay high after stocks run out, prolonging losses for buyers.",
+                ]
+            )
+            if question.marks == 12:
+                points.append(
+                    "Weigh any gains for protected growers against consumers' lost surplus and exposed growers' losses. If imports are scarce and heating is costly, buyers may lose substantially while few producers gain."
+                )
+        elif question.marks == 15:
+            points.extend(
+                [
+                    "Stocks cushion the shortage for only a few days. Once they run out, consumers may pay more and growers with remaining output may receive more per unit.",
+                    "If wholesale prices remain high enough to induce the planned switch of land next season, extra supply could reverse some consumer losses and erode growers' price gains. Cheaper imports could deter that switch.",
+                ]
+            )
     return question.model_copy(
         update={
             "prompt": prompt,

@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import tempfile
-from copy import deepcopy
-from hashlib import sha256
 from pathlib import Path
 
 from Backend.Core.france.database_depth_contract import DatabaseDepthContract
@@ -17,14 +13,15 @@ from Backend.Core.france.database_depth_prose import (
     render_database_depth_candidate,
     validate_database_depth_selection,
 )
+from Backend.Core.france.selection_evidence import (
+    SelectionSession,
+    save_selection,
+    selection_hash,
+)
 
-
-def _hash(value: object) -> str:
-    return sha256(
-        json.dumps(
-            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode()
-    ).hexdigest()
+# Earlier case authoring modules import these helpers from here.
+_hash = selection_hash
+_save = save_selection
 
 
 def _identity(
@@ -34,7 +31,7 @@ def _identity(
     run_identity: dict,
 ) -> dict:
     if not isinstance(run_identity, dict) or any(
-        not isinstance(run_identity.get(field), str) or not run_identity[field]
+        not isinstance(run_identity.get(field), str) or not run_identity[field].strip()
         for field in ("provider", "model_digest", "implementation_sha256")
     ):
         raise ValueError("Incomplete database depth run identity")
@@ -71,48 +68,23 @@ def database_depth_selection_prompt(
     )
 
 
-def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(prefix=".nsi-database-v2-", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(data, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(name, path)
-    finally:
-        Path(name).unlink(missing_ok=True)
+def _session(
+    task: dict,
+    contract: DatabaseDepthContract,
+    references: list[dict],
+    *,
+    run_identity: dict,
+) -> SelectionSession:
+    identity = _identity(task, contract, references, run_identity)
+    prompt = database_depth_selection_prompt(task, contract, references)
 
+    def render(response: dict) -> dict:
+        validate_database_depth_selection(contract, response)
+        return render_database_depth_candidate(
+            contract, response, task["question_blueprint"]
+        )
 
-def _validate_failures(failures: object, prompt_hash: str) -> list[dict]:
-    if not isinstance(failures, list) or len(failures) > 3:
-        raise ValueError("Invalid database depth failure evidence")
-    for attempt, failure in enumerate(failures, start=1):
-        if (
-            not isinstance(failure, dict)
-            or set(failure)
-            - {
-                "attempt",
-                "error",
-                "prompt_sha256",
-                "response",
-                "response_sha256",
-                "transport_attempts",
-            }
-            or type(failure.get("attempt")) is not int
-            or failure["attempt"] != attempt
-            or failure.get("prompt_sha256") != prompt_hash
-            or not isinstance(failure.get("error"), str)
-            or not failure["error"]
-            or ("response" in failure) != ("response_sha256" in failure)
-            or (
-                "response" in failure
-                and failure["response_sha256"] != _hash(failure["response"])
-            )
-        ):
-            raise ValueError("Database depth failed response hash mismatch")
-    return failures
+    return SelectionSession("Database depth", identity, prompt, render)
 
 
 def replay_database_depth_selection(
@@ -123,29 +95,9 @@ def replay_database_depth_selection(
     *,
     run_identity: dict,
 ) -> dict:
-    identity = _identity(task, contract, references, run_identity)
-    if not isinstance(evidence, dict) or any(
-        evidence.get(key) != value for key, value in identity.items()
-    ):
-        raise ValueError("Database depth selection identity mismatch")
-    prompt_hash = _hash(database_depth_selection_prompt(task, contract, references))
-    _validate_failures(evidence.get("failed_attempts"), prompt_hash)
-    accepted = evidence.get("accepted")
-    if (
-        not isinstance(accepted, dict)
-        or set(accepted)
-        != {"response", "response_sha256", "prompt_sha256", "candidate_sha256"}
-        or accepted["prompt_sha256"] != prompt_hash
-        or accepted["response_sha256"] != _hash(accepted["response"])
-    ):
-        raise ValueError("Database depth accepted response hash mismatch")
-    validate_database_depth_selection(contract, accepted["response"])
-    raw = render_database_depth_candidate(
-        contract, accepted["response"], task["question_blueprint"]
+    return _session(task, contract, references, run_identity=run_identity).replay(
+        evidence
     )
-    if accepted["candidate_sha256"] != _hash(raw):
-        raise ValueError("Database depth candidate hash mismatch")
-    return raw
 
 
 def author_database_depth_selection(
@@ -157,51 +109,6 @@ def author_database_depth_selection(
     *,
     run_identity: dict,
 ) -> tuple[dict, dict]:
-    identity = _identity(task, contract, references, run_identity)
-    prompt = database_depth_selection_prompt(task, contract, references)
-    prompt_hash = _hash(prompt)
-    if path.exists():
-        state = json.loads(path.read_text(encoding="utf-8"))
-        if any(state.get(key) != value for key, value in identity.items()):
-            raise ValueError("Database depth selection identity changed")
-        if state.get("accepted") is not None:
-            return replay_database_depth_selection(
-                task, contract, references, state, run_identity=run_identity
-            ), deepcopy(state)
-    else:
-        state = {**identity, "failed_attempts": [], "accepted": None}
-    _validate_failures(state.get("failed_attempts"), prompt_hash)
-    for attempt in range(len(state["failed_attempts"]) + 1, 4):
-        response = None
-        try:
-            response = client.generate_json(prompt)
-            validate_database_depth_selection(contract, response)
-            raw = render_database_depth_candidate(
-                contract, response, task["question_blueprint"]
-            )
-        except (KeyboardInterrupt, InterruptedError):
-            _save(path, state)
-            raise
-        except (ValueError, TypeError, KeyError) as error:
-            failure = {
-                "attempt": attempt,
-                "error": str(error),
-                "prompt_sha256": prompt_hash,
-            }
-            if response is not None:
-                failure.update(response=response, response_sha256=_hash(response))
-            transport = getattr(client, "last_transport_attempts", None)
-            if transport:
-                failure["transport_attempts"] = deepcopy(transport)
-            state["failed_attempts"].append(failure)
-            _save(path, state)
-            continue
-        state["accepted"] = {
-            "response": deepcopy(response),
-            "response_sha256": _hash(response),
-            "prompt_sha256": prompt_hash,
-            "candidate_sha256": _hash(raw),
-        }
-        _save(path, state)
-        return raw, deepcopy(state)
-    raise ValueError("Database depth selection rejected after three attempts")
+    return _session(task, contract, references, run_identity=run_identity).author(
+        client, path
+    )

@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pymupdf as fitz
@@ -29,6 +29,7 @@ from Backend.Core.assessment_package import whole_paper_review_items
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.paper_review_contract import BoundedStagedReview
 from Backend.Core.whole_paper_review import review_and_repair_paper
+from tests.generator_fixtures import json_object, pdf_page_count
 from tests.support.solver_responses import complete_solver_response
 from tests.test_assessment_checkpoints import identity
 
@@ -71,6 +72,7 @@ def test_live_paper_two_reviews_bounded_evidence_and_resumes(tmp_path, seed):
     )
     assert mode(RULES["paper_1"]) == BoundedStagedReview(
         payload_bytes=12_000,
+        compact_owner_ids=True,
         verify_same_item_findings=True,
         verify_cross_item_findings=True,
     )
@@ -295,9 +297,12 @@ def test_section_c_decisions_share_complete_candidate_visible_cases(
     assert sum(point.startswith("Level 5") for point in shareholder.mark_scheme) == 1
 
 
-def test_shareholder_visible_source_reaches_reviewer_and_solver_without_answer_keys() -> (
-    None
-):
+@pytest.mark.parametrize("paper_id", ["paper_1", "paper_2"])
+@pytest.mark.parametrize("index", [0, 1])
+def test_decision_source_reaches_reviewer_and_solver_without_answer_keys(
+    index: int,
+    paper_id: str,
+) -> None:
     from Backend.Core.ai_assessment import _Task, _task_source
 
     class CapturingSolver:
@@ -307,26 +312,46 @@ def test_shareholder_visible_source_reaches_reviewer_and_solver_without_answer_k
             self.payload = json.loads(prompt.rsplit("\n", 1)[-1])
             return complete_solver_response(
                 {
-                    "answer": "A conditional retain-or-sell judgement.",
-                    "mark_points": ["A conditional retain-or-sell judgement."],
+                    "answer": "A conditional recommendation based on the options.",
+                    "mark_points": [
+                        "A conditional recommendation based on the options."
+                    ],
                 }
             )
 
-    paper = build_paper(RULES["paper_1"], SYLLABUS, 26083108)
+    paper = build_paper(RULES[paper_id], SYLLABUS, 26083108)
     option = paper.sections[-1].options[0]
-    question = next(item for item in option.questions if item.rule_id == "decision_2")
+    question = option.questions[index]
     visible_source = question.authoring_context["candidate_source"]
-    task = _Task(key=(2, 0, 1), question=question, option=option, topic=None)
+    task = _Task(key=(2, 0, index), question=question, option=option, topic=None)
     reviewer_source = _task_source(task)
     client = CapturingSolver()
 
     IndependentSolver(client).solve(question, [])
 
-    assert reviewer_source["question_context"]["candidate_source"] == visible_source
+    assert (
+        json_object(reviewer_source["question_context"])["candidate_source"]
+        == visible_source
+    )
     solver_item = client.payload["item"]
+    assert isinstance(solver_item, dict)
+    assert solver_item["prompt"] == question.prompt
     assert solver_item["authoring_context"]["candidate_source"] == visible_source
     assert "mark_scheme" not in solver_item
     assert "verified_answers" not in solver_item["authoring_context"]
+    if question.rule_id == "decision_1":
+        from Backend.Core.subjects.accounting import linked_accounting_assessment_facts
+
+        assert "unchanged under all three options" in visible_source["cost_basis"]
+        raw = question.model_dump(mode="json")
+        for key in ("candidate_source", "source_data"):
+            raw["authoring_context"][key]["cost_basis"] = (
+                "Only the software option incurs an accountant fee."
+            )
+        with pytest.raises(ValueError, match="differs from the printed case"):
+            linked_accounting_assessment_facts(raw)
+        return
+    assert question.rule_id == "decision_2"
     assert (
         "closing_total_equity"
         not in solver_item["authoring_context"]["candidate_source"][
@@ -392,15 +417,17 @@ def test_shareholder_pdf_source_and_scheme_preserve_the_complete_visible_contrac
     for point in case.mark_scheme_points():
         assert point in scheme_text
 
-    rendered = fitz.open(paths["question_paper"])
-    page = next(
-        page for page in rendered if "Statement of changes in equity" in page.get_text()
-    )
-    header_words = page.get_text("words")
-    ordinary = next(word for word in header_words if word[4] == "Ordinary")
-    premium = next(word for word in header_words if word[4] == "premium")
-    assert ordinary[2] < premium[0]
-    rectangles = [drawing["rect"] for drawing in page.get_drawings()]
+    with fitz.open(paths["question_paper"]) as rendered:
+        page = next(
+            page
+            for page in rendered.pages()
+            if "Statement of changes in equity" in page.get_text()
+        )
+        header_words = page.get_text("words")
+        ordinary = next(word for word in header_words if word[4] == "Ordinary")
+        premium = next(word for word in header_words if word[4] == "premium")
+        assert ordinary[2] < premium[0]
+        rectangles = [drawing["rect"] for drawing in page.get_drawings()]
 
     header_top = min(
         rect.y0 for rect in rectangles if 250 < rect.y0 < 270 and rect.width > 400
@@ -568,19 +595,6 @@ def test_indicative_rows_preserve_explicit_objectives_without_inventing_labels(
     assert checked == set(expected)
 
 
-def page_count(path: Path) -> int:
-    text = subprocess.run(
-        ["pdfinfo", str(path)], check=True, capture_output=True, text=True
-    ).stdout
-    return int(
-        next(
-            line.split(":", 1)[1]
-            for line in text.splitlines()
-            if line.startswith("Pages:")
-        )
-    )
-
-
 def test_exact_current_mark_sequences_and_totals() -> None:
     for key, rule in RULES.items():
         generated = build_paper(rule, SYLLABUS, 123)
@@ -721,6 +735,30 @@ def test_locked_calculation_schemes_include_final_answers_and_all_case_numbers()
         assert f"£{period['residual_profit']:,}" in " ".join(
             questions["partnership_2"][0].mark_scheme
         )
+
+
+def test_partnership_selects_nearest_exact_profit_for_both_periods() -> None:
+    # Compare the short calculation with full recomputation for each candidate.
+    offsets = set()
+    for index in range(80):
+        values = [77.0 + index % 29, 91.1, 82.6, 99.2, 70.0 + index * 0.7]
+        case = PartnershipCase.from_chart_values(values)
+        base = round(values[-1] * 1_000 / 1_200) * 1_200
+        for offset in sorted(range(-45, 46, 3), key=abs):
+            candidate = replace(case, profit_for_year=base + offset)
+            periods = candidate.appropriation_by_period()
+            if all(
+                sum(period["residual_profit_shares"].values())
+                == period["residual_profit"]
+                for period in periods.values()
+            ):
+                assert case == candidate
+                offsets.add(offset)
+                break
+        else:
+            pytest.fail("No exact partnership profit allocation")
+    assert min(offsets) < 0 < max(offsets)
+    assert 0 in offsets
 
 
 def test_asset_scheme_reconciles_with_an_independent_exact_solution() -> None:
@@ -875,7 +913,10 @@ def test_trade_discount_explanation_has_two_contextual_reasoning_chains() -> Non
     assert "80 cases" in question.prompt
     assert question.authoring_context["preserve_prompt"] is True
     first, second = question.authoring_context["grouped_level_policy"]["groups"]
-    assert any("20 more cases" in point for point in first["observable_mark_points"])
+    assert any(
+        "If the customer qualifies" in point and "20 more cases" in point
+        for point in first["observable_mark_points"]
+    )
     assert any("120 cases" in point for point in second["observable_mark_points"])
     assert any("less per case" in point for point in second["observable_mark_points"])
     source_content = question.authoring_context["accounting_source_content"]
@@ -997,7 +1038,8 @@ def test_partnership_calculations_have_complete_shared_source_contracts() -> Non
         "goodwill": 24_000,
         "old_profit_sharing_ratio": {"Alex": 3, "Morgan": 2, "Riley": 1},
         "new_profit_sharing_ratio": {"Alex": 3, "Morgan": 2},
-        "target_capital": {"Alex": 10_900, "Morgan": 10_300},
+        "retained_percent": 80,
+        "round_retained_to_gbp": 100,
     }
     assert retirement["verified_answers"] == {
         "goodwill_credit": {"Alex": 12_000, "Morgan": 8_000, "Riley": 4_000},
@@ -1030,9 +1072,18 @@ def test_both_packages_render_36_page_question_papers(tmp_path: Path) -> None:
             "mark_scheme",
             "assessment_package",
         }
-        assert page_count(paths["question_paper"]) == 36
+        assert pdf_page_count(paths["question_paper"]) == 36
+        from Backend.Core import pdf
+        from Backend.Core.pdf_validation import _reading_order_score
+
+        with pdf.open(paths["question_paper"]) as rendered:
+            for index in [5, 15, 18] if paper == "1" else [5, 7]:
+                assert _reading_order_score(rendered[index]) >= 0.95
+            if paper == "1":
+                ledger = " ".join(rendered[15].get_text().split())
+                assert "Dr Capital Accounts Cr" in ledger
         if paper == "1":
-            assert page_count(paths["mark_scheme"]) == 24
+            assert pdf_page_count(paths["mark_scheme"]) == 24
         else:
             from Backend.Core.layout_conformance import conform_generated_documents
 
@@ -1040,7 +1091,7 @@ def test_both_packages_render_36_page_question_papers(tmp_path: Path) -> None:
                 "mark_scheme"
             ]
             assert report["checked_parts"] == 24
-            assert report["actual_page_count"] == page_count(paths["mark_scheme"])
+            assert report["actual_page_count"] == pdf_page_count(paths["mark_scheme"])
         assert all(path.stat().st_size > 2000 for path in paths.values())
 
 
@@ -1156,7 +1207,16 @@ def test_paper_two_prints_the_same_section_c_sources_used_by_review(
         page.extract_text() or "" for page in PdfReader(paths["question_paper"]).pages
     )
 
+    candidate = " ".join(text.split())
+    guidance = " ".join(
+        " ".join((page.extract_text() or "").split())
+        for page in PdfReader(paths["mark_scheme"]).pages
+    )
+    for phrase in ("quarterly reports", "future dividends"):
+        assert phrase in guidance
+        assert phrase not in candidate
     for question in option.questions:
+        assert question.prompt in candidate
         source = question.authoring_context["candidate_source"]
         assert source["business"] in text
     system = AccountingSystemCase.from_candidate_source(
@@ -1165,6 +1225,10 @@ def test_paper_two_prints_the_same_section_c_sources_used_by_review(
     shareholder = ShareholderCase.from_candidate_source(
         option.questions[1].authoring_context["candidate_source"]
     )
+    basis = option.questions[0].authoring_context["candidate_source"]["cost_basis"]
+    assert basis in " ".join(text.split())
+    assert "unchanged under all three options" in basis
+    assert "could prevent is unknown" in basis
     assert f"£{system.annual_bookkeeper_salary:,}" in text
     assert f"£{system.annual_software_cost:,}" in text
     assert f"{shareholder.share_price_start_pence}p" in text
@@ -1218,7 +1282,9 @@ def test_paper_one_section_a_matches_measured_case_and_account_pages(
     assert "DO NOT WRITE ON THIS PAGE" in (pages[6].extract_text() or "")
     assert "Additional information" in (pages[7].extract_text() or "")
     assert "13.1" not in (pages[8].extract_text() or "")
-    assert "Sales journal" in (pages[9].extract_text() or "")
+    ledger = pages[9].extract_text() or ""
+    assert "Credit sales" in ledger and "Returns by credit customers" in ledger
+    assert "Sales journal" not in ledger and "Sales returns journal" not in ledger
     assert "Sales Ledger Control Account" in (pages[10].extract_text() or "")
     assert "not yet been accounted for" in (pages[11].extract_text() or "")
     assert "Income statement" in (pages[12].extract_text() or "")
@@ -1248,10 +1314,11 @@ def test_partnership_appropriation_grid_matches_reference_page_depth(
         output_dir=tmp_path,
         seed=26080100,
     )
-    page = fitz.open(paths["question_paper"])[18]
+    with fitz.open(paths["question_paper"]) as rendered:
+        drawings = rendered[18].get_drawings()
     horizontal_rules = [
         drawing["rect"]
-        for drawing in page.get_drawings()
+        for drawing in drawings
         if 60 <= drawing["rect"].x0 <= 65
         and 530 <= drawing["rect"].x1 <= 540
         and abs(drawing["rect"].y1 - drawing["rect"].y0) < 1
@@ -1422,3 +1489,51 @@ def test_invalid_paper_is_rejected(tmp_path: Path) -> None:
         assert "1 or 2" in str(error)
     else:
         raise AssertionError("invalid paper was accepted")
+
+
+def test_editor_sees_the_same_journals_and_statements_as_the_student():
+    from Backend.Core.ai_assessment import _tasks
+    from Backend.Core.assessment_prompts import _editorial_review_inputs
+
+    paper = build_paper(RULES["paper_1"], SYLLABUS, 26080100)
+    tasks = {
+        t.question.rule_id: t for t in _tasks(paper, {t.id: t for t in SYLLABUS.topics})
+    }
+    for rule, case in (
+        ("ledger_calculation", SalesLedgerCase),
+        ("accounting_concept", SalesLedgerCase),
+        ("statement_extract", NonCurrentAssetCase),
+        ("company_statement", IncomeStatementCase),
+    ):
+        task = tasks[rule]
+        expected = case.from_chart_values(task.option.title, task.option.chart_values)
+        source, _ = _editorial_review_inputs(task, task.question)
+        assert source["printed_case"] == list(expected.candidate_context())
+    task = tasks["ledger_calculation"]
+    task.option.chart_values[4] += 1
+    with pytest.raises(ValueError, match="printed sales journals"):
+        _editorial_review_inputs(task, task.question)
+
+
+@pytest.mark.parametrize("seed", [270100, 26092841])
+def test_paper_two_decisions_require_evidence_specific_to_each_client(seed):
+    first, second = [
+        build_paper(RULES[paper], SYLLABUS, seed).sections[-1].options[0].questions
+        for paper in ("paper_1", "paper_2")
+    ]
+    for original, revised, condition, marking in zip(
+        first,
+        second,
+        ("monthly management accounts", "regular dividend income"),
+        ("quarterly reports", "future dividends"),
+        strict=True,
+    ):
+        assert condition not in original.prompt
+        assert condition in revised.prompt
+        assert revised.authoring_context["preserve_mark_scheme"]
+        assert revised.marks == original.marks == 25
+        assert revised.assessment_objectives == original.assessment_objectives
+        assert any(
+            point.startswith("AO3:") and marking in point
+            for point in revised.mark_scheme
+        )

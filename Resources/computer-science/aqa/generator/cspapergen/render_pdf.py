@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from reportlab.lib import colors
@@ -239,7 +239,7 @@ def _render_paper2_question(
         raise ValueError(
             f"Question {question.number} part count does not match its measured page plan"
         )
-    _draw_question_ref(pdf, 52, state.y + 1, question.number)
+    _draw_question_ref(pdf, 52, state.y, question.number)
     pdf.setFont(FONT, 11)
     for line in _wrap(question.stem, 78):
         _draw_exam_text(pdf, 118, state.y, line)
@@ -723,16 +723,16 @@ def _render_generic_mark_scheme_pages(
             _finish_mark_scheme_page(pdf)
             y = _mark_scheme_table_header(pdf, blueprint)
         for part in question.parts:
-            needed = 56 + 15 * (
-                len(part.marking.points)
-                + len(part.marking.accept)
-                + len(part.marking.reject)
-                + len(part.marking.levels)
-            )
-            if y - needed < 70:
+            lines = _mark_scheme_lines(part)
+            needed = lines.height + _mark_scheme_artifact_height(question, part)
+            if y - needed < 70 and part is not question.parts[0]:
                 _finish_mark_scheme_page(pdf)
                 y = _mark_scheme_table_header(pdf, blueprint)
-            y = _render_mark_scheme_part(pdf, question, part, y)
+            if y - needed < 70:
+                raise ValueError(
+                    f"Question {question.number}.{part.label} marking guidance exceeds a page"
+                )
+            y = _render_mark_scheme_part(pdf, question, part, y, lines)
 
 
 def _set_document_metadata(
@@ -757,19 +757,17 @@ def _render_paper1_mark_scheme_pages(
     for question in blueprint.questions:
         # Keep each question's credit, trace and diagrams on the same spread
         # where possible. Avoid stranding the first row below a different task.
-        if question.number > 1:
-            heights = [
-                _mark_scheme_part_height(part)
-                + _mark_scheme_artifact_height(question, part)
-                for part in question.parts
-            ]
-            if y - min(sum(heights), 620) < 70:
-                _finish_mark_scheme_page(pdf)
-                y = _mark_scheme_table_header(pdf, blueprint)
+        rows = []
+        question_height = 0.0
         for part in question.parts:
-            needed = _mark_scheme_part_height(part) + _mark_scheme_artifact_height(
-                question, part
-            )
+            lines = _mark_scheme_lines(part)
+            needed = lines.height + _mark_scheme_artifact_height(question, part)
+            rows.append((part, lines, needed))
+            question_height += needed
+        if question.number > 1 and y - min(question_height, 620) < 70:
+            _finish_mark_scheme_page(pdf)
+            y = _mark_scheme_table_header(pdf, blueprint)
+        for part, lines, needed in rows:
             if y - needed < 70:
                 _finish_mark_scheme_page(pdf)
                 y = _mark_scheme_table_header(pdf, blueprint)
@@ -777,7 +775,7 @@ def _render_paper1_mark_scheme_pages(
                 raise ValueError(
                     f"Question {question.number}.{part.label} marking guidance exceeds a page"
                 )
-            y = _render_mark_scheme_part(pdf, question, part, y)
+            y = _render_mark_scheme_part(pdf, question, part, y, lines)
 
     question_by_number = {question.number: question for question in blueprint.questions}
     for question_number in _PROGRAM_TASKS:
@@ -866,40 +864,23 @@ def _render_paper2_mark_scheme_pages(
         # Match the board's typography and table geometry, not an unrelated
         # paper's page count. Padding that count repeats already awarded points.
         for part in question.parts:
-            needed = _mark_scheme_part_height(part)
+            lines = _mark_scheme_lines(part)
+            needed = lines.height
             if y - needed < 70:
                 if part.marking.levels:
-                    points_only = part.model_copy(
-                        update={
-                            "marking": part.marking.model_copy(update={"levels": []})
-                        }
-                    )
-                    levels_only = part.model_copy(
-                        update={
-                            "label": "",
-                            "marking": part.marking.model_copy(
-                                update={
-                                    "points": [],
-                                    "accept": [],
-                                    "reject": [],
-                                }
-                            ),
-                        }
-                    )
-                    if (
-                        y - _mark_scheme_part_height(points_only) >= 70
-                        and 672 - _mark_scheme_part_height(levels_only) >= 70
-                    ):
-                        y = _render_mark_scheme_part(pdf, question, points_only, y)
+                    points = replace(lines, levels=())
+                    levels = replace(lines, credit=())
+                    if y - points.height >= 70 and 672 - levels.height >= 70:
+                        y = _render_mark_scheme_part(pdf, question, part, y, points)
                         _finish_mark_scheme_page(pdf)
                         y = _mark_scheme_table_header(pdf, blueprint)
                         y = _render_mark_scheme_part(
                             pdf,
                             question,
-                            levels_only,
+                            part,
                             y,
-                            show_total=False,
-                            heading="Extended response levels",
+                            levels,
+                            levels_only=True,
                         )
                         continue
                 _finish_mark_scheme_page(pdf)
@@ -909,23 +890,31 @@ def _render_paper2_mark_scheme_pages(
                     f"Question {question.number}.{part.label} marking guidance "
                     "exceeds a page; shorten it or separate its levels guidance"
                 )
-            y = _render_mark_scheme_part(pdf, question, part, y)
+            y = _render_mark_scheme_part(pdf, question, part, y, lines)
 
 
-def _mark_scheme_part_height(part: QuestionPart) -> float:
-    wrapped_lines = 1
-    wrapped_lines += sum(
-        len(_wrap_scheme_text(point))
-        for point in printed_credit_points(part.marking.model_dump(mode="json"))
+@dataclass(frozen=True, slots=True)
+class _MarkSchemeLines:
+    credit: tuple[str, ...]
+    levels: tuple[str, ...]
+
+    @property
+    def height(self) -> int:
+        # One heading line plus the same lines that will be drawn.
+        return 38 + 15 * (1 + len(self.credit) + len(self.levels))
+
+
+def _mark_scheme_lines(part: QuestionPart) -> _MarkSchemeLines:
+    marking = part.marking
+    points = printed_credit_points(marking.model_dump(mode="json"))
+    points.extend(f"A. {item}" for item in marking.accept)
+    points.extend(f"R. {item}" for item in marking.reject)
+    return _MarkSchemeLines(
+        credit=tuple(line for point in points for line in _wrap_scheme_text(point)),
+        levels=tuple(
+            line for item in marking.levels for line in _wrap_scheme_text(item)
+        ),
     )
-    wrapped_lines += sum(
-        len(_wrap_scheme_text(f"A. {item}")) for item in part.marking.accept
-    )
-    wrapped_lines += sum(
-        len(_wrap_scheme_text(f"R. {item}")) for item in part.marking.reject
-    )
-    wrapped_lines += sum(len(_wrap_scheme_text(item)) for item in part.marking.levels)
-    return 38 + 15 * wrapped_lines
 
 
 class _QuestionRenderState:
@@ -1167,12 +1156,12 @@ def _draw_question_page_header(
     warning_centre = (frame_right + AQA_A4[0] - 5 * mm) / 2
     pdf.setFont(FONT, 7)
     pdf.drawCentredString(warning_centre, 780, "Do not write")
+    pdf.drawCentredString(warning_centre, 769, "outside the")
+    pdf.drawCentredString(warning_centre, 758, "box")
     if page == 2:
         pdf.setFont(FONT, 11)
         pdf.drawCentredString(289, 768, "Answer all questions.")
         pdf.setFont(FONT, 7)
-    pdf.drawCentredString(warning_centre, 769, "outside the")
-    pdf.drawCentredString(warning_centre, 758, "box")
     pdf.setLineWidth(0.7)
     pdf.rect(39, 76, 500, 713, stroke=1, fill=0)
     pdf.line(39, 751, frame_right, 751)
@@ -1266,17 +1255,13 @@ def _render_question(
         start_height = 14 * len(_wrap(question.stem, 78)) + 8
         if question.stimulus and question.stimulus.kind != "external-skeleton":
             stimulus = question.stimulus
-            if stimulus.kind == "code":
-                start_height += 54 + 14 * len(
-                    stimulus.code.splitlines() or [stimulus.code]
-                )
-            elif stimulus.kind in {"table", "bitgrid", "packet", "truth_table", "fsm"}:
-                _width, heights, _columns = _table_layout(stimulus)
-                start_height += (
-                    34 + sum(heights) + (104 if stimulus.kind == "fsm" else 0)
-                )
-            else:
-                start_height += 118
+            start_height += _stimulus_height(stimulus) + 8
+            if (
+                question.style_id == "recursive_graph_traversal"
+                and not show_answer_space
+                and state.blueprint.assessment_kind == "full-paper"
+            ):
+                start_height += 155
         first = question.parts[0]
         prompt = first.prompt.replace("{q}", f"{question.number:02d}")
         first_height = 14 * len(_wrap(prompt, 58 if len(question.parts) != 1 else 70))
@@ -1291,8 +1276,7 @@ def _render_question(
                 "On-screen initial question source/prompt exceeds one page"
             )
     state = _ensure_space(pdf, state, start_height)
-    offset = 12 if not show_answer_space else 1
-    _draw_question_ref(pdf, 52, state.y + offset, question.number)
+    _draw_question_ref(pdf, 52, state.y, question.number)
     pdf.setFont(FONT, 11)
     single_part = len(question.parts) == 1
     if (
@@ -1369,25 +1353,40 @@ def _render_part(
     )
     minimum_space = 92
     written_bank = _is_written_topic_bank(state.blueprint)
-    if (
-        written_bank
-        and show_answer_space
-        and line_count
-        and not response_is_in_stimulus
-    ):
-        # Avoid putting a prompt on one page and every answer rule on the
-        # next. Preserve normal continuations when at least one rule fits.
+    written_answer = written_bank and show_answer_space
+    trace_table = (
+        written_answer
+        and part.task_operation == "trace"
+        and (
+            len(part.response_slots) == 4
+            or part.response_slots == ["arguments", "returns"]
+        )
+    )
+    graph_task = written_answer and question.style_id == "data_structures_graph"
+    vertices = "ABCD"
+    matrix_rows = ""
+    if graph_task:
+        matrix_rows = "".join(v for v in vertices if f"row-{v}" in part.response_slots)
+    cell = 22
+    matrix_space = (len(matrix_rows) + 1) * cell + LINE_GAP if matrix_rows else 0
+    if written_answer and line_count and not response_is_in_stimulus:
+        # Keep traces and short graph tasks together. Longer prose answers
+        # may continue once at least one rule fits below the prompt.
+        rules = line_count if trace_table or graph_task else 1
         minimum_space = max(
             minimum_space,
-            14 * len(prompt_lines) + 12 + LINE_GAP + ANSWER_RULE_FOOTER_RESERVE,
+            14 * len(prompt_lines)
+            + 12
+            + matrix_space
+            + rules * LINE_GAP
+            + ANSWER_RULE_FOOTER_RESERVE,
         )
     if not show_answer_space:
         # Prompt, choices, inter-part space and the final end label.
         minimum_space = 14 * len(prompt_lines) + 60 + 20 * len(part.options)
     state = _ensure_space(pdf, state, minimum_space)
     if draw_reference:
-        offset = 12 if not show_answer_space else 1
-        _draw_question_ref(pdf, 52, state.y + offset, question.number, part.label)
+        _draw_question_ref(pdf, 52, state.y, question.number, part.label)
     pdf.setFont(FONT, 11)
     prompt_y = state.y
     for line in prompt_lines:
@@ -1400,6 +1399,17 @@ def _render_part(
         534, mark_y, f"[{part.marks} mark{'s' if part.marks != 1 else ''}]"
     )
     state.y = mark_y - 26
+    if matrix_rows:
+        _draw_indexed_matrix(
+            pdf,
+            (118 + RIGHT - (len(vertices) + 1) * cell) / 2,
+            state.y,
+            cell,
+            [[""] * len(vertices) for _ in matrix_rows],
+            columns=vertices,
+            row_labels=matrix_rows,
+        )
+        state.y -= matrix_space
     continuation_label = None
     if written_bank:
         reference = f"{question.number:02d}"
@@ -1424,6 +1434,9 @@ def _render_part(
     elif not show_answer_space:
         # The section heading states the response location once.
         state.y -= 20
+    elif trace_table:
+        _draw_trace_table(pdf, state.y, part, (line_count - 1) * LINE_GAP)
+        state.y -= line_count * LINE_GAP
     elif part.answer_unit:
         state = _answer_lines_paginated(
             pdf, state, line_count, continuation_label=continuation_label
@@ -1440,21 +1453,62 @@ def _render_part(
     return state
 
 
-# Describe visible figure content for text-only independent solvers.
+def _bit_field_width(source: Stimulus) -> float | None:
+    """Non-binary legacy rows use the ordinary table layout."""
+    if len(source.rows) != 1:
+        return None
+    fields = source.rows[0]
+    if not fields or len(fields) != len(source.headers):
+        raise ValueError("Bit fields must match their column headers")
+    if not all(re.fullmatch("[01]+", bits) for bits in fields):
+        return None
+    width = min(32.0, 390 / sum(map(len, fields)))
+    if width < pdfmetrics.stringWidth("0", FONT_MONO, 12) or any(
+        pdfmetrics.stringWidth(title, FONT_BOLD, 10) > len(bits) * width - 4
+        for title, bits in zip(source.headers, fields, strict=True)
+    ):
+        raise ValueError("Bit field labels or digits exceed their available width")
+    return width
+
+
+def _printed_code(stimulus: Stimulus) -> str:
+    if stimulus.sql_contract is not None:
+        return render_sql_schema(stimulus.sql_contract)
+    return stimulus.code
+
+
+def _stimulus_height(stimulus: Stimulus) -> int:
+    """Count the title and the full vertical advance of the chosen drawing routine."""
+    kind = stimulus.kind
+    if kind == "external-skeleton":
+        return 0
+    if kind == "bitgrid" and _bit_field_width(stimulus) is not None:
+        return 18 + 68
+    if kind in {"table", "bitgrid", "packet", "truth_table", "fsm"}:
+        _, heights, _ = _table_layout(stimulus)
+        height = 18 + sum(heights) + 8 + (104 if kind == "fsm" else 0)
+        if height > 724 - BOTTOM:
+            raise ValueError("Table stimulus does not fit inside one question page")
+        return height
+    if kind == "code":
+        return 18 + 28 + 14 * max(1, len(_printed_code(stimulus).splitlines()))
+    if kind == "classification":
+        return 18 + 202 + 12 * sum(len(_wrap(note, 82)) for note in stimulus.lines)
+    advances = {"logic": 224, "erd": 74, "network": 132, "optical": 182}
+    return 18 + advances.get(kind, 13 * len(stimulus.lines))
+
+
 def _render_stimulus(
     pdf: canvas.Canvas,
     stimulus: Stimulus,
     state: _QuestionRenderState,
     number: int | None = None,
 ) -> _QuestionRenderState:
-    if stimulus.kind == "external-skeleton":
+    needed = _stimulus_height(stimulus)
+    if not needed:
         return state
-    needed = 110
-    if stimulus.kind in {"table", "bitgrid", "packet", "truth_table", "fsm"}:
-        _, heights, _ = _table_layout(stimulus)
-        needed = 18 + sum(heights) + 8 + (104 if stimulus.kind == "fsm" else 0)
-        if needed > 724 - BOTTOM:
-            raise ValueError("Table stimulus does not fit inside one question page")
+    if needed > 724 - BOTTOM:
+        raise ValueError("Stimulus does not fit inside one question page")
     state = _ensure_space(pdf, state, needed)
     pdf.setFont(FONT_BOLD, 10)
     pdf.drawCentredString(282, state.y, stimulus.title)
@@ -1464,12 +1518,7 @@ def _render_stimulus(
     elif stimulus.kind in {"table", "packet", "truth_table"}:
         state.y = _draw_table(pdf, stimulus, 118, state.y)
     elif stimulus.kind == "code":
-        code = (
-            render_sql_schema(stimulus.sql_contract)
-            if stimulus.sql_contract is not None
-            else stimulus.code
-        )
-        state.y = _draw_code_box(pdf, code, 118, state.y)
+        state.y = _draw_code_box(pdf, _printed_code(stimulus), 118, state.y)
     elif stimulus.kind == "logic":
         state.y = _draw_logic_box(pdf, stimulus.diagram, 118, state.y)
     elif stimulus.kind == "erd":
@@ -1489,8 +1538,10 @@ def _render_stimulus(
     return state
 
 
-def _table_cell_lines(value: str, font: str, width: float) -> tuple[str, ...]:
-    if pdfmetrics.stringWidth(value, font, 8) <= width:
+def _table_cell_lines(
+    value: str, font: str, width: float, size: int
+) -> tuple[str, ...]:
+    if pdfmetrics.stringWidth(value, font, size) <= width:
         return (value,)
     # Do not change significant spacing to make a cell fit. Existing short cells
     # retain their literal text; longer prose may break only between its words.
@@ -1499,10 +1550,10 @@ def _table_cell_lines(value: str, font: str, width: float) -> tuple[str, ...]:
     lines: list[str] = []
     current = ""
     for word in value.split(" "):
-        if pdfmetrics.stringWidth(word, font, 8) > width:
+        if pdfmetrics.stringWidth(word, font, size) > width:
             raise ValueError("Table cell contains a word wider than its column")
         candidate = f"{current} {word}" if current else word
-        if current and pdfmetrics.stringWidth(candidate, font, 8) > width:
+        if current and pdfmetrics.stringWidth(candidate, font, size) > width:
             lines.append(current)
             current = word
         else:
@@ -1521,29 +1572,28 @@ def _table_layout(
     col_w = 390 / cols
     if col_w <= 8:
         raise ValueError("Table columns are too narrow for their text padding")
+    truth = stimulus.kind == "truth_table"
+    size, cell_height, leading = (11, 30, 13) if truth else (8, 20, 10)
     rows: list[list[tuple[str, ...]]] = []
     heights: list[int] = []
     for index, values in enumerate([stimulus.headers, *stimulus.rows]):
         font = FONT_BOLD if index == 0 else FONT
         lines = [
             _table_cell_lines(
-                values[column] if column < len(values) else "", font, col_w - 8
+                values[column] if column < len(values) else "", font, col_w - 8, size
             )
             for column in range(cols)
         ]
         rows.append(lines)
-        cell_height = 30 if stimulus.kind == "truth_table" else 20
-        heights.append(cell_height + 10 * (max(map(len, lines)) - 1))
+        heights.append(cell_height + leading * (max(map(len, lines)) - 1))
     return rows, heights, col_w
 
 
 def _draw_bit_fields(pdf: canvas.Canvas, source: Stimulus, top: float) -> float:
-    if len(source.rows) != 1 or not all(
-        re.fullmatch("[01]+", s) for s in source.rows[0]
-    ):
+    width = _bit_field_width(source)
+    if width is None:
         return _draw_table(pdf, source, 118, top)
     fields = source.rows[0]
-    width = min(32.0, 390 / sum(map(len, fields)))
     x = 313 - sum(map(len, fields)) * width / 2
     pdf.saveState()
     for title, bits in zip(source.headers, fields, strict=True):
@@ -1580,7 +1630,9 @@ def _draw_table(pdf: canvas.Canvas, stimulus: Stimulus, x: float, y: float) -> f
             for line_index, line in enumerate(lines):
                 if stimulus.kind == "truth_table":
                     pdf.setFont(FONT_BOLD if r_index == 0 else FONT, 11)
-                    pdf.drawCentredString(x + (c_index + 0.5) * col_w, y - 19, line)
+                    pdf.drawCentredString(
+                        x + (c_index + 0.5) * col_w, y - 19 - 13 * line_index, line
+                    )
                 else:
                     pdf.drawString(
                         x + c_index * col_w + 4, y - 14 - line_index * 10, line
@@ -1811,10 +1863,12 @@ def _draw_network_diagram(
             ex, ey = nodes[end]
             pdf.line(sx, sy, ex, ey)
     for label, (cx, cy) in nodes.items():
+        pdf.setFillColor(colors.white)
         if label in {"Switch", "Router"}:
-            pdf.rect(cx - 22, cy - 12, 44, 24, stroke=1, fill=0)
+            pdf.rect(cx - 22, cy - 12, 44, 24, stroke=1, fill=1)
         else:
-            pdf.roundRect(cx - 26, cy - 14, 52, 28, 4, stroke=1, fill=0)
+            pdf.roundRect(cx - 26, cy - 14, 52, 28, 4, stroke=1, fill=1)
+        pdf.setFillColor(colors.black)
         pdf.setFont(FONT, 7.5)
         pdf.drawCentredString(cx, cy - 3, label)
     pdf.setFont(FONT, 8)
@@ -1829,10 +1883,11 @@ def _draw_classification_diagram(
     y: float,
 ) -> float:
     data = candidate_stimulus_data(stimulus)
-    application_one, application_two = (
-        data["links"][2]["child"],
-        data["links"][3]["child"],
-    )
+    links = data["links"]
+    notes = data["lines"]
+    if not isinstance(links, list) or len(links) < 4 or not isinstance(notes, list):
+        raise ValueError("Incomplete classification diagram")
+    application_one, application_two = links[2]["child"], links[3]["child"]
     # Draw box labels from top to bottom to match the printed layout.
     boxes = {
         application_one: (x + 258, y - 26, 112, 34),
@@ -1843,7 +1898,6 @@ def _draw_classification_diagram(
         "System software": (x + 110, y - 155, 112, 34),
         "Translators": (x + 258, y - 170, 112, 34),
     }
-    links = data["links"]
     for link in links:
         start, end = link["parent"], link["child"]
         sx, sy, sw, sh = boxes[start]
@@ -1867,7 +1921,7 @@ def _draw_classification_diagram(
             )
     note_y = y - 190
     pdf.setFont(FONT, 9)
-    for note in data["lines"]:
+    for note in notes:
         for line in _wrap(note, 82):
             pdf.drawString(x, note_y, line)
             note_y -= 12
@@ -1956,6 +2010,8 @@ def _finish_question_page(
 def _draw_question_ref(
     pdf: canvas.Canvas, x: float, y: float, number: int, part_label: str | None = None
 ) -> None:
+    # Centre the reference cells on the first line of the prompt.
+    y += 13
     digits = list(f"{number:02d}")
     cursor = x
     pdf.setFont(FONT_BOLD, 10)
@@ -1965,7 +2021,7 @@ def _draw_question_ref(
         cursor += 17
     if part_label is not None:
         pdf.setFont(FONT_BOLD, 12)
-        pdf.drawCentredString(cursor + 5, y - 13, ".")
+        pdf.drawCentredString(cursor + 5, y - 13.6, ".")
         cursor += 10
         pdf.setFont(FONT_BOLD, 10)
         pdf.rect(cursor, y - 16, 17, 16, stroke=1, fill=0)
@@ -2002,6 +2058,29 @@ def _is_written_topic_bank(blueprint: PaperBlueprint) -> bool:
     )
 
 
+def _draw_trace_table(
+    pdf: canvas.Canvas, top: float, part: QuestionPart, height: float
+) -> None:
+    # The two named-call traces ask for four results. The recursive trace
+    # also has four rows, including the empty list, and awards credit for the
+    # arguments themselves. Leave both columns blank in the writing area.
+    left = "Argument" if "arguments" in part.response_slots else "Function call"
+    header = 24
+    row_height = (height - header) / 4
+    width = (RIGHT - 118) / 2
+    pdf.saveState()
+    pdf.setFont(FONT_BOLD, 11)
+    for column, label in enumerate((left, "Returned value")):
+        x = 118 + column * width
+        pdf.setFillColor(colors.HexColor("#f4f4f4"))
+        pdf.rect(x, top - header, width, header, fill=1)
+        pdf.setFillColor(colors.black)
+        pdf.drawCentredString(x + width / 2, top - 16, label)
+        for row in range(1, 5):
+            pdf.rect(x, top - header - row * row_height, width, row_height)
+    pdf.restoreState()
+
+
 def _answer_lines_paginated(
     pdf: canvas.Canvas,
     state: _QuestionRenderState,
@@ -2011,10 +2090,11 @@ def _answer_lines_paginated(
 ) -> _QuestionRenderState:
     remaining = count
     while remaining:
-        available = int((state.y - (BOTTOM + ANSWER_RULE_FOOTER_RESERVE)) // LINE_GAP)
-        if continuation_label:
-            # The first rule is at state.y, not one full gap below it.
-            available += 1
+        # The first rule sits at the cursor. A rule exactly at the reserved
+        # boundary still fits, including on pages with a fixed source layout.
+        available = 1 + int(
+            (state.y - (BOTTOM + ANSWER_RULE_FOOTER_RESERVE)) // LINE_GAP
+        )
         if available <= 0:
             state = _new_question_page(pdf, state)
             if continuation_label:
@@ -2245,9 +2325,9 @@ def _mark_scheme_table_header(pdf: canvas.Canvas, blueprint: PaperBlueprint) -> 
     pdf.rect(43, y - 29, 513, 29, stroke=1, fill=0)
     for x in (71, 100, 511):
         pdf.line(x, y - 29, x, y)
-    pdf.drawString(49, y - 19, "Qu")
-    pdf.drawString(80, y - 19, "Pt")
-    pdf.drawCentredString(305, y - 19, "Marking guidance")
+    pdf.drawString(49, y - 12, "Qu")
+    pdf.drawString(80, y - 12, "Pt")
+    pdf.drawCentredString(305, y - 12, "Marking guidance")
     pdf.drawCentredString(533, y - 12, "Total")
     pdf.drawCentredString(533, y - 24, "marks")
     return y - 44
@@ -2258,38 +2338,30 @@ def _render_mark_scheme_part(
     question: Question,
     part: QuestionPart,
     y: float,
+    lines: _MarkSchemeLines,
     *,
-    show_total: bool = True,
-    heading: str | None = None,
-    include_answer_artifact: bool = True,
+    levels_only: bool = False,
 ) -> float:
     start_y = y
     pdf.setFont(FONT_BOLD, 11)
     pdf.drawString(49, y, f"{question.number:02d}")
-    pdf.drawString(80, y, part.label)
-    if show_total:
+    pdf.drawString(80, y, "" if levels_only else part.label)
+    if not levels_only:
         pdf.drawRightString(548, y, str(part.marks))
     pdf.setFont(FONT_BOLD, 11)
-    pdf.drawString(105, y, heading or f"All marks {part.marking.ao}")
+    heading = (
+        "Extended response levels" if levels_only else f"All marks {part.marking.ao}"
+    )
+    pdf.drawString(105, y, heading)
     y -= 15
     pdf.setFont(FONT, 11)
-    for point in printed_credit_points(part.marking.model_dump(mode="json")):
-        for line in _wrap_scheme_text(point):
-            _draw_exam_text(pdf, 105, y, line)
-            y -= 15
-    for item in part.marking.accept:
-        for line in _wrap_scheme_text(f"A. {item}"):
-            _draw_exam_text(pdf, 105, y, line)
-            y -= 15
-    for item in part.marking.reject:
-        for line in _wrap_scheme_text(f"R. {item}"):
-            _draw_exam_text(pdf, 105, y, line)
-            y -= 15
-    for item in part.marking.levels:
-        for line in _wrap_scheme_text(item):
-            pdf.drawString(105, y, line)
-            y -= 15
-    if include_answer_artifact:
+    for line in lines.credit:
+        _draw_exam_text(pdf, 105, y, line)
+        y -= 15
+    for line in lines.levels:
+        pdf.drawString(105, y, line)
+        y -= 15
+    if not levels_only:
         y = _draw_mark_scheme_answer_artifact(pdf, question, part, y)
     bottom = y - 5
     top = start_y + 10
@@ -2342,12 +2414,18 @@ def _full_cell_matrix(part: QuestionPart) -> list[list[str]] | None:
 
 
 def _draw_indexed_matrix(
-    pdf: canvas.Canvas, x: float, top: float, cell: int, values: list[list[str]]
+    pdf: canvas.Canvas,
+    x: float,
+    top: float,
+    cell: int,
+    values: list[list[str]],
+    *,
+    columns: str = "123456",
+    row_labels: str = "123456",
 ) -> None:
-    labels = [str(i) for i in range(1, 7)]
     rows = [
-        ["", *labels],
-        *[[label, *row] for label, row in zip(labels, values, strict=True)],
+        ["", *columns],
+        *[[label, *row] for label, row in zip(row_labels, values, strict=True)],
     ]
     for r, row in enumerate(rows):
         for c, value in enumerate(row):
@@ -2538,7 +2616,7 @@ def _wrap_scheme_text(text: str) -> list[str]:
 def _draw_exam_text(pdf: canvas.Canvas, x: float, y: float, text: str) -> None:
     font, size_pt = pdf._fontname, pdf._fontsize
     for chunk in re.split(r"([⊕⊼⊽]|[A-Z]̅)", text):
-        if chunk.endswith("̅"):
+        if re.fullmatch("[A-Z]̅", chunk):
             width = pdfmetrics.stringWidth(chunk[0], font, size_pt)
             pdf.saveState()
             pdf.addLiteral(f"/Span << /ActualText <FEFF{ord(chunk[0]):04X}0305> >> BDC")

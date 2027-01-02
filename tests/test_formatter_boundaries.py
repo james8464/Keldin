@@ -25,7 +25,7 @@ def _configuration():
 
 def test_formatter_exclusions_match_exact_raw_byte_catalogue_inputs():
     root = ROOT / "Backend/Core/france"
-    expected = set()
+    expected: set[str] = set()
     for name in CATALOGUES:
         tree = ast.parse((root / name).read_text(encoding="utf-8"))
         expected.update(
@@ -79,6 +79,7 @@ def test_formatter_exclusions_do_not_remove_historical_code_from_lint():
         [sys.executable, "-m", "ruff", "check", "--show-files", *excluded],
         cwd=ROOT,
         capture_output=True,
+        timeout=30,
         text=True,
         check=True,
     )

@@ -48,10 +48,14 @@ def supported_mlx_environment(monkeypatch):
 def test_missing_direct_runtime_is_installed_before_model_is_prepared() -> None:
     actions: list[str] = []
 
+    def record_actions():
+        actions.append("install")
+        return True
+
     result = ensure_mlx_ready(
         "mlx-community/test-model",
         runtime_probe=iter((MLXRuntimeStatus.MISSING, MLXRuntimeStatus.READY)).__next__,
-        install_runtime=lambda: actions.append("install") or True,
+        install_runtime=record_actions,
         load_model=lambda model: actions.append(f"load:{model}"),
         frozen=False,
         managed_environment=lambda: True,
@@ -139,9 +143,13 @@ def test_local_model_resolution_never_enables_network_download(tmp_path: Path) -
     snapshot = tmp_path / "snapshot"
     snapshot.mkdir()
 
+    def record_calls(**kwargs):
+        calls.append(kwargs)
+        return str(snapshot)
+
     resolved = resolve_local_mlx_model(
         "mlx-community/test-model",
-        snapshot_resolver=lambda **kwargs: calls.append(kwargs) or str(snapshot),
+        snapshot_resolver=record_calls,
     )
 
     assert resolved == str(snapshot)
@@ -170,14 +178,19 @@ def test_guided_setup_downloads_data_only_and_never_trusts_remote_code(
     downloads = []
     loads = []
     module = ModuleType("mlx_lm")
-    module.load = lambda path, **kwargs: loads.append((path, kwargs))
+    module.__dict__["load"] = lambda path, **kwargs: loads.append((path, kwargs))
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
     monkeypatch.setattr(
         "Backend.Core.mlx_setup.resolve_local_mlx_model", lambda model: str(snapshot)
     )
+
+    def record_downloads(**kwargs):
+        downloads.append(kwargs)
+        return str(snapshot)
+
     load_mlx_model(
         "mlx-community/test",
-        snapshot_resolver=lambda **kwargs: downloads.append(kwargs) or str(snapshot),
+        snapshot_resolver=record_downloads,
     )
     assert downloads[0]["repo_id"] == "mlx-community/test"
     assert downloads[0]["local_files_only"] is False
@@ -198,17 +211,22 @@ def test_guided_setup_downloads_data_only_and_never_trusts_remote_code(
 def test_cached_setup_does_not_report_a_download(monkeypatch, mlx_snapshot):
     messages = []
     module = ModuleType("mlx_lm")
-    module.load = lambda *_args, **_kwargs: None
+    module.__dict__["load"] = lambda *_args, **_kwargs: None
     monkeypatch.setitem(sys.modules, "mlx_lm", module)
     monkeypatch.setattr(
         "Backend.Core.mlx_setup.emit_progress",
         lambda message, **fields: messages.append((message, fields["stage"])),
     )
     requests = []
+
+    def record_requests(**kwargs):
+        requests.append(kwargs)
+        return str(mlx_snapshot)
+
     load_mlx_model(
         "mlx-community/test",
         local_only=True,
-        snapshot_resolver=lambda **kwargs: requests.append(kwargs) or str(mlx_snapshot),
+        snapshot_resolver=record_requests,
     )
     assert requests[0]["local_files_only"] is True
     assert messages == [("Keldin is preparing the selected local model.", "mlx-model")]
@@ -321,7 +339,7 @@ def test_probe_child_reports_failed_import_without_decoder_or_model_load(
 def test_probe_child_executes_only_a_tiny_gpu_operation(monkeypatch, metal_available):
     mlx = ModuleType("mlx")
     core = ModuleType("mlx.core")
-    mlx.core = core
+    mlx.__dict__["core"] = core
     gpu = object()
     device = object()
     calls = []
@@ -331,12 +349,12 @@ def test_probe_child_executes_only_a_tiny_gpu_operation(monkeypatch, metal_avail
         calls.append("add")
         return [SimpleNamespace(item=lambda: 2)]
 
-    core.metal = SimpleNamespace(is_available=lambda: metal_available)
-    core.gpu = gpu
-    core.Device = lambda value: device if value is gpu else None
-    core.array = lambda value: value
-    core.add = add
-    core.eval = lambda value: calls.append("eval")
+    core.__dict__["metal"] = SimpleNamespace(is_available=lambda: metal_available)
+    core.__dict__["gpu"] = gpu
+    core.__dict__["Device"] = lambda value: device if value is gpu else None
+    core.__dict__["array"] = lambda value: value
+    core.__dict__["add"] = add
+    core.__dict__["eval"] = lambda value: calls.append("eval")
     monkeypatch.setitem(sys.modules, "mlx", mlx)
     monkeypatch.setitem(sys.modules, "mlx.core", core)
 
@@ -504,7 +522,7 @@ def test_runtime_installer_terminates_its_child_when_setup_is_cancelled() -> Non
 
 
 def test_mlx_setup_rejects_unsupported_python_with_plain_diagnostic() -> None:
-    with pytest.raises(MLXSetupError, match=r"Python 3.10 through 3.13"):
+    with pytest.raises(MLXSetupError, match=r"Python 3.11 through 3.13"):
         validate_mlx_setup_environment(
             python_version=(3, 14),
             machine="arm64",

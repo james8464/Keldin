@@ -225,6 +225,91 @@ final class BackendStreamTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testHostedTracebackDoesNotExposeTheSelectedKey() async throws {
+        let client = try fixtureClient(#"""
+        test -z "${KELDIN_API_KEY+x}" || exit 10
+        test "$*" = "generate --provider openai --api-key-stdin" || exit 11
+        key=$(cat)
+        test "$key" = "fixture-secret" || exit 12
+        printf '%s' "$key" >&2
+        exit 7
+        """#)
+        let finished = expectation(description: "Hosted request failed")
+        var events: [BackendEvent] = []
+        _ = try client.run(
+            arguments: ["generate", "--provider", "openai"], environment: ["KELDIN_API_KEY": "fixture-secret"],
+            onEvent: { events.append($0) },
+            onFinish: { _ in finished.fulfill() }
+        )
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertEqual(events, [.error(message: "The generation service stopped (exit code 7).")])
+    }
+
+    @MainActor
+    func testHostedStructuredFailureCannotEchoTheKey() async throws {
+        let client = try fixtureClient(#"""
+        printf '{"type":"error","message":"Rejected %s"}' "$(cat)"
+        exit 1
+        """#)
+        let finished = expectation(description: "Hosted request failed")
+        var events: [BackendEvent] = []
+        _ = try client.run(
+            arguments: ["generate", "--provider", "openai"], environment: ["KELDIN_API_KEY": "fixture-secret"],
+            onEvent: { events.append($0) },
+            onFinish: { _ in finished.fulfill() }
+        )
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertEqual(events, [.error(message: "Backend returned unreadable output.")])
+    }
+
+    @MainActor
+    func testHostedStructuredEventsScreenEscapedKeysWithoutDiscardingUnrelatedText() async throws {
+        let client = try fixtureClient(#"""
+        printf '%s\n' '{"type":"progress","message":"Unrelated\ntext"}'
+        printf '%s\n' '{"type":"models","models":["fixture\u002dsecret"]}'
+        printf '%s\n' '{"type":"error","message":"Rejected fixture\u002dsecret"}'
+        exit 1
+        """#)
+        let finished = expectation(description: "Screened hosted events")
+        var events: [BackendEvent] = []
+        _ = try client.run(
+            arguments: ["generate", "--provider", "openai"], environment: ["KELDIN_API_KEY": "fixture-secret"],
+            onEvent: { events.append($0) },
+            onFinish: { _ in finished.fulfill() }
+        )
+        await fulfillment(of: [finished], timeout: 5)
+        let rejected = BackendEvent.error(message: "Backend returned unreadable output.")
+        XCTAssertEqual(events, [.progress(stage: nil, message: "Unrelated\ntext", progress: nil), rejected, rejected])
+    }
+
+    func testOversizedResponseDrainsAndRejectsPartialResults() async throws {
+        let body = #"""
+        printf '%s\n' '{"type":"error","message":"partial"}'
+        /usr/bin/head -c 16777217 /dev/zero
+        """#
+        let events = try await fixtureClient(body).collect(arguments: [])
+        XCTAssertEqual(events, [.error(message: "Backend returned unreadable output.")])
+    }
+
+    func testOversizedLineDiscardsSuffixAndResumesAtNextEvent() {
+        var buffer = BackendEventLineBuffer(limit: 4)
+        XCTAssertEqual(buffer.append(Data("1234\n1234".utf8)), ["1234"])
+        XCTAssertTrue(buffer.append(Data("5".utf8)).isEmpty)
+        XCTAssertEqual(buffer.append(Data("{}\nok\n12345".utf8)), ["\u{FFFD}", "ok"])
+        XCTAssertEqual(buffer.finish(), "\u{FFFD}")
+    }
+
+    func testCollectionDrainsVerboseDiagnosticsWithoutMaskingStructuredFailure() async throws {
+        let body = #"""
+        printf '%s' '{"type":"error","message":"Model unavailable","code":"unavailable"}'
+        /usr/bin/head -c 262144 /dev/zero >&2
+        exit 1
+        """#
+        let events = try await fixtureClient(body).collect(arguments: [])
+        XCTAssertEqual(events, [.error(message: "Model unavailable", code: "unavailable")])
+    }
+
     func testCollectionPreservesExplicitErrorsAndUnicodeEOFEvents() async throws {
         let detail = #"{"type":"error","message":"Exact backend detail","code":"fixture"}"#
         let explicit = try await fixtureClient("printf '%s' '\(detail)'; exit 9").collect(arguments: [])

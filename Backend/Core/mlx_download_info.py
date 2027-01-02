@@ -10,10 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from Backend.Core.events import emit
-from Backend.Core.json_io import read_json
 from Backend.Core.mlx_setup import (
     MLX_MODEL_PATTERNS,
     MLXSetupError,
+    _local_mlx_weight_bytes,
     resolve_local_mlx_model,
 )
 
@@ -36,53 +36,19 @@ def _data_file(name: str) -> bool:
 def _complete_cache(path: Path) -> tuple[bool, int]:
     if not path.is_dir():
         return False, 0
-    files = [
-        file
-        for file in path.rglob("*")
-        if file.is_file() and _data_file(str(file.relative_to(path)))
-    ]
-    names = {str(file.relative_to(path)) for file in files}
-    nonempty_names = {
-        str(file.relative_to(path)) for file in files if file.stat().st_size > 0
-    }
-    has_tokenizer = bool(
-        nonempty_names & {"tokenizer.json", "tokenizer.model", "tiktoken.model"}
-    )
-    # A valid BPE tokenizer can have an empty merge table.
-    has_tokenizer = has_tokenizer or (
-        "vocab.json" in nonempty_names and "merges.txt" in names
-    )
-    complete = (
-        "config.json" in nonempty_names
-        and has_tokenizer
-        and any(
-            fnmatchcase(str(file.relative_to(path)), "model*.safetensors")
-            and file.stat().st_size > 0
-            for file in files
-        )
-    )
-    index = path / "model.safetensors.index.json"
-    if complete and index.exists():
-        # A snapshot directory can exist before every shard has arrived.
-        # Do not describe a partial download as an offline-ready cache.
-        try:
-            weights = read_json(index)["weight_map"]
-            complete = (
-                isinstance(weights, dict)
-                and bool(weights)
-                and all(
-                    isinstance(name, str)
-                    and _data_file(name)
-                    and name.endswith(".safetensors")
-                    and name in names
-                    and (path / name).stat().st_size > 0
-                    for name in weights.values()
-                )
-            )
-        except (OSError, ValueError, KeyError, TypeError):
-            complete = False
-    size = sum(file.stat().st_size for file in files)
-    return complete and size <= _MAX_MODEL_BYTES, size
+    # Check the same local prerequisites as setup before reporting an offline hit.
+    # This includes the shard sequence and a bounded, duplicate-free weight index.
+    try:
+        weight_bytes = _local_mlx_weight_bytes(path)
+    except (FileNotFoundError, ValueError, RecursionError):
+        return False, 0
+    size = 0
+    for file in path.rglob("*"):
+        if file.is_file() and _data_file(str(file.relative_to(path))):
+            size += file.stat().st_size
+            if size > _MAX_MODEL_BYTES:
+                return False, 0
+    return size >= weight_bytes, size
 
 
 def _public_metadata(model: str) -> Any:
@@ -99,7 +65,12 @@ def model_download_info(
     metadata_loader: Callable[[str], Any] | None = None,
 ) -> dict[str, Any]:
     model = model.strip()
-    explicit_path = Path(model).expanduser()
+    try:
+        explicit_path = Path(model).expanduser()
+    except RuntimeError as error:
+        raise MLXSetupError(
+            "The selected model folder could not be located."
+        ) from error
     if model and explicit_path.is_dir():
         try:
             complete, size = _complete_cache(explicit_path)

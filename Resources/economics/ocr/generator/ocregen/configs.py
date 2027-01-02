@@ -2,34 +2,20 @@
 
 from __future__ import annotations
 
-from Backend.Core.exam_blueprints import PaperRule, QuestionRule, SectionRule
+from Backend.Core.exam_blueprints import (
+    PaperRule,
+    SectionRule,
+    load_paper_rule,
+)
+from Backend.Core.exam_blueprints import (
+    multiple_choice_rule as mcq,
+)
+from Backend.Core.exam_blueprints import (
+    question_rule as q,
+)
 
 MICRO = {f"micro-{index}" for index in range(1, 7)}
 MACRO = {f"macro-{index}" for index in range(1, 6)}
-
-
-def q(
-    id: str,
-    marks: int,
-    kind: str,
-    command: str,
-    ao: dict[str, int],
-    operation: str,
-    source: str,
-) -> QuestionRule:
-    return QuestionRule(
-        id=id,
-        marks=marks,
-        kind=kind,
-        command_word=command,
-        assessment_objectives=ao,
-        task_operation=operation,
-        source_dependency=source,
-    )
-
-
-def mcq(ao: str, operation: str, source: str) -> QuestionRule:
-    return q("mcq", 1, "multiple_choice", "Select", {ao: 1}, operation, source)
 
 
 _OCR_INDEX = {5, 10, 15, 20, 25, 30}
@@ -370,19 +356,4 @@ RULES = {
 
 
 def load_rule(value: str) -> PaperRule:
-    key = value.strip().lower().replace("-", "_").replace(" ", "")
-    aliases = {
-        "1": "paper_1",
-        "2": "paper_2",
-        "3": "paper_3",
-        "paper1": "paper_1",
-        "paper2": "paper_2",
-        "paper3": "paper_3",
-        "paper_1": "paper_1",
-        "paper_2": "paper_2",
-        "paper_3": "paper_3",
-    }
-    try:
-        return RULES[aliases[key]].model_copy(deep=True)
-    except KeyError as error:
-        raise ValueError("paper must be 1, 2 or 3") from error
+    return load_paper_rule(value, RULES)

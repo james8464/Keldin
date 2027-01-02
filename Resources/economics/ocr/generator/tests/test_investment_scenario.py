@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from ocregen.configs import RULES
 from ocregen.generator import build_paper
-from ocregen.render_pdf import render_mark_scheme
+from ocregen.render_pdf import render_mark_scheme, render_question_paper
 from ocregen.syllabus import load_syllabus
 
 from Backend.Core import ai_assessment
@@ -15,6 +15,7 @@ from Backend.Core.subjects.economics_contracts import (
     ocr_trade_elasticity_choice,
     ocr_trade_elasticity_work,
 )
+from tests.generator_fixtures import OfflineClient
 
 SYLLABUS = load_syllabus(Path(__file__).resolve().parents[1] / "data/syllabus.json")
 
@@ -68,7 +69,7 @@ def test_solver_and_difficulty_read_the_same_printed_investment_inference() -> N
         task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[18]
         question = task.question
         answer = ai_assessment._independently_validate_candidate(
-            task, question, client=object()
+            task, question, client=OfflineClient()
         )
         workload = _verified_source_workload(
             ai_assessment._difficulty_candidate(task, question)
@@ -134,17 +135,157 @@ def test_live_trade_adjustment_binds_approved_inputs_and_key(
     task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[22]
     monkeypatch.setattr(ai_assessment, "request_json", lambda *args: {"focus": focus})
     raw = ai_assessment._author_ocr_macro_policy_choice(
-        task, object(), seed=1, attempt=1
+        task, OfflineClient(), seed=1, attempt=1
     )["questions"][0]
 
     def candidate():
         return ai_assessment._candidate_question(
-            task, raw, client=object(), policy=ai_assessment.GenerationPolicy()
+            task, raw, client=OfflineClient(), policy=ai_assessment.GenerationPolicy()
         )
 
     q = candidate()
     assert q.choices[q.correct_choice].endswith(outcome)
-    ai_assessment._independently_validate_candidate(task, q, client=object())
+    ai_assessment._independently_validate_candidate(task, q, client=OfflineClient())
     raw["prompt"] = raw["prompt"].replace("0.6", "0.9")
     with pytest.raises(ValueError, match="trade adjustment"):
         candidate()
+
+
+@pytest.mark.parametrize(
+    "number,selection",
+    [
+        (1, {"origin": "road repairs", "destination": "park restoration"}),
+        (7, {"relation": "above"}),
+        (13, {"employer": "a hospital"}),
+        (17, {"pollution": "air pollution"}),
+        (21, {"focus": "threshold"}),
+        (22, {"focus": "firms"}),
+        (23, {"focus": "weak"}),
+    ],
+)
+def test_live_choices_bind_the_printed_task_to_the_awarded_answer(
+    monkeypatch, number, selection
+):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 26080100, live=True)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[number - 1]
+    client = OfflineClient()
+    author = ai_assessment._select_item_author(
+        task,
+        client,
+        subject="OCR Economics",
+        seed=1,
+        attempt=1,
+        failure="",
+        accepted_prompts=[],
+        demand_profile=None,
+        previous_repair=None,
+    )
+    monkeypatch.setattr(ai_assessment, "request_json", lambda *args: selection)
+    raw = author()["questions"][0]
+
+    def assemble(data):
+        return ai_assessment._candidate_question(
+            task, data, client=client, policy=ai_assessment.GenerationPolicy()
+        )
+
+    question = assemble(raw)
+    _validate_checkpoint_item(task, question)
+    key = question.correct_choice
+    assert key is not None
+    other = (key + 1) % len(question.choices)
+    # Keep the answer position, printed key and credit in agreement while
+    # substituting a distractor. Only the underlying economics can reject it.
+    altered = question.model_copy(deep=True)
+    altered.choices[key], altered.choices[other] = (
+        altered.choices[other],
+        altered.choices[key],
+    )
+    credit = ai_assessment._app_owned_choice_credit_point(
+        task.question, altered.choices[key]
+    )
+    altered.mark_scheme = [credit.text]
+    altered.structured_mark_scheme = [credit]
+    with pytest.raises(ValueError, match="scenario or answer"):
+        _validate_checkpoint_item(task, altered)
+    with pytest.raises(ValueError, match="scenario or answer"):
+        assemble({**raw, "correct_choice": (raw["correct_choice"] + 1) % 4})
+    if number == 7:
+        missing = question.model_copy(
+            update={"prompt": "Which option should be chosen?"}
+        )
+        with pytest.raises(ValueError, match="scenario or answer"):
+            _validate_checkpoint_item(task, missing)
+
+
+def test_free_response_choice_keeps_its_independent_review_path():
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 26080100, live=True)
+    task = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})[27]
+    assert task.question.number == "28"
+    assert ai_assessment.app_owns_choice_credit(task.question)
+    assert ai_assessment._validate_ocr_choice(task, task.question) is None
+
+
+@pytest.fixture
+def live_policy_paper(monkeypatch):
+    paper = build_paper(RULES["paper_3"], SYLLABUS, 26080100, live=True)
+    tasks = _tasks(paper, {topic.id: topic for topic in SYLLABUS.topics})
+    client = OfflineClient()
+    for number, focus in ((21, "threshold"), (22, "firms"), (23, "weak")):
+        task = tasks[number - 1]
+        monkeypatch.setattr(
+            ai_assessment, "request_json", lambda *args, focus=focus: {"focus": focus}
+        )
+        raw = ai_assessment._author_ocr_macro_policy_choice(
+            task, client, seed=1, attempt=1
+        )["questions"][0]
+        candidate = ai_assessment._candidate_question(
+            task, raw, client=client, policy=ai_assessment.GenerationPolicy()
+        )
+        _validate_checkpoint_item(task, candidate)
+        paper.sections[0].options[number - 1].questions[0] = candidate
+    return paper
+
+
+@pytest.mark.parametrize("render", [render_question_paper, render_mark_scheme])
+def test_live_trade_retrieval_exports_with_the_seeded_set(
+    live_policy_paper, render, tmp_path
+):
+    path = tmp_path / "complete.pdf"
+    render(live_policy_paper, path)
+    assert path.stat().st_size > 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["missing", "moved", "stripped", "relabelled", "draft", "answer", "credit"],
+)
+def test_live_trade_retrieval_rejects_changed_content_or_placement(
+    live_policy_paper, change, tmp_path
+):
+    options = live_policy_paper.sections[0].options
+    question = options[20].questions[0]
+    if change == "missing":
+        options[20].questions.clear()
+    elif change == "moved":
+        options[20], options[21] = options[21], options[20]
+    elif change == "stripped":
+        question.authoring_context.pop("retrieval_competency")
+    elif change == "relabelled":
+        question.authoring_context["retrieval_competency"] = "disinflation"
+    elif change == "draft":
+        question.prompt = "When is depreciation more likely to improve net trade?"
+    elif change == "answer":
+        key = question.correct_choice
+        other = (key + 1) % 4
+        choices = question.choices
+        choices[key], choices[other] = choices[other], choices[key]
+        question.mark_scheme = [choices[key]]
+        question.structured_mark_scheme = [
+            ai_assessment._app_owned_choice_credit_point(question, choices[key])
+        ]
+    else:
+        question.structured_mark_scheme[0].allow.append("Accept any answer")
+    path = tmp_path / "altered.pdf"
+    with pytest.raises(ValueError, match="OCR retrieval"):
+        render_question_paper(live_policy_paper, path)
+    assert not path.exists()

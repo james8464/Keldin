@@ -6,7 +6,13 @@ import random
 from itertools import groupby
 from typing import NamedTuple
 
-from Backend.Core.exam_blueprints import GeneratedPaper, MarkSchemePoint
+from Backend.Core.exam_blueprints import (
+    GeneratedPaper,
+    GeneratedQuestion,
+    MarkSchemePoint,
+    app_owns_choice_credit,
+)
+from Backend.Core.subjects.economics_contracts import ocr_trade_elasticity_work
 
 
 class RetrievalChoice(NamedTuple):
@@ -324,8 +330,43 @@ def section_answer_positions(count: int, seed: int) -> list[int]:
     ] + labels[:remainder]
 
 
+def _validate_trade_choice(question: GeneratedQuestion, position: int) -> None:
+    """The author selects the stem. The printed task determines the only valid key."""
+    context = question.authoring_context
+    work = ocr_trade_elasticity_work(question.prompt, question.choices)
+    if (
+        work is None
+        or not app_owns_choice_credit(question)
+        or question.number != "21"
+        or question.topic_id != "macro-4"
+        or question.task_operation != "retrieve"
+        or question.source_dependency != "none"
+        or question.assessment_objectives != {"AO1": 1}
+        or context.get("retrieval_competency") != "trade_elasticity"
+        or context.get("app_owned_choice_position") is not True
+        or type(question.correct_choice) is not int
+        or question.correct_choice != position
+        or question.choices[position] != work[0]
+        or question.mark_scheme != [work[0]]
+        or question.structured_mark_scheme
+        != [
+            MarkSchemePoint(
+                text=work[0], marks=1, credit_type="answer", assessment_objective="AO1"
+            )
+        ]
+    ):
+        raise ValueError("Invalid live OCR retrieval question 21")
+
+
 def validate_retrieval_choices(paper: GeneratedPaper) -> None:
     """Verify legacy and expanded retrieval sets without re-keying old papers."""
+    # Use the whole section to recognise live papers even if Q21 is removed.
+    live = any(
+        question.authoring_context.get("app_owned_choice_credit") is True
+        for section in paper.sections
+        for option in section.options
+        for question in option.questions
+    )
     marked = [
         (section.id, index, question)
         for section in paper.sections
@@ -340,19 +381,23 @@ def validate_retrieval_choices(paper: GeneratedPaper) -> None:
             and question.authoring_context.get("preserve_mark_scheme") is True
         )
     ]
-    if not marked:
+    if not marked and not live:
         return
-    slots = (
-        _RETRIEVAL
-        if any(i in _NEW_RETRIEVAL for _, i, _ in marked)
-        else _LEGACY_RETRIEVAL
-    )
+    if live:
+        slots = sorted([*_RETRIEVAL, 21])
+    elif any(i in _NEW_RETRIEVAL for _, i, _ in marked):
+        slots = list(_RETRIEVAL)
+    else:
+        slots = list(_LEGACY_RETRIEVAL)
     if paper.paper_id != "paper_3" or [(sid, i) for sid, i, _ in marked] != [
         ("A", index) for index in slots
     ]:
         raise ValueError("Invalid locked OCR retrieval slots")
     positions = section_answer_positions(30, paper.seed)
     for _, index, question in marked:
+        if index == 21:
+            _validate_trade_choice(question, positions[index - 1])
+            continue
         expected = seeded_retrieval_choice(index, paper.seed)
         if expected is None:
             raise ValueError(f"Invalid locked OCR retrieval question {question.number}")

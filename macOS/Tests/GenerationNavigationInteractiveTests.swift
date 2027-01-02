@@ -193,7 +193,7 @@ final class GenerationNavigationInteractiveTests: XCTestCase {
         application.setDryRun(true)
         application.generate()
         let original = try XCTUnwrap(application.generationCoordinator.activeJob)
-        let finished = expectation(description: "Sidebar revealed, French selected, sidebar hidden and window returned compact")
+        let finished = expectation(description: "Sidebar revealed, Admissions Tests selected, sidebar hidden and window returned compact")
         // Capture the actual window before hosting; no geometry changes are made
         // after construction. The operator alone reveals/navigates/resizes it.
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 760, height: 760),

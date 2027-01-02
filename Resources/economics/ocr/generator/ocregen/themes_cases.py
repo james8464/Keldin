@@ -49,7 +49,8 @@ class TrendEvidence:
     measure: str
     rising_source: str
     falling_source: str
-    mechanism: str
+    rise_mechanism: str
+    fall_mechanism: str
     rise_explanation: str
     fall_explanation: str
 
@@ -58,6 +59,16 @@ class TrendEvidence:
             f"The {self.label.lower()} measures {self.measure}. "
             f"From {first_year} to {last_year}, {self.rising_source}; "
             f"{self.falling_source}."
+        )
+
+    def mechanism(self, start: float, end: float) -> str:
+        if end > start:
+            return self.rise_mechanism
+        if end < start:
+            return self.fall_mechanism
+        return (
+            f"{self.rise_mechanism} {self.fall_mechanism} "
+            "Equal opposing effects can leave the total unchanged."
         )
 
     def example(self, start: float, end: float) -> str:
@@ -129,7 +140,8 @@ _THEMES = (
             measure="the number of households completing a loft insulation upgrade each year",
             rising_source="a local buying group negotiated lower installation quotes in some districts",
             falling_source="owners in other districts reported high installation quotes",
-            mechanism="Lower private installation costs make an upgrade more attractive, even if households do not take account of the external benefit from reduced emissions.",
+            rise_mechanism="Lower private installation costs increase the net benefit of an upgrade and encourage more households to install insulation.",
+            fall_mechanism="Higher private installation costs reduce the net benefit of an upgrade and can deter households from installing insulation.",
             rise_explanation="The buying group could have lowered upfront costs enough for more households to complete upgrades.",
             fall_explanation="High installation quotes could have led households to delay work, reducing the number of completed upgrades.",
         ),
@@ -147,7 +159,7 @@ _THEMES = (
                 constraint="The operator receives no automatic compensation for ticket revenue lost under the cap.",
                 knowledge="A price ceiling is binding if it is set below the price the market would otherwise charge.",
                 mechanism="A binding cap lowers the price for off-peak passengers. Spare seats can accommodate extra trips initially with little additional operating cost.",
-                evaluation="People with fixed work or school hours cannot change travel times. If revenue falls below operating costs, sailings may be withdrawn, reducing access despite cheaper tickets.",
+                evaluation="Spare midday seats make gains more likely for flexible travellers than for residents tied to peak departures. Without compensation, lost sailings could outweigh fare savings if revenue falls below operating costs.",
                 judgement="The cap can improve access where residents switch to sailings with sustained spare capacity and the operator can keep running them.",
             ),
             Decision(
@@ -182,8 +194,9 @@ _THEMES = (
             label="Ferry journeys index",
             measure="the annual number of passenger journeys on the ferry route",
             rising_source="new bus connections improved access to the ferry terminal",
-            falling_source="some island residents switched to remote work",
-            mechanism="At an unchanged fare, better connections or a change in the need to travel can shift the demand curve for ferry journeys.",
+            falling_source="some island residents switched to remote work. The index does not distinguish residents from visitors or identify why journeys changed",
+            rise_mechanism="Easier access shifts the demand curve for ferry journeys to the right, increasing journeys demanded at an unchanged fare.",
+            fall_mechanism="Less need to travel shifts the demand curve for ferry journeys to the left, reducing journeys demanded at an unchanged fare.",
             rise_explanation="The new bus connections could have made the crossing more attractive by reducing the time or inconvenience of getting to the ferry terminal.",
             fall_explanation="Remote work could have removed the need for some commuting trips and reduced passenger journeys.",
         ),

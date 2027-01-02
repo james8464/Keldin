@@ -23,6 +23,7 @@ from Backend.Core.independent_solver import IndependentSolver
 from Backend.Core.model_review import independent_review
 from Backend.Core.pdf_validation import validate_pdf_for_release
 from Backend.Core.subjects.economics_contracts import SourceCell, calculation_working
+from tests.generator_fixtures import json_array, json_object, match_required
 from tests.support.edexcel import forced_part
 from tests.support.solver_responses import complete_solver_response
 
@@ -48,7 +49,13 @@ def test_aggregate_demand_case_separates_output_reasoning_from_spending_arithmet
     written, choice = question.parts
     written_item = _question_solver_item(question, written)
     choice_item = _question_solver_item(question, choice)
+    assert isinstance(written_item["prompt"], str)
+    assert isinstance(choice_item["prompt"], str)
+    assert isinstance(choice_item["choices"], list)
+    assert type(choice_item["correct_choice"]) is int
+    assert 0 <= choice_item["correct_choice"] < len(choice_item["choices"])
     source = choice_item["stimulus"]
+    assert isinstance(source, dict)
     assert question.topic_id == "2.2"
     assert "short-run real output" in written_item["prompt"]
     assert "rise in investment" in written_item["prompt"]
@@ -109,12 +116,13 @@ def test_concentration_explanation_credits_rival_response_to_a_table_bound_price
     item = _question_solver_item(question, part)
     assert question.number == number
     assert question.source_reference.startswith("Table ")
+    assert isinstance(item["prompt"], str)
     assert f"Using {question.source_reference}" in item["prompt"]
     assert "price cut" in item["prompt"] and "market share" in item["prompt"]
     assert part.assessment_objectives == {"AO1": 2, "AO2": 1, "AO3": 1}
-    knowledge, application, analysis, alternatives, *_ = part.assessment_contract[
-        "published_scheme"
-    ]
+    knowledge, application, analysis, alternatives, *_ = json_array(
+        part.assessment_contract["published_scheme"]
+    )
     assert knowledge.startswith("AO1") and "interdependence" in knowledge
     assert "26.6%" not in knowledge and "19.5%" not in knowledge
     assert (
@@ -155,11 +163,18 @@ def test_concentration_selection_uses_the_two_largest_printed_shares(seed):
     part = question.parts[1]
     item = _question_solver_item(question, part)
     shares = sorted(
-        (Decimal(row[1].removesuffix("%")) for row in item["stimulus"]["rows"][1:]),
+        (
+            Decimal(row[1].removesuffix("%"))
+            for row in json_object(item["stimulus"])["rows"][1:]
+        ),
         reverse=True,
     )
 
     assert question.stimulus_kind == "concentration_ratio_table"
+    assert isinstance(item["prompt"], str)
+    assert isinstance(item["choices"], list)
+    assert type(item["correct_choice"]) is int
+    assert 0 <= item["correct_choice"] < len(item["choices"])
     assert "Table 1" in item["prompt"] and "two-firm" in item["prompt"]
     assert item["choices"][item["correct_choice"]] == f"{sum(shares[:2]):f}%"
     assert set(item["choices"]) == {
@@ -168,7 +183,7 @@ def test_concentration_selection_uses_the_two_largest_printed_shares(seed):
         "39.3%",
         "46.1%",
     }
-    credit = " ".join(part.assessment_contract["published_scheme"])
+    credit = " ".join(json_array(part.assessment_contract["published_scheme"]))
     assert "26.6%" in credit and "19.5%" in credit and "46.1%" in credit
     assert part.assessment_objectives == {"AO2": 1} and part.marks == 1
     assert question.marks == sum(part.marks for part in question.parts) == 5
@@ -194,9 +209,13 @@ def test_ppf_selection_uses_the_position_shown_in_the_printed_figure(seed):
     )
 
     assert question.stimulus_kind == "production_possibility_frontier"
+    assert isinstance(item["prompt"], str)
+    assert isinstance(item["choices"], list)
+    assert type(item["correct_choice"]) is int
+    assert 0 <= item["correct_choice"] < len(item["choices"])
     assert "Figure 1" in item["prompt"] and "point A" in item["prompt"]
     assert "point A on the frontier" in " ".join(
-        item["stimulus"]["diagram"]["relationships"]
+        json_object(item["stimulus"])["diagram"]["relationships"]
     )
     assert "productively efficient" in item["choices"][item["correct_choice"]]
     assert any("point A on the frontier" in text for text in review.context)
@@ -220,16 +239,18 @@ def test_blind_solver_never_receives_private_credit_but_reviews_keep_it(kind):
         part = question.parts[1 if kind == "mcq" else 0]
     item = _question_solver_item(question, part)
     private_sentinel = "PRIVATE_MARKING_CONTRACT_SENTINEL_" + kind
-    item["assessment_contract"]["private_regression_note"] = private_sentinel
+    json_object(item["assessment_contract"])["private_regression_note"] = (
+        private_sentinel
+    )
     original_contract = json.loads(json.dumps(item["assessment_contract"]))
-    item["stimulus"]["supplier_terms"] = {"credit": "30-day trade credit"}
+    json_object(item["stimulus"])["supplier_terms"] = {"credit": "30-day trade credit"}
     prompts = []
 
     class Client:
         def generate_json(self, prompt):
             prompts.append(prompt)
             answer = (
-                item["choices"][0]
+                json_array(item["choices"])[0]
                 if item["choices"]
                 else "Independent explanation from candidate evidence."
             )
@@ -302,7 +323,9 @@ def test_all_eight_selected_case_variants_bind_credit_to_both_source_groups():
             refs = set(re.findall(r"Figure \d+|Extract [A-F]", credit))
             assert refs <= REFERENCES[q.number], (seed, q.number, refs)
             if q.topic_id in {"1.3", "1.4"} and q.marks == 12:
-                price = re.search(r"prices changed by (\d+)%", q.source_text).group(1)
+                price = match_required(
+                    r"prices changed by (\d+)%", q.source_text
+                ).group(1)
                 assert set(re.findall(r"\b\d+%", credit)) == {price + "%"}
             if "Healthcare" not in q.source_title:
                 assert not any(
@@ -431,14 +454,15 @@ def test_concentration_candidate_boundary_rejects_malformed_or_stale_inputs(muta
     source = q.source_instance.model_copy(deep=True)
     if mutation in {"negative", "over100", "total"}:
         source.rows[-1][1] = SourceCell(
-            number={"negative": -1, "over100": 101, "total": 40}[mutation], unit="%"
+            number=Decimal({"negative": -1, "over100": 101, "total": 40}[mutation]),
+            unit="%",
         )
     elif mutation == "few":
         source = source.model_copy(update={"rows": source.rows[:3]})
     elif mutation == "duplicate":
         source.rows[2][0] = source.rows[1][0]
     elif mutation == "unit":
-        source.rows[1][1] = SourceCell(number=10, unit="1")
+        source.rows[1][1] = SourceCell(number=Decimal(10), unit="1")
     elif mutation == "missing":
         source.rows[1][1] = SourceCell(text="Not supplied")
     elif mutation == "nan":
@@ -446,14 +470,20 @@ def test_concentration_candidate_boundary_rejects_malformed_or_stale_inputs(muta
             update={"number": Decimal("NaN")}
         )
     elif mutation == "stale":
-        source.rows[1][1] = SourceCell(number=11, unit="%")
+        source.rows[1][1] = SourceCell(number=Decimal(11), unit="%")
     contract = item["authoring_context"]["economics_input_contract"]
     contract["source"] = source.model_dump(mode="json")
     if mutation != "stale":
         contract["source_fingerprint"] = source.fingerprint()
-    item["stimulus"] = candidate_stimulus_data(
-        q.model_copy(update={"source_instance": source})
-    )
+    candidate = q.model_copy(update={"source_instance": source})
+    if mutation == "nan":
+        # The renderer now refuses the invalid value before the solver sees it.
+        # Independently exercise the solver with a forged printed row.
+        with pytest.raises(ValueError, match="printable decimal range"):
+            candidate_stimulus_data(candidate)
+        item["stimulus"]["rows"][1][1] = "NaN%"
+    else:
+        item["stimulus"] = candidate_stimulus_data(candidate)
     if mutation == "candidate":
         item["stimulus"]["rows"][1][1] = "99%"
     if mutation == "prompt":

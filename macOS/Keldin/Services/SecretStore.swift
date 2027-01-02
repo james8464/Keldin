@@ -140,3 +140,20 @@ enum SecretStore {
         ]
     }
 }
+
+enum ProviderKey {
+    static func isValid(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 4096 && value.utf8.allSatisfy { (33...126).contains($0) }
+    }
+}
+
+extension AIProvider {
+    var secretAccount: String? {
+        switch self {
+        case .openAI: SecretAccount.openAIAPIKey
+        case .anthropic: SecretAccount.anthropicAPIKey
+        case .deepSeek: SecretAccount.deepSeekAPIKey
+        case .ollama, .apple, .appleIntelligence: nil
+        }
+    }
+}

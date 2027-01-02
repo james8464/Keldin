@@ -6,16 +6,21 @@ import hashlib
 import json
 import math
 import re
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import StrEnum
 from itertools import pairwise
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from Backend.Core.numeric_integrity import NUMBER, NumericOutput, numeric_result
+from Backend.Core.numeric_integrity import (
+    NUMBER,
+    NumericOutput,
+    NumericUnit,
+    numeric_result,
+)
 
-ECONOMICS_CONTRACT_VERSION = "edexcel-instance-v1"
+ECONOMICS_CONTRACT_VERSION: Literal["edexcel-instance-v1"] = "edexcel-instance-v1"
 ECONOMICS_SOURCE_BINDING_VERSION = "edexcel-instance-v2"
 AQA_ECONOMICS_EXTRACT_SCOPE = "aqa-economics-extract-causal-v1"
 _AQA_UNPRICED_COST_PREMISE = (
@@ -43,6 +48,10 @@ OCR_ECONOMICS_FIGURE_PERCENTAGE_SCOPE = "ocr-economics-figure-percentage-v1"
 OCR_ECONOMICS_FIGURE_RELATIONSHIP_SCOPE = "ocr-economics-figure-relationship-v1"
 OCR_ACTIVITY_COMPARISON_SCOPE = "ocr-economics-activity-comparison-v1"
 OCR_ACTIVITY_COMPARISON_PROMPT = "Using Figure 1, compare the activity index in {first} with the activity index in {last}."
+OCR_ACTIVITY_POINTS_PROMPT = (
+    "Using Figure 1, compare the activity index in {first} and {last}. "
+    "Give the direction and size of the change in index points."
+)
 OCR_VALUE_JUDGEMENT_SCOPE = "ocr-economics-positive-normative-v1"
 OCR_CIRCULAR_FLOW_SCOPE = "ocr-economics-circular-flow-withdrawals-v1"
 OCR_AUTOMATIC_STABILISER_SCOPE = "ocr-economics-automatic-stabilisers-v1"
@@ -64,6 +73,31 @@ OCR_SPECIALISATION_POINTS = (
     "Specialisation means concentrating production on a narrower range of goods or services.",
     "Trade lets specialist producers exchange their output for goods and services they do not produce.",
 )
+
+
+# A syllabus heading can span several lessons. A two-mark definition
+# needs one concept with room for a second, developing detail.
+_OCR_DEFINITION_TERMS = {
+    "scarcity and choice": "scarcity",
+    "resource allocation and incentives": "resource allocation",
+    "opportunity cost and production possibility curves": "opportunity cost",
+    "demand, supply and equilibrium": "market equilibrium",
+    "elasticity and economic welfare": "price elasticity of demand",
+    "costs, revenues and profit": "economic profit",
+    "growth and efficiency": "productive efficiency",
+    "objectives of firms": "profit maximisation",
+    "competition and monopoly": "monopoly",
+    "contestability and concentration": "market contestability",
+    "demand and supply of labour": "derived demand for labour",
+    "trade unions and monopsony": "monopsony",
+    "externalities and public goods": "a public good",
+    "taxes, subsidies and regulation": "a subsidy",
+}
+
+
+def ocr_definition_term(point: str) -> str:
+    # Retain individual terms and the linked specialisation and trade task.
+    return _OCR_DEFINITION_TERMS.get(point, point)
 
 
 def ocr_specialisation_work(prompt: str) -> list[str] | None:
@@ -141,13 +175,13 @@ def ocr_pollution_output_choice(pollution: str) -> tuple[str, list[str]]:
     if pollution not in OCR_POLLUTION_TYPES:
         raise ValueError("the pollution example is outside the efficient-output task")
     return (
-        f"A firm's extra output creates {pollution} that imposes costs on nearby households. "
-        "Which condition identifies the socially efficient level of output?",
+        f"Competitive firms ignore {pollution} costs imposed on households. "
+        "With no other distortions, why does output differ from socially efficient output?",
         [
-            "Marginal social benefit equals marginal social cost",
-            "Marginal private benefit equals marginal private cost regardless of spillovers",
-            "Marginal external cost reaches its highest level",
-            "Total revenue reaches its maximum level",
+            "Output is too high because the last unit costs society more than it benefits society",
+            "Output is too low because households bear costs that firms exclude from their prices",
+            "Output is too high because pollution raises the marginal external benefit of production",
+            "Output is too low because private marginal cost exceeds social marginal cost",
         ],
     )
 
@@ -164,7 +198,8 @@ def ocr_pollution_output_work(
         ):
             return options[0], [
                 "Include the extra pollution damage in the marginal social cost of production.",
-                "Choose the output where the benefit of the last unit equals its full social cost.",
+                "At the market quantity the last unit's private cost equals its benefit. "
+                "Adding the external damage makes its social cost exceed its benefit, so reducing output improves welfare.",
             ]
     return None
 
@@ -259,10 +294,11 @@ def ocr_trade_adjustment_work(
     for focus in OCR_TRADE_ADJUSTMENT_FOCUSES:
         stem, options = ocr_trade_adjustment_choice(focus)
         if stem == prompt and len(choices) == 4 and set(choices) == set(options):
-            export, imports = map(
-                Decimal,
-                re.search(r"are ([0-9.]+) and ([0-9.]+) respectively", prompt).groups(),
-            )
+            match = re.search(r"are ([0-9.]+) and ([0-9.]+) respectively", prompt)
+            if match is None:
+                return None
+            export, imports = map(Decimal, match.groups())
+
             combined = export + imports
             improves = combined > 1
             return options[0 if improves else 1], [
@@ -496,6 +532,7 @@ _OCR_ACTIVITY_FACTORS = {
 }
 AQA_ECONOMICS_DIAGRAM_SCOPE = "aqa-economics-equilibrium-diagram-v1"
 AQA_ECONOMICS_DISCUSSION_SCOPE = "aqa-economics-policy-discussion-v1"
+AQA_ECONOMICS_JUDGEMENT = "A judgement for or against the view earns credit if the preceding analysis supports it."
 AQA_ECONOMICS_THEORY_SCOPE = "aqa-economics-theory-explanation-v1"
 AQA_ECONOMICS_EVALUATION_SCOPE = "aqa-economics-theory-evaluation-v1"
 AQA_ECONOMICS_CONCEPT_CHOICE_SCOPE = "aqa-economics-concept-choice-v1"
@@ -586,7 +623,7 @@ def aqa_economics_multiplier_investigation_steps(
     if (
         case is None
         or f"The activity index for {case[1]} changed from " not in extract_a
-        or "The common baseline is estimated; other demand changes or supply responses could affect the comparison."
+        or "The common baseline is estimated from the previous five years of data."
         not in extract_b
     ):
         return None
@@ -665,7 +702,7 @@ def aqa_economics_investment_recommendation_steps(
             changes is None
             or "improves export productivity rather than targeting the exchange rate alone"
             not in extract_c
-            or "the observed association does not by itself establish causation"
+            or "Bank lending criteria and electricity tariffs changed during the survey period."
             not in extract_d
         ):
             return None
@@ -676,7 +713,7 @@ def aqa_economics_investment_recommendation_steps(
             "Extract A reports delayed quantity adjustments after depreciation. Targeting only the exchange rate risks a period of higher import costs before exports respond.",
             f"Extract B shows an exchange-rate index change of {rate:+f} points beside a real net export change of {exports:+f} million pounds per year. The figures identify no causal exchange-rate effect.",
             "The proposal in Extract C consumes finance and administrative capacity. Investment and training take time and may have low returns if support is poorly targeted.",
-            "Extract D warns about alternative explanations and missing evidence. Compare productivity support with measures that address export bottlenecks directly or help viable firms reach foreign markets sooner.",
+            "Extract D records changes in lending criteria and tariffs that may also affect spending. Compare productivity support with measures that address export bottlenecks directly or help viable firms reach foreign markets sooner.",
             "Support the package if weak productivity is a persistent obstacle and benefits justify costs. If evidence instead shows a temporary relative-price problem or limited project returns, delay or choose a more targeted response.",
         ]
     case = re.fullmatch(
@@ -696,9 +733,9 @@ def aqa_economics_investment_recommendation_steps(
         or changes[0] <= 0
         or "Policymakers are considering a temporary programme of high-return public investment."
         not in extract_c
-        or "finance and administrative capacity that cannot be used for other priorities"
+        or "The budget is fixed for two years. Staff would transfer from existing projects."
         not in extract_c
-        or "the observed association does not by itself establish causation"
+        or "Bank lending criteria and electricity tariffs changed during the survey period."
         not in extract_d
     ):
         return None
@@ -707,7 +744,7 @@ def aqa_economics_investment_recommendation_steps(
         "Extract C proposes temporary public investment. Contracts create demand directly and the incomes they pay can generate further consumption.",
         "Extract A reports spare capacity and stable short-run supply. If firms can use that spare capacity, additional spending can raise output with less price pressure.",
         f"Extract B shows a £{injection:f} million annual investment change alongside a £{output:f} million annual real-output change. This comparison gives an indication of the possible scale of the effect.",
-        "Extract D warns that other changes could explain the association. The figures therefore cannot measure the programme's causal impact or prove that its specific projects will pay off.",
+        "Extract D records changes in lending criteria and electricity tariffs. Credit availability and production costs may therefore have changed too. The figures therefore cannot measure the programme's causal impact or prove that its specific projects will pay off.",
         "Productive infrastructure can lower private production costs, but project delays, imported inputs and the opportunity cost of funds or administrative capacity can reduce the benefit. At capacity there is also a risk of inflation or crowding out.",
         "Lower interest rates could stimulate credit-financed spending faster if transmission is strong, though they are less targeted. Supply-side measures that remove private investment bottlenecks may help more when demand is sufficient.",
         "Recommend a limited programme if appraisal shows strong returns and feasible delivery while spare capacity persists. Delay or choose a more targeted alternative if costs, implementation lags or competing uses outweigh those gains.",
@@ -717,6 +754,7 @@ def aqa_economics_investment_recommendation_steps(
 def solve_aqa_economics_concept_choice(item: dict) -> dict | None:
     if item.get("kind") != "multiple_choice" or item.get("marks") != 1:
         return None
+    distractors: set[str] | None = None
     premise = re.fullmatch(
         r"Demand is price (inelastic|elastic)\. Which outcome follows from a "
         r"(rise|fall) in price, other things equal\?",
@@ -727,11 +765,23 @@ def solve_aqa_economics_concept_choice(item: dict) -> dict | None:
         same_direction = elasticity == "inelastic"
         expenditure_rises = (price_change == "rise") == same_direction
         direction = "rises" if expenditure_rises else "falls"
-        expected = rf"Total expenditure(?: on the product)? (?:must )?{direction}"
+        expected = rf"Total expenditure(?: on the product)? (?:{direction}|must {direction.removesuffix('s')})"
         response = "smaller" if same_direction else "larger"
         steps = [
             f"With price-{elasticity} demand, the percentage quantity change is {response} than the percentage price change.",
             f"Quantity moves against price, so their product, total expenditure, {direction}.",
+        ]
+    elif item["prompt"] == "Which change represents an increase in opportunity cost?":
+        expected = (
+            "More of one product must be sacrificed to produce an extra unit of another"
+        )
+        distractors = {
+            "Less of one product must be sacrificed to produce an extra unit of another",
+            "The money price of one product rises in line with the general price level",
+            "The same output of both products can be produced with fewer resources",
+        }
+        steps = [
+            "An increase in opportunity cost means giving up more of the next best alternative for each extra unit."
         ]
     elif (
         item["prompt"] == "Which behaviour is most consistent with bounded rationality?"
@@ -783,6 +833,11 @@ def solve_aqa_economics_concept_choice(item: dict) -> dict | None:
         == "Which measure is most useful when comparing average material living standards over time?"
     ):
         expected = r"Real GDP per head"
+        distractors = {
+            "Nominal GDP per head",
+            "Total real GDP",
+            "Total nominal GDP",
+        }
         steps = [
             "Compare output in constant prices so inflation does not appear as higher output.",
             "Divide real output by population to compare the average amount per person.",
@@ -818,6 +873,10 @@ def solve_aqa_economics_concept_choice(item: dict) -> dict | None:
         raise ValueError(
             "the printed Economics question requires one correct concept option"
         )
+    if distractors is not None and (
+        len(item["choices"]) != 4 or set(item["choices"]) != {options[0], *distractors}
+    ):
+        raise ValueError("Unexpected distractors in the printed Economics question")
     return {
         "answer": options[0],
         "steps": steps,
@@ -1000,7 +1059,7 @@ _THEORY_EXPLANATIONS = {
         "If a cheaper overlooked product meets the same needs, buying it would leave more income for other goods and raise total utility. The rule has therefore led to a potentially suboptimal choice.",
         "Persistent reliance on the same rule may also reduce switching and weaken the pressure on firms to offer better value, reinforcing the welfare loss.",
     ],
-    "Explain how a progressive tax and transfer system can reduce disposable-income inequality.": [
+    "Explain how income inequality after taxes and transfers could fall through progressive taxation and targeted benefits.": [
         "Disposable income is market income after direct taxes and cash transfers.",
         "When the average effective tax rate rises with income, higher-income households lose a larger share of their market income in tax.",
         "If transfers go mainly to lower-income households, their disposable income rises relative to the amount they earned in the market.",
@@ -1219,13 +1278,13 @@ def aqa_economics_discussion_steps(
     if (
         request["claim"]
         == "maintaining low inflation should take priority over reducing unemployment"
-        and "spare capacity and rising cyclical unemployment" in extract_a
+        and "spare capacity and fewer new orders" in extract_a
         and "a temporary demand-support package" in extract_c
     ):
         return [
             f"Low and stable inflation protects purchasing power and reduces uncertainty for workers and firms in {case}. "
             "Allowing high inflation to become entrenched can require a sharper later tightening.",
-            "Extract A reports weaker spending and spare capacity with rising cyclical unemployment. "
+            "Extract A reports weaker spending, spare capacity and fewer new orders. "
             "Under those conditions, a general tightening may deepen the downturn before bringing inflation down.",
             "Extract C proposes targeted temporary demand support. Where spare capacity is usable, "
             "more orders can lead firms to raise output and employment without large immediate price rises.",
@@ -1358,12 +1417,22 @@ def ocr_economics_policy_evaluation_work(extract: str) -> list[str]:
     ]
 
 
+OCR_MACRO_INDEX_INSTRUCTION = "Use figures from both extracts to support your analysis."
+OCR_MACRO_INDEX_CREDIT = (
+    "Within AO3, two marks assess how the candidate uses the index changes "
+    "in both extracts to explain the competing effects. A quotation alone is insufficient."
+)
+
+
 def ocr_economics_activity_prompt(topic_id: str) -> str:
     factor, _, _ = _OCR_ACTIVITY_FACTORS[topic_id]
-    return (
+    prompt = (
         f"Using Extracts 2 and 3, evaluate whether {factor} or expectations "
         "better explain the index changes."
     )
+    if topic_id.startswith("macro-"):
+        return f"{prompt} {OCR_MACRO_INDEX_INSTRUCTION}"
+    return prompt
 
 
 def ocr_economics_activity_readings(
@@ -1391,15 +1460,13 @@ def ocr_economics_activity_readings(
 
 
 def ocr_economics_activity_work(prompt: str, extracts: list[str]) -> list[str] | None:
-    topic = next(
-        (
-            key
-            for key in _OCR_ACTIVITY_FACTORS
-            if ocr_economics_activity_prompt(key) == prompt
-        ),
-        None,
-    )
-    if topic is None:
+    for topic in _OCR_ACTIVITY_FACTORS:
+        current = ocr_economics_activity_prompt(topic)
+        # Saved Paper 2 tasks predate the explicit reference to both readings.
+        previous = current.removesuffix(f" {OCR_MACRO_INDEX_INSTRUCTION}")
+        if prompt in (current, previous):
+            break
+    else:
         return None
     _, _, mechanism = _OCR_ACTIVITY_FACTORS[topic]
     pairs = ocr_economics_activity_readings(topic, extracts)
@@ -1556,21 +1623,62 @@ def ocr_economics_identification_work(
     ]
 
 
+def _valid_figure_readings(values: object, count: int) -> bool:
+    if not isinstance(values, list) or len(values) != count:
+        return False
+    try:
+        return all(
+            type(value) in (float, int) and math.isfinite(value) for value in values
+        )
+    except OverflowError:
+        # JSON integers can exceed the representable range of chart coordinates.
+        return False
+
+
+def _valid_figure_labels(labels: object) -> bool:
+    return (
+        isinstance(labels, list)
+        and len(labels) >= 2
+        and all(isinstance(label, str) and label.strip() for label in labels)
+    )
+
+
 def ocr_activity_comparison_work(prompt: str, figure: dict) -> list[str] | None:
     labels = figure.get("labels", [])
     series = figure.get("series", [])
     if (
         figure.get("number") != "1"
-        or len(labels) < 2
+        or not _valid_figure_labels(labels)
+        or not isinstance(series, list)
         or len(series) != 1
+        or not isinstance(series[0], dict)
         or series[0].get("label") != "Activity index"
-        or prompt
-        != OCR_ACTIVITY_COMPARISON_PROMPT.format(first=labels[0], last=labels[-1])
     ):
         return None
     values = series[0].get("values", [])
-    if len(values) != len(labels) or not all(
-        type(value) in (float, int) and math.isfinite(value) for value in values
+    if not _valid_figure_readings(values, len(labels)):
+        return None
+    if len(labels) >= 4 and prompt == OCR_ACTIVITY_POINTS_PROMPT.format(
+        first=labels[1], last=labels[-2]
+    ):
+        if (
+            figure.get("units", "index points") != "index points"
+            or any(not re.fullmatch(r"[0-9]{4}", year) for year in labels)
+            or labels != sorted(set(labels))
+            or any(value <= 0 or round(value, 1) != value for value in values)
+        ):
+            return None
+        start, end = Decimal(str(values[1])), Decimal(str(values[-2]))
+        movement = "rose" if end > start else "fell"
+        return [
+            f"In Figure 1, the index was unchanged at {start:.1f} in {labels[1]} and {labels[-2]}."
+            if start == end
+            else f"In Figure 1, the index {movement} from {start:.1f} in {labels[1]} to {end:.1f} in {labels[-2]}.",
+            f"The difference is {abs(end - start):.1f} index points.",
+        ]
+    # Earlier packages compared the same endpoints as the percentage question.
+    if prompt != OCR_ACTIVITY_COMPARISON_PROMPT.format(
+        first=labels[0], last=labels[-1]
     ):
         return None
     change = Decimal(str(values[-1])) - Decimal(str(values[0]))
@@ -1680,15 +1788,20 @@ def ocr_economics_relationship_work(
     prompt: str, reference: str, evidence: str
 ) -> tuple[str, list[str], list[str]] | None:
     """Derive open-response credit from the named, candidate-visible data."""
-    data = json.loads(evidence)
+    try:
+        data = json.loads(evidence)
+    except (ValueError, RecursionError):
+        return None
     if reference == "Figure 1" and isinstance(data, dict):
-        if comparison := ocr_activity_comparison_work(prompt, data):
-            return OCR_ACTIVITY_COMPARISON_SCOPE, comparison, comparison
+        if activity_steps := ocr_activity_comparison_work(prompt, data):
+            return OCR_ACTIVITY_COMPARISON_SCOPE, activity_steps, activity_steps
         labels, series = data.get("labels", []), data.get("series", [])
         if (
             data.get("number") != "1"
-            or len(labels) < 2
-            or [row["label"] for row in series]
+            or not _valid_figure_labels(labels)
+            or not isinstance(series, list)
+            or not all(isinstance(row, dict) for row in series)
+            or [row.get("label") for row in series]
             != ["Real output per head", "Real household consumption per head"]
             or prompt
             != OCR_ECONOMICS_FIGURE_RELATIONSHIP_PROMPT.format(
@@ -1696,13 +1809,9 @@ def ocr_economics_relationship_work(
             )
         ):
             return None
-        output, consumption = (row["values"] for row in series)
+        output, consumption = (row.get("values") for row in series)
         if any(
-            len(values) != len(labels)
-            or any(
-                type(value) not in (int, float) or not math.isfinite(value)
-                for value in values
-            )
+            not _valid_figure_readings(values, len(labels))
             for values in (output, consumption)
         ):
             return None
@@ -1792,20 +1901,47 @@ def ocr_economics_relationship_work(
 
 
 def ocr_economics_figure_percentage_work(
-    context: dict, prompt: str
+    context: dict, prompt: str, *, synoptic: bool = False
 ) -> list[str] | None:
-    figure = context.get("figure") or {}
+    figure = context.get("figure")
+    if not isinstance(figure, dict):
+        return None
     labels = figure.get("labels") or []
     series = figure.get("series") or []
-    values = series[0].get("values", []) if series else []
-    years = re.search(r"\bfrom (\d{4}) to (\d{4})\b", prompt)
+    if not isinstance(series, list) or not series or not isinstance(series[0], dict):
+        return None
+    values = series[0].get("values")
+    label = series[0].get("label")
     if (
-        figure.get("number") != "1"
-        or len(values) < 2
+        not isinstance(labels, list)
+        or not isinstance(values, list)
+        or not isinstance(label, str)
+        or not label.strip()
+    ):
+        return None
+    years = re.search(r"\bfrom (\d{4}) to (\d{4})\b", prompt)
+    number = figure.get("number")
+    if synoptic:
+        extract = context.get("extract_text")
+        if (
+            number != "1.1"
+            or context.get("bound_extract_id") != "Extract 1"
+            or not isinstance(extract, str)
+            or "Figure 1.1" not in extract
+            or not prompt.startswith(
+                "Using Figure 1.1 and the information in Extract 1, calculate the "
+                f"percentage change in the {label} from "
+            )
+            or not prompt.endswith("Give a signed percentage to one decimal place.")
+        ):
+            return None
+    elif number != "1" or "Using Figure 1," not in prompt:
+        return None
+    if (
+        len(values) < 2
         or len(values) != len(labels)
         or years is None
         or years.groups() != (str(labels[0]), str(labels[-1]))
-        or "Using Figure 1," not in prompt
         or "one decimal place" not in prompt
         or context.get("calculation_variables")
         != {"start": values[0], "end": values[-1]}
@@ -1814,7 +1950,7 @@ def ocr_economics_figure_percentage_work(
         return None
     return [
         f"Read {values[0]} for {labels[0]} and {values[-1]} for {labels[-1]} "
-        f"from the {series[0]['label']} series in Figure 1.",
+        f"from the {label} series in Figure {number}.",
         "Divide the difference by the starting index, multiply by 100 "
         "and give the signed percentage to one decimal place.",
     ]
@@ -1929,7 +2065,7 @@ def aqa_economics_extract_steps(prompt: str, fact: str) -> list[str] | None:
         ]
     if (
         prompt.startswith(
-            "Explain how higher interest rates weaken credit-financed consumption and investment in "
+            "Explain how higher interest rates affect credit-financed consumption and investment in "
         )
         and "a high share of household spending and business investment is credit-financed"
         in fact
@@ -1954,7 +2090,9 @@ def aqa_economics_extract_steps(prompt: str, fact: str) -> list[str] | None:
             "The threat limits incumbent pricing even before extra firms enter.",
         ]
     if (
-        prompt.startswith("Explain how weaker aggregate demand reduces real output")
+        prompt.startswith(
+            "Explain how weaker aggregate demand affects real output and cyclical unemployment in "
+        )
         and "Business confidence and household consumption have fallen" in fact
     ):
         return [
@@ -2162,20 +2300,94 @@ def aqa_economics_diagram(
     return {**model, "cause": cause, "outcomes": outcomes}, steps
 
 
+# Independent of the generator's private marking profile. Two legitimate
+# questions can describe the same economic change with different wording.
+_DIAGRAM_EFFECTS = {
+    ("ppf_shift", "PPF", "outward"): (
+        "an outward shift of the production possibility frontier",
+    ),
+    ("market_shift", "D", "right"): (
+        "a rightward shift of demand, raising equilibrium price and quantity",
+        "a rise in equilibrium price and equilibrium quantity",
+    ),
+    ("market_shift", "S", "right"): (
+        "a rightward shift of supply, lowering equilibrium price and raising quantity",
+        "a rightward shift of market supply, lowering equilibrium price and raising quantity",
+    ),
+    ("labour_market_shift", "D", "right"): (
+        "a rightward shift of labour demand, raising employment and the wage rate",
+    ),
+    ("lorenz_shift", "Lorenz", "towards_equality"): (
+        "a Lorenz curve closer to the line of equality and a lower Gini coefficient",
+    ),
+    ("externality", "MSC", "above_mpc"): (
+        "marginal social cost shifting from MSC1 to MSC2, reducing socially efficient "
+        "output from Qs1 to Qs2 while market output Qm stays unchanged",
+    ),
+    ("aggregate_shift", "AD", "right"): (
+        "a rise in real output and the price level in the short run",
+        "a rightward shift of aggregate demand, raising real output and the price level",
+    ),
+    ("aggregate_shift", "AD", "left"): (
+        "a leftward shift of aggregate demand, reducing real output and the price level",
+    ),
+    ("aggregate_shift", "LRAS", "right"): (
+        "a rightward shift of long-run aggregate supply, raising capacity and reducing price pressure",
+    ),
+}
+
+
+def _is_effect_instruction(line: object) -> bool:
+    if not isinstance(line, str):
+        raise ValueError("Economics diagram credit disagrees with the printed case")
+    return bool(re.match(r"\s*show\s", line, re.IGNORECASE))
+
+
 def verify_aqa_economics_diagram_credit(question: dict, model: dict[str, str]) -> None:
     credit = question.get("authoring_context", {}).get("written_diagram_contract")
     if not isinstance(credit, dict) or not credit.get("effect"):
         raise ValueError("Economics diagram requires an explicit marked effect")
+    key = (
+        model.get("visual_kind", ""),
+        model.get("curve", ""),
+        model.get("direction", ""),
+    )
     effect = f"Show {credit['effect']}."
+    # Exactly one instruction must carry the effect in each representation.
+    # Finding the correct line somewhere would also accept a second, contrary one.
+    scheme = question.get("mark_scheme")
+    structured = question.get("structured_mark_scheme")
     if (
-        {key: value for key, value in credit.items() if key != "effect"} != model
-        or effect not in question.get("mark_scheme", [])
-        or not any(
-            point["text"] == effect and point["marks"] > 0
-            for point in question.get("structured_mark_scheme", [])
-        )
+        not isinstance(scheme, list)
+        or not isinstance(structured, list)
+        or not all(isinstance(point, dict) for point in structured)
     ):
         raise ValueError("Economics diagram credit disagrees with the printed case")
+    instructions = [line for line in scheme if _is_effect_instruction(line)]
+    points = [
+        point for point in structured if _is_effect_instruction(point.get("text"))
+    ]
+    if (
+        credit["effect"] not in _DIAGRAM_EFFECTS.get(key, ())
+        or {name: value for name, value in credit.items() if name != "effect"} != model
+        or instructions != [effect]
+        or len(points) != 1
+        or points[0]["text"] != effect
+        or type(points[0].get("marks")) is not int
+        or points[0]["marks"] <= 0
+    ):
+        raise ValueError("Economics diagram credit disagrees with the printed case")
+
+
+def _printable_decimal(value: Decimal) -> Decimal:
+    # Bound fixed-point expansion before formatting, including zero with a large scale.
+    if (
+        not value.is_finite()
+        or abs(value.adjusted()) > 28
+        or len(value.as_tuple().digits) > 28
+    ):
+        raise ValueError("source number exceeds the printable decimal range")
+    return value
 
 
 class SourceCell(BaseModel):
@@ -2186,7 +2398,10 @@ class SourceCell(BaseModel):
 
     @model_validator(mode="after")
     def coherent(self):
-        if self.number is not None and (self.text or not self.number.is_finite()):
+        if self.number is None:
+            return self
+        _printable_decimal(self.number)
+        if self.text:
             raise ValueError(
                 "source cell must contain finite numeric data or text, not both"
             )
@@ -2195,7 +2410,7 @@ class SourceCell(BaseModel):
     def printed(self) -> str:
         if self.number is None:
             return self.text
-        value = format(self.number, "f")
+        value = format(_printable_decimal(self.number), "f")
         return (
             f"£{value}"
             if self.unit == "GBP"
@@ -2231,7 +2446,7 @@ class EconomicsSource(BaseModel):
 
     def printed_points(self) -> tuple[tuple[str, str], ...]:
         return tuple(
-            (label, format(value, "f"))
+            (label, format(_printable_decimal(value), "f"))
             for label, value in zip(self.labels, self.values, strict=True)
         )
 
@@ -2240,9 +2455,9 @@ class EconomicsSource(BaseModel):
 
     @model_validator(mode="after")
     def coherent(self):
-        if len(self.values) != len(self.labels) or any(
-            not x.is_finite() for x in self.values
-        ):
+        for value in self.values:
+            _printable_decimal(value)
+        if len(self.values) != len(self.labels):
             raise ValueError("source series needs finite values and matching labels")
         if self.rows and len({len(row) for row in self.rows}) != 1:
             raise ValueError("source table must be rectangular")
@@ -2315,18 +2530,22 @@ def section_b_extract_indices(question_count: int) -> tuple[int, ...]:
     return (0, 1, 3, 4) if question_count >= 5 else tuple(range(question_count))
 
 
-def paper_three_extracts(section: str, texts: list[str]) -> dict[str, str]:
+def paper_three_extracts(
+    section: str, texts: list[str], *, paragraphs: bool = False
+) -> dict[str, str]:
+    # Existing whole-paper receipts hash the space-separated version.
+    separator = "\n" if paragraphs else " "
     first, second, third, fourth, fifth = texts
     if section == "A":
         return {
-            "Extract A": " ".join(dict.fromkeys((first, second))),
+            "Extract A": separator.join(dict.fromkeys((first, second))),
             "Extract B": third,
-            "Extract C": f"{fourth} {fifth}",
+            "Extract C": separator.join((fourth, fifth)),
         }
     if section == "B":
         return {
             "Extract D": first,
-            "Extract E": " ".join(dict.fromkeys((second, third, fourth))),
+            "Extract E": separator.join(dict.fromkeys((second, third, fourth))),
             "Extract F": fifth,
         }
     raise ValueError("unrecognised Edexcel Paper 3 source section")
@@ -2342,7 +2561,7 @@ def calculation_prompt(source: EconomicsSource, marks: int) -> str:
         raise ValueError(f"unsupported Edexcel calculation: {kind}/{marks}")
     tasks = {
         "household_savings_line_chart": "Calculate the range of the saving rate, in percentage points, over the quarters shown.",
-        "current_account_line_chart": "Calculate the increase in the size of the current-account deficit, in percentage points of GDP, from the first to the final year.",
+        "current_account_line_chart": "Calculate the increase in the size of the current-account deficit, in percentage points of GDP, from the first to the final year. State the unit.",
         "terms_of_trade_index_chart": "Calculate the percentage increase in the terms-of-trade index from the first to the final year.",
         "exchange_rate_index_chart": "Calculate the percentage increase in the exchange-rate index from the first to the final year.",
         "inequality_line_chart": "Calculate the fall in the Gini coefficient from the first to the final year."
@@ -2566,12 +2785,26 @@ def calculation_working(source: EconomicsSource, marks: int) -> str:
     return f"{v[-1]} − {v[0]}"
 
 
+def _positive_denominator(value: Decimal) -> Decimal:
+    if value <= 0:
+        raise ValueError("Edexcel calculation requires a positive denominator")
+    return value
+
+
 def calculation(source: EconomicsSource, marks: int) -> dict:
     kind = source.kind
     if (kind, marks) not in SUPPORTED_CALCULATIONS:
         raise ValueError(f"unsupported Edexcel calculation: {kind}/{marks}")
     _validate_calculation_source(source)
     c, v = source.cell, source.values
+
+    def given(key: str) -> Decimal:
+        number = source.givens[key].number
+        if number is None:
+            raise ValueError(f"Missing numeric input for {key}")
+        return number
+
+    unit: NumericUnit
     role, unit, dp = "result", "%", 1
     if kind == "household_savings_line_chart":
         role, unit, value = "saving_rate_range", "percentage points", max(v) - min(v)
@@ -2593,14 +2826,14 @@ def calculation(source: EconomicsSource, marks: int) -> dict:
         if marks == 2:
             unit, dp = "1", 2
         else:
-            value = value / v[0] * 100
+            value = value / _positive_denominator(v[0]) * 100
         method = "Find the initial minus final Gini coefficient." + (
             " Divide by the initial coefficient and multiply by 100."
             if marks == 4
             else ""
         )
     elif kind == "pes_data_table":
-        value = source.givens["quantity_supply_change"].number / c(2, 1, "1")
+        value = given("quantity_supply_change") / _positive_denominator(c(2, 1, "1"))
         method = (
             "Divide the stated percentage quantity-supply increase by the rural PES."
         )
@@ -2611,17 +2844,17 @@ def calculation(source: EconomicsSource, marks: int) -> dict:
         if marks == 2:
             unit = "index points"
         else:
-            value = value / c(1, 1, "index") * 100
+            value = value / _positive_denominator(c(1, 1, "index")) * 100
         method = (
             "Use the specified quantity-demanded and price columns in 2023."
             if marks == 2
             else "Find the quantity-index increase, divide by its 2021 baseline and multiply by 100."
         )
     elif kind == "elasticity_data_table":
-        value = c(2, 1, "1") * source.givens["price_change"].number
+        value = c(2, 1, "1") * given("price_change")
         method = "Multiply cinema PED by the stated signed percentage price change."
     elif kind == "concentration_ratio_table":
-        value = sum(_three_largest_shares(source))
+        value = sum(_three_largest_shares(source), Decimal())
         method = "Add the market shares of the three largest firms."
     elif kind == "opportunity_cost_ppc_table":
         value, unit, dp = c(0, 2, "units") - c(0, 3, "units"), "consumer units", 0
@@ -2630,7 +2863,11 @@ def calculation(source: EconomicsSource, marks: int) -> dict:
         value, unit, dp = (c(1, 1, "GBP") - c(1, 3, "GBP")) * c(1, 0, "units"), "GBP", 2
         method = "Subtract average total cost from price and multiply by output; a negative profit is a loss."
     elif kind == "wage_rate_table":
-        value = (c(2, 1, "GBP") - c(1, 1, "GBP")) / c(1, 1, "GBP") * 100
+        value = (
+            (c(2, 1, "GBP") - c(1, 1, "GBP"))
+            / _positive_denominator(c(1, 1, "GBP"))
+            * 100
+        )
         method = (
             "Divide the hourly-wage increase by the initial wage and multiply by 100."
         )
@@ -2639,13 +2876,13 @@ def calculation(source: EconomicsSource, marks: int) -> dict:
         if marks == 2:
             unit = "index points"
         else:
-            value = value / c(1, 1, "index") * 100
+            value = value / _positive_denominator(c(1, 1, "index")) * 100
         method = "Use CPI index levels, not the separate annual inflation-rate column."
     elif kind == "development_data_table":
         value, unit, dp = abs(c(1, 1, "1") - c(2, 1, "1")), "1", 3
         method = "Subtract the lower HDI from the higher HDI."
     elif kind == "income_tax_schedule_table":
-        value = source.givens["Additional taxable income"].number * c(2, 2, "%") / 100
+        value = given("Additional taxable income") * c(2, 2, "%") / 100
         unit, dp = "GBP", 2
         method = "Apply the higher-band marginal rate to the additional taxable income; do not tax the whole income again."
     elif kind == "public_spending_pie_table":
@@ -2662,7 +2899,51 @@ def calculation(source: EconomicsSource, marks: int) -> dict:
         decimal_places=dp,
         scheme_pattern=rf"^{re.escape(calculation_label(source, marks))}:\s*(?P<value>[−+\-]?£?{NUMBER})",
     )
-    return numeric_result({role: value}, [output], [method])
+    try:
+        return numeric_result({role: value}, [output], [method])
+    except InvalidOperation as error:
+        raise ValueError(
+            "Edexcel result exceeds the available decimal precision"
+        ) from error
+
+
+def _solve_rebased_index(item: dict, source: EconomicsSource) -> dict:
+    """Read the two years from the printed question, independently of the key."""
+    _validate_calculation_source(source)
+    match = re.fullmatch(
+        r"If (Year [0-9]+) were the base year \(100\), what would the terms-of-trade "
+        r"index be in (Year [0-9]+)\? Give your answer to 1 decimal place\.",
+        item["prompt"],
+    )
+    readings = dict(zip(source.labels[1:-1], source.values[1:-1], strict=True))
+    if not match or not all(label in readings for label in match.groups()):
+        raise ValueError("Invalid rebased index years")
+    base, target = (readings[label] for label in match.groups())
+    results = {
+        value: str(
+            (value / base * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        )
+        for value in readings.values()
+        if value != base
+    }
+    answer = results.get(target)
+    choices = item.get("choices", [])
+    if (
+        answer is None
+        or len(choices) != 4
+        or len(set(choices)) != 4
+        or answer not in choices
+        or not set(choices).issubset(results.values())
+    ):
+        raise ValueError("Invalid rebased index options")
+    return {
+        "answer": answer,
+        "steps": [
+            f"Read {base} in {match[1]} and {target} in {match[2]}.",
+            "Divide the target reading by the new base and multiply by 100.",
+        ],
+        "mark_points": [answer],
+    }
 
 
 def solve_economics_contract(item: dict) -> dict | None:
@@ -2672,11 +2953,9 @@ def solve_economics_contract(item: dict) -> dict | None:
     source = EconomicsSource.model_validate(contract["source"])
     if contract.get("source_fingerprint") != source.fingerprint():
         raise ValueError("Edexcel numeric source fingerprint mismatch")
-    if (
-        item.get("prompt") != contract.get("requested_prompt")
-        or item.get("marks") != contract.get("marks")
-        or item.get("prompt") != calculation_prompt(source, int(item["marks"]))
-    ):
+    if item.get("prompt") != contract.get("requested_prompt") or item.get(
+        "marks"
+    ) != contract.get("marks"):
         raise ValueError("Edexcel numeric request changed")
     stimulus = item.get("stimulus", {})
     descriptors = {
@@ -2704,6 +2983,15 @@ def solve_economics_contract(item: dict) -> dict | None:
         != {name: cell.printed() for name, cell in source.givens.items()}
     ):
         raise ValueError("Edexcel candidate source differs from the numeric contract")
+    if (
+        source.kind == "terms_of_trade_index_chart"
+        and item.get("kind") == "multiple_choice"
+        and item.get("command_word") == "mcq"
+        and item["marks"] == 1
+    ):
+        return _solve_rebased_index(item, source)
     if item.get("command_word", "").casefold() != "calculate":
         raise ValueError("Edexcel numeric contract has a different requested operation")
+    if item["prompt"] != calculation_prompt(source, int(item["marks"])):
+        raise ValueError("Edexcel numeric request changed")
     return calculation(source, int(item["marks"]))

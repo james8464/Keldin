@@ -1,8 +1,8 @@
-import subprocess
-
 import pymupdf as fitz
 import pytest
 from cspapergen.cli import generate_package
+
+from tests.generator_fixtures import assert_a4_pages, pdf_page_count
 
 
 def test_generate_package_writes_rendered_and_assessment_outputs(tmp_path):
@@ -37,25 +37,14 @@ def test_generate_package_writes_data_structures_question_bank(tmp_path):
 def test_generated_pdfs_are_a4(tmp_path):
     paths = generate_package(output_dir=tmp_path, seed=42, dry_run=True)
 
-    for path in (value for value in paths.values() if value.suffix == ".pdf"):
-        output = subprocess.check_output(["pdfinfo", str(path)], text=True)
-        assert "Page size:       595.32 x 841.92 pts (A4)" in output
+    for role in ("question_paper", "mark_scheme"):
+        assert_a4_pages(paths[role])
 
 
 def test_question_paper_uses_realistic_aqa_page_count(tmp_path):
     paths = generate_package(output_dir=tmp_path, seed=42, dry_run=True)
 
-    output = subprocess.check_output(
-        ["pdfinfo", str(paths["question_paper"])], text=True
-    )
-
-    assert "Pages:" in output
-    pages = int(
-        next(
-            line.split()[1] for line in output.splitlines() if line.startswith("Pages:")
-        )
-    )
-    assert pages == 40
+    assert pdf_page_count(paths["question_paper"]) == 40
 
 
 def test_final_additional_answer_page_reserves_independent_notice(tmp_path):

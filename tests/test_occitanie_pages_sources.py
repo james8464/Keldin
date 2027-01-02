@@ -205,3 +205,17 @@ def test_original_diagrams_are_valid_bounded_svg(tmp_path):
         content = path.read_text()
         assert "#FF9500" in content
         assert "<image" not in content and "href=" not in content
+
+
+def test_private_sources_refuse_dangling_output_links(tmp_path):
+    destination = tmp_path / "draft"
+    destination.mkdir()
+    link = destination / next(iter(sources.DIAGRAMS))
+    target = tmp_path / "outside"
+    link.symlink_to(target)
+    with pytest.raises(FileExistsError):
+        sources.build(destination)
+    assert not target.exists()
+    assert list(destination.iterdir()) == [link]
+    link.unlink()
+    assert all(path.stat().st_mode & 0o077 == 0 for path in sources.build(destination))

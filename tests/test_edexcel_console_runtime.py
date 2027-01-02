@@ -35,6 +35,7 @@ def test_console_script_from_editable_source_resolves_runtime_without_pythonpath
         env=environment,
         text=True,
         capture_output=True,
+        timeout=30,
     )
     assert result.returncode == 0, result.stderr
     assert "--paper" in result.stdout
@@ -54,6 +55,7 @@ def test_pure_package_import_does_not_bootstrap_shared_runtime(tmp_path):
         env={**os.environ, "PYTHONPATH": ""},
         text=True,
         capture_output=True,
+        timeout=30,
     )
     assert result.returncode == 0, result.stderr
 
@@ -73,6 +75,7 @@ def test_detached_generator_without_core_reports_runtime_requirement(tmp_path):
         env={**os.environ, "PYTHONPATH": ""},
         text=True,
         capture_output=True,
+        timeout=30,
     )
     assert result.returncode != 0
     assert "needs the shared Keldin Backend runtime" in result.stderr

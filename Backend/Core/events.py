@@ -38,6 +38,9 @@ class GenerationUpdate:
         )
 
 
+ProgressCallback = Callable[[str | GenerationUpdate], None]
+
+
 def emit(event_type: str, **payload: Any) -> None:
     # One event owns its ID and the whole JSON line, including newline/flush.
     with _EMIT_LOCK:
@@ -118,7 +121,7 @@ def run_subprocess_json(
             signal.signal(signal.SIGTERM, previous_handler)
 
 
-def progress_emitter() -> Callable[[str | GenerationUpdate], None]:
+def progress_emitter() -> ProgressCallback:
     last_progress = 0.02
     render_progress = {
         "Loading syllabus": 0.04,

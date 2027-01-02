@@ -6,7 +6,9 @@ requires-python = ">=3.11"
 dependencies = [
   "matplotlib>=3.8",
   "pydantic>=2.0",
-  "pymupdf>=1.24,<2",
+  "pypdf==7.4.2",
+  "pypdfium2==5.15.2",
+  "pdfplumber==0.11.11",
   "reportlab>=4.0"
 ]
 

@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from reportlab.pdfgen import canvas
@@ -18,6 +20,7 @@ from Backend.Core.layout_master import (
     draw_text_slot,
     load_layout_master,
 )
+from tests.support.fixtures import required
 from tools.build_layout_masters import write_layout_master
 
 
@@ -233,7 +236,7 @@ def test_cs_credit_belongs_to_one_assessed_row_with_valid_levels_continuation(
 
     # Two assessed parts deliberately share a short answer. Global text presence
     # cannot establish that both parts actually printed their credit.
-    blueprint = {
+    blueprint: dict[str, Any] = {
         "questions": [
             {
                 "number": 11,
@@ -456,7 +459,7 @@ def test_box_conformance_preserves_vector_drawings(tmp_path: Path) -> None:
     document = fitz.open(path)
     try:
         assert document[0].get_drawings()
-        assert document.metadata["title"] == "Metadata survives conformance"
+        assert required(document.metadata)["title"] == "Metadata survives conformance"
     finally:
         document.close()
 
@@ -466,7 +469,7 @@ def test_box_conformance_is_no_op_when_boxes_already_match(
 ) -> None:
     path = tmp_path / "already-conformant.pdf"
     _sample_pdf(path)
-    boxes = {
+    boxes: dict[str, Iterable[float]] = {
         "media": [0, 0, 595.32, 841.92],
         "crop": [0, 0, 595.32, 841.92],
         "trim": [0, 0, 595.32, 841.92],
@@ -479,3 +482,179 @@ def test_box_conformance_is_no_op_when_boxes_already_match(
     conform_pdf_to_box_template(path, boxes)
 
     assert hashlib.sha256(path.read_bytes()).hexdigest() == first_digest
+
+
+def test_layout_master_refuses_to_replace_source(tmp_path: Path) -> None:
+    source = tmp_path / "source.pdf"
+    _sample_pdf(source)
+    original = source.read_bytes()
+    alias = tmp_path / "alias.json"
+    alias.symlink_to(source)
+    for output in (source, alias):
+        with pytest.raises(ValueError, match="overwrite"):
+            write_layout_master(
+                source, output, family="test", paper="1", document_role="question-paper"
+            )
+        assert source.read_bytes() == original
+
+
+def test_master_conformance_preserves_artwork_and_rejects_wrong_count(tmp_path):
+    from dataclasses import replace
+
+    from Backend.Core import pdf
+    from Backend.Core.layout_master import conform_pdf_page_boxes, validate_pdf_geometry
+
+    path = tmp_path / "exam.pdf"
+    master_path = tmp_path / "master.json"
+    _sample_pdf(path)
+    write_layout_master(
+        path, master_path, family="exam", paper="1", document_role="question-paper"
+    )
+    master = load_layout_master(master_path)
+    original = path.read_bytes()
+    assert validate_pdf_geometry(path, master) == []
+    conform_pdf_page_boxes(path, master)
+    assert path.read_bytes() == original
+
+    one = replace(master, pages=master.pages[:1])
+    assert "page count" in validate_pdf_geometry(path, one)[0]
+    with pytest.raises(LayoutConformanceError, match="expected 1"):
+        conform_pdf_page_boxes(path, one)
+    assert path.read_bytes() == original
+
+    inset = Rect(10, 10, 580, 820)
+    shifted = replace(one, pages=(replace(one.pages[0], crop_box=inset),))
+    assert any("crop box" in error for error in validate_pdf_geometry(path, shifted))
+    conform_pdf_page_boxes(path, shifted, strict_page_count=False)
+    with pdf.open(path) as doc:
+        assert len(doc) == 2
+        for number, page in enumerate(doc, 1):
+            assert Rect.from_value(page.cropbox).close_to(inset)
+            assert f"Question {number}" in page.get_text()
+            assert page.get_drawings()
+
+
+def test_one_shot_box_coordinates_apply_to_every_page(tmp_path):
+    from Backend.Core import pdf
+
+    path = tmp_path / "exam.pdf"
+    _sample_pdf(path)
+    template = {
+        name: iter((0, 0, 300, 400))
+        for name in ("media", "crop", "trim", "bleed", "art")
+    }
+    conform_pdf_to_box_template(path, template)
+    with pdf.open(path) as doc:
+        assert len(doc) == 2
+        assert all(tuple(page.mediabox) == (0, 0, 300, 400) for page in doc)
+
+
+def test_layout_write_failure_keeps_original_and_cleans_reserved_file(
+    tmp_path, monkeypatch
+):
+    from Backend.Core import pdf
+
+    path = tmp_path / "paper.pdf"
+    _sample_pdf(path)
+    original = path.read_bytes()
+
+    def fail(self, stream):
+        stream.write(b"incomplete")
+        raise OSError("write failed")
+
+    monkeypatch.setattr(pdf.Document, "save", fail)
+    template = {
+        name: (0, 0, 300, 400) for name in ("media", "crop", "trim", "bleed", "art")
+    }
+    with pytest.raises(OSError, match="write failed"):
+        conform_pdf_to_box_template(path, template)
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_layout_input_boundaries(tmp_path):
+    from itertools import repeat
+
+    from Backend.Core.layout_master import wrap_text
+
+    with pytest.raises(ValueError, match="page-count policy"):
+        PageCountPolicy.exact(True)
+    for invalid, reason in (
+        ([1, 2], "four"),
+        (repeat(0), "four"),
+        ([0, 0, float("inf"), 1], "finite"),
+        ([0, 2, 1, 1], "inverted"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            Rect.from_value(invalid)
+    with pytest.raises(ValueError, match="alignment"):
+        TextSlot(Rect(0, 0, 1, 1), "Helvetica", 10, 11, align="justify")
+    assert wrap_text("one\n  \ntwo", "Helvetica", 10, 40) == ["one", "", "two"]
+    path = tmp_path / "layout.json"
+    for version, reason in ((1, "unsupported"), (2, "sequential")):
+        path.write_text(json.dumps({"schema_version": version, "pages": []}))
+        with pytest.raises(ValueError, match=reason):
+            load_layout_master(path)
+    with pytest.raises(LayoutConformanceError, match="at least one"):
+        conform_pdf_to_box_template(tmp_path / "unused.pdf", [])
+
+
+def test_fixed_slot_restores_graphics_state_after_drawing_error(monkeypatch):
+    pdf = canvas.Canvas(io.BytesIO())
+
+    def fail(*args):
+        raise RuntimeError("drawing failed")
+
+    monkeypatch.setattr(pdf, "drawRightString", fail)
+    slot = TextSlot(Rect(0, 0, 80, 20), "Helvetica", 10, 11, align="right")
+    with pytest.raises(RuntimeError, match="drawing failed"):
+        draw_text_slot(pdf, 100, slot, "Test")
+    assert not pdf.state_stack
+
+
+def test_template_adjusts_crop_without_scaling_same_sheet(tmp_path):
+    from Backend.Core import pdf
+
+    path = tmp_path / "exam.pdf"
+    _sample_pdf(path)
+    with pdf.open(path) as source:
+        size = tuple(source[0].mediabox)
+        original = source[0].get_drawings()[0]["rect"]
+    template = dict.fromkeys(("media", "art", "trim", "bleed"), size)
+    template["crop"] = (0, 0, 590, 840)
+    conform_pdf_to_box_template(path, template)
+    with pdf.open(path) as adjusted:
+        assert tuple(adjusted[0].cropbox) == pytest.approx(template["crop"])
+        assert adjusted[0].get_drawings()[0]["rect"] == original
+
+
+def test_slot_font_limits_and_alignment():
+    assert PageCountPolicy.exact(2).kind == "exact"
+    pdf = canvas.Canvas(io.BytesIO())
+    bounds = Rect(0, 0, 80, 9.5)
+    for align in ("centre", "left"):
+        slot = TextSlot(bounds, "Helvetica", 12, 12, align, 8)
+        assert draw_text_slot(pdf, 100, slot, "two words") == 9.5
+    with pytest.raises(ValueError, match="finite and positive"):
+        TextSlot(bounds, "Helvetica", 12, 12, minimum_font_size=-1)
+    huge = TextSlot(bounds, "Helvetica", 1e20, 12, minimum_font_size=8)
+    with pytest.raises(LayoutConformanceError, match="progress"):
+        draw_text_slot(pdf, 100, huge, "Question")
+
+
+def test_geometry_validation_reports_missing_engine(monkeypatch, tmp_path):
+    import builtins
+
+    from Backend.Core.layout_master import validate_pdf_geometry
+
+    original = builtins.__import__
+
+    def without_engine(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "Backend.Core" and fromlist == ("pdf",):
+            raise ImportError("engine unavailable")
+        return original(name, globals, locals, fromlist, level)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(builtins, "__import__", without_engine)
+        with pytest.raises(RuntimeError, match="PDF engine"):
+            validate_pdf_geometry(tmp_path / "unread.pdf", None)

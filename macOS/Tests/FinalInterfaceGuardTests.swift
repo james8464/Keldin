@@ -156,25 +156,25 @@ final class FinalInterfaceGuardTests: XCTestCase {
         }
     }
 
-    func testNotificationCopyUsesSelectedFrenchAndKeepsRawDetails() {
-        let detail = "Backend code E42 /private/fixture.sql: échec"
+    func testNotificationCopyUsesSelectedFrenchAndKeepsFailuresPrivate() {
+        let detail = "Ouvrez Keldin pour en savoir plus."
         let cases: [(WorkNotification, String, String)] = [
             (.paperStarted(subject: "NSI", paper: "Sujet"), "Création du sujet", "NSI · Sujet"),
-            (.paperReady(folder: "Dossier"), "Votre sujet est prêt", "Le sujet et le corrigé se trouvent dans Dossier."),
-            (.paperFailed(detail: detail), "Impossible de créer le sujet", detail),
+            (.paperReady, "Votre sujet est prêt", "Ouvrez Documents dans Keldin pour consulter les PDF."),
+            (.paperFailed, "Impossible de créer le sujet", detail),
             (.modelStarted(model: "fixture/model"), "Téléchargement du modèle", "Ollama télécharge fixture/model."),
             (.modelReady(model: "fixture/model"), "Modèle prêt", "fixture/model est disponible dans Ollama."),
-            (.modelFailed(detail: detail), "Impossible de télécharger le modèle", detail),
+            (.modelFailed, "Impossible de télécharger le modèle", detail),
             (.mlxStarted, "Configuration d’Apple MLX", "Keldin prépare le modèle local sélectionné."),
             (.mlxReady, "Apple MLX est prêt", "Le modèle sélectionné est prêt pour la création locale."),
-            (.mlxFailed(detail: detail), "La configuration d’Apple MLX nécessite votre attention", detail),
+            (.mlxFailed, "La configuration d’Apple MLX nécessite votre attention", detail),
         ]
         for (event, title, body) in cases {
             XCTAssertEqual(event.content(language: "fr"), WorkNotificationContent(title: title, body: body))
         }
-        XCTAssertEqual(WorkNotification.paperReady(folder: "Test").content(language: "en"), WorkNotificationContent(title: "Your paper is ready", body: "The paper and mark scheme are in Test."))
-        for event in [WorkNotification.paperFailed(detail: detail), .modelFailed(detail: detail), .mlxFailed(detail: detail)] {
-            XCTAssertEqual(event.content(language: "en").body, detail)
+        XCTAssertEqual(WorkNotification.paperReady.content(language: "en"), WorkNotificationContent(title: "Your paper is ready", body: "Open Documents in Keldin to view the PDFs."))
+        for event in [WorkNotification.paperFailed, .modelFailed, .mlxFailed] {
+            XCTAssertEqual(event.content(language: "en").body, "Open Keldin for details.")
             XCTAssertEqual(event.content(language: "fr").body, detail)
         }
     }
@@ -182,14 +182,14 @@ final class FinalInterfaceGuardTests: XCTestCase {
     func testAllNotificationEventsRetainTheirEnglishCopy() {
         let cases: [(WorkNotification, String, String)] = [
             (.paperStarted(subject: "Accounting", paper: "Paper 1"), "Creating your paper", "Accounting · Paper 1"),
-            (.paperReady(folder: "Test"), "Your paper is ready", "The paper and mark scheme are in Test."),
-            (.paperFailed(detail: "Exact failure"), "Couldn’t create the paper", "Exact failure"),
+            (.paperReady, "Your paper is ready", "Open Documents in Keldin to view the PDFs."),
+            (.paperFailed, "Couldn’t create the paper", "Open Keldin for details."),
             (.modelStarted(model: "fixture/model"), "Downloading model", "Ollama is downloading fixture/model."),
             (.modelReady(model: "fixture/model"), "Model ready", "fixture/model is available in Ollama."),
-            (.modelFailed(detail: "Exact failure"), "Couldn’t download the model", "Exact failure"),
+            (.modelFailed, "Couldn’t download the model", "Open Keldin for details."),
             (.mlxStarted, "Setting up Apple MLX", "Keldin is preparing the selected local model."),
             (.mlxReady, "Apple MLX ready", "The selected model is ready for local generation."),
-            (.mlxFailed(detail: "Exact failure"), "Apple MLX setup needs attention", "Exact failure"),
+            (.mlxFailed, "Apple MLX setup needs attention", "Open Keldin for details."),
         ]
         for (event, title, body) in cases {
             XCTAssertEqual(event.content(language: "en"), WorkNotificationContent(title: title, body: body))

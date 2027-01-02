@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pymupdf
 import pytest
@@ -29,6 +30,7 @@ from Backend.Core.model_review import (
     validate_saved_difficulty_evidence,
 )
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from tests.support.fixtures import OfflineAssessmentClient, RequestOnlyClient
 
 BUSINESS = load_business_syllabus(
     Path("Resources/business/aqa/generator/data/syllabus.json")
@@ -37,7 +39,7 @@ OCR = load_ocr_syllabus(Path("Resources/economics/ocr/generator/data/syllabus.js
 
 
 def _award_rows(question):
-    payload = review_question_payload(question)
+    payload: dict[str, Any] = review_question_payload(question)
     return [row for row in payload["structured_mark_scheme"] if row["marks"]]
 
 
@@ -49,11 +51,13 @@ def test_business_sales_index_editor_reviews_the_printed_rounding_instruction():
         if candidate.question.number == "01.1"
     )
     question = task.question
-    solution = _independently_validate_candidate(task, question, client=None)
+    solution = _independently_validate_candidate(
+        task, question, client=OfflineAssessmentClient()
+    )
 
-    class Editor:
+    class Editor(OfflineAssessmentClient):
         compact_local_ollama = True
-        decimal_places = 1
+        decimal_places = "one"
 
         def generate_request(self, request):
             assert request.operation == "review"
@@ -67,7 +71,7 @@ def test_business_sales_index_editor_reviews_the_printed_rounding_instruction():
     editor = Editor()
     arguments = (task, question, editor, BUSINESS_ADAPTER.subject_label, solution, None)
     assert _checkpointed_review(*arguments).approved
-    editor.decimal_places = 2
+    editor.decimal_places = "two"
     assert not _checkpointed_review(*arguments).approved
 
 
@@ -75,12 +79,14 @@ def test_business_sales_index_difficulty_counts_chart_selection_calculation_and_
     paper = build_business(BUSINESS_RULES["paper_2"], BUSINESS, 26094606)
     task = _tasks(paper, {topic.id: topic for topic in BUSINESS.topics})[0]
     candidate = _difficulty_candidate(task, task.question)
-    solution = _independently_validate_candidate(task, task.question, client=None)
+    solution = _independently_validate_candidate(
+        task, task.question, client=OfflineAssessmentClient()
+    )
     target = build_item_demand_target(
         _demand_item(task), profile_for("aqa/business", "2")
     ).model_copy(update={"minimum_reasoning_steps": 3, "maximum_reasoning_steps": 4})
 
-    class Reviewer:
+    class Reviewer(RequestOnlyClient):
         compact_local_ollama = True
 
         def __init__(self):
@@ -220,16 +226,17 @@ def test_ocr_printed_scheme_confirms_answer_only_credit(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("subject", "paper_number", "question_number", "review_operation"),
+    ("subject", "paper_number", "question_number", "compact", "review_operation"),
     [
-        ("business_aqa", "2", "01.1", "batch_review"),
-        ("economics_ocr", "1", "1(c)(i)", "review"),
-        ("economics_ocr", "2", "1(b)", "review"),
-        ("economics_ocr", "3", "31", "batch_review"),
+        ("business_aqa", "2", "01.1", False, "batch_review"),
+        ("economics_ocr", "1", "1(c)(i)", False, "review"),
+        ("economics_ocr", "2", "1(b)", False, "review"),
+        ("economics_ocr", "3", "31", False, "batch_review"),
+        ("economics_ocr", "3", "31", True, "review"),
     ],
 )
 def test_locked_calculation_passes_release_gates_before_model_review(
-    subject, paper_number, question_number, review_operation
+    subject, paper_number, question_number, compact, review_operation
 ):
     adapter, syllabus = (
         (BUSINESS_ADAPTER, BUSINESS)
@@ -243,7 +250,9 @@ def test_locked_calculation_passes_release_gates_before_model_review(
     class ReachedReview(RuntimeError):
         pass
 
-    class OfflineClient:
+    class OfflineClient(OfflineAssessmentClient):
+        compact_local_ollama = compact
+
         def generate_request(self, request):
             raise ReachedReview(request.operation)
 
@@ -259,3 +268,59 @@ def test_locked_calculation_passes_release_gates_before_model_review(
             progress=None,
             demand_profile=profile_for(adapter.id, paper_number),
         )
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "inverse"),
+    [
+        (111.8, 100.8, True),
+        (113, 98, True),
+        (113, 100, False),
+        (111, 98, False),
+        (112, 100, False),
+        (111, 99, False),
+    ],
+)
+def test_inverse_relationship_uses_the_first_two_printed_observations(
+    left, right, inverse
+):
+    from Backend.Core.assessment_contracts import EvidenceRecord
+    from Backend.Core.independent_solver import _solve_inverse_indices
+
+    prompt = (
+        "Identify what an inverse relationship means. Using Figure 2.1, state whether the "
+        "export volume index and the freight cost index show this relationship from 2019 to 2020. "
+        "Support your answer with figures for both indices."
+    )
+    figure = {
+        "number": "2.1",
+        "labels": ["2019", "2020", "2021"],
+        "series": [
+            {"label": "Export volume index", "values": [112, left, 130]},
+            {"label": "Freight cost index", "values": [99, right, 101]},
+        ],
+    }
+    source = EvidenceRecord(id="Figure 2.1", text=json.dumps(figure))
+    solution = _solve_inverse_indices(prompt, [source])
+    finding = "show" if inverse else "do not show"
+    assert f"These changes {finding} an inverse relationship." in solution["answer"]
+    assert solution["evidence_ids"] == ["Figure 2.1"]
+    assert len(solution["mark_points"]) == 2
+    for sources in ([], [source, source]):
+        with pytest.raises(ValueError, match=r"Figure 2[.]1"):
+            _solve_inverse_indices(prompt, sources)
+    with pytest.raises(ValueError, match=r"Figure 2[.]1"):
+        _solve_inverse_indices(prompt.replace("2020", "2021"), [source])
+
+
+def test_synoptic_inverse_answer_is_independent_of_model_arithmetic():
+    paper = OCR_ADAPTER.build(OCR_ADAPTER.load_rule("3"), OCR, 26080117, live=True)
+    tasks = _tasks(paper, {topic.id: topic for topic in OCR.topics})
+    task = next(t for t in tasks if t.question.number == "35")
+    solution = _independently_validate_candidate(
+        task, task.question, client=OfflineAssessmentClient()
+    )
+    assert solution.solution_source == "deterministic-candidate-inputs"
+    assert "-0.2 index points" in solution.answer
+    assert "+1.8 index points" in solution.answer
+    assert "These changes show an inverse relationship." in solution.answer

@@ -4,6 +4,7 @@ import pytest
 
 from Backend.Core import whole_paper_review as review
 from Backend.Core.assessment_checkpoints import AssessmentCheckpointStore
+from tests.support.fixtures import RequestOnlyClient
 from tests.test_assessment_checkpoints import identity
 
 
@@ -69,7 +70,7 @@ def test_oversized_uk_paper_uses_bounded_staged_review_and_resumes(tmp_path):
 def test_staged_review_does_not_cache_an_unbound_reference(tmp_path):
     path = tmp_path / "checkpoints.json"
 
-    class Reviewer:
+    class Reviewer(RequestOnlyClient):
         def generate_request(self, _request):
             return {
                 "findings": [
@@ -93,7 +94,7 @@ def test_staged_review_does_not_cache_an_unbound_reference(tmp_path):
 
 
 def test_a_transport_failure_does_not_switch_to_staged_review():
-    class Reviewer:
+    class Reviewer(RequestOnlyClient):
         def __init__(self):
             self.calls = 0
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -128,7 +129,9 @@ def render_question_paper(paper: GeneratedPaper, path: Path) -> None:
                             *_section_intro(section.id, section.instructions),
                         ]
                     )
-                story.extend(_context_first_page(option, section.candidate_marks))
+                story.extend(
+                    _context_first_page(option, section.require_candidate_marks())
+                )
                 story.extend(
                     [
                         PageBreak(),
@@ -165,7 +168,7 @@ def render_source_booklet(paper: GeneratedPaper, path: Path) -> None:
         Paragraph(preview_paragraph("A-level Economics"), STYLES["cover_kicker"]),
         Paragraph("Paper 3 source insert", STYLES["cover_title"]),
         Spacer(1, 5 * mm),
-        Paragraph(option.title, STYLES["cover_subtitle"]),
+        Paragraph(escape(option.title), STYLES["cover_subtitle"]),
         Paragraph(formatted_generation_date(), STYLES["cover_subtitle"]),
         Spacer(1, 10 * mm),
         _info_box(
@@ -188,7 +191,7 @@ def render_source_booklet(paper: GeneratedPaper, path: Path) -> None:
                 Paragraph(f"Extract {extract_labels[index]}", STYLES["option_title"]),
                 Spacer(1, 4 * mm),
                 Paragraph(
-                    option.stimulus[index].split(": ", 1)[-1],
+                    escape(option.stimulus[index].split(": ", 1)[-1]),
                     STYLES["source_extract"],
                 ),
             ]
@@ -589,7 +592,9 @@ def _scheme_question_page(
     )
     cell_style = STYLES["scheme_table_compact"]
     if title:
-        flowables.extend([Paragraph(title, STYLES["option_title"]), Spacer(1, 4 * mm)])
+        flowables.extend(
+            [Paragraph(escape(title), STYLES["option_title"]), Spacer(1, 4 * mm)]
+        )
     answer: list[Flowable] = []
     if segment == 1:
         answer.extend(
@@ -617,7 +622,7 @@ def _scheme_question_page(
                 Paragraph("<b>Expected diagram</b>", content_style),
                 diagram,
                 Paragraph(
-                    f"<b>Expected change:</b> {diagram_contract.get('effect', '')}",
+                    f"<b>Expected change:</b> {escape(diagram_contract.get('effect', ''))}",
                     content_style,
                 ),
                 Spacer(1, 2 * mm),
@@ -659,7 +664,8 @@ def _scheme_question_page(
         ],
         [
             Paragraph(
-                f"<b>{question.number}</b>" + ("<br/>continued" if segment > 1 else ""),
+                f"<b>{escape(question.number)}</b>"
+                + ("<br/>continued" if segment > 1 else ""),
                 cell_style,
             ),
             answer,
@@ -670,7 +676,7 @@ def _scheme_question_page(
         ],
     ]
     edge = colors.HexColor("#777777")
-    rules = [("GRID", (0, 0), (-1, -1), 0.5, edge)]
+    rules: list[tuple[object, ...]] = [("GRID", (0, 0), (-1, -1), 0.5, edge)]
     if len(answer) > 1:
         # Emit the question, opening line and tariff before the remaining guidance.
         # The zero-height spacer preserves the opening paragraph's trailing space.
@@ -721,7 +727,7 @@ def _scheme_question_page(
             title += f" · {objectives}"
         local_grid = [
             Spacer(1, 6 * mm),
-            Paragraph(title, STYLES["heading"]),
+            Paragraph(escape(title), STYLES["heading"]),
             Spacer(1, 2 * mm),
             _level_policy_table((question.marks,)),
         ]
@@ -946,7 +952,7 @@ def _cover_profile(paper: GeneratedPaper) -> CoverProfile:
                 ("Incorrect multiple-choice answers do not lose marks.",)
                 if uses_insert
                 else tuple(
-                    f"Section {section.id} carries {section.candidate_marks} marks."
+                    f"Section {section.id} carries {section.require_candidate_marks()} marks."
                     for section in paper.sections
                 )
             ),
@@ -955,7 +961,7 @@ def _cover_profile(paper: GeneratedPaper) -> CoverProfile:
             tuple(
                 (
                     section.id,
-                    section.candidate_marks,
+                    section.require_candidate_marks(),
                 )
                 for section in paper.sections
             )
@@ -972,13 +978,13 @@ def _written_option(option: GeneratedOption) -> list[Flowable]:
         else option.title
     )
     flowables: list[Flowable] = [
-        Paragraph(display_title, STYLES["option_title"]),
+        Paragraph(escape(display_title), STYLES["option_title"]),
         Spacer(1, 2 * mm),
     ]
     stimulus_style = "essay_context" if option.title.startswith("Essay ") else "extract"
     for paragraph in option.stimulus:
         flowables.extend(
-            [Paragraph(paragraph, STYLES[stimulus_style]), Spacer(1, 2 * mm)]
+            [Paragraph(escape(paragraph), STYLES[stimulus_style]), Spacer(1, 2 * mm)]
         )
     if option.chart_values:
         flowables.extend(
@@ -1047,7 +1053,8 @@ def _paper_three_pages(paper: GeneratedPaper) -> list[Flowable]:
                 [
                     PageBreak(),
                     Paragraph(
-                        f"Question {question.number} continued", STYLES["continuation"]
+                        f"Question {escape(question.number)} continued",
+                        STYLES["continuation"],
                     ),
                     Spacer(1, 3 * mm),
                     AnswerLines(),
@@ -1115,7 +1122,7 @@ def _section_intro(section_id: str, instructions: str) -> list[Flowable]:
     return [
         _section_banner(f"Section {section_id}"),
         Spacer(1, 4 * mm),
-        Paragraph(instructions, STYLES["instruction"]),
+        Paragraph(escape(instructions), STYLES["instruction"]),
         Spacer(1, 5 * mm),
     ]
 
@@ -1129,7 +1136,9 @@ def _context_first_page(option: GeneratedOption, marks: int) -> list[Flowable]:
         Spacer(1, 2 * mm),
     ]
     for paragraph in option.stimulus[:2]:
-        flowables.extend([Paragraph(paragraph, STYLES["extract"]), Spacer(1, 2 * mm)])
+        flowables.extend(
+            [Paragraph(escape(paragraph), STYLES["extract"]), Spacer(1, 2 * mm)]
+        )
     if option.chart_values:
         flowables.extend(
             [
@@ -1147,11 +1156,13 @@ def _context_first_page(option: GeneratedOption, marks: int) -> list[Flowable]:
 
 def _context_second_page(option: GeneratedOption) -> list[Flowable]:
     flowables: list[Flowable] = [
-        Paragraph(f"{option.title} continued", STYLES["continuation"]),
+        Paragraph(f"{escape(option.title)} continued", STYLES["continuation"]),
         Spacer(1, 3 * mm),
     ]
     for paragraph in option.stimulus[2:]:
-        flowables.extend([Paragraph(paragraph, STYLES["extract"]), Spacer(1, 3 * mm)])
+        flowables.extend(
+            [Paragraph(escape(paragraph), STYLES["extract"]), Spacer(1, 3 * mm)]
+        )
     return flowables
 
 
@@ -1230,7 +1241,7 @@ def _mcq_choice_table(question: GeneratedQuestion) -> Table:
     rows = [
         [
             Paragraph(f"<b>{letter}</b>", STYLES["mcq_choices"]),
-            Paragraph(choice, STYLES["mcq_choices"]),
+            Paragraph(escape(choice), STYLES["mcq_choices"]),
             aqa_lozenge(BLACK),
         ]
         for letter, choice in zip("ABCD", question.choices, strict=True)
@@ -1323,7 +1334,9 @@ def _ordered_diagram_labels(drawing: Drawing) -> Drawing:
     return drawing
 
 
-def _line_intersection(first: list[float], second: list[float]) -> tuple[float, float]:
+def _line_intersection(
+    first: Sequence[float], second: Sequence[float]
+) -> tuple[float, float]:
     """Intersect the two drawn line segments, not separately tuned guides."""
     x, y, end_x, end_y = first
     other_x, other_y, other_end_x, other_end_y = second
@@ -1338,6 +1351,114 @@ def _line_intersection(first: list[float], second: list[float]) -> tuple[float, 
     if not (0 <= along <= 1 and 0 <= other_along <= 1):
         raise ValueError("economic diagram curves intersect outside drawn segments")
     return x + along * dx, y + along * dy
+
+
+def _draw_ppf_shift(drawing: Drawing, x0: int, y0: int) -> None:
+    first = [
+        x0 + 8,
+        y0 + 101,
+        x0 + 90,
+        y0 + 92,
+        x0 + 170,
+        y0 + 68,
+        x0 + 238,
+        y0 + 31,
+    ]
+    second = [
+        x0 + 8,
+        y0 + 111,
+        x0 + 106,
+        y0 + 105,
+        x0 + 205,
+        y0 + 82,
+        x0 + 294,
+        y0 + 31,
+    ]
+    drawing.add(
+        PolyLine(first, strokeColor=MID_GREY, strokeWidth=1.0, strokeDashArray=[4, 3])
+    )
+    drawing.add(PolyLine(second, strokeColor=BLACK, strokeWidth=1.2))
+    drawing.add(String(first[-2] + 4, first[-1] - 3, "PPF1", fontName=FONT, fontSize=8))
+    drawing.add(
+        String(second[-2] + 4, second[-1] - 3, "PPF2", fontName=FONT_BOLD, fontSize=8)
+    )
+
+
+def _draw_lorenz_shift(drawing: Drawing, x0: int, y0: int) -> None:
+    equality = [x0, y0, x0 + 280, y0 + 105]
+    first = [
+        x0,
+        y0,
+        x0 + 70,
+        y0 + 7,
+        x0 + 140,
+        y0 + 23,
+        x0 + 210,
+        y0 + 52,
+        x0 + 280,
+        y0 + 105,
+    ]
+    second = [
+        x0,
+        y0,
+        x0 + 70,
+        y0 + 17,
+        x0 + 140,
+        y0 + 43,
+        x0 + 210,
+        y0 + 72,
+        x0 + 280,
+        y0 + 105,
+    ]
+    drawing.add(
+        PolyLine(
+            equality, strokeColor=MID_GREY, strokeWidth=0.9, strokeDashArray=[4, 3]
+        )
+    )
+    drawing.add(
+        String(x0 + 120, y0 + 73, "Line of equality", fontName=FONT, fontSize=7)
+    )
+    # A key keeps the names out of the narrow gap between the two curves.
+    for points, label, color, width, font, y in (
+        (first, "Lorenz 1", MID_GREY, 1.0, FONT, y0 + 25),
+        (second, "Lorenz 2", BLACK, 1.2, FONT_BOLD, y0 + 40),
+    ):
+        drawing.add(PolyLine(points, strokeColor=color, strokeWidth=width))
+        drawing.add(
+            Line(x0 + 248, y + 3, x0 + 270, y + 3, strokeColor=color, strokeWidth=width)
+        )
+        drawing.add(String(x0 + 275, y, label, fontName=font, fontSize=8))
+
+
+def _draw_externality(drawing: Drawing, x0: int, y0: int) -> None:
+    msb = [x0 + 45, y0 + 102, x0 + 280, y0 + 18]
+    mpc = [x0 + 45, y0 + 16, x0 + 280, y0 + 83]
+    original_msc = [x0 + 45, y0 + 30, x0 + 280, y0 + 97]
+    new_msc = [x0 + 45, y0 + 45, x0 + 280, y0 + 112]
+    drawing.add(PolyLine(msb, strokeColor=BLACK, strokeWidth=1.1))
+    drawing.add(
+        PolyLine(mpc, strokeColor=MID_GREY, strokeWidth=1.0, strokeDashArray=[4, 3])
+    )
+    drawing.add(PolyLine(original_msc, strokeColor=MID_GREY, strokeWidth=1.0))
+    drawing.add(PolyLine(new_msc, strokeColor=BLACK, strokeWidth=1.2))
+    drawing.add(String(x0 + 283, y0 + 12, "MSB", fontName=FONT, fontSize=8))
+    drawing.add(String(x0 + 283, y0 + 80, "MPC", fontName=FONT, fontSize=8))
+    drawing.add(String(x0 + 283, y0 + 94, "MSC1", fontName=FONT, fontSize=8))
+    drawing.add(String(x0 + 283, y0 + 109, "MSC2", fontName=FONT_BOLD, fontSize=8))
+    for label, cost in (("Qs2", new_msc), ("Qs1", original_msc), ("Qm", mpc)):
+        quantity, intersection_y = _line_intersection(msb, cost)
+        drawing.add(
+            Line(
+                quantity,
+                y0,
+                quantity,
+                intersection_y,
+                strokeColor=MID_GREY,
+                strokeWidth=0.7,
+                strokeDashArray=[3, 3],
+            )
+        )
+        drawing.add(String(quantity - 7, y0 - 12, label, fontName=FONT, fontSize=8))
 
 
 def _economic_diagram(
@@ -1371,114 +1492,19 @@ def _economic_diagram(
         )
     )
 
+    drawing.add(String(x0 - 32, y0 + height + 4, y_axis, fontName=FONT, fontSize=8))
+    drawing.add(
+        String(x0 + width, y0 - 14, x_axis, fontName=FONT, fontSize=8, textAnchor="end")
+    )
+
     if visual_kind == "ppf_shift":
-        first = [
-            x0 + 8,
-            y0 + 101,
-            x0 + 90,
-            y0 + 92,
-            x0 + 170,
-            y0 + 68,
-            x0 + 238,
-            y0 + 31,
-        ]
-        second = [
-            x0 + 8,
-            y0 + 111,
-            x0 + 106,
-            y0 + 105,
-            x0 + 205,
-            y0 + 82,
-            x0 + 294,
-            y0 + 31,
-        ]
-        drawing.add(
-            PolyLine(
-                first, strokeColor=MID_GREY, strokeWidth=1.0, strokeDashArray=[4, 3]
-            )
-        )
-        drawing.add(PolyLine(second, strokeColor=BLACK, strokeWidth=1.2))
-        drawing.add(String(x0 + 230, y0 + 34, "PPF1", fontName=FONT, fontSize=8))
-        drawing.add(String(x0 + 286, y0 + 34, "PPF2", fontName=FONT_BOLD, fontSize=8))
-        drawing.add(String(x0 - 32, y0 + height, y_axis, fontName=FONT, fontSize=8))
-        drawing.add(String(x0 + width - 52, y0 - 14, x_axis, fontName=FONT, fontSize=8))
+        _draw_ppf_shift(drawing, x0, y0)
         return _ordered_diagram_labels(drawing)
-
     if visual_kind == "lorenz_shift":
-        equality = [x0, y0, x0 + 280, y0 + 105]
-        first = [
-            x0,
-            y0,
-            x0 + 70,
-            y0 + 7,
-            x0 + 140,
-            y0 + 23,
-            x0 + 210,
-            y0 + 52,
-            x0 + 280,
-            y0 + 105,
-        ]
-        second = [
-            x0,
-            y0,
-            x0 + 70,
-            y0 + 17,
-            x0 + 140,
-            y0 + 43,
-            x0 + 210,
-            y0 + 72,
-            x0 + 280,
-            y0 + 105,
-        ]
-        drawing.add(
-            PolyLine(
-                equality, strokeColor=MID_GREY, strokeWidth=0.9, strokeDashArray=[4, 3]
-            )
-        )
-        drawing.add(PolyLine(first, strokeColor=MID_GREY, strokeWidth=1.0))
-        drawing.add(PolyLine(second, strokeColor=BLACK, strokeWidth=1.2))
-        drawing.add(
-            String(x0 + 150, y0 + 70, "Line of equality", fontName=FONT, fontSize=7)
-        )
-        drawing.add(String(x0 + 175, y0 + 38, "Lorenz 1", fontName=FONT, fontSize=8))
-        drawing.add(
-            String(x0 + 185, y0 + 62, "Lorenz 2", fontName=FONT_BOLD, fontSize=8)
-        )
-        drawing.add(String(x0 - 32, y0 + height, y_axis, fontName=FONT, fontSize=8))
-        drawing.add(String(x0 + width - 85, y0 - 14, x_axis, fontName=FONT, fontSize=8))
+        _draw_lorenz_shift(drawing, x0, y0)
         return _ordered_diagram_labels(drawing)
-
     if visual_kind == "externality":
-        msb = [x0 + 45, y0 + 102, x0 + 280, y0 + 18]
-        mpc = [x0 + 45, y0 + 16, x0 + 280, y0 + 83]
-        original_msc = [x0 + 45, y0 + 30, x0 + 280, y0 + 97]
-        new_msc = [x0 + 45, y0 + 45, x0 + 280, y0 + 112]
-        drawing.add(PolyLine(msb, strokeColor=BLACK, strokeWidth=1.1))
-        drawing.add(
-            PolyLine(mpc, strokeColor=MID_GREY, strokeWidth=1.0, strokeDashArray=[4, 3])
-        )
-        drawing.add(PolyLine(original_msc, strokeColor=MID_GREY, strokeWidth=1.0))
-        drawing.add(PolyLine(new_msc, strokeColor=BLACK, strokeWidth=1.2))
-        drawing.add(String(x0 + 283, y0 + 12, "MSB", fontName=FONT, fontSize=8))
-        drawing.add(String(x0 + 283, y0 + 80, "MPC", fontName=FONT, fontSize=8))
-        drawing.add(String(x0 + 283, y0 + 94, "MSC1", fontName=FONT, fontSize=8))
-        drawing.add(String(x0 + 283, y0 + 109, "MSC2", fontName=FONT_BOLD, fontSize=8))
-        for label, cost in (("Qs2", new_msc), ("Qs1", original_msc), ("Qm", mpc)):
-            quantity, intersection_y = _line_intersection(msb, cost)
-            drawing.add(
-                Line(
-                    quantity,
-                    y0,
-                    quantity,
-                    intersection_y,
-                    strokeColor=MID_GREY,
-                    strokeWidth=0.7,
-                    strokeDashArray=[3, 3],
-                )
-            )
-            drawing.add(String(quantity - 7, y0 - 12, label, fontName=FONT, fontSize=8))
-        drawing.add(String(x0 - 44, y0 + height, y_axis, fontName=FONT, fontSize=8))
-        drawing.add(String(x0 + width - 20, y0 - 14, x_axis, fontName=FONT, fontSize=8))
+        _draw_externality(drawing, x0, y0)
         return _ordered_diagram_labels(drawing)
 
     demand = [x0 + 55, y0 + 102, x0 + 275, y0 + 16]
@@ -1577,17 +1603,23 @@ def _economic_diagram(
                 fontSize=8,
             )
         )
-        base_x, base_y = x0 + 165, y0 + 59
-        shift = offset / 2
-        shifted_y = base_y + (7 if curve_role == "demand" else -7) * (
-            1 if direction == "right" else -1
-        )
-        drawing.add(String(base_x + 3, base_y + 3, "E1", fontName=FONT, fontSize=7))
-        drawing.add(
-            String(
-                base_x + shift + 3, shifted_y + 3, "E2", fontName=FONT_BOLD, fontSize=7
+        # Put the labels outside the two intersections, away from the third line.
+        x1, y1 = _line_intersection(fixed, shifting)
+        x2, y2 = _line_intersection(fixed, shifted)
+        for label, x, y, higher, font in (
+            ("E1", x1, y1, y1 > y2, FONT),
+            ("E2", x2, y2, y2 > y1, FONT_BOLD),
+        ):
+            drawing.add(
+                String(
+                    x,
+                    y + (6 if higher else -12),
+                    label,
+                    fontName=font,
+                    fontSize=7,
+                    textAnchor="middle",
+                )
             )
-        )
         drawing.add(
             String(
                 shifting[-2] - 3,
@@ -1612,8 +1644,6 @@ def _economic_diagram(
         drawing.add(String(x0 + 290, y0 + 12, demand_name, fontName=FONT, fontSize=8))
         drawing.add(String(x0 + 292, y0 + 106, supply_name, fontName=FONT, fontSize=8))
 
-    drawing.add(String(x0 - 32, y0 + height, y_axis, fontName=FONT, fontSize=8))
-    drawing.add(String(x0 + width - 34, y0 - 14, x_axis, fontName=FONT, fontSize=8))
     return _ordered_diagram_labels(drawing)
 
 

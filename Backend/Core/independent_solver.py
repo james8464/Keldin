@@ -9,8 +9,11 @@ import math
 import operator
 import re
 from collections import Counter
-from collections.abc import Sequence
-from decimal import Decimal
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from decimal import Decimal, DecimalException, Underflow, localcontext
+from functools import cached_property
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -34,6 +37,8 @@ from Backend.Core.generation_requests import (
 )
 from Backend.Core.json_client import JSONGenerationClient as SolverClient
 from Backend.Core.numeric_integrity import (
+    MONEY,
+    NUMBER,
     NUMERIC_INTEGRITY_VERSION,
     CheckedNumericOutput,
     CheckedTextOutput,
@@ -199,6 +204,7 @@ from Backend.Core.subjects.edexcel_source_reasoning import (
 from Backend.Core.subjects.ocr_algorithm_tasks import (
     OCR_BOUNDARY_CODE_ID,
     OCR_BOUNDARY_PROMPT,
+    OCR_BOUNDARY_PROMPT_V1,
     OCR_BOUNDARY_SCOPE,
     OCR_CYCLE_PROMPT,
     OCR_CYCLE_SCOPE,
@@ -294,14 +300,14 @@ class _CompactDefinitionSolverResponse(BaseModel):
 
 
 class _CompactChoiceSolverResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
     choice: Literal["A", "B", "C", "D", "none", "multiple"]
     reason: str = Field(min_length=1)
 
 
 class _BusinessRestructuringResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
     hierarchy_mechanism: str = Field(min_length=1)
     hierarchy_response_time: Literal["shorter", "longer", "unchanged"]
@@ -339,7 +345,7 @@ class _AccountingAssessmentResponse(BaseModel):
 
 
 class _AccountingSystemRecommendation(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
     choice: Literal["current records", "bookkeeper", "cloud system"]
     reason: str = Field(min_length=1)
@@ -419,7 +425,8 @@ class IndependentSolver:
         correction_findings: Sequence[dict[str, Any]] | None = None,
     ) -> CanonicalSolution:
         result = self._solve(item, sources, correction_findings=correction_findings)
-        assert result is not None
+        if result is None:
+            raise ValueError("independent solver returned no solution")
         return result
 
     def solve_if_deterministic(
@@ -475,323 +482,15 @@ class IndependentSolver:
             and len({choice_identity(choice) for choice in choices}) != len(choices)
         ):
             raise ValueError(f"{item_id} requires distinct choices")
-        deterministic = _deterministic_subject_solution(raw_item)
-        if deterministic is None and (edexcel := printed_reasoning(solver_item)):
-            if (
-                len(sources) != 1
-                or sources[0].id != edexcel.evidence_id
-                or json.loads(sources[0].text) != solver_item["stimulus"]
-            ):
-                raise ValueError(
-                    f"{item_id} Edexcel evidence differs from the printed source"
-                )
-            answer = edexcel.answer or " ".join(edexcel.steps)
-            deterministic = {
-                "answer": answer,
-                "steps": edexcel.steps,
-                "mark_points": [answer]
-                if edexcel.answer is not None
-                else edexcel.steps,
-                "evidence_ids": [edexcel.evidence_id],
-                "verified_scope": edexcel.scope,
-            }
-        if (
-            deterministic is None
-            and raw_item.get("subject") == "computer_science_ocr"
-            and len(sources) == 1
-            and sources[0].id == DISCUSSION_CASE_ID
-            and (
-                discussion := worked_discussion_case(
-                    str(solver_item.get("prompt")), sources[0].text
-                )
-            )
-        ):
-            scope, example = discussion
-            deterministic = {
-                "answer": " ".join(example),
-                "steps": example,
-                "mark_points": example,
-                "evidence_ids": [DISCUSSION_CASE_ID],
-                "verified_scope": scope,
-            }
-        if deterministic is None and (
-            analysis := ANALYSIS_TASKS.get(str(solver_item.get("prompt")))
-        ):
-            if (
-                sources
-                or solver_item.get("marks") != analysis.marks
-                or solver_item.get("kind") != analysis.kind
-            ):
-                raise ValueError(
-                    f"{item_id} fixed analysis must use its printed conditions and mark allocation"
-                )
-            deterministic = {
-                "answer": worked_analysis(analysis),
-                "steps": list(analysis.steps or analysis.points),
-                "mark_points": list(analysis.points),
-                "verified_scope": analysis.scope,
-            }
-        if deterministic is None and solver_item.get("prompt") == OCR_BOUNDARY_PROMPT:
-            if len(sources) != 1 or sources[0].id != OCR_BOUNDARY_CODE_ID:
-                raise ValueError(
-                    f"{item_id} requires the printed strict-threshold code"
-                )
-            steps = boundary_credit(sources[0].text)
-            deterministic = {
-                "answer": " ".join(steps),
-                "steps": steps,
-                "mark_points": steps,
-                "evidence_ids": [OCR_BOUNDARY_CODE_ID],
-                "verified_scope": OCR_BOUNDARY_SCOPE,
-            }
-        if deterministic is None and solver_item.get("prompt") in {
-            OCR_FIRST_ABOVE_PROMPT,
-            OCR_MATCH_SUMMARY_PROMPT,
-        }:
-            if sources:
-                raise ValueError(f"{item_id} search must use its parameters as inputs")
-            first_match = solver_item["prompt"] == OCR_FIRST_ABOVE_PROMPT
-            answer, steps = (
-                first_above_solution() if first_match else match_summary_solution()
-            )
-            deterministic = {
-                "answer": answer,
-                "steps": steps,
-                "mark_points": steps[1:],
-                "verified_scope": OCR_FIRST_ABOVE_SCOPE
-                if first_match
-                else OCR_MATCH_SUMMARY_SCOPE,
-            }
-        if deterministic is None and solver_item.get("prompt") == OCR_CYCLE_PROMPT:
-            if sources:
-                raise ValueError(
-                    f"{item_id} cycle analysis must use its printed conditions"
-                )
-            deterministic = {
-                "answer": (
-                    "On a path A → B → C → A, a late visited update has not happened "
-                    "for A when the final edge is explored. Recursion can enter A again "
-                    "and repeat the cycle. Marking each vertex on entry means the check "
-                    "rejects A at the final edge and breaks the repetition."
-                ),
-                "steps": list(OCR_CYCLE_STEPS),
-                "mark_points": list(OCR_CYCLE_STEPS),
-                "verified_scope": OCR_CYCLE_SCOPE,
-            }
-        if deterministic is None and raw_item.get("subject") == "business_aqa":
-            deterministic = solve_business_concept_choice(solver_item)
-            if (
-                deterministic is None
-                and len(sources) == 1
-                and (solver_item.get("kind"), solver_item.get("command_word"))
-                in {
-                    ("analysis", "Explain"),
-                    ("analysis", "Analyse"),
-                    ("extended_response", "Evaluate"),
-                }
-                and (
-                    work := business_case_work(
-                        solver_item["prompt"],
-                        {sources[0].id: sources[0].text},
-                        solver_item["marks"],
-                    )
-                )
-                is not None
-            ):
-                scope, reference, steps = work
-                deterministic = {
-                    "answer": " ".join(steps),
-                    "steps": steps,
-                    "mark_points": steps,
-                    "evidence_ids": [reference],
-                    "verified_scope": scope,
-                }
-            if (
-                deterministic is None
-                and not sources
-                and (work := business_analysis_work(solver_item))
-            ):
-                scope, steps = work
-                deterministic = {
-                    "answer": " ".join(steps),
-                    "steps": steps,
-                    "mark_points": steps[1::2],
-                    "verified_scope": scope,
-                }
-        if deterministic is None and raw_item.get("subject") == "economics_aqa":
-            deterministic = (
-                solve_aqa_economics_concept_choice(solver_item)
-                if solver_item.get("choices")
-                else _solve_aqa_economics_case(raw_item["prompt"], sources)
-            )
-        if deterministic is None and (
-            diagram_work := ocr_market_cost_diagram_work(
-                solver_item.get("prompt") or "",
-                [source.text for source in sources if source.id == "Extract 1"],
-            )
-        ):
-            if (solver_item.get("kind"), solver_item.get("marks")) != (
-                "diagram_analysis",
-                4,
-            ):
-                raise ValueError(f"{item_id} changed the OCR market diagram tariff")
-            steps, credit = diagram_work
-            deterministic = {
-                "answer": " ".join(steps),
-                "steps": steps,
-                "mark_points": credit,
-                "evidence_ids": ["Extract 1"],
-                "verified_scope": OCR_MARKET_COST_DIAGRAM_SCOPE,
-            }
-        if (
-            deterministic is None
-            and (raw_item.get("rule_id"), raw_item.get("kind"), raw_item.get("marks"))
-            == ("comparison", "data_response", 2)
-            and str(solver_item.get("prompt", "")).startswith(
-                "Using Figure 1, compare the activity index in "
-            )
-        ):
-            charts = [source.text for source in sources if source.id == "Figure 1"]
-            comparison = (
-                ocr_economics_relationship_work(
-                    solver_item["prompt"], "Figure 1", charts[0]
-                )
-                if len(charts) == 1
-                else None
-            )
-            if comparison is None or comparison[0] != OCR_ACTIVITY_COMPARISON_SCOPE:
-                raise ValueError(
-                    f"{item_id} requires the named printed activity indices"
-                )
-            scope, steps, credit = comparison
-            deterministic = {
-                "answer": " ".join(steps),
-                "steps": steps,
-                "mark_points": credit,
-                "evidence_ids": ["Figure 1"],
-                "verified_scope": scope,
-            }
-        if deterministic is None and raw_item.get("subject") == "economics_ocr":
-            work = ocr_economics_identification_work(
-                solver_item["prompt"],
-                [source.text for source in sources if source.id == "Extract 1"],
-            )
-            specialisation = (
-                ocr_specialisation_work(solver_item["prompt"])
-                if not sources and solver_item.get("marks") == 2
-                else None
-            )
-            if specialisation is not None:
-                deterministic = {
-                    "answer": " ".join(specialisation),
-                    "steps": specialisation,
-                    "mark_points": specialisation,
-                    "verified_scope": OCR_SPECIALISATION_SCOPE,
-                }
-            elif work is not None:
-                steps, credit = work
-                deterministic = {
-                    "answer": " ".join(steps),
-                    "steps": steps,
-                    "mark_points": credit,
-                    "evidence_ids": ["Extract 1"],
-                    "verified_scope": OCR_ECONOMICS_IDENTIFICATION_SCOPE,
-                }
-            elif solver_item["prompt"] == OCR_ECONOMICS_POLICY_EVALUATION_PROMPT:
-                if len(sources) != 1 or sources[0].id != "Extract 1":
-                    raise ValueError(f"{item_id} requires the printed policy proposal")
-                steps = ocr_economics_policy_evaluation_work(sources[0].text)
-                deterministic = {
-                    "answer": " ".join(steps),
-                    "steps": steps,
-                    "mark_points": steps[1:],
-                    "evidence_ids": ["Extract 1"],
-                    "verified_scope": OCR_ECONOMICS_POLICY_EVALUATION_SCOPE,
-                }
-            elif [source.id for source in sources] == ["Extract 2", "Extract 3"] and (
-                steps := ocr_economics_activity_work(
-                    solver_item["prompt"], [source.text for source in sources]
-                )
-            ) is not None:
-                deterministic = {
-                    "answer": " ".join(steps),
-                    "steps": steps,
-                    "mark_points": steps[1:],
-                    "evidence_ids": ["Extract 2", "Extract 3"],
-                    "verified_scope": OCR_ECONOMICS_ACTIVITY_EVALUATION_SCOPE,
-                }
-            elif (
-                not sources
-                and solver_item.get("kind") == "essay"
-                and (essay := ocr_economics_essay_for_prompt(solver_item["prompt"]))
-                is not None
-            ):
-                steps = list(essay.work)
-                deterministic = {
-                    "answer": " ".join(steps),
-                    "steps": steps,
-                    "mark_points": steps,
-                    "verified_scope": essay.scope,
-                }
-            elif len(sources) == 1 and solver_item.get("kind") == "data_response":
-                source = sources[0]
-                relationship = ocr_economics_relationship_work(
-                    solver_item["prompt"], source.id, source.text
-                )
-                if relationship is not None:
-                    scope, steps, credit = relationship
-                    deterministic = {
-                        "answer": " ".join(steps),
-                        "steps": steps,
-                        "mark_points": credit,
-                        "evidence_ids": [source.id],
-                        "verified_scope": scope,
-                    }
-        expression = context.get("calculation_expression")
-        variables = context.get("calculation_variables")
-        expressions = context.get("calculation_expressions")
-        if expression is not None or variables is not None or expressions is not None:
-            if not isinstance(variables, dict):
-                raise ValueError(f"{item_id} incomplete numeric expression contract")
-            if expressions is None:
-                output = NumericOutput.model_validate(context.get("calculation_output"))
-                outputs = [output]
-                expressions = {output.role: expression}
-            else:
-                outputs = [
-                    NumericOutput.model_validate(raw)
-                    for raw in context.get("calculation_outputs", [])
-                ]
-            if (
-                not isinstance(expressions, dict)
-                or set(expressions) != {output.role for output in outputs}
-                or len(expressions) != len(outputs)
-                or not outputs
-            ):
-                raise ValueError(f"{item_id} incomplete numeric output contract")
-            units = context.get("calculation_input_units")
-            if (
-                not isinstance(units, dict)
-                or set(units) != set(variables)
-                or not all(
-                    isinstance(unit, str) and unit.strip() for unit in units.values()
-                )
-            ):
-                raise ValueError(
-                    f"{item_id} numeric input units contract is incomplete"
-                )
-            values = {}
-            steps = []
-            for role, expr in expressions.items():
-                if not isinstance(expr, str):
-                    raise ValueError(f"{item_id} invalid numeric expression contract")
-                values[role] = _safe_calculate(expr, {**variables, **values})
-                steps.append(f"Evaluate {expr} from candidate inputs for {role}.")
-            deterministic = numeric_result(
-                values,
-                outputs,
-                steps,
-            )
+
+        deterministic = _solve_from_public_inputs(
+            item_id, raw_item, solver_item, sources
+        )
+        # Explicit calculation contracts override a subject result, but only
+        # after the subject's own source constraints have been checked.
+        calculated = _solve_declared_calculations(item_id, context)
+        if calculated is not None:
+            deterministic = calculated
         if deterministic is None and deterministic_only:
             return None
         if deterministic and isinstance(deterministic.get("answer"), dict):
@@ -800,293 +499,784 @@ class IndependentSolver:
             raise ValueError(f"{item_id} unsupported closed numeric output contract")
         result: dict[str, Any] = deterministic or {}
         if deterministic is None and self.client is not None:
-            compact_written = (
-                self.compact_written
-                and not response_slots
-                and not raw_item.get("choices")
-                and not correction_findings
-                and derived_context is None
-                and not any(
-                    value
-                    for key, value in context.items()
-                    if key != "expected_answer_form"
-                )
-                and re.match(
-                    r"(?i)^discuss\b"
-                    if solver_item.get("subject") == "computer_science_ocr"
-                    else r"(?i)^(?:describe|explain|state|outline|compare|analyse)\b",
-                    str(solver_item.get("prompt", "")),
-                )
-                is not None
+            compact_written = _can_use_compact_written(
+                self.compact_written,
+                solver_item,
+                context,
+                response_slots,
+                correction_findings,
+                derived_context,
             )
-            linked_facts = (
-                linked_accounting_assessment_facts(solver_item)
-                if getattr(self.client, "compact_local_ollama", False) is True
-                and not sources
-                else None
+            raw_result = _request_independent_solution(
+                self.client,
+                item_id,
+                solver_item,
+                sources,
+                response_slots,
+                compact_written=compact_written,
+                derived_context=derived_context,
+                correction_findings=correction_findings,
+                sql_contract_present=context.get("sql_answer_contract") is not None,
             )
-            if linked_facts:
-                rule = solver_item["rule_id"]
-                if rule == "decision_1":
-                    raw_result = _generate_accounting_system_assessment(
-                        self.client, item_id, linked_facts
-                    )
-                elif rule == "decision_2":
-                    raw_result = _generate_shareholder_assessment(
-                        self.client, item_id, linked_facts
-                    )
-                else:
-                    raw_result = _generate_linked_accounting_assessment(
-                        self.client, item_id, rule, linked_facts
-                    )
-            elif (
-                derived_context is not None
-                and getattr(self.client, "compact_local_ollama", False) is True
-                and not sources
-            ):
-                raw_result = _generate_employee_assessment(
-                    self.client,
-                    solver_item["prompt"],
-                    derived_context["required_numeric_evidence"],
-                )
-            elif compact_written:
-                raw_result = _generate_compact_written_solution(
-                    self.client, solver_item, sources, item_id
-                )
-            elif (
-                getattr(self.client, "compact_local_ollama", False) is True
-                and solver_item.get("subject") in {"business_aqa", "economics_ocr"}
-                and (solver_item.get("kind"), solver_item.get("marks"))
-                == ("multiple_choice", 1)
-                and len(solver_item.get("choices", [])) == 4
-                and not (sources or response_slots or correction_findings)
-            ):
-                raw_result = _generate_compact_choice_solution(self.client, solver_item)
-            else:
-                raw_result = _generate_solver_response(
-                    self.client,
-                    build_solver_prompt(
-                        solver_item,
-                        sources,
-                        response_slots,
-                        correction_findings=correction_findings,
-                        sql_contract_present=context.get("sql_answer_contract")
-                        is not None,
-                    ),
-                    item_id=item_id,
-                    derived_context=derived_context,
-                    output_contract=solver_output_contract(
-                        solver_item, response_slots, sources
-                    ),
-                )
-            is_model_choice = (
-                raw_item.get("kind") == "multiple_choice"
-                and isinstance(raw_item.get("choices"), list)
-                and bool(raw_item["choices"])
-                and not response_slots
+            result = _validated_model_response(
+                self.client,
+                item_id,
+                raw_item,
+                raw_result,
+                response_slots,
+                compact_written,
             )
-            choice_validity = raw_result.get("has_single_valid_choice")
-            if is_model_choice:
-                # Old generate_json-only doubles predate this field. Real typed
-                # providers must report validity, not pick a forced wrong option.
-                typed_client = callable(
-                    getattr(type(self.client), "generate_request", None)
-                )
-                if "has_single_valid_choice" in raw_result or typed_client:
-                    if type(choice_validity) is not bool:
-                        raise ValueError(
-                            f"{item_id} solver requires a Boolean choice-validity result"
-                        )
-                    if not choice_validity:
-                        raise ValueError(
-                            f"{item_id} independent solver found no single valid choice"
-                        )
-            elif "has_single_valid_choice" in raw_result:
-                raise ValueError(
-                    f"{item_id} choice-validity result requires a multiple-choice item"
-                )
-            try:
-                envelope = SolverResponseEnvelope.model_validate(
-                    raw_result, strict=True
-                )
-            except ValidationError as error:
-                raise ValueError(
-                    f"{item_id} returned an invalid solver response envelope"
-                ) from error
-            if response_slots:
-                valid_shape = isinstance(envelope.answer, dict) and isinstance(
-                    envelope.mark_points, dict
-                )
-            else:
-                valid_shape = isinstance(envelope.answer, str) and isinstance(
-                    envelope.mark_points, list
-                )
-            if not valid_shape:
-                raise ValueError(
-                    f"{item_id} returned an invalid solver response envelope"
-                )
-            if compact_written:
-                _validate_compact_written_response(envelope, item_id)
-            if is_model_choice and raw_item.get("marks") == 1 and envelope.alternatives:
-                raise ValueError(
-                    f"{item_id} one-mark choice alternatives must be empty"
-                )
-            result = envelope.model_dump()
-
-        numeric_results: dict[str, float] = (
-            dict(result.get("numeric_results") or {}) if deterministic else {}
+        return _canonical_solution(
+            item_id,
+            raw_item,
+            context,
+            solver_item,
+            response_slots,
+            allowed_source_ids,
+            result,
+            deterministic=bool(deterministic),
         )
 
-        evidence_ids = [
-            evidence_id
-            for evidence_id in _string_list(result.get("evidence_ids"))
-            if evidence_id != item_id
-        ]
-        unavailable = set(evidence_ids) - allowed_source_ids
-        if unavailable:
-            raise ValueError(
-                f"{item_id} canonical solution cites unavailable evidence: "
-                f"{sorted(unavailable)}"
-            )
 
-        answer_slots: dict[str, str] = {}
-        if response_slots:
-            for field in ("answer", "mark_points"):
-                values = result.get(field)
-                if (
-                    not isinstance(values, dict)
-                    or set(values) != set(response_slots)
-                    or any(
-                        not isinstance(value, str) or not value.strip()
-                        for value in values.values()
-                    )
-                ):
-                    raise ValueError(
-                        f"{item_id} closed response {field} must fill every slot exactly once"
-                    )
-            answer_slots = {
-                slot: result["answer"][slot].strip() for slot in response_slots
-            }
-            if any(
-                not _closed_slot_equal(
-                    slot, answer_slots[slot], result["mark_points"][slot]
-                )
-                for slot in response_slots
-            ):
-                raise ValueError(
-                    f"{item_id} closed response answer and mark_points contradict"
-                )
-        answer = (
-            json.dumps(answer_slots, ensure_ascii=False)
-            if response_slots
-            else str(result.get("answer", "")).strip()
-        )
-        choices = raw_item.get("choices")
+def _solve_from_public_inputs(
+    item_id: str,
+    raw_item: dict[str, Any],
+    solver_item: dict[str, Any],
+    sources: Sequence[EvidenceRecord],
+) -> dict[str, Any] | None:
+    subject_result = _deterministic_subject_solution(raw_item)
+    if subject_result is not None:
+        return subject_result
+    if edexcel := printed_reasoning(solver_item):
         if (
-            raw_item.get("kind") == "multiple_choice"
-            and isinstance(choices, list)
-            and not response_slots
+            len(sources) != 1
+            or sources[0].id != edexcel.evidence_id
+            or json.loads(sources[0].text) != solver_item["stimulus"]
         ):
-            answer = _normalise_choice_answer(answer, choices)
-            points = result.get("mark_points")
+            raise ValueError(
+                f"{item_id} Edexcel evidence differs from the printed source"
+            )
+        answer = edexcel.answer or " ".join(edexcel.steps)
+        return {
+            "answer": answer,
+            "steps": edexcel.steps,
+            "mark_points": [answer] if edexcel.answer is not None else edexcel.steps,
+            "evidence_ids": [edexcel.evidence_id],
+            "verified_scope": edexcel.scope,
+        }
+
+    fixed = _solve_fixed_computing(item_id, raw_item, solver_item, sources)
+    if fixed is not None:
+        return fixed
+    subject = raw_item.get("subject")
+    if subject == "business_aqa":
+        business = _solve_business_case(solver_item, sources)
+        if business is not None:
+            return business
+    if subject == "economics_aqa":
+        economics = (
+            solve_aqa_economics_concept_choice(solver_item)
+            if solver_item.get("choices")
+            else _solve_aqa_economics_case(raw_item["prompt"], sources)
+        )
+        if economics is not None:
+            return economics
+
+    # Diagram and index questions can also arrive without a subject label.
+    return _solve_printed_economics(item_id, raw_item, solver_item, sources)
+
+
+def _solve_fixed_computing(
+    item_id: str,
+    raw_item: dict[str, Any],
+    solver_item: dict[str, Any],
+    sources: Sequence[EvidenceRecord],
+) -> dict[str, Any] | None:
+    if (
+        raw_item.get("subject") == "computer_science_ocr"
+        and len(sources) == 1
+        and sources[0].id == DISCUSSION_CASE_ID
+        and (
+            discussion := worked_discussion_case(
+                str(solver_item.get("prompt")), sources[0].text
+            )
+        )
+    ):
+        scope, example = discussion
+        return {
+            "answer": " ".join(example),
+            "steps": example,
+            "mark_points": example,
+            "evidence_ids": [DISCUSSION_CASE_ID],
+            "verified_scope": scope,
+        }
+    if analysis := ANALYSIS_TASKS.get(str(solver_item.get("prompt"))):
+        if (
+            sources
+            or solver_item.get("marks") != analysis.marks
+            or solver_item.get("kind") != analysis.kind
+        ):
+            raise ValueError(
+                f"{item_id} fixed analysis must use its printed conditions and mark allocation"
+            )
+        return {
+            "answer": worked_analysis(analysis),
+            "steps": list(analysis.steps or analysis.points),
+            "mark_points": list(analysis.points),
+            "verified_scope": analysis.scope,
+        }
+    if solver_item.get("prompt") in (OCR_BOUNDARY_PROMPT, OCR_BOUNDARY_PROMPT_V1):
+        if len(sources) != 1 or sources[0].id != OCR_BOUNDARY_CODE_ID:
+            raise ValueError(f"{item_id} requires the printed strict-threshold code")
+        steps = boundary_credit(sources[0].text)
+        return {
+            "answer": " ".join(steps),
+            "steps": steps,
+            "mark_points": steps,
+            "evidence_ids": [OCR_BOUNDARY_CODE_ID],
+            "verified_scope": OCR_BOUNDARY_SCOPE,
+        }
+    if solver_item.get("prompt") in {
+        OCR_FIRST_ABOVE_PROMPT,
+        OCR_MATCH_SUMMARY_PROMPT,
+    }:
+        if sources:
+            raise ValueError(f"{item_id} search must use its parameters as inputs")
+        first_match = solver_item["prompt"] == OCR_FIRST_ABOVE_PROMPT
+        answer, steps = (
+            first_above_solution() if first_match else match_summary_solution()
+        )
+        return {
+            "answer": answer,
+            "steps": steps,
+            "mark_points": steps[1:],
+            "verified_scope": OCR_FIRST_ABOVE_SCOPE
+            if first_match
+            else OCR_MATCH_SUMMARY_SCOPE,
+        }
+    if solver_item.get("prompt") == OCR_CYCLE_PROMPT:
+        if sources:
+            raise ValueError(
+                f"{item_id} cycle analysis must use its printed conditions"
+            )
+        return {
+            "answer": (
+                "On a path A → B → C → A, a late visited update has not happened "
+                "for A when the final edge is explored. Recursion can enter A again "
+                "and repeat the cycle. Marking each vertex on entry means the check "
+                "rejects A at the final edge and breaks the repetition."
+            ),
+            "steps": list(OCR_CYCLE_STEPS),
+            "mark_points": list(OCR_CYCLE_STEPS),
+            "verified_scope": OCR_CYCLE_SCOPE,
+        }
+
+    return None
+
+
+def _solve_business_case(
+    solver_item: dict[str, Any], sources: Sequence[EvidenceRecord]
+) -> dict[str, Any] | None:
+    choice = solve_business_concept_choice(solver_item)
+    if choice is not None:
+        return choice
+    if (
+        len(sources) == 1
+        and (solver_item.get("kind"), solver_item.get("command_word"))
+        in {
+            ("analysis", "Explain"),
+            ("analysis", "Analyse"),
+            ("extended_response", "Evaluate"),
+        }
+        and (
+            work := business_case_work(
+                solver_item["prompt"],
+                {sources[0].id: sources[0].text},
+                solver_item["marks"],
+            )
+        )
+        is not None
+    ):
+        scope, reference, steps = work
+        return {
+            "answer": " ".join(steps),
+            "steps": steps,
+            "mark_points": steps,
+            "evidence_ids": [reference],
+            "verified_scope": scope,
+        }
+    if not sources and (analysis_work := business_analysis_work(solver_item)):
+        scope, steps = analysis_work
+        return {
+            "answer": " ".join(steps),
+            "steps": steps,
+            "mark_points": steps[1::2],
+            "verified_scope": scope,
+        }
+
+    return None
+
+
+def _solve_inverse_indices(
+    prompt: str, sources: Sequence[EvidenceRecord]
+) -> dict[str, Any]:
+    """Compare directions in the printed figure without consulting the proposed key."""
+    charts = [source.text for source in sources if source.id == "Figure 2.1"]
+    try:
+        (chart,) = charts
+        figure = json.loads(chart)
+        first, second = figure["series"]
+        if not all(
+            isinstance(values, list)
+            for values in (figure["labels"], first["values"], second["values"])
+        ):
+            raise ValueError("Expected printed lists")
+        start, end = figure["labels"][:2]
+        left, right = first["label"].lower(), second["label"].lower()
+        a, b = first["values"][:2]
+        c, d = second["values"][:2]
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Expected two series and dates in Figure 2.1") from exc
+    if (
+        figure.get("number") != "2.1"
+        or not left
+        or not right
+        or left == right
+        or start == end
+        or not all(
+            type(x) in (int, float) and Decimal(str(x)).is_finite()
+            for x in (a, b, c, d)
+        )
+        or prompt
+        != (
+            "Identify what an inverse relationship means. "
+            f"Using Figure 2.1, state whether the {left} and the {right} show this relationship from {start} to {end}. "
+            "Support your answer with figures for both indices."
+        )
+    ):
+        raise ValueError("Inverse relationship question does not match Figure 2.1")
+    a, b, c, d = (Decimal(str(x)) for x in (a, b, c, d))
+    opposite = (a < b and c > d) or (a > b and c < d)
+    definition = "An inverse relationship means one variable rises as the other falls."
+    conclusion = "show" if opposite else "do not show"
+    application = (
+        f"From {start} to {end}, the {left} moved from {a:g} to {b:g} "
+        f"({b - a:+g} index points) and the {right} from {c:g} to {d:g} "
+        f"({d - c:+g} index points). These changes {conclusion} an inverse relationship."
+    )
+    return {
+        "answer": f"{definition} {application}",
+        "steps": [definition, application],
+        "mark_points": [definition, application],
+        "evidence_ids": ["Figure 2.1"],
+        "verified_scope": "ocr-inverse-index-directions-v1",
+    }
+
+
+def _solve_printed_economics(
+    item_id: str,
+    raw_item: dict[str, Any],
+    solver_item: dict[str, Any],
+    sources: Sequence[EvidenceRecord],
+) -> dict[str, Any] | None:
+    if raw_item.get("rule_id") == "extract_2_identify":
+        if (
+            raw_item.get("kind"),
+            raw_item.get("marks"),
+            raw_item.get("source_references"),
+        ) != ("short_answer", 2, ["Extract 2", "Figure 2.1"]):
+            raise ValueError("Expected the two-mark Extract 2 question and Figure 2.1")
+        return _solve_inverse_indices(solver_item["prompt"], sources)
+    if diagram_work := ocr_market_cost_diagram_work(
+        solver_item.get("prompt") or "",
+        [source.text for source in sources if source.id == "Extract 1"],
+    ):
+        if (solver_item.get("kind"), solver_item.get("marks")) != (
+            "diagram_analysis",
+            4,
+        ):
+            raise ValueError(f"{item_id} changed the OCR market diagram tariff")
+        steps, credit = diagram_work
+        return {
+            "answer": " ".join(steps),
+            "steps": steps,
+            "mark_points": credit,
+            "evidence_ids": ["Extract 1"],
+            "verified_scope": OCR_MARKET_COST_DIAGRAM_SCOPE,
+        }
+    if (raw_item.get("rule_id"), raw_item.get("kind"), raw_item.get("marks")) == (
+        "comparison",
+        "data_response",
+        2,
+    ) and str(solver_item.get("prompt", "")).startswith(
+        "Using Figure 1, compare the activity index in "
+    ):
+        charts = [source.text for source in sources if source.id == "Figure 1"]
+        comparison = (
+            ocr_economics_relationship_work(
+                solver_item["prompt"], "Figure 1", charts[0]
+            )
+            if len(charts) == 1
+            else None
+        )
+        if comparison is None or comparison[0] != OCR_ACTIVITY_COMPARISON_SCOPE:
+            raise ValueError(f"{item_id} requires the named printed activity indices")
+        scope, steps, credit = comparison
+        return {
+            "answer": " ".join(steps),
+            "steps": steps,
+            "mark_points": credit,
+            "evidence_ids": ["Figure 1"],
+            "verified_scope": scope,
+        }
+
+    if raw_item.get("subject") == "economics_ocr":
+        return _solve_ocr_economics(item_id, solver_item, sources)
+    return None
+
+
+def _solve_ocr_economics(
+    item_id: str, solver_item: dict[str, Any], sources: Sequence[EvidenceRecord]
+) -> dict[str, Any] | None:
+    identification = ocr_economics_identification_work(
+        solver_item["prompt"],
+        [source.text for source in sources if source.id == "Extract 1"],
+    )
+    specialisation = (
+        ocr_specialisation_work(solver_item["prompt"])
+        if not sources and solver_item.get("marks") == 2
+        else None
+    )
+    if specialisation is not None:
+        return {
+            "answer": " ".join(specialisation),
+            "steps": specialisation,
+            "mark_points": specialisation,
+            "verified_scope": OCR_SPECIALISATION_SCOPE,
+        }
+    if identification is not None:
+        steps, credit = identification
+        return {
+            "answer": " ".join(steps),
+            "steps": steps,
+            "mark_points": credit,
+            "evidence_ids": ["Extract 1"],
+            "verified_scope": OCR_ECONOMICS_IDENTIFICATION_SCOPE,
+        }
+    if solver_item["prompt"] == OCR_ECONOMICS_POLICY_EVALUATION_PROMPT:
+        if len(sources) != 1 or sources[0].id != "Extract 1":
+            raise ValueError(f"{item_id} requires the printed policy proposal")
+        steps = ocr_economics_policy_evaluation_work(sources[0].text)
+        return {
+            "answer": " ".join(steps),
+            "steps": steps,
+            "mark_points": steps[1:],
+            "evidence_ids": ["Extract 1"],
+            "verified_scope": OCR_ECONOMICS_POLICY_EVALUATION_SCOPE,
+        }
+    if [source.id for source in sources] == ["Extract 2", "Extract 3"] and (
+        activity_steps := ocr_economics_activity_work(
+            solver_item["prompt"], [source.text for source in sources]
+        )
+    ) is not None:
+        return {
+            "answer": " ".join(activity_steps),
+            "steps": activity_steps,
+            "mark_points": activity_steps[1:],
+            "evidence_ids": ["Extract 2", "Extract 3"],
+            "verified_scope": OCR_ECONOMICS_ACTIVITY_EVALUATION_SCOPE,
+        }
+    if (
+        not sources
+        and solver_item.get("kind") == "essay"
+        and (essay := ocr_economics_essay_for_prompt(solver_item["prompt"])) is not None
+    ):
+        steps = list(essay.work)
+        return {
+            "answer": " ".join(steps),
+            "steps": steps,
+            "mark_points": steps,
+            "verified_scope": essay.scope,
+        }
+    if len(sources) == 1 and solver_item.get("kind") == "data_response":
+        source = sources[0]
+        relationship = ocr_economics_relationship_work(
+            solver_item["prompt"], source.id, source.text
+        )
+        if relationship is not None:
+            scope, steps, credit = relationship
+            return {
+                "answer": " ".join(steps),
+                "steps": steps,
+                "mark_points": credit,
+                "evidence_ids": [source.id],
+                "verified_scope": scope,
+            }
+
+    return None
+
+
+def _solve_declared_calculations(
+    item_id: str, context: dict[str, Any]
+) -> dict[str, Any] | None:
+    expression = context.get("calculation_expression")
+    variables = context.get("calculation_variables")
+    expressions = context.get("calculation_expressions")
+    if expression is None and variables is None and expressions is None:
+        return None
+    if not isinstance(variables, dict):
+        raise ValueError(f"{item_id} incomplete numeric expression contract")
+    if expressions is None:
+        output = NumericOutput.model_validate(context.get("calculation_output"))
+        outputs = [output]
+        expressions = {output.role: expression}
+    else:
+        outputs = [
+            NumericOutput.model_validate(raw)
+            for raw in context.get("calculation_outputs", [])
+        ]
+    if (
+        not isinstance(expressions, dict)
+        or set(expressions) != {output.role for output in outputs}
+        or len(expressions) != len(outputs)
+        or not outputs
+    ):
+        raise ValueError(f"{item_id} incomplete numeric output contract")
+    units = context.get("calculation_input_units")
+    if (
+        not isinstance(units, dict)
+        or set(units) != set(variables)
+        or not all(isinstance(unit, str) and unit.strip() for unit in units.values())
+    ):
+        raise ValueError(f"{item_id} numeric input units contract is incomplete")
+    values: dict[str, Decimal | int | float] = {}
+    steps = []
+    for role, expr in expressions.items():
+        if not isinstance(expr, str):
+            raise ValueError(f"{item_id} invalid numeric expression contract")
+        value = _safe_calculate(expr, {**variables, **values})
+        # The published numeric record stores a float alongside the exact check.
+        if value and float(value) == 0:
+            raise ValueError(f"{item_id} numeric output underflows at role {role}")
+        values[role] = value
+        steps.append(f"Evaluate {expr} from candidate inputs for {role}.")
+    return numeric_result(
+        values,
+        outputs,
+        steps,
+    )
+
+
+def _can_use_compact_written(
+    enabled: bool,
+    solver_item: dict[str, Any],
+    context: dict[str, Any],
+    response_slots: list[str],
+    correction_findings: Sequence[dict[str, Any]] | None,
+    derived_context: dict[str, Any] | None,
+) -> bool:
+    return (
+        enabled
+        and not response_slots
+        and not solver_item.get("choices")
+        and not correction_findings
+        and derived_context is None
+        and not any(
+            value for key, value in context.items() if key != "expected_answer_form"
+        )
+        and re.match(
+            r"(?i)^discuss\b"
+            if solver_item.get("subject") == "computer_science_ocr"
+            else r"(?i)^(?:describe|explain|state|outline|compare|analyse)\b",
+            str(solver_item.get("prompt", "")),
+        )
+        is not None
+    )
+
+
+def _request_independent_solution(
+    client: SolverClient,
+    item_id: str,
+    solver_item: dict[str, Any],
+    sources: Sequence[EvidenceRecord],
+    response_slots: list[str],
+    *,
+    compact_written: bool,
+    derived_context: dict[str, Any] | None,
+    correction_findings: Sequence[dict[str, Any]] | None,
+    sql_contract_present: bool,
+) -> dict[str, object]:
+    """Only the answer-free projection may reach a provider."""
+    compact_local = getattr(client, "compact_local_ollama", False) is True
+    linked_facts = (
+        linked_accounting_assessment_facts(solver_item)
+        if compact_local and not sources
+        else None
+    )
+    if linked_facts:
+        rule = solver_item["rule_id"]
+        if rule == "decision_1":
+            return _generate_accounting_system_assessment(client, item_id, linked_facts)
+        if rule == "decision_2":
+            return _generate_shareholder_assessment(client, item_id, linked_facts)
+        return _generate_linked_accounting_assessment(
+            client, item_id, rule, linked_facts
+        )
+    if derived_context is not None and compact_local and not sources:
+        return _generate_employee_assessment(
+            client,
+            solver_item["prompt"],
+            derived_context["required_numeric_evidence"],
+        )
+    if compact_written:
+        return _generate_compact_written_solution(client, solver_item, sources, item_id)
+    if (
+        compact_local
+        and solver_item.get("subject") in {"business_aqa", "economics_ocr"}
+        and (solver_item.get("kind"), solver_item.get("marks"))
+        == ("multiple_choice", 1)
+        and len(solver_item.get("choices", [])) == 4
+        and not (sources or response_slots or correction_findings)
+    ):
+        return _generate_compact_choice_solution(client, solver_item)
+    return _generate_solver_response(
+        client,
+        build_solver_prompt(
+            solver_item,
+            sources,
+            response_slots,
+            correction_findings=correction_findings,
+            sql_contract_present=sql_contract_present,
+        ),
+        item_id=item_id,
+        derived_context=derived_context,
+        output_contract=solver_output_contract(solver_item, response_slots, sources),
+    )
+
+
+def _validated_model_response(
+    client: SolverClient,
+    item_id: str,
+    raw_item: dict[str, Any],
+    raw_result: dict[str, object],
+    response_slots: list[str],
+    compact_written: bool,
+) -> dict[str, Any]:
+    is_model_choice = (
+        raw_item.get("kind") == "multiple_choice"
+        and isinstance(raw_item.get("choices"), list)
+        and bool(raw_item["choices"])
+        and not response_slots
+    )
+    choice_validity = raw_result.get("has_single_valid_choice")
+    if is_model_choice:
+        # Old generate_json-only doubles predate this field. Real typed
+        # providers must report validity, not pick a forced wrong option.
+        typed_client = callable(getattr(type(client), "generate_request", None))
+        if "has_single_valid_choice" in raw_result or typed_client:
+            if type(choice_validity) is not bool:
+                raise ValueError(
+                    f"{item_id} solver requires a Boolean choice-validity result"
+                )
+            if not choice_validity:
+                raise ValueError(
+                    f"{item_id} independent solver found no single valid choice"
+                )
+    elif "has_single_valid_choice" in raw_result:
+        raise ValueError(
+            f"{item_id} choice-validity result requires a multiple-choice item"
+        )
+    try:
+        envelope = SolverResponseEnvelope.model_validate(raw_result, strict=True)
+    except ValidationError as error:
+        raise ValueError(
+            f"{item_id} returned an invalid solver response envelope"
+        ) from error
+    if response_slots:
+        valid_shape = isinstance(envelope.answer, dict) and isinstance(
+            envelope.mark_points, dict
+        )
+    else:
+        valid_shape = isinstance(envelope.answer, str) and isinstance(
+            envelope.mark_points, list
+        )
+    if not valid_shape:
+        raise ValueError(f"{item_id} returned an invalid solver response envelope")
+    if compact_written:
+        _validate_compact_written_response(envelope, item_id)
+    if is_model_choice and raw_item.get("marks") == 1 and envelope.alternatives:
+        raise ValueError(f"{item_id} one-mark choice alternatives must be empty")
+    return envelope.model_dump()
+
+
+def _canonical_answer(
+    item_id: str,
+    raw_item: dict[str, Any],
+    result: dict[str, Any],
+    response_slots: list[str],
+) -> tuple[str, dict[str, str]]:
+    answer_slots: dict[str, str] = {}
+    if response_slots:
+        for field in ("answer", "mark_points"):
+            slot_values = result.get(field)
             if (
-                answer not in choices
-                or not isinstance(points, list)
-                or len(points) != 1
-                or not isinstance(points[0], str)
-                or _normalise_choice_answer(points[0], choices) != answer
+                not isinstance(slot_values, dict)
+                or set(slot_values) != set(response_slots)
+                or any(
+                    not isinstance(value, str) or not value.strip()
+                    for value in slot_values.values()
+                )
             ):
                 raise ValueError(
-                    f"{item_id} closed response choice and mark_points must name the same single option"
+                    f"{item_id} closed response {field} must fill every slot exactly once"
                 )
-        if not answer:
-            raise ValueError(f"{item_id} independent solver returned no answer")
-
-        is_single_mark_choice = (
-            raw_item.get("kind") == "multiple_choice"
-            and raw_item.get("marks") == 1
-            and isinstance(raw_item.get("choices"), list)
-        )
-        declared_observable = _string_list(context.get("observable_mark_points"))
-        observable = (
-            []
-            if response_slots
-            else (
-                [answer]
-                if is_single_mark_choice
-                else _string_list(result.get("mark_points"))
+        answer_slots = {slot: result["answer"][slot].strip() for slot in response_slots}
+        if any(
+            not _closed_slot_equal(
+                slot, answer_slots[slot], result["mark_points"][slot]
             )
-        )
-        answer_form = str(
-            context.get("expected_answer_form", "constructed_response")
-        ).casefold()
-        fixed_answer = (
-            bool(response_slots)
-            or is_single_mark_choice
-            or bool(numeric_results)
-            or any(
-                token in answer_form
-                for token in ("calculation", "numeric", "exact", "choice", "closed")
+            for slot in response_slots
+        ):
+            raise ValueError(
+                f"{item_id} closed response answer and mark_points contradict"
             )
-        )
-        credit_rules, advisory_issues = collect_credit_rules(
-            context, result, closed=fixed_answer, marks=int(raw_item.get("marks", 0))
+    answer = (
+        json.dumps(answer_slots, ensure_ascii=False)
+        if response_slots
+        else str(result.get("answer", "")).strip()
+    )
+    choices = raw_item.get("choices")
+    if (
+        raw_item.get("kind") == "multiple_choice"
+        and isinstance(choices, list)
+        and not response_slots
+    ):
+        answer = _normalise_choice_answer(answer, choices)
+        points = result.get("mark_points")
+        if (
+            answer not in choices
+            or not isinstance(points, list)
+            or len(points) != 1
+            or not isinstance(points[0], str)
+            or _normalise_choice_answer(points[0], choices) != answer
+        ):
+            raise ValueError(
+                f"{item_id} closed response choice and mark_points must name the same single option"
+            )
+    if not answer:
+        raise ValueError(f"{item_id} independent solver returned no answer")
+    return answer, answer_slots
+
+
+def _canonical_solution(
+    item_id: str,
+    raw_item: dict[str, Any],
+    context: dict[str, Any],
+    solver_item: dict[str, Any],
+    response_slots: list[str],
+    allowed_source_ids: set[str],
+    result: dict[str, Any],
+    *,
+    deterministic: bool,
+) -> CanonicalSolution:
+    numeric_results: dict[str, float] = (
+        dict(result.get("numeric_results") or {}) if deterministic else {}
+    )
+
+    evidence_ids = [
+        evidence_id
+        for evidence_id in _string_list(result.get("evidence_ids"))
+        if evidence_id != item_id
+    ]
+    unavailable = set(evidence_ids) - allowed_source_ids
+    if unavailable:
+        raise ValueError(
+            f"{item_id} canonical solution cites unavailable evidence: "
+            f"{sorted(unavailable)}"
         )
 
-        def mandatory(field: str) -> list[str]:
-            return [
-                rule.text
-                for rule in credit_rules
-                if rule.kind == field and rule.origin != "model-advisory"
-            ]
-
-        return CanonicalSolution(
-            item_id=item_id,
-            answer=answer,
-            steps=_string_list(result.get("steps")),
-            mark_points=observable,
-            mark_points_exhaustive=fixed_answer,
-            examiner_expectations=declared_observable,
-            assessment_objectives={
-                str(key): int(value)
-                for key, value in dict(
-                    raw_item.get("assessment_objectives") or {}
-                ).items()
-            },
-            alternatives=mandatory("alternatives"),
-            partial_credit_boundaries=mandatory("partial_credit_boundaries"),
-            follow_through_rules=mandatory("follow_through_rules"),
-            credit_policy_version=CREDIT_POLICY_VERSION,
-            credit_rules=credit_rules,
-            advisory_issues=advisory_issues,
-            open_credit_contract=context.get("open_credit_contract", {}),
-            evidence_ids=evidence_ids,
-            numeric_results=numeric_results,
-            solver_context_fields=sorted(solver_item),
-            response_slots=response_slots,
-            answer_slots=answer_slots,
-            integrity_version=NUMERIC_INTEGRITY_VERSION,
-            solution_source="deterministic-candidate-inputs"
-            if deterministic
-            else "independent-model",
-            verified_scope=deterministic.get(
-                "verified_scope", "declared-numeric-outputs-only"
-            )
-            if deterministic
-            else "closed-slots"
-            if response_slots
-            else "semantic-review-only",
-            numeric_checks=result.get("numeric_checks", []) if deterministic else [],
-            text_checks=result.get("text_checks", []) if deterministic else [],
-            is_choice=raw_item.get("kind") == "multiple_choice",
-            unverified_model_working={
-                key: result[key]
-                for key in ("numeric_results", "calculation_details")
-                if key in result
-            }
-            if not deterministic
-            else {},
+    answer, answer_slots = _canonical_answer(item_id, raw_item, result, response_slots)
+    is_single_mark_choice = (
+        raw_item.get("kind") == "multiple_choice"
+        and raw_item.get("marks") == 1
+        and isinstance(raw_item.get("choices"), list)
+    )
+    declared_observable = _string_list(context.get("observable_mark_points"))
+    observable = (
+        []
+        if response_slots
+        else (
+            [answer]
+            if is_single_mark_choice
+            else _string_list(result.get("mark_points"))
         )
+    )
+    answer_form = str(
+        context.get("expected_answer_form", "constructed_response")
+    ).casefold()
+    fixed_answer = (
+        bool(response_slots)
+        or is_single_mark_choice
+        or bool(numeric_results)
+        or any(
+            token in answer_form
+            for token in ("calculation", "numeric", "exact", "choice", "closed")
+        )
+    )
+    credit_rules, advisory_issues = collect_credit_rules(
+        context, result, closed=fixed_answer, marks=int(raw_item.get("marks", 0))
+    )
+
+    def mandatory(field: str) -> list[str]:
+        return [
+            rule.text
+            for rule in credit_rules
+            if rule.kind == field and rule.origin != "model-advisory"
+        ]
+
+    return CanonicalSolution(
+        item_id=item_id,
+        answer=answer,
+        steps=_string_list(result.get("steps")),
+        mark_points=observable,
+        mark_points_exhaustive=fixed_answer,
+        examiner_expectations=declared_observable,
+        assessment_objectives={
+            str(key): int(value)
+            for key, value in dict(raw_item.get("assessment_objectives") or {}).items()
+        },
+        alternatives=mandatory("alternatives"),
+        partial_credit_boundaries=mandatory("partial_credit_boundaries"),
+        follow_through_rules=mandatory("follow_through_rules"),
+        credit_policy_version=CREDIT_POLICY_VERSION,
+        credit_rules=credit_rules,
+        advisory_issues=advisory_issues,
+        open_credit_contract=context.get("open_credit_contract", {}),
+        evidence_ids=evidence_ids,
+        numeric_results=numeric_results,
+        solver_context_fields=sorted(solver_item),
+        response_slots=response_slots,
+        answer_slots=answer_slots,
+        integrity_version=NUMERIC_INTEGRITY_VERSION,
+        solution_source="deterministic-candidate-inputs"
+        if deterministic
+        else "independent-model",
+        verified_scope=result.get("verified_scope", "declared-numeric-outputs-only")
+        if deterministic
+        else "closed-slots"
+        if response_slots
+        else "semantic-review-only",
+        numeric_checks=result.get("numeric_checks", []) if deterministic else [],
+        text_checks=result.get("text_checks", []) if deterministic else [],
+        is_choice=raw_item.get("kind") == "multiple_choice",
+        unverified_model_working={
+            key: result[key]
+            for key in ("numeric_results", "calculation_details")
+            if key in result
+        }
+        if not deterministic
+        else {},
+    )
 
 
 # Repair missing public numeric evidence at the solver, not by rewriting the question.
@@ -1094,6 +1284,7 @@ def _solve_aqa_economics_case(
     prompt: str, sources: Sequence[EvidenceRecord]
 ) -> dict[str, Any] | None:
     ids = [source.id for source in sources]
+    steps: list[str] | None
     if not ids:
         if evaluation := aqa_economics_theory_evaluation_steps(prompt):
             scope, steps = AQA_ECONOMICS_EVALUATION_SCOPE, evaluation
@@ -1147,141 +1338,106 @@ def _solve_aqa_economics_case(
     }
 
 
-def _deterministic_subject_solution(item: dict[str, Any]) -> dict[str, Any] | None:
+_PRINTED_ECONOMICS_RULES = (
+    (
+        "trade_adjustment",
+        OCR_TRADE_ADJUSTMENT_SCOPE,
+        ocr_trade_adjustment_work,
+        "the trade balance must follow the printed demand assumptions",
+    ),
+    (
+        "interest_rate_transmission",
+        OCR_INTEREST_RATE_SCOPE,
+        ocr_interest_rate_work,
+        "the interest-rate answer must follow the printed lending assumptions",
+    ),
+    (
+        "investment_scenario",
+        OCR_INVESTMENT_CHANGE_SCOPE,
+        ocr_investment_change_work,
+        "the investment answer must follow the printed supply assumptions",
+    ),
+    (
+        "market_structure_scenario",
+        OCR_PROFIT_COMPARISON_SCOPE,
+        ocr_profit_comparison_work,
+        "the conditional profit answer must agree with the printed contributions",
+    ),
+)
+
+
+_RETRIEVAL_RULES = {
+    "trade_elasticity": (OCR_TRADE_ELASTICITY_SCOPE, ocr_trade_elasticity_work),
+    "automatic_stabilisers": (
+        OCR_AUTOMATIC_STABILISER_SCOPE,
+        ocr_automatic_stabiliser_work,
+    ),
+    "circular_flow_withdrawals": (OCR_CIRCULAR_FLOW_SCOPE, ocr_circular_flow_work),
+    "normative_positive": (OCR_VALUE_JUDGEMENT_SCOPE, ocr_value_judgement_work),
+    "income_elasticity": (OCR_INCOME_ELASTICITY_SCOPE, ocr_income_elasticity_work),
+}
+
+
+def _choice_solution(scope: str, work: tuple[str, list[str]]) -> dict[str, Any]:
+    answer, steps = work
+    return {
+        "answer": answer,
+        "steps": steps,
+        "mark_points": [answer],
+        "verified_scope": scope,
+    }
+
+
+def _printed_economics_choice(item: dict[str, Any]) -> dict[str, Any] | None:
+    """A declared rule must match the printed item, even if a model is available."""
     prompt = item.get("prompt")
     prompt = prompt if isinstance(prompt, str) else ""
-    if item.get("kind") == "multiple_choice" and (
-        pollution_output := ocr_pollution_output_work(prompt, item.get("choices", []))
-    ):
-        answer, steps = pollution_output
-        return {
-            "answer": answer,
-            "steps": steps,
-            "mark_points": [answer],
-            "verified_scope": OCR_POLLUTION_OUTPUT_SCOPE,
-        }
-    if (item.get("authoring_context") or {}).get("trade_adjustment"):
-        work = ocr_trade_adjustment_work(prompt, item.get("choices", []))
-        if work is None:
-            raise ValueError(
-                "the trade balance must follow the printed demand assumptions"
-            )
-        answer, steps = work
-        return {
-            "answer": answer,
-            "steps": steps,
-            "mark_points": [answer],
-            "verified_scope": OCR_TRADE_ADJUSTMENT_SCOPE,
-        }
-    if (item.get("authoring_context") or {}).get("interest_rate_transmission"):
-        work = ocr_interest_rate_work(prompt, item.get("choices", []))
-        if work is None:
-            raise ValueError(
-                "the interest-rate answer must follow the printed lending assumptions"
-            )
-        answer, steps = work
-        return {
-            "answer": answer,
-            "steps": steps,
-            "mark_points": [answer],
-            "verified_scope": OCR_INTEREST_RATE_SCOPE,
-        }
-    if (item.get("authoring_context") or {}).get("investment_scenario"):
-        work = ocr_investment_change_work(prompt, item.get("choices", []))
-        if work is None:
-            raise ValueError(
-                "the investment answer must follow the printed supply assumptions"
-            )
-        answer, steps = work
-        return {
-            "answer": answer,
-            "steps": steps,
-            "mark_points": [answer],
-            "verified_scope": OCR_INVESTMENT_CHANGE_SCOPE,
-        }
-    if (item.get("authoring_context") or {}).get("market_structure_scenario"):
-        work = ocr_profit_comparison_work(prompt, item.get("choices", []))
-        if work is None:
-            raise ValueError(
-                "the conditional profit answer must agree with the printed contributions"
-            )
-        answer, steps = work
-        return {
-            "answer": answer,
-            "steps": steps,
-            "mark_points": [answer],
-            "verified_scope": OCR_PROFIT_COMPARISON_SCOPE,
-        }
-    if item.get("kind") == "multiple_choice" and (
-        monopsony := ocr_monopsony_work(prompt, item.get("choices", []))
-    ):
-        answer, steps = monopsony
-        return {
-            "answer": answer,
-            "steps": steps,
-            "mark_points": [answer],
-            "verified_scope": OCR_MONOPSONY_SCOPE,
-        }
-    if item.get("kind") == "multiple_choice" and (
-        marginal_cost := ocr_marginal_cost_work(prompt, item.get("choices", []))
-    ):
-        answer, steps = marginal_cost
-        return {
-            "answer": answer,
-            "steps": steps,
-            "mark_points": [answer],
-            "verified_scope": OCR_MARGINAL_COST_SCOPE,
-        }
-    if (item.get("authoring_context") or {}).get("verify_elasticity_spending"):
-        work = ocr_elasticity_spending_work(
-            item.get("prompt") or "", item.get("choices", [])
-        )
+    choices = item.get("choices", [])
+    context = item.get("authoring_context") or {}
+    multiple_choice = item.get("kind") == "multiple_choice"
+    if multiple_choice and (work := ocr_pollution_output_work(prompt, choices)):
+        return _choice_solution(OCR_POLLUTION_OUTPUT_SCOPE, work)
+
+    for flag, scope, derive, error in _PRINTED_ECONOMICS_RULES:
+        if context.get(flag):
+            work = derive(prompt, choices)
+            if work is None:
+                raise ValueError(error)
+            return _choice_solution(scope, work)
+
+    if multiple_choice:
+        if work := ocr_monopsony_work(prompt, choices):
+            return _choice_solution(OCR_MONOPSONY_SCOPE, work)
+        if work := ocr_marginal_cost_work(prompt, choices):
+            return _choice_solution(OCR_MARGINAL_COST_SCOPE, work)
+
+    if context.get("verify_elasticity_spending"):
+        work = ocr_elasticity_spending_work(item.get("prompt") or "", choices)
         if work is None:
             raise ValueError(
                 "The OCR elasticity question must use its printed changes and one consistent option"
             )
-        answer, steps = work
-        return {
-            "answer": answer,
-            "steps": steps,
-            "mark_points": [answer],
-            "verified_scope": OCR_ELASTICITY_SPENDING_SCOPE,
-        }
-    competency = (item.get("authoring_context") or {}).get("retrieval_competency")
-    choice_rules = {
-        "trade_elasticity": (OCR_TRADE_ELASTICITY_SCOPE, ocr_trade_elasticity_work),
-        "automatic_stabilisers": (
-            OCR_AUTOMATIC_STABILISER_SCOPE,
-            ocr_automatic_stabiliser_work,
-        ),
-        "circular_flow_withdrawals": (OCR_CIRCULAR_FLOW_SCOPE, ocr_circular_flow_work),
-        "normative_positive": (OCR_VALUE_JUDGEMENT_SCOPE, ocr_value_judgement_work),
-        "income_elasticity": (OCR_INCOME_ELASTICITY_SCOPE, ocr_income_elasticity_work),
-    }
-    if competency in choice_rules:
-        scope, derive = choice_rules[competency]
-        judgement = derive(item.get("prompt") or "", item.get("choices", []))
+        return _choice_solution(OCR_ELASTICITY_SPENDING_SCOPE, work)
+
+    competency = context.get("retrieval_competency")
+    if competency in _RETRIEVAL_RULES:
+        scope, explain = _RETRIEVAL_RULES[competency]
+        judgement = explain(item.get("prompt") or "", choices)
         if judgement is None:
             raise ValueError("The OCR retrieval item must have one verified answer")
         answer, reason = judgement
-        return {
-            "answer": answer,
-            "steps": [reason],
-            "mark_points": [answer],
-            "verified_scope": scope,
-        }
-    if item.get("kind") == "multiple_choice" and (
-        transfer := ocr_resource_transfer_work(
-            item.get("prompt") or "", item.get("choices", [])
-        )
+        return _choice_solution(scope, (answer, [reason]))
+    if multiple_choice and (
+        work := ocr_resource_transfer_work(item.get("prompt") or "", choices)
     ):
-        answer, steps = transfer
-        return {
-            "answer": answer,
-            "steps": steps,
-            "mark_points": [answer],
-            "verified_scope": OCR_RESOURCE_TRANSFER_SCOPE,
-        }
+        return _choice_solution(OCR_RESOURCE_TRANSFER_SCOPE, work)
+    return None
+
+
+def _deterministic_subject_solution(item: dict[str, Any]) -> dict[str, Any] | None:
+    economics = _printed_economics_choice(item)
+    if economics is not None:
+        return economics
     result = solve_accounting_calculation(item)
     if result is None:
         result = solve_accounting_explanation(item)
@@ -1886,560 +2042,27 @@ def reconcile_solution(
             {"text": str(text), "marks": 0, "assessment_objective": None}
             for text in raw["mark_scheme"]
         ]
-    semantic_parts = [
-        part
-        for part in (
-            *(_semantic_text(point) for point in points),
-            _semantic_text(raw.get("mark_scheme")),
-            _semantic_text(raw.get("alternatives")),
-            _semantic_text(raw.get("partial_credit_boundaries")),
-            _semantic_text(raw.get("follow_through_rules")),
-        )
-        if part
-    ]
-    text = "\n".join(semantic_parts)
-    normalised_text = _normalise(text)
-    issues: list[ReconciliationIssue] = []
+    review = _SchemeReview(solution, raw, points)
+    review.check_programming_credit()
+    review.check_open_credit()
+    review.check_economics_credit()
+    review.check_numeric_contract()
+    review.check_choice_key()
+    review.check_application_credit()
+    review.check_program_answers()
+    review.check_representation_credit()
+    review.check_structure_credit()
+    review.check_graph_answers()
+    if solution.response_slots:
+        review.check_closed_answers()
+    review.check_semantic_credit()
+    review.check_allocation()
+    review.check_observable_points()
+    return ReconciliationResult(passed=not review.issues, issues=review.issues)
 
-    if solution.verified_scope == AQA_PARTIAL_APPLICATION_SCOPE and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or [_rubric_text(point) for point in points] != solution.mark_points
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="credit disagrees with the printed function calls",
-            )
-        )
 
-    if (
-        solution.verified_scope in AQA_FUNCTIONAL_BANK_WORKLOADS
-        and not solution.answer_slots
-        and [_rubric_text(point) for point in points] != solution.mark_points
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="credit disagrees with the verified functional-programming task",
-            )
-        )
-
-    if (analysis := ANALYSIS_SCOPES.get(solution.verified_scope)) and [
-        (_rubric_text(point), point.get("marks"), point.get("assessment_objective"))
-        for point in points
-        if isinstance(point, dict) and point.get("marks")
-    ] != [
-        (text, weight, objective)
-        for text, weight, objective in zip(
-            analysis.points,
-            analysis.credit_weights or (1,) * len(analysis.points),
-            analysis.credit_objectives or (analysis.objective,) * len(analysis.points),
-            strict=True,
-        )
-        if weight
-    ]:
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="credit disagrees with the verified analysis",
-            )
-        )
-
-    if solution.verified_scope in {
-        OCR_STRUCTURE_RECALL_SCOPE,
-        OCR_ALGORITHM_RECALL_SCOPE,
-        OCR_CONSTRUCT_EXAMPLE_SCOPE,
-        OCR_SUBROUTINE_PAIR_SCOPE,
-        OCR_SPECIALISATION_SCOPE,
-    } and [
-        (_rubric_text(point), point.get("marks"), point.get("assessment_objective"))
-        for point in points
-        if isinstance(point, dict) and point.get("marks")
-    ] != [(text, 1, "AO1") for text in solution.mark_points]:
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="credit disagrees with the facts verified from the recall stem",
-            )
-        )
-
-    if solution.verified_scope in {
-        OCR_BOUNDARY_SCOPE,
-        OCR_CYCLE_SCOPE,
-        OCR_FIRST_ABOVE_SCOPE,
-        OCR_MATCH_SUMMARY_SCOPE,
-    }:
-        weights = (
-            (2, 1, 1)
-            if solution.verified_scope == OCR_FIRST_ABOVE_SCOPE
-            else (2, 1, 1, 1, 1, 1)
-        )
-        expected = (
-            [(point, 1, "AO2") for point in solution.mark_points]
-            if solution.verified_scope in {OCR_BOUNDARY_SCOPE, OCR_CYCLE_SCOPE}
-            else list(
-                zip(solution.mark_points, weights, ("AO3",) * len(weights), strict=True)
-            )
-        )
-        awarded = [
-            (_rubric_text(point), point["marks"], point.get("assessment_objective"))
-            for point in points
-            if isinstance(point, dict) and point.get("marks")
-        ]
-        if awarded != expected:
-            issues.append(
-                ReconciliationIssue(
-                    field="mark_points",
-                    message="credit disagrees with the verified programming task",
-                )
-            )
-
-    if solution.open_credit_contract:
-        try:
-            review_item = raw.get("credit_review_item", {})
-            marking = review_item.get("marking", {})
-            if (
-                review_item.get("authoring_context", {}).get("open_credit_contract")
-                != solution.open_credit_contract
-                or raw.get("mark_scheme")
-                != [*marking.get("points", []), *marking.get("levels", [])]
-                or raw.get("alternatives", []) != marking.get("accept", [])
-                or raw.get("marks") != review_item.get("marks")
-            ):
-                raise ValueError(
-                    "semantic credit review does not match the actual scheme"
-                )
-            validate_open_credit_review(
-                review_item, raw.get("open_credit_review"), solution=solution
-            )
-        except (ValueError, TypeError, KeyError) as error:
-            issues.append(
-                ReconciliationIssue(field="open_credit_review", message=str(error))
-            )
-
-    if solution.verified_scope == OCR_MARKET_COST_DIAGRAM_SCOPE and [
-        (_rubric_text(point), point.get("marks"), point.get("assessment_objective"))
-        for point in points
-        if isinstance(point, dict) and point.get("marks")
-    ] != list(
-        zip(
-            solution.mark_points,
-            (1, 1, 1, 1),
-            ("AO1", "AO1", "AO2", "AO2"),
-            strict=True,
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="OCR market diagram credit conflicts with the printed cost change",
-            )
-        )
-    if (
-        solution.verified_scope == OCR_ECONOMICS_IDENTIFICATION_SCOPE
-        and [
-            _rubric_text(point)
-            for point in points
-            if point.get("marks") == 1 and point.get("assessment_objective") == "AO2"
-        ]
-        != solution.mark_points
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="OCR Economics credits must match the two printed Extract 1 facts",
-            )
-        )
-
-    if solution.verified_scope in {
-        OCR_ECONOMICS_FIGURE_RELATIONSHIP_SCOPE,
-        OCR_ECONOMICS_TABLE_RELATIONSHIP_SCOPE,
-    } and (
-        [_rubric_text(point) for point in points] != solution.mark_points
-        or (raw.get("mark_scheme") or [])[: len(solution.mark_points)]
-        != solution.mark_points
-        or [point.get("assessment_objective") for point in points]
-        != ["AO1", "AO1", *(["AO2"] * (len(solution.mark_points) - 2))]
-        or any(point.get("marks") != 1 for point in points)
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="OCR Economics relationship credit disagrees with the printed figures",
-            )
-        )
-
-    if solution.verified_scope == OCR_ACTIVITY_COMPARISON_SCOPE and [
-        (_rubric_text(point), point.get("marks"), point.get("assessment_objective"))
-        for point in points
-        if isinstance(point, dict) and point.get("marks")
-    ] != [(text, 1, "AO2") for text in solution.mark_points]:
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="The OCR comparison credit must match the printed indices and difference",
-            )
-        )
-
-    if solution.verified_scope in OCR_ECONOMICS_ESSAY_SCOPES and (
-        len(solution.steps) < 4
-        or not all(_normalise(step) in normalised_text for step in solution.steps)
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="The essay scheme must credit the mechanisms and conditions in the printed proposition",
-            )
-        )
-
-    requires_free_entry_numeric_contract = raw.get("kind") != "multiple_choice" and (
-        _requires_numeric_contract(raw) or bool(solution.numeric_results)
-    )
-    if requires_free_entry_numeric_contract and not solution.response_slots:
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="closed numeric response is missing its output contract",
-            )
-        )
-
-    if solution.numeric_checks or solution.text_checks:
-        if raw.get("authoring_context"):
-            try:
-                recomputed = IndependentSolver().solve(raw, [])
-                if (
-                    solution.numeric_checks != recomputed.numeric_checks
-                    or solution.text_checks != recomputed.text_checks
-                ):
-                    issues.append(
-                        ReconciliationIssue(
-                            field="answer",
-                            message="numeric checks disagree with the complete candidate-input contract",
-                        )
-                    )
-            except (ValueError, KeyError, ArithmeticError):
-                issues.append(
-                    ReconciliationIssue(
-                        field="answer",
-                        message="numeric candidate-input contract cannot be recomputed",
-                    )
-                )
-        numeric_roles = {check.role for check in solution.numeric_checks}
-        required = numeric_roles | {check.role for check in solution.text_checks}
-        if (
-            solution.integrity_version != NUMERIC_INTEGRITY_VERSION
-            or solution.solution_source != "deterministic-candidate-inputs"
-            or solution.verified_scope != "declared-numeric-outputs-only"
-            or set(solution.answer_slots) != required
-            or set(solution.response_slots) != required
-            or set(solution.numeric_results) != numeric_roles
-        ):
-            issues.append(
-                ReconciliationIssue(
-                    field="answer",
-                    message="numeric response has stale or incomplete output contract",
-                )
-            )
-        for check in solution.numeric_checks:
-            if solution.answer_slots.get(check.role) != display(
-                Decimal(check.value), check
-            ):
-                issues.append(
-                    ReconciliationIssue(
-                        field="answer",
-                        message=f"numeric answer disagrees at role {check.role}",
-                    )
-                )
-            if solution.numeric_results.get(check.role) != float(check.value):
-                issues.append(
-                    ReconciliationIssue(
-                        field="answer",
-                        message=f"numeric result disagrees at role {check.role}",
-                    )
-                )
-        # Check both representations when supplied: neither a stale structured
-        # scheme nor the published prose may hide behind the other.
-        checked_outputs = [*solution.numeric_checks, *solution.text_checks]
-        alternative_groups = [
-            (checked_outputs, raw.get("alternatives", [])),
-            (checked_outputs, raw.get("allow", [])),
-            (
-                checked_outputs,
-                [
-                    rule.text
-                    for rule in solution.credit_rules
-                    if rule.kind == "alternatives"
-                    and rule.content_kind == "answer"
-                    and rule.origin != "model-advisory"
-                ]
-                if solution.credit_policy_version == CREDIT_POLICY_VERSION
-                else solution.alternatives,
-            ),
-        ]
-        for point in points:
-            if not isinstance(point, dict):
-                continue
-            associated = [
-                check
-                for check in checked_outputs
-                if re.search(
-                    check.scheme_pattern,
-                    str(point.get("text", "")),
-                    re.IGNORECASE | re.MULTILINE,
-                )
-            ]
-            for field in ("alternatives", "allow"):
-                alternatives = point.get(field, [])
-                if (
-                    associated
-                    or solution.text_checks
-                    or any(re.search(r"\d|[£%]", value) for value in alternatives)
-                ):
-                    alternative_groups.append((associated, alternatives))
-        for checks, alternatives in alternative_groups:
-            issues.extend(
-                ReconciliationIssue(field="alternatives", message=message)
-                for message in check_numeric_alternatives(checks, alternatives)
-            )
-        texts = [[_rubric_text(point) for point in points]]
-        if isinstance(raw.get("mark_scheme"), list) and raw.get(
-            "structured_mark_scheme"
-        ):
-            texts.append(raw["mark_scheme"])
-        for published in texts:
-            issues.extend(
-                ReconciliationIssue(field="answer", message=message)
-                for message in check_published_outputs(
-                    solution.numeric_checks, published
-                )
-            )
-            for check in solution.text_checks:
-                selected = [
-                    statement
-                    for statement in published
-                    if re.search(check.scheme_pattern, statement, re.MULTILINE)
-                ]
-                matches = re.findall(
-                    check.scheme_pattern, "\n".join(published), re.MULTILINE
-                )
-                complete = not check.whole_statement or all(
-                    re.fullmatch(check.scheme_pattern, statement.strip())
-                    for statement in selected
-                )
-                if (
-                    not matches
-                    or not complete
-                    or any(value != check.value for value in matches)
-                    or solution.answer_slots.get(check.role) != check.value
-                ):
-                    issues.append(
-                        ReconciliationIssue(
-                            field="answer",
-                            message=f"closed response disagrees at role {check.role}",
-                        )
-                    )
-
-    if raw.get("kind") == "multiple_choice":
-        choices, key = raw.get("choices"), raw.get("correct_choice")
-        if (
-            not isinstance(choices, list)
-            or type(key) is not int
-            or not 0 <= key < len(choices)
-            or _closed_normalise(solution.answer)
-            != _closed_normalise(str(choices[key]))
-        ):
-            issues.append(
-                ReconciliationIssue(
-                    field="answer",
-                    message="independent answer disagrees with the keyed option",
-                )
-            )
-    if raw.get("closed_answers") and not solution.response_slots:
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="closed response is missing its required slot contract",
-            )
-        )
-    if solution.verified_scope in AQA_CPU_APPLICATION_SCOPES and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not cpu_application_credit_matches(
-            solution.verified_scope, [_rubric_text(point) for point in points]
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="credit disagrees with the printed processor task",
-            )
-        )
-    if solution.verified_scope in AQA_MEDIA_EXPLANATION_SCOPES and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not media_explanation_matches(
-            solution.verified_scope, [_rubric_text(point) for point in points]
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="credit disagrees with the printed media explanation",
-            )
-        )
-    if solution.verified_scope in AQA_DATABASE_WRITTEN_SCOPES and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or [_rubric_text(point) for point in points] != solution.mark_points
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="verified credit disagrees with the printed database task",
-            )
-        )
-    source_bound_booking = solution.verified_scope in AQA_SQL_BOOKING_SCOPES
-    if source_bound_booking and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not booking_credit_matches(
-            solution.verified_scope,
-            solution.answer_slots,
-            [_rubric_text(point) for point in points],
-            raw.get("closed_answers"),
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="credit disagrees with the printed booking rows",
-            )
-        )
-    if solution.verified_scope == AQA_LOSSLESS_CONSEQUENCE_SCOPE and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not aqa_lossless_credit_matches(
-            solution.steps, [_rubric_text(point) for point in points]
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="lossless compression credit disagrees with the printed source type",
-            )
-        )
-    if solution.verified_scope == AQA_FUNCTIONAL_RESULT_SCOPE and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or [_rubric_text(point) for point in points]
-        != [solution.answer_slots.get("result", "") + ";"]
-        or raw.get("closed_answers")
-        != {"result": [solution.answer_slots.get("result")]}
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="result credit disagrees with the printed list calculation",
-            )
-        )
-    if solution.verified_scope == AQA_BOOLEAN_SIMPLIFICATION_SCOPE and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not boolean_credit_matches(
-            solution.steps, [_rubric_text(point) for point in points]
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="marking does not preserve the printed Boolean expression",
-            )
-        )
-    if solution.verified_scope == AQA_ASSEMBLY_SHIFT_SCOPE and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not assembly_credit_matches(
-            solution.steps, [_rubric_text(point) for point in points]
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="marking does not match the printed assembly program",
-            )
-        )
-    source_bound_floating = solution.verified_scope in AQA_FLOAT_SCOPES
-    if source_bound_floating and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not floating_credit_matches(
-            solution.verified_scope,
-            solution.answer_slots,
-            solution.numeric_results,
-            [_rubric_text(point) for point in points],
-            raw.get("closed_answers"),
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="credit disagrees with the printed floating-point task",
-            )
-        )
-    source_bound_truth = solution.verified_scope in AQA_TRUTH_SCOPES
-    if source_bound_truth and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not truth_credit_matches(
-            solution.verified_scope,
-            solution.answer_slots,
-            solution.numeric_results,
-            [_rubric_text(point) for point in points],
-            raw.get("closed_answers"),
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="credit disagrees with the printed truth table task",
-            )
-        )
-    source_bound_media = solution.verified_scope in AQA_MEDIA_SCOPES
-    if source_bound_media and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not media_credit_matches(
-            solution.verified_scope,
-            solution.numeric_results,
-            [_rubric_text(point) for point in points],
-            raw.get("closed_answers"),
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="credit disagrees with the printed media calculation",
-            )
-        )
-    source_bound_classification = (
-        solution.verified_scope == AQA_SOFTWARE_CLASSIFICATION_SCOPE
-    )
-    if source_bound_classification and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not aqa_software_classification_credit_matches(
-            solution.answer_slots,
-            raw.get("closed_answers"),
-            [_rubric_text(point) for point in points],
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="software classification credit disagrees with the printed figure",
-            )
-        )
-    if solution.verified_scope == AQA_BINARY_TREE_INORDER_SCOPE and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not aqa_tree_traversal_credit_matches(
-            solution.answer_slots, [_rubric_text(point) for point in points]
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="printed tree traversal disagrees with the public links",
-            )
-        )
-    if solution.verified_scope in (
+_STRUCTURE_SCOPES = frozenset(
+    {
         AQA_BINARY_TREE_PROPERTIES_SCOPE,
         AQA_BINARY_TREE_STACK_SCOPE,
         AQA_SOFTWARE_PURPOSE_SCOPE,
@@ -2463,137 +2086,641 @@ def reconcile_solution(
                 AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE,
             }
         ),
-    ) and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not aqa_structure_credit_matches(
-            solution.verified_scope, [_rubric_text(point) for point in points]
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="verified marking criteria disagree with the printed task",
-            )
-        )
-    if solution.verified_scope == AQA_BUBBLE_PASSES_SCOPE and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or [_rubric_text(point) for point in points]
-        != [f"{solution.answer_slots.get('passes')} passes;"]
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="bubble-sort credit disagrees with the printed list length",
-            )
-        )
-    if solution.verified_scope == AQA_PAPER_ONE_CYCLE_SCOPE and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not aqa_paper_one_cycle_credit_matches(
-            raw.get("credit_review_item", {}), [_rubric_text(point) for point in points]
-        )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="the marking example disagrees with the printed cycle task",
-            )
-        )
-    if solution.verified_scope == AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or [_rubric_text(point) for point in points]
-        != [
-            f"S2 with input {symbol} transitions to {solution.answer_slots.get(f'S2-input-{symbol}')};"
-            for symbol in ("0", "1")
+    }
+)
+
+# These tasks require agreement with every accepted value, not just one.
+_SOURCE_BOUND_SLOTS = frozenset(
+    {
+        AQA_ADJACENCY_MATRIX_CELLS_SCOPE,
+        AQA_RECURSIVE_TRACE_SCOPE,
+        AQA_RECURSIVE_CALLS_SCOPE,
+        AQA_BUBBLE_PASSES_SCOPE,
+        AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE,
+        AQA_PAPER_ONE_FSM_DETERMINISM_SCOPE,
+    }
+)
+
+# Their specialist checks validate the complete alternative set.
+_SPECIALIST_SLOT_SCOPES = frozenset(
+    {
+        AQA_SOFTWARE_CLASSIFICATION_SCOPE,
+        *AQA_MEDIA_SCOPES,
+        *AQA_SQL_BOOKING_SCOPES,
+        *AQA_TRUTH_SCOPES,
+        *AQA_FLOAT_SCOPES,
+    }
+)
+
+
+@dataclass
+class _SchemeReview:
+    """One reconciliation pass. Derived text and issue state are never shared between items."""
+
+    solution: CanonicalSolution
+    raw: dict[str, Any]
+    points: list[Any]
+    issues: list[ReconciliationIssue] = dataclass_field(
+        default_factory=list, init=False
+    )
+
+    def reject(self, field: str, message: str) -> None:
+        self.issues.append(ReconciliationIssue(field=field, message=message))
+
+    @cached_property
+    def rubric(self) -> list[str]:
+        return [_rubric_text(point) for point in self.points]
+
+    @cached_property
+    def weighted_points(self) -> list[tuple[str, Any, Any]]:
+        return [
+            (_rubric_text(point), point["marks"], point.get("assessment_objective"))
+            for point in self.points
+            if isinstance(point, dict) and point.get("marks")
         ]
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message="transition credit disagrees with the printed diagram",
+
+    @cached_property
+    def semantic_parts(self) -> list[str]:
+        return [
+            part
+            for part in (
+                *(_semantic_text(point) for point in self.points),
+                _semantic_text(self.raw.get("mark_scheme")),
+                _semantic_text(self.raw.get("alternatives")),
+                _semantic_text(self.raw.get("partial_credit_boundaries")),
+                _semantic_text(self.raw.get("follow_through_rules")),
             )
+            if part
+        ]
+
+    @cached_property
+    def text(self) -> str:
+        return "\n".join(self.semantic_parts)
+
+    @cached_property
+    def normalised_text(self) -> str:
+        return _normalise(self.text)
+
+    @cached_property
+    def segments(self) -> list[str]:
+        return [
+            segment.strip()
+            for part in self.semantic_parts
+            for segment in part.splitlines()
+            if segment.strip()
+        ]
+
+    def concrete_alternatives(self) -> list[str]:
+        if self.solution.credit_policy_version != CREDIT_POLICY_VERSION:
+            return self.solution.alternatives
+        return [
+            rule.text
+            for rule in self.solution.credit_rules
+            if rule.kind == "alternatives"
+            and rule.content_kind == "answer"
+            and rule.origin != "model-advisory"
+        ]
+
+    def matches_tariff(
+        self, weights: tuple[int, ...], objectives: tuple[str, ...]
+    ) -> bool:
+        """Truncated solution credit is a reconciliation failure, just like a wrong tariff."""
+        points = self.solution.mark_points
+        return len(points) == len(weights) and self.weighted_points == list(
+            zip(points, weights, objectives, strict=True)
         )
-    source_bound_matrix = solution.verified_scope == AQA_ADJACENCY_MATRIX_SCOPE
-    source_bound_cells = solution.verified_scope == AQA_ADJACENCY_MATRIX_CELLS_SCOPE
-    source_bound_trace = solution.verified_scope == AQA_RECURSIVE_TRACE_SCOPE
-    source_bound_calls = solution.verified_scope == AQA_RECURSIVE_CALLS_SCOPE
-    if solution.verified_scope in (
-        AQA_CIRCULAR_DEQUEUE_SCOPE,
-        AQA_CIRCULAR_REUSE_SCOPE,
-        AQA_HASH_LOAD_SCOPE,
-        AQA_LINEAR_PROBING_SCOPE,
-    ) and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or not aqa_structure_credit_matches(
-            solution.verified_scope, [_rubric_text(point) for point in points]
+
+    def check_programming_credit(self) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
+        if scope == AQA_PARTIAL_APPLICATION_SCOPE and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or self.rubric != solution.mark_points
+        ):
+            self.reject(
+                "mark_points", "credit disagrees with the printed function calls"
+            )
+
+        if (
+            scope in AQA_FUNCTIONAL_BANK_WORKLOADS
+            and not solution.answer_slots
+            and self.rubric != solution.mark_points
+        ):
+            self.reject(
+                "mark_points",
+                "credit disagrees with the verified functional-programming task",
+            )
+
+        if (analysis := ANALYSIS_SCOPES.get(scope)) and self.weighted_points != [
+            (text, weight, objective)
+            for text, weight, objective in zip(
+                analysis.points,
+                analysis.credit_weights or (1,) * len(analysis.points),
+                analysis.credit_objectives
+                or (analysis.objective,) * len(analysis.points),
+                strict=True,
+            )
+            if weight
+        ]:
+            self.reject("mark_points", "credit disagrees with the verified analysis")
+
+        if scope in {
+            OCR_STRUCTURE_RECALL_SCOPE,
+            OCR_ALGORITHM_RECALL_SCOPE,
+            OCR_CONSTRUCT_EXAMPLE_SCOPE,
+            OCR_SUBROUTINE_PAIR_SCOPE,
+            OCR_SPECIALISATION_SCOPE,
+        } and self.weighted_points != [
+            (text, 1, "AO1") for text in solution.mark_points
+        ]:
+            self.reject(
+                "mark_points",
+                "credit disagrees with the facts verified from the recall stem",
+            )
+
+        if scope in {
+            OCR_BOUNDARY_SCOPE,
+            OCR_CYCLE_SCOPE,
+            OCR_FIRST_ABOVE_SCOPE,
+            OCR_MATCH_SUMMARY_SCOPE,
+        }:
+            if scope in {OCR_BOUNDARY_SCOPE, OCR_CYCLE_SCOPE}:
+                weights = (1,) * len(solution.mark_points)
+                objective = "AO2"
+            else:
+                weights = (
+                    (2, 1, 1) if scope == OCR_FIRST_ABOVE_SCOPE else (2, 1, 1, 1, 1, 1)
+                )
+                objective = "AO3"
+            if not self.matches_tariff(weights, (objective,) * len(weights)):
+                self.reject(
+                    "mark_points", "credit disagrees with the verified programming task"
+                )
+
+    def check_open_credit(self) -> None:
+        solution = self.solution
+        if solution.open_credit_contract:
+            try:
+                review_item = self.raw.get("credit_review_item", {})
+                marking = review_item.get("marking", {})
+                if (
+                    review_item.get("authoring_context", {}).get("open_credit_contract")
+                    != solution.open_credit_contract
+                    or self.raw.get("mark_scheme")
+                    != [*marking.get("points", []), *marking.get("levels", [])]
+                    or self.raw.get("alternatives", []) != marking.get("accept", [])
+                    or self.raw.get("marks") != review_item.get("marks")
+                ):
+                    raise ValueError(
+                        "semantic credit review does not match the actual scheme"
+                    )
+                validate_open_credit_review(
+                    review_item, self.raw.get("open_credit_review"), solution=solution
+                )
+            except (ValueError, TypeError, KeyError) as error:
+                self.reject("open_credit_review", str(error))
+
+    def check_economics_credit(self) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
+        if scope == OCR_MARKET_COST_DIAGRAM_SCOPE and not self.matches_tariff(
+            (1, 1, 1, 1), ("AO1", "AO1", "AO2", "AO2")
+        ):
+            self.reject(
+                "mark_points",
+                "OCR market diagram credit conflicts with the printed cost change",
+            )
+        if (
+            scope == OCR_ECONOMICS_IDENTIFICATION_SCOPE
+            and [
+                _rubric_text(point)
+                for point in self.points
+                if point.get("marks") == 1
+                and point.get("assessment_objective") == "AO2"
+            ]
+            != solution.mark_points
+        ):
+            self.reject(
+                "mark_points",
+                "OCR Economics credits must match the two printed Extract 1 facts",
+            )
+
+        if scope in {
+            OCR_ECONOMICS_FIGURE_RELATIONSHIP_SCOPE,
+            OCR_ECONOMICS_TABLE_RELATIONSHIP_SCOPE,
+        } and (
+            self.rubric != solution.mark_points
+            or (self.raw.get("mark_scheme") or [])[: len(solution.mark_points)]
+            != solution.mark_points
+            or [point.get("assessment_objective") for point in self.points]
+            != ["AO1", "AO1", *(["AO2"] * (len(solution.mark_points) - 2))]
+            or any(point.get("marks") != 1 for point in self.points)
+        ):
+            self.reject(
+                "mark_points",
+                "OCR Economics relationship credit disagrees with the printed figures",
+            )
+
+        if scope == OCR_ACTIVITY_COMPARISON_SCOPE and (
+            self.weighted_points != [(text, 1, "AO2") for text in solution.mark_points]
+            or (self.raw.get("mark_scheme") or [])[:2] != solution.mark_points
+        ):
+            self.reject(
+                "mark_points",
+                "The OCR comparison credit must match the printed indices and difference",
+            )
+
+        if scope in OCR_ECONOMICS_ESSAY_SCOPES and (
+            len(solution.steps) < 4
+            or not all(
+                _normalise(step) in self.normalised_text for step in solution.steps
+            )
+        ):
+            self.reject(
+                "mark_points",
+                "The essay scheme must credit the mechanisms and conditions in the printed proposition",
+            )
+
+    def check_numeric_contract(self) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
+        requires_free_entry_numeric_contract = self.raw.get(
+            "kind"
+        ) != "multiple_choice" and (
+            _requires_numeric_contract(self.raw) or bool(solution.numeric_results)
         )
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="mark_points",
-                message=(
+        if requires_free_entry_numeric_contract and not solution.response_slots:
+            self.reject(
+                "answer", "closed numeric response is missing its output contract"
+            )
+
+        if solution.numeric_checks or solution.text_checks:
+            if self.raw.get("authoring_context"):
+                try:
+                    recomputed = IndependentSolver().solve(self.raw, [])
+                    if (
+                        solution.numeric_checks != recomputed.numeric_checks
+                        or solution.text_checks != recomputed.text_checks
+                    ):
+                        self.reject(
+                            "answer",
+                            "numeric checks disagree with the complete candidate-input contract",
+                        )
+                except (ValueError, KeyError, ArithmeticError):
+                    self.reject(
+                        "answer",
+                        "numeric candidate-input contract cannot be recomputed",
+                    )
+            numeric_roles = {check.role for check in solution.numeric_checks}
+            required = numeric_roles | {check.role for check in solution.text_checks}
+            if (
+                solution.integrity_version != NUMERIC_INTEGRITY_VERSION
+                or solution.solution_source != "deterministic-candidate-inputs"
+                or scope != "declared-numeric-outputs-only"
+                or set(solution.answer_slots) != required
+                or set(solution.response_slots) != required
+                or set(solution.numeric_results) != numeric_roles
+            ):
+                self.reject(
+                    "answer", "numeric response has stale or incomplete output contract"
+                )
+            for check in solution.numeric_checks:
+                if solution.answer_slots.get(check.role) != display(
+                    Decimal(check.value), check
+                ):
+                    self.reject(
+                        "answer", f"numeric answer disagrees at role {check.role}"
+                    )
+                if solution.numeric_results.get(check.role) != float(check.value):
+                    self.reject(
+                        "answer", f"numeric result disagrees at role {check.role}"
+                    )
+            self.check_numeric_alternatives()
+            self.check_published_answers()
+
+    def check_numeric_alternatives(self) -> None:
+        solution = self.solution
+        # Check both representations when supplied: neither a stale structured
+        # scheme nor the published prose may hide behind the other.
+        checked_outputs: list[CheckedNumericOutput | CheckedTextOutput] = [
+            *solution.numeric_checks,
+            *solution.text_checks,
+        ]
+        alternative_groups = [
+            (checked_outputs, self.raw.get("alternatives", [])),
+            (checked_outputs, self.raw.get("allow", [])),
+            (checked_outputs, self.concrete_alternatives()),
+        ]
+        for point in self.points:
+            if not isinstance(point, dict):
+                continue
+            associated = [
+                check
+                for check in checked_outputs
+                if re.search(
+                    check.scheme_pattern,
+                    str(point.get("text", "")),
+                    re.IGNORECASE | re.MULTILINE,
+                )
+            ]
+            for field in ("alternatives", "allow"):
+                alternatives = point.get(field, [])
+                if (
+                    associated
+                    or solution.text_checks
+                    or any(re.search(r"\d|[£%]", value) for value in alternatives)
+                ):
+                    alternative_groups.append((associated, alternatives))
+        for checks, alternatives in alternative_groups:
+            self.issues.extend(
+                ReconciliationIssue(field="alternatives", message=message)
+                for message in check_numeric_alternatives(checks, alternatives)
+            )
+
+    def check_published_answers(self) -> None:
+        solution = self.solution
+        texts = [self.rubric]
+        if isinstance(self.raw.get("mark_scheme"), list) and self.raw.get(
+            "structured_mark_scheme"
+        ):
+            texts.append(self.raw["mark_scheme"])
+        for published in texts:
+            self.issues.extend(
+                ReconciliationIssue(field="answer", message=message)
+                for message in check_published_outputs(
+                    solution.numeric_checks, published
+                )
+            )
+            for text_check in solution.text_checks:
+                selected = [
+                    statement
+                    for statement in published
+                    if re.search(text_check.scheme_pattern, statement, re.MULTILINE)
+                ]
+                matches = re.findall(
+                    text_check.scheme_pattern, "\n".join(published), re.MULTILINE
+                )
+                complete = not text_check.whole_statement or all(
+                    re.fullmatch(text_check.scheme_pattern, statement.strip())
+                    for statement in selected
+                )
+                if (
+                    not matches
+                    or not complete
+                    or any(value != text_check.value for value in matches)
+                    or solution.answer_slots.get(text_check.role) != text_check.value
+                ):
+                    self.reject(
+                        "answer", f"closed response disagrees at role {text_check.role}"
+                    )
+
+    def check_choice_key(self) -> None:
+        solution = self.solution
+        if self.raw.get("kind") == "multiple_choice":
+            choices, key = self.raw.get("choices"), self.raw.get("correct_choice")
+            if (
+                not isinstance(choices, list)
+                or type(key) is not int
+                or not 0 <= key < len(choices)
+                or _closed_normalise(solution.answer)
+                != _closed_normalise(str(choices[key]))
+            ):
+                self.reject(
+                    "answer", "independent answer disagrees with the keyed option"
+                )
+        if self.raw.get("closed_answers") and not solution.response_slots:
+            self.reject(
+                "answer", "closed response is missing its required slot contract"
+            )
+
+    def check_application_credit(self) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
+        if scope in AQA_CPU_APPLICATION_SCOPES and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not cpu_application_credit_matches(scope, self.rubric)
+        ):
+            self.reject(
+                "mark_points", "credit disagrees with the printed processor task"
+            )
+        if scope in AQA_MEDIA_EXPLANATION_SCOPES and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not media_explanation_matches(scope, self.rubric)
+        ):
+            self.reject("answer", "credit disagrees with the printed media explanation")
+        if scope in AQA_DATABASE_WRITTEN_SCOPES and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or self.rubric != solution.mark_points
+        ):
+            self.reject(
+                "mark_points",
+                "verified credit disagrees with the printed database task",
+            )
+        source_bound_booking = scope in AQA_SQL_BOOKING_SCOPES
+        if source_bound_booking and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not booking_credit_matches(
+                scope,
+                solution.answer_slots,
+                self.rubric,
+                self.raw.get("closed_answers"),
+            )
+        ):
+            self.reject("answer", "credit disagrees with the printed booking rows")
+        if scope == AQA_LOSSLESS_CONSEQUENCE_SCOPE and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not aqa_lossless_credit_matches(solution.steps, self.rubric)
+        ):
+            self.reject(
+                "mark_points",
+                "lossless compression credit disagrees with the printed source type",
+            )
+
+    def check_program_answers(self) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
+        if scope == AQA_FUNCTIONAL_RESULT_SCOPE and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or self.rubric != [solution.answer_slots.get("result", "") + ";"]
+            or self.raw.get("closed_answers")
+            != {"result": [solution.answer_slots.get("result")]}
+        ):
+            self.reject(
+                "answer", "result credit disagrees with the printed list calculation"
+            )
+        if scope == AQA_BOOLEAN_SIMPLIFICATION_SCOPE and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not boolean_credit_matches(solution.steps, self.rubric)
+        ):
+            self.reject(
+                "mark_points",
+                "marking does not preserve the printed Boolean expression",
+            )
+        if scope == AQA_ASSEMBLY_SHIFT_SCOPE and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not assembly_credit_matches(solution.steps, self.rubric)
+        ):
+            self.reject(
+                "mark_points", "marking does not match the printed assembly program"
+            )
+
+    def check_representation_credit(self) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
+        source_bound_floating = scope in AQA_FLOAT_SCOPES
+        if source_bound_floating and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not floating_credit_matches(
+                scope,
+                solution.answer_slots,
+                solution.numeric_results,
+                self.rubric,
+                self.raw.get("closed_answers"),
+            )
+        ):
+            self.reject(
+                "answer", "credit disagrees with the printed floating-point task"
+            )
+        source_bound_truth = scope in AQA_TRUTH_SCOPES
+        if source_bound_truth and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not truth_credit_matches(
+                scope,
+                solution.answer_slots,
+                solution.numeric_results,
+                self.rubric,
+                self.raw.get("closed_answers"),
+            )
+        ):
+            self.reject("answer", "credit disagrees with the printed truth table task")
+        source_bound_media = scope in AQA_MEDIA_SCOPES
+        if source_bound_media and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not media_credit_matches(
+                scope,
+                solution.numeric_results,
+                self.rubric,
+                self.raw.get("closed_answers"),
+            )
+        ):
+            self.reject("answer", "credit disagrees with the printed media calculation")
+        source_bound_classification = scope == AQA_SOFTWARE_CLASSIFICATION_SCOPE
+        if source_bound_classification and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not aqa_software_classification_credit_matches(
+                solution.answer_slots,
+                self.raw.get("closed_answers"),
+                self.rubric,
+            )
+        ):
+            self.reject(
+                "answer",
+                "software classification credit disagrees with the printed figure",
+            )
+
+    def check_structure_credit(self) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
+        if scope == AQA_BINARY_TREE_INORDER_SCOPE and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not aqa_tree_traversal_credit_matches(solution.answer_slots, self.rubric)
+        ):
+            self.reject(
+                "answer", "printed tree traversal disagrees with the public links"
+            )
+        if scope in _STRUCTURE_SCOPES and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not aqa_structure_credit_matches(scope, self.rubric)
+        ):
+            self.reject(
+                "mark_points",
+                "verified marking criteria disagree with the printed task",
+            )
+        if scope == AQA_BUBBLE_PASSES_SCOPE and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or self.rubric != [f"{solution.answer_slots.get('passes')} passes;"]
+        ):
+            self.reject(
+                "mark_points",
+                "bubble-sort credit disagrees with the printed list length",
+            )
+        if scope == AQA_PAPER_ONE_CYCLE_SCOPE and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not aqa_paper_one_cycle_credit_matches(
+                self.raw.get("credit_review_item", {}), self.rubric
+            )
+        ):
+            self.reject(
+                "mark_points",
+                "the marking example disagrees with the printed cycle task",
+            )
+        if scope == AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or self.rubric
+            != [
+                f"S2 with input {symbol} transitions to {solution.answer_slots.get(f'S2-input-{symbol}')};"
+                for symbol in ("0", "1")
+            ]
+        ):
+            self.reject(
+                "mark_points", "transition credit disagrees with the printed diagram"
+            )
+        if scope in (
+            AQA_CIRCULAR_DEQUEUE_SCOPE,
+            AQA_CIRCULAR_REUSE_SCOPE,
+            AQA_HASH_LOAD_SCOPE,
+            AQA_LINEAR_PROBING_SCOPE,
+        ) and (
+            solution.solution_source != "deterministic-candidate-inputs"
+            or not aqa_structure_credit_matches(scope, self.rubric)
+        ):
+            self.reject(
+                "mark_points",
+                (
                     "hash table credit disagrees with the printed probing strategy"
-                    if solution.verified_scope
-                    in (AQA_HASH_LOAD_SCOPE, AQA_LINEAR_PROBING_SCOPE)
+                    if scope in (AQA_HASH_LOAD_SCOPE, AQA_LINEAR_PROBING_SCOPE)
                     else "circular queue credit disagrees with the printed queue representation"
                 ),
             )
-        )
-    source_bound_slots = (
-        source_bound_cells
-        or source_bound_trace
-        or source_bound_calls
-        or solution.verified_scope == AQA_BUBBLE_PASSES_SCOPE
-        or solution.verified_scope == AQA_PAPER_ONE_FSM_TRANSITIONS_SCOPE
-        or solution.verified_scope == AQA_PAPER_ONE_FSM_DETERMINISM_SCOPE
-    )
-    if source_bound_slots and (
-        solution.solution_source != "deterministic-candidate-inputs"
-        or solution.numeric_checks
-        or solution.text_checks
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="printed graph answer is not bound to the public source",
-            )
-        )
-    if source_bound_calls and (
-        aqa_published_recursive_calls([_rubric_text(point) for point in points])
-        != solution.answer_slots
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="printed recursive calls disagree with the public function",
-            )
-        )
-    if source_bound_matrix:
-        published = aqa_published_adjacency_rows(
-            [_rubric_text(point) for point in points]
-        )
-        if (
+
+    def check_graph_answers(self) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
+        if scope in _SOURCE_BOUND_SLOTS and (
             solution.solution_source != "deterministic-candidate-inputs"
-            or published is None
-            or set(published) != set(solution.answer_slots)
-            or any(
-                not _closed_slot_equal(slot, answer, published[slot])
-                for slot, answer in solution.answer_slots.items()
-            )
+            or solution.numeric_checks
+            or solution.text_checks
         ):
-            issues.append(
-                ReconciliationIssue(
-                    field="answer",
-                    message="printed adjacency matrix rows disagree with the public graph",
-                )
+            self.reject(
+                "answer", "printed graph answer is not bound to the public source"
             )
-    if solution.response_slots:
+        if scope == AQA_RECURSIVE_CALLS_SCOPE and (
+            aqa_published_recursive_calls(self.rubric) != solution.answer_slots
+        ):
+            self.reject(
+                "answer", "printed recursive calls disagree with the public function"
+            )
+        if scope == AQA_ADJACENCY_MATRIX_SCOPE:
+            matrix_rows = aqa_published_adjacency_rows(self.rubric)
+            if (
+                solution.solution_source != "deterministic-candidate-inputs"
+                or matrix_rows is None
+                or set(matrix_rows) != set(solution.answer_slots)
+                or any(
+                    not _closed_slot_equal(slot, answer, matrix_rows[slot])
+                    for slot, answer in solution.answer_slots.items()
+                )
+            ):
+                self.reject(
+                    "answer",
+                    "printed adjacency matrix rows disagree with the public graph",
+                )
+
+    def check_closed_answers(self) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
         if solution.answer != json.dumps(solution.answer_slots, ensure_ascii=False):
-            issues.append(
-                ReconciliationIssue(
-                    field="answer",
-                    message="closed response answer contradicts its slot values",
-                )
-            )
+            self.reject("answer", "closed response answer contradicts its slot values")
         accepted = (
             {
                 **{
@@ -2602,210 +2729,175 @@ def reconcile_solution(
                 },
                 **{check.role: [check.value] for check in solution.text_checks},
             }
-            if not source_bound_slots
+            if scope not in _SOURCE_BOUND_SLOTS
             and (solution.numeric_checks or solution.text_checks)
-            else raw.get("closed_answers")
+            else self.raw.get("closed_answers")
         )
         if not isinstance(accepted, dict) or set(accepted) != set(
             solution.response_slots
         ):
-            issues.append(
-                ReconciliationIssue(
-                    field="answer",
-                    message="scheme lacks the complete closed response slot key",
-                )
-            )
+            self.reject("answer", "scheme lacks the complete closed response slot key")
         elif set(solution.answer_slots) != set(solution.response_slots):
-            issues.append(
-                ReconciliationIssue(
-                    field="answer",
-                    message="closed response is missing required answers",
-                )
-            )
+            self.reject("answer", "closed response is missing required answers")
         else:
-            matches_slot = all if source_bound_matrix or source_bound_slots else any
-            for slot in solution.response_slots:
-                alternatives = accepted[slot]
-                if (
-                    source_bound_classification
-                    or source_bound_media
-                    or source_bound_booking
-                    or source_bound_truth
-                    or source_bound_floating
-                ):
-                    continue
-                if source_bound_cells:
-                    if alternatives != [solution.answer_slots[slot]]:
-                        issues.append(
-                            ReconciliationIssue(
-                                field="answer",
-                                message=f"printed adjacency matrix disagrees at slot {slot}",
-                            )
-                        )
-                    continue
-                if (
-                    not isinstance(alternatives, list)
-                    or not alternatives
-                    or any(
-                        not isinstance(value, str) or not value.strip()
-                        for value in alternatives
-                    )
-                    or not matches_slot(
-                        _closed_slot_equal(slot, solution.answer_slots[slot], value)
-                        for value in alternatives
-                    )
-                ):
-                    issues.append(
-                        ReconciliationIssue(
-                            field="answer",
-                            message=f"closed response disagrees at slot {slot}",
-                        )
-                    )
-
+            if scope not in _SPECIALIST_SLOT_SCOPES:
+                self.check_slot_values(accepted)
             if not solution.numeric_checks and not solution.text_checks:
-                concrete = (
-                    [
-                        rule.text
-                        for rule in solution.credit_rules
-                        if rule.kind == "alternatives"
-                        and rule.content_kind == "answer"
-                        and rule.origin != "model-advisory"
-                    ]
-                    if solution.credit_policy_version == CREDIT_POLICY_VERSION
-                    else solution.alternatives
-                )
-                for alternative in concrete:
-                    slot, value = (
-                        (solution.response_slots[0], alternative)
-                        if len(solution.response_slots) == 1
-                        else ("", alternative)
+                self.check_closed_alternatives(accepted)
+
+    def check_slot_values(self, accepted: dict[str, Any]) -> None:
+        solution = self.solution
+        scope = self.solution.verified_scope
+        matches_slot = (
+            all
+            if scope == AQA_ADJACENCY_MATRIX_SCOPE or scope in _SOURCE_BOUND_SLOTS
+            else any
+        )
+        for slot in solution.response_slots:
+            alternatives = accepted[slot]
+            if scope == AQA_ADJACENCY_MATRIX_CELLS_SCOPE:
+                if alternatives != [solution.answer_slots[slot]]:
+                    self.reject(
+                        "answer", f"printed adjacency matrix disagrees at slot {slot}"
                     )
-                    if ":" in alternative:
-                        slot, value = (
-                            piece.strip() for piece in alternative.split(":", 1)
-                        )
-                    allowed = accepted.get(slot, [])
-                    if not isinstance(allowed, list) or not any(
-                        _closed_slot_equal(slot, value, str(candidate))
-                        for candidate in allowed
-                    ):
-                        issues.append(
-                            ReconciliationIssue(
-                                field="alternatives",
-                                message=f"unsupported or incorrect closed alternative: {alternative}",
-                            )
-                        )
-
-    expected_numbers = [] if solution.response_slots else _numbers(solution.answer)
-    if expected_numbers and solution.mark_points_exhaustive and not solution.is_choice:
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="closed numeric response requires an exhaustive role/value/unit contract",
-            )
-        )
-    elif (
-        not solution.open_credit_contract
-        and not solution.response_slots
-        and solution.answer
-        and not solution.mark_points
-        and content_similarity(solution.answer, text) < 0.2
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="answer",
-                message="scheme does not substantively match the canonical answer",
-            )
-        )
-
-    for field, requirements in (
-        ("alternatives", solution.alternatives),
-        ("partial_credit_boundaries", solution.partial_credit_boundaries),
-        ("follow_through_rules", solution.follow_through_rules),
-    ):
-        missing = [
-            requirement
-            for requirement in requirements
-            if not _requirement_present(
-                requirement,
-                normalised_text=normalised_text,
-                semantic_parts=semantic_parts,
-                threshold=0.5,
-            )
-        ]
-        if missing:
-            issues.append(
-                ReconciliationIssue(
-                    field=field,
-                    message=f"scheme omits: {missing}",
+                continue
+            if (
+                not isinstance(alternatives, list)
+                or not alternatives
+                or any(
+                    not isinstance(value, str) or not value.strip()
+                    for value in alternatives
                 )
-            )
+                or not matches_slot(
+                    _closed_slot_equal(slot, solution.answer_slots[slot], value)
+                    for value in alternatives
+                )
+            ):
+                self.reject("answer", f"closed response disagrees at slot {slot}")
 
-    for rule in solution.credit_rules:
-        if rule.origin == "source-declared" and not declared_rule_metadata_present(
-            rule, raw, points
+    def check_closed_alternatives(self, accepted: dict[str, Any]) -> None:
+        solution = self.solution
+        for alternative in self.concrete_alternatives():
+            slot, value = (
+                (solution.response_slots[0], alternative)
+                if len(solution.response_slots) == 1
+                else ("", alternative)
+            )
+            if ":" in alternative:
+                slot, value = (piece.strip() for piece in alternative.split(":", 1))
+            allowed = accepted.get(slot, [])
+            if not isinstance(allowed, list) or not any(
+                _closed_slot_equal(slot, value, str(candidate)) for candidate in allowed
+            ):
+                self.reject(
+                    "alternatives",
+                    f"unsupported or incorrect closed alternative: {alternative}",
+                )
+
+    def check_semantic_credit(self) -> None:
+        solution = self.solution
+        expected_numbers = [] if solution.response_slots else _numbers(solution.answer)
+        if (
+            expected_numbers
+            and solution.mark_points_exhaustive
+            and not solution.is_choice
         ):
-            issues.append(
-                ReconciliationIssue(
-                    field=rule.kind,
-                    message=f"scheme omits or changes declared score/cap/dependencies: {rule.raw}",
-                )
+            self.reject(
+                "answer",
+                "closed numeric response requires an exhaustive role/value/unit contract",
+            )
+        elif (
+            not solution.open_credit_contract
+            and not solution.response_slots
+            and solution.answer
+            and not solution.mark_points
+            and content_similarity(solution.answer, self.text) < 0.2
+        ):
+            self.reject(
+                "answer", "scheme does not substantively match the canonical answer"
             )
 
-    allocation: Counter[str] = Counter()
-    total_marks = 0
-    for point in points:
-        if not isinstance(point, dict):
-            continue
-        marks = int(point.get("marks", 0) or 0)
-        total_marks += marks
-        objective = point.get("assessment_objective")
-        if objective and marks:
-            allocation[str(objective)] += marks
-    if (
-        solution.assessment_objectives
-        and (dict(allocation) if total_marks else raw.get("assessment_objectives", {}))
-        != solution.assessment_objectives
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="assessment_objectives",
-                message=(
+        for field, requirements in (
+            ("alternatives", solution.alternatives),
+            ("partial_credit_boundaries", solution.partial_credit_boundaries),
+            ("follow_through_rules", solution.follow_through_rules),
+        ):
+            missing = [
+                requirement
+                for requirement in requirements
+                if not _requirement_present(
+                    requirement,
+                    normalised_text=self.normalised_text,
+                    segments=self.segments,
+                    threshold=0.5,
+                )
+            ]
+            if missing:
+                self.reject(field, f"scheme omits: {missing}")
+
+        for rule in solution.credit_rules:
+            if rule.origin == "source-declared" and not declared_rule_metadata_present(
+                rule, self.raw, self.points
+            ):
+                self.reject(
+                    rule.kind,
+                    f"scheme omits or changes declared score/cap/dependencies: {rule.raw}",
+                )
+
+    def check_allocation(self) -> None:
+        solution = self.solution
+        allocation: Counter[str] = Counter()
+        total_marks = 0
+        for point in self.points:
+            if not isinstance(point, dict):
+                continue
+            marks = int(point.get("marks", 0) or 0)
+            total_marks += marks
+            objective = point.get("assessment_objective")
+            if objective and marks:
+                allocation[str(objective)] += marks
+        if (
+            solution.assessment_objectives
+            and (
+                dict(allocation)
+                if total_marks
+                else self.raw.get("assessment_objectives", {})
+            )
+            != solution.assessment_objectives
+        ):
+            self.reject(
+                "assessment_objectives",
+                (
                     f"scheme allocation {dict(allocation)} does not match "
                     f"{solution.assessment_objectives}"
                 ),
             )
-        )
-    declared_marks = raw.get("marks")
-    if (
-        isinstance(declared_marks, int)
-        and total_marks
-        and total_marks != declared_marks
-    ):
-        issues.append(
-            ReconciliationIssue(
-                field="marks",
-                message=f"scheme awards {total_marks} marks, expected {declared_marks}",
-            )
-        )
-    for mark_point in [
-        *solution.examiner_expectations,
-        *(solution.mark_points if solution.mark_points_exhaustive else []),
-    ]:
-        if not _requirement_present(
-            mark_point,
-            normalised_text=normalised_text,
-            semantic_parts=semantic_parts,
-            threshold=0.42,
-            allow_concept_coverage=True,
+        declared_marks = self.raw.get("marks")
+        if (
+            isinstance(declared_marks, int)
+            and total_marks
+            and total_marks != declared_marks
         ):
-            issues.append(
-                ReconciliationIssue(
-                    field="mark_points",
-                    message=f"scheme omits observable mark point: {mark_point}",
-                )
+            self.reject(
+                "marks", f"scheme awards {total_marks} marks, expected {declared_marks}"
             )
-    return ReconciliationResult(passed=not issues, issues=issues)
+
+    def check_observable_points(self) -> None:
+        solution = self.solution
+        for mark_point in [
+            *solution.examiner_expectations,
+            *(solution.mark_points if solution.mark_points_exhaustive else []),
+        ]:
+            if not _requirement_present(
+                mark_point,
+                normalised_text=self.normalised_text,
+                segments=self.segments,
+                threshold=0.42,
+                allow_concept_coverage=True,
+            ):
+                self.reject(
+                    "mark_points", f"scheme omits observable mark point: {mark_point}"
+                )
 
 
 def _requires_numeric_contract(item: dict[str, Any]) -> bool:
@@ -2899,7 +2991,7 @@ def _closed_normalise(value: str) -> str:
     return re.sub(r"(?<=\d)\s+(?=[a-z%])", "", normalised)
 
 
-_OPERATORS = {
+_OPERATORS: dict[type, Callable[..., Decimal]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
@@ -2910,33 +3002,83 @@ _OPERATORS = {
 }
 
 
+# Keep both parsing and recursive evaluation bounded for imported contracts.
+_MAX_CALCULATION_LENGTH = 1024
+_MAX_CALCULATION_NODES = 256
+_MAX_CALCULATION_DEPTH = 32
+_MAX_CALCULATION_POWER = 4096
+
+
+def _calculation_tree(expression: str) -> ast.Expression:
+    if not isinstance(expression, str) or len(expression) > _MAX_CALCULATION_LENGTH:
+        raise ValueError("calculation expression exceeds length limit")
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except (SyntaxError, RecursionError) as error:
+        raise ValueError("invalid calculation expression") from error
+    stack: list[tuple[ast.AST, int]] = [(tree, 0)]
+    count = 0
+    while stack:
+        node, depth = stack.pop()
+        count += 1
+        if depth > _MAX_CALCULATION_DEPTH or count > _MAX_CALCULATION_NODES:
+            raise ValueError("calculation expression exceeds complexity limit")
+        stack.extend((child, depth + 1) for child in ast.iter_child_nodes(node))
+    return tree
+
+
+def _calculation_constant(expression: str, node: ast.Constant) -> Decimal:
+    if type(node.value) is int:
+        return Decimal(node.value)
+    if type(node.value) is float and math.isfinite(node.value):
+        # Recover the original digits before a rounded binary float can affect
+        # a money calculation, including literals that Python parsed as zero.
+        literal = ast.get_source_segment(expression, node)
+        if literal is not None:
+            return Decimal(literal)
+    raise ValueError("calculation expression requires a finite numeric constant")
+
+
 def _safe_calculate(expression: str, variables: dict[str, Any]) -> Decimal:
-    numeric_variables = {
-        str(name): Decimal(str(value))
-        for name, value in variables.items()
-        if not isinstance(value, bool)
-        and isinstance(value, (int, float, Decimal))
-        and Decimal(str(value)).is_finite()
-    }
-    if set(numeric_variables) != set(variables):
-        raise ValueError("numeric variables must be finite numbers, not booleans")
+    tree = _calculation_tree(expression)
+    numeric_variables: dict[str, Decimal] = {}
+    for name, value in variables.items():
+        if (
+            not isinstance(name, str)
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float, Decimal))
+        ):
+            raise ValueError("numeric variables must be finite numbers, not booleans")
+        number = Decimal(str(value))
+        if not number.is_finite():
+            raise ValueError("numeric variables must be finite numbers, not booleans")
+        numeric_variables[name] = number
 
     def evaluate(node: ast.AST) -> Decimal:
-        if isinstance(node, ast.Expression):
-            return evaluate(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-            return Decimal(str(node.value))
+        if isinstance(node, ast.Constant):
+            return _calculation_constant(expression, node)
         if isinstance(node, ast.Name) and node.id in numeric_variables:
             return numeric_variables[node.id]
         if isinstance(node, ast.BinOp) and type(node.op) in _OPERATORS:
-            return Decimal(
-                _OPERATORS[type(node.op)](evaluate(node.left), evaluate(node.right))
-            )
+            left, right = evaluate(node.left), evaluate(node.right)
+            if (
+                isinstance(node.op, ast.Pow)
+                and right.copy_abs() > _MAX_CALCULATION_POWER
+            ):
+                raise ValueError("calculation exponent exceeds limit")
+            return _OPERATORS[type(node.op)](left, right)
         if isinstance(node, ast.UnaryOp) and type(node.op) in _OPERATORS:
-            return Decimal(_OPERATORS[type(node.op)](evaluate(node.operand)))
+            return _OPERATORS[type(node.op)](evaluate(node.operand))
         raise ValueError("calculation expression contains an unsupported operation")
 
-    result = evaluate(ast.parse(expression, mode="eval"))
+    try:
+        with localcontext() as context:
+            context.traps[Underflow] = True
+            result = evaluate(tree.body)
+    except DecimalException as error:
+        raise ValueError(
+            "invalid decimal arithmetic in calculation expression"
+        ) from error
     if not math.isfinite(result):
         raise ValueError("calculation expression returned a non-finite result")
     return result
@@ -2997,19 +3139,13 @@ def _requirement_present(
     requirement: str,
     *,
     normalised_text: str,
-    semantic_parts: list[str],
+    segments: list[str],
     threshold: float,
     allow_concept_coverage: bool = False,
 ) -> bool:
     normalised_requirement = _normalise(requirement)
     if normalised_requirement and normalised_requirement in normalised_text:
         return True
-    segments = [
-        segment.strip()
-        for part in semantic_parts
-        for segment in part.splitlines()
-        if segment.strip()
-    ]
     if any(
         content_similarity(requirement, segment, width=1) >= threshold
         for segment in segments
@@ -3088,18 +3224,15 @@ def _concept_tokens(value: str) -> set[str]:
 
 
 def _numbers(value: str) -> list[float]:
+    # Match the complete currency amount so both -£20 and £-20 retain their sign.
     return [
-        float(token.replace(",", ""))
-        for token in re.findall(r"-?\d[\d,]*(?:\.\d+)?", value)
+        float(match.group().replace("£", "").replace("−", "-").replace(",", ""))
+        for match in re.finditer(rf"{MONEY}|{NUMBER}", value)
     ]
 
 
 def _normalise(value: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
-
-
-def _format_number(value: float) -> str:
-    return str(int(value)) if value.is_integer() else f"{value:.12g}"
 
 
 def _normalise_choice_answer(answer: str, choices: list[Any]) -> str:

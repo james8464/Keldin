@@ -202,7 +202,7 @@ def test_public_content_kind_fails_closed_outside_its_scope(
 ):
     registry = copy.deepcopy(json.loads(REGISTRY.read_text()))
     record = registry["papers"]["computer_science:1"]
-    payload = {"kind": POLICY}
+    payload: dict[str, object] = {"kind": POLICY}
     if mutation == "unknown":
         payload = {"kind": POLICY + "-unknown", "minimum": 1, "maximum": 128}
     if mutation == "family":
@@ -261,7 +261,7 @@ def test_existing_resource_caps_precede_pdf_or_package_parse(paths, monkeypatch,
         stream.truncate(cap + 1)
     if role == "question_paper":
         monkeypatch.setattr(
-            content.pymupdf,
+            content.pdf_engine,
             "open",
             lambda *_args, **_kwargs: pytest.fail("oversized PDF parsed"),
         )

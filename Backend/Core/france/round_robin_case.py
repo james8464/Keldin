@@ -37,7 +37,8 @@ def schedule(jobs, quantum):
         names.add(name)
         previous_arrival = arrival
     remaining = {name: duration for name, _, duration in jobs}
-    ready, slices, queues, finished = deque(), [], [], {}
+    ready: deque[str] = deque()
+    slices, queues, finished = [], [], {}
     next_job, time = 0, 0
     while ready or next_job < len(jobs):
         if not ready:

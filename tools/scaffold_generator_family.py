@@ -25,14 +25,25 @@ class ScaffoldRequest:
 
     def __post_init__(self) -> None:
         for name, value in (("subject", self.subject), ("board", self.board)):
-            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value):
+            if not isinstance(value, str) or not re.fullmatch(
+                r"[a-z0-9]+(?:-[a-z0-9]+)*", value
+            ):
                 raise ValueError(f"{name} must be a lowercase slug")
         package = self.subject.replace("-", "") + self.board.replace("-", "") + "gen"
         if not package.isidentifier():
             raise ValueError("generated package must be a valid Python identifier")
-        if not self.papers or any(
-            not isinstance(paper, str) or not paper or paper != paper.strip()
-            for paper in self.papers
+        if (
+            not isinstance(self.papers, tuple)
+            or not self.papers
+            or any(
+                not isinstance(paper, str)
+                or not paper
+                or paper != paper.strip()
+                or not paper.isprintable()
+                or paper in {".", ".."}
+                or any(char in paper for char in "/\\")
+                for paper in self.papers
+            )
         ):
             raise ValueError(
                 "at least one canonical non-empty string paper ID is required"
@@ -43,7 +54,9 @@ class ScaffoldRequest:
 
 def scaffold_family(request: ScaffoldRequest) -> Path:
     root = request.destination / request.subject / request.board
-    if root.exists():
+    if root.parent.is_symlink():
+        raise ValueError("the subject directory must not be a symbolic link")
+    if root.exists() or root.is_symlink():
         raise FileExistsError(f"generator family already exists: {root}")
 
     package = request.subject.replace("-", "") + request.board.replace("-", "") + "gen"
@@ -181,7 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
-    papers = tuple(value.strip() for value in args.papers.split(",") if value.strip())
+    papers = tuple(value.strip() for value in args.papers.split(","))
     root = scaffold_family(
         ScaffoldRequest(args.subject, args.board, papers, args.destination)
     )

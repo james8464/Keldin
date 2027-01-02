@@ -66,11 +66,15 @@ def test_aqa_cs_print_warning_fits_between_frame_and_safe_margin(tmp_path: Path)
 def test_edexcel_economics_print_labels_clear_both_margins_and_the_frame(
     tmp_path: Path, page_number: int
 ):
-    from pastpapergen.render_pdf import _draw_do_not_write_rail
+    from pastpapergen.models import PaperBlueprint
+    from pastpapergen.render_pdf import _draw_question_footer, _prepare_answer_page
 
     path = tmp_path / "edexcel-economics-rail.pdf"
     pdf = canvas.Canvas(str(path), pagesize=A4)
-    _draw_do_not_write_rail(pdf, page_number)
+    blueprint = PaperBlueprint.model_construct(paper_code="9EC0/01")
+    _prepare_answer_page(pdf, blueprint, page_number)
+    pdf.drawString(72, 680, "Question text")
+    _draw_question_footer(pdf, blueprint, page_number)
     pdf.save()
     with fitz.open(path) as document:
         page = document[0]
@@ -82,6 +86,9 @@ def test_edexcel_economics_print_labels_clear_both_margins_and_the_frame(
             if span["text"] == "DO NOT WRITE IN THIS AREA"
         ]
         assert len(spans) == 3
+        before, after = page.get_text(sort=False).split("Question text")
+        assert before.count("DO NOT WRITE IN THIS AREA") == 1
+        assert after.count("DO NOT WRITE IN THIS AREA") == 2
         for span in spans:
             start, _, end, _ = span["bbox"]
             assert span["size"] == pytest.approx(12, abs=0.1)
@@ -119,7 +126,10 @@ def test_aqa_additional_page_matches_measured_response_grid(tmp_path: Path) -> N
         assert 24.5 <= sorted(gaps)[len(gaps) // 2] <= 26.5
 
         text = page.get_text()
-        assert _reading_order_score(page) == 1
+        from Backend.Core import pdf
+
+        with pdf.open(stream=document.tobytes()) as generated:
+            assert _reading_order_score(generated[page.number]) == 1
         assert "Question\nnumber" in text
         assert "Write the question numbers in the left-hand margin" in text
         warning = [
@@ -197,8 +207,19 @@ def test_aqa_final_blank_uses_page_coordinates_not_remaining_flow_height(
             for d in page.get_drawings()
             if d.get("fill") == (1, 1, 1) and 31 < d["rect"].height < 33
         )
+        frame = next(
+            d["rect"]
+            for d in page.get_drawings()
+            if 498 < d["rect"].width < 500 and d["rect"].height > 700
+        )
+        centre = (frame.x0 + frame.x1) / 2
         for line in ("DO NOT WRITE ON THIS PAGE", "ANSWER IN THE SPACES PROVIDED"):
-            assert mask["rect"].contains(page.search_for(line)[0])
+            text = page.search_for(line)[0]
+            assert mask["rect"].contains(text)
+            assert (text.x0 + text.x1) / 2 == pytest.approx(centre, abs=0.5)
+        heading = page.search_for("There are no questions printed on this page")[0]
+        assert (heading.x0 + heading.x1) / 2 == pytest.approx(centre, abs=0.5)
+        assert (mask["rect"].x0 + mask["rect"].x1) / 2 == pytest.approx(centre, abs=0.5)
 
 
 @pytest.mark.parametrize(
@@ -258,6 +279,9 @@ def test_accounting_first_mcq_page_explains_selection_and_correction_before_ques
             for d in page.get_drawings()
             if d["rect"].width > 450 and 156 < d["rect"].height < 158
         )
+        assert panel["width"] == pytest.approx(0.35)
+        text = page.get_text()
+        assert text.index("CORRECT METHOD") < text.index("To change your answer")
         corners = [item for item in panel["items"] if item[0] == "c"]
         assert len(corners) == 4
         # Source radius is 26.125pt, not a square or token-size corner.
@@ -576,3 +600,26 @@ def test_ocr_blank_page_has_only_declared_messages_and_no_answer_table(
         ]
     finally:
         document.close()
+
+
+@pytest.mark.parametrize("board", ["aqa", "ocr"])
+def test_question_footer_follows_top_to_bottom_print_order(tmp_path: Path, board: str):
+    from types import SimpleNamespace
+
+    from Backend.Core import pdf as pdf_engine
+    from Backend.Core.exam_pages import draw_aqa_answer_footer, draw_ocr_footer
+    from Backend.Core.fonts import register_fonts
+    from Backend.Core.pdf_validation import _reading_order_score
+
+    register_fonts("AQAArial", "AQAArial-Bold")
+    path = tmp_path / f"{board}.pdf"
+    target = canvas.Canvas(str(path), pagesize=A4)
+    if board == "aqa":
+        draw_aqa_answer_footer(target, 3, "7127/1")
+    else:
+        draw_ocr_footer(target, SimpleNamespace(page=3), "H460/01", "Question paper")
+    target.save()
+    with pdf_engine.open(path) as document:
+        page = document[0]
+        assert "Turn over" in page.get_text()
+        assert _reading_order_score(page) == 1

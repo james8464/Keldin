@@ -8,7 +8,10 @@ from typing import Any
 
 from Backend.Core.assessment_contracts import EvidenceRecord
 from Backend.Core.generation_requests import OutputContract
-from Backend.Core.subjects.ocr_case_discussion import qualitative_discussion_case
+from Backend.Core.subjects.ocr_case_discussion import (
+    discussion_fault_focus,
+    qualitative_discussion_case,
+)
 
 
 def build_solver_prompt(
@@ -77,6 +80,15 @@ def build_solver_prompt(
                 "another printed option is also valid, report false and explain why "
                 "in steps, not in alternatives."
             )
+    if (
+        solver_item.get("kind") == "essay"
+        and solver_item.get("marks") == 15
+        and str(solver_item.get("command_word", "")).casefold() == "explain"
+    ):
+        response_instructions += (
+            " Explain the causal mechanism with a relevant application. "
+            "Do not assume the command requires an evaluative judgement."
+        )
     correction = ""
     if correction_findings:
         if not sql_contract_present:
@@ -161,16 +173,28 @@ def build_compact_written_solver_prompt(
         )
     if solver_item.get("subject") == "computer_science_ocr" and sources:
         stem = str(task.get("prompt", ""))
-        method = (
-            "propose a simple record-handling step before route search and name its input and trace-table state"
-            if stem.startswith("Discuss algorithm design and trace tables ")
-            else "name two subproblems and show how splitting them addresses the selected record problem"
+        focus = (
+            discussion_fault_focus(stem)
+            or "Stay with the one record problem named in the question. "
         )
+        if stem.startswith("Discuss problem decomposition "):
+            method = "name two subproblems, describe what one passes to the other and how this handles the specified fault"
+        elif stem.startswith("Discuss algorithm design and trace tables "):
+            method = "trace a record-handling decision, giving its input, trace-table state and resulting action"
+        elif stem.startswith("Discuss sequence, selection and iteration "):
+            method = "show how sequence, selection and iteration work together to handle the specified fault"
+        elif stem.startswith("Discuss processor performance and parallel processing "):
+            method = "explain how parallel processing affects performance and the handling of the specified fault"
+        elif stem.startswith("Discuss compression, encryption and hashing "):
+            method = "distinguish the effects of compression, encryption and hashing on the specified record problem"
+        else:
+            method = (
+                "apply the method named in the question to the specified record problem"
+            )
         return (
-            "Answer as a student. Stay with the one record problem named in the question. "
-            "Give one short sentence per field. "
+            f"Answer as a student. {focus}Give one short sentence per field. "
             f"approach: {method}. "
-            "user_risk: give a possible technical drawback and its effect on a user. "
+            "user_risk: link the specified fault to a technical drawback and its effect on a user of this system. "
             "alternative: give a second way to handle the same record problem with one benefit and one trade-off. "
             "test_of_both_designs: propose one test to run on both and state what result would favour either design. "
             "Treat both designs as proposals. Do not invent existing technology or measurements. "

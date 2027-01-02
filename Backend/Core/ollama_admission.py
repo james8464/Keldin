@@ -122,24 +122,34 @@ def declared_local_context(base_url: str, metadata: object) -> int:
 
 
 def require_local_ollama_capacity(
-    base_url: str, model: str, context_tokens: int = PAPER_OLLAMA_CONTEXT_TOKENS
+    base_url: str,
+    model: str,
+    context_tokens: int = PAPER_OLLAMA_CONTEXT_TOKENS,
+    *,
+    workers: int = 1,
 ) -> None:
+    """Reserve the model weights once and a separate workspace per worker."""
     if not _is_local_endpoint(base_url):
         return
     require_local_ollama_route(base_url, model)
     if type(context_tokens) is not int or context_tokens <= 0:
         raise ResourceAdmissionError("Could not verify the requested Ollama context.")
+    if type(workers) is not int or workers not in (1, 2):
+        raise ResourceAdmissionError("Could not verify the Ollama worker count.")
     physical = _checked_physical_memory()
     size, resident = _installed_model_state(base_url, model, context_tokens)
     if type(size) is not int or size <= 0 or type(resident) is not bool:
         raise ResourceAdmissionError("Could not verify installed model size/residency.")
     reserve = max(4 * GIB, (physical + 3) // 4)
-    overhead = max(2 * GIB, (size + 3) // 4)
+    overhead = workers * max(2 * GIB, (size + 3) // 4)
+    advice = (
+        " Turn off parallel Ollama generation and try again." if workers == 2 else ""
+    )
     if size + overhead > physical - reserve:
         raise ResourceAdmissionError(
             "This local Ollama model exceeds the conservative memory headroom limit. "
             "Choose a smaller installed model or another provider. "
-            "Model download size does not include all generation memory.",
+            "Model download size does not include all generation memory." + advice,
             reason_code=LocalReadinessReason.MODEL_TOO_LARGE,
             memory={
                 "model_bytes": size,
@@ -156,7 +166,7 @@ def require_local_ollama_capacity(
     if required > min(physical - reserve, headroom):
         raise ResourceAdmissionError(
             "Local Ollama has insufficient estimated memory headroom. "
-            "The model request was not sent.",
+            "The model request was not sent." + advice,
             reason_code=LocalReadinessReason.HEADROOM_LOW,
             memory={
                 "model_bytes": size,
@@ -439,12 +449,18 @@ def _read_memory_snapshot() -> tuple[int, int | None]:
     try:
         system = platform.system()
         if system == "Darwin":
-            values = []
-            for key in ("hw.memsize", "kern.memorystatus_vm_pressure_level"):
-                values.append(
-                    int(_sensor_output(["/usr/sbin/sysctl", "-n", key]).strip())
-                )
-            return values[0], values[1]
+            sample = _sensor_output(
+                [
+                    "/usr/sbin/sysctl",
+                    "-n",
+                    "hw.memsize",
+                    "kern.memorystatus_vm_pressure_level",
+                ]
+            )
+            counters = re.fullmatch(r"([0-9]+)\n([0-9]+)\n?", sample)
+            if counters is None:
+                raise ValueError("Malformed memory snapshot")
+            return int(counters[1]), int(counters[2])
         if system == "Linux":
             # Kernel-reported physical memory, not guessed free/reclaimable RAM.
             return _linux_memory_value("MemTotal"), None

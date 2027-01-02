@@ -146,7 +146,7 @@ def test_direct_backend_validates_staged_pdf_before_replacement(tmp_path, monkey
         Path(pdf._filename).write_bytes(b"not a PDF")
 
     monkeypatch.setattr(reportlab_backend.Canvas, "save", invalid_save)
-    with pytest.raises(fitz.FileDataError):
+    with pytest.raises(reportlab_backend.pdf_engine.FileDataError):
         ReportLabBackend().render(_single_component_plan(AnswerSpace(lines=3)), path)
     assert path.read_bytes() == previous
 
@@ -626,3 +626,20 @@ def test_shared_single_cell_panel_preserves_width_style_and_family_table() -> No
     assert isinstance(panel, FamilyTable)
     assert panel._colWidths == pytest.approx([167 * mm])
     assert panel._cellvalues[0][0].getPlainText() == "Section A"
+
+
+def test_long_word_wrapping_bounds_total_measured_text(monkeypatch):
+    from Backend.Core.document_dsl import text_layout
+
+    measured = 0
+
+    def width(text, font, size):
+        nonlocal measured
+        measured += len(text)
+        return len(text)
+
+    monkeypatch.setattr(text_layout.pdfmetrics, "stringWidth", width)
+    word = "abcdefghijklmnop" * 128
+    lines = text_layout.wrap_text(word, font="Helvetica", size=10, width=3)
+    assert lines == tuple(word[i : i + 3] for i in range(0, len(word), 3))
+    assert measured <= 10 * len(word)

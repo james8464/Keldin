@@ -4,9 +4,10 @@ import pytest
 
 from Backend.Core.france import generation_budget as subject
 from Backend.Core.generation_requests import GenerationRequest
+from tests.support.fixtures import RequestOnlyClient
 
 
-class Client:
+class Client(RequestOnlyClient):
     provider = "deepseek"
     model = "fixture"
 
@@ -122,7 +123,7 @@ def test_late_author_is_retained_but_never_reviewed(tmp_path, monkeypatch):
             now[0] = subject.MAX_ELAPSED_SECONDS + 1
             return result
 
-    saved = []
+    saved: list[dict] = []
     original = llm_pipeline.generate
     monkeypatch.setattr(
         llm_pipeline,

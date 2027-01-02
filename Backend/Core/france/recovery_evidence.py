@@ -110,7 +110,9 @@ class RecoveryEvidenceRecorder:
             descriptors.callback(os.close, root)
             folder = os.open(".keldin-recovery", flags, dir_fd=root)
             descriptors.callback(os.close, folder)
-            descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=folder)
+            descriptor = os.open(
+                name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder
+            )
             descriptors.callback(os.close, descriptor)
             original = os.fstat(descriptor)
             if (

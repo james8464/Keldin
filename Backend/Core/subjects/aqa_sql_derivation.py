@@ -9,6 +9,15 @@ from Backend.Core.subjects.sql_contracts import (
     render_sql_schema,
 )
 
+PAPER2_SELECT_CREDIT = (
+    "AO2: SESSION holds the activity name while BOOKING records the reservations, so neither table alone supplies both.",
+    "AO2: BOOKING.SessionID refers to the key SESSION.SessionID, linking each booking to its own session.",
+    "AO2: Count booking rows because a member can make several bookings and each contributes to the total.",
+    "AO2: Group by Activity because different sessions can contribute to one activity total.",
+    "AO3: Produce the grouped activity counts with a correct join, projection, aggregate and grouping.",
+    "AO3: Implement both the minimum of five bookings per group and descending count order.",
+)
+
 AQA_SQL_SELECT_WORKLOAD = "aqa-sql-group-count-v1"
 AQA_SQL_INSERT_WORKLOAD = "aqa-sql-insert-row-v1"
 
@@ -32,8 +41,8 @@ def derive_sql_statement(
             "ORDER BY COUNT(*) DESC;"
         )
         steps = [
-            f"Join the two source relations on {fields[0]} = {fields[1]}.",
-            f"Group by {intent.group_field} and count booking rows per group.",
+            f"SESSION names the activity and BOOKING stores reservations. Join on {fields[0]} = {fields[1]} so each booking uses its referenced session.",
+            f"Group by {intent.group_field} to combine multiple sessions of one activity. Count rows because one member can book different sessions.",
             f"Keep groups with at least {intent.minimum_count} bookings after aggregation.",
             "Return each activity and its booking count, sorted by decreasing count.",
         ]
@@ -87,7 +96,7 @@ def solve_sql_null_task(item: dict[str, Any]) -> dict[str, Any] | None:
         "answer": explanation,
         "mark_points": [explanation],
         "steps": [
-            "Recognise that SQL NULL cannot be tested with equality and identify the IS NULL predicate."
+            "The equality comparison with NULL cannot identify a missing Email value."
         ],
         "verified_scope": AQA_SQL_NULL_SCOPE,
     }
@@ -124,7 +133,7 @@ _WRITE_UPDATE_TASK = (
 _ANALYSE_DELETE_TASK = (
     r"Describe two errors in this DELETE statement intended to remove only unattended "
     r"bookings for session ([1-9][0-9]{0,8}):\n"
-    r"DELETE FROM BOOKING, SESSION WHERE SessionID = \1 OR Attended = FALSE;"
+    r"DELETE FROM BOOKING, SESSION WHERE BOOKING.SessionID = \1 OR Attended = FALSE;"
 )
 
 
@@ -193,7 +202,7 @@ _DELETE_TASK = (
     r"([1-9][0-9]{0,8}) AND Attended = TRUE\. Give its \(MemberID, SessionID\) pair\."
 )
 
-_ERD_TASK = "Draw an entity-relationship diagram showing MEMBER, BOOKING and SESSION, and label both relationships with their degrees."
+_ERD_TASK = "Draw an entity-relationship diagram for MEMBER, BOOKING and SESSION. Show the minimum and maximum cardinalities at both ends of each relationship."
 _BOOKING_KEY_TASK = (
     "Describe the limitation of using the composite primary key (MemberID, SessionID) "
     "when all booking attempts, including cancelled attempts, must be retained."
@@ -205,9 +214,10 @@ _REDUNDANT_ACTIVITY_TASK = (
     "Describe one advantage and one disadvantage of an additional redundant Activity "
     "field in BOOKING when SESSION already stores the activity for each session."
 )
-_ERD_CONTEXT = (
-    "Each member may make many bookings. Each session may have many bookings. "
-    "A booking belongs to exactly one member and one session; members may rebook the same session after cancellation."
+AQA_BOOKING_STEM = (
+    "The club lists new members and sessions before anyone books. The booking form "
+    "requires a valid MemberID and SessionID in single-value fields. Sample pairs "
+    "are (1001, 12), (1001, 17) and (1002, 12). Rebooking after cancellation is allowed."
 )
 _ERD_SCHEMA = (
     "MEMBER(MemberID, FullName)\nSESSION(SessionID, Activity)\n"
@@ -245,8 +255,8 @@ def solve_booking_relationships(item: dict[str, Any]) -> dict[str, Any] | None:
         return {
             "answer": " ".join(steps),
             "mark_points": [
-                "Repeated facts can become inconsistent when only some copies are updated.",
-                "Insertion/deletion anomalies can prevent storing a fact independently or remove an unrelated fact.",
+                "One mark per distinct problem, up to two. Update anomaly: editing only some copies leaves inconsistent facts.",
+                "Also credit separately: insertion requires an unrelated fact, deletion loses an unrelated fact, or redundant copies waste storage. Accept other valid problems.",
             ],
             "steps": steps,
             "verified_scope": AQA_DATABASE_NORMALISATION_SCOPE,
@@ -254,7 +264,7 @@ def solve_booking_relationships(item: dict[str, Any]) -> dict[str, Any] | None:
     source = item.get("stimulus") or {}
     code = source.get("code")
     fields = _BOOKING_FIELDS.fullmatch(str(code))
-    if item.get("context") != _ERD_CONTEXT or (code != _ERD_SCHEMA and not fields):
+    if item.get("context") != AQA_BOOKING_STEM or (code != _ERD_SCHEMA and not fields):
         return None
     if attempt := _BOOKING_ATTEMPTS.fullmatch(str(prompt)):
         member, count, session = attempt.groups()
@@ -276,8 +286,8 @@ def solve_booking_relationships(item: dict[str, Any]) -> dict[str, Any] | None:
         if field != fields[1 if parent == "MEMBER" else 2]:
             return None
         points = [
-            f"Queries can obtain {field} from BOOKING without joining {parent}.",
-            f"A change to {field} in {parent} must reach all corresponding bookings or their values may disagree.",
+            f"Queries can obtain {field} from BOOKING without joining {parent}. Accept other valid advantages, including retaining the value at booking time if the copy is kept unchanged.",
+            f"A change to {field} in {parent} must reach all corresponding bookings or their values may disagree. Accept other valid disadvantages such as extra storage per booking or additional writes to update copies.",
         ]
         return {
             "answer": " ".join(points),
@@ -322,25 +332,25 @@ def solve_booking_relationships(item: dict[str, Any]) -> dict[str, Any] | None:
             "verified_scope": AQA_DATABASE_BOOKING_KEY_SCOPE,
         }
     return {
-        "answer": "MEMBER 1 — * BOOKING * — 1 SESSION",
+        "answer": "MEMBER 1..1 — 0..* BOOKING 0..* — 1..1 SESSION",
         "mark_points": [
-            "MEMBER one-to-many BOOKING.",
-            "SESSION one-to-many BOOKING; no direct many-to-many link is needed once BOOKING resolves it.",
+            "Draw a link in the ERD with MEMBER 1..1 and BOOKING 0..*. Require the connecting line and both ends. Accept equivalent diagram notation.",
+            "Draw a link in the ERD with SESSION 1..1 and BOOKING 0..*. Require the connecting line and both ends. Accept equivalent diagram notation.",
         ],
         "steps": [
-            "Each booking has exactly one member, and a member can make many bookings: MEMBER 1 to BOOKING many.",
-            "Each booking has exactly one session, and a session can have many bookings: SESSION 1 to BOOKING many.",
+            "A member can exist before booking and accumulate a history, so zero to many bookings are possible. Each booking identifies one member.",
+            "A session starts with no entries and can fill up, so zero to many bookings are possible. Each booking identifies one session.",
         ],
         "verified_scope": AQA_DATABASE_BOOKING_ERD_SCOPE,
     }
 
 
 AQA_DATABASE_DESIGN_STEM = (
-    "A workshop provider records clients and their registrations. A client has a "
-    "unique ClientID, name and email. Each registration has a unique RegistrationID, "
-    "one client, and a booking date. A registration may include several workshops; "
-    "each workshop has a unique WorkshopID and title. Record the number of places "
-    "reserved on each registration/workshop combination."
+    "A provider keeps one spreadsheet row per workshop on a booking. Its columns are "
+    "booking date, places reserved, ClientID, WorkshopID, name and email, Title and RegistrationID. "
+    "A RegistrationID identifies a booking made on one date by one client for one or several workshops. "
+    "Clients can book again under the same ClientID. The number of places may vary by "
+    "registration/workshop pair. WorkshopID is a unique integer and Title is text."
 )
 _WORKSHOP_DESIGN_TASK = (
     "Develop a fully normalised relational design by giving the three additional relations "
@@ -348,8 +358,8 @@ _WORKSHOP_DESIGN_TASK = (
     "and identify foreign keys."
 )
 _WORKSHOP_CREATE_TASK = (
-    r"Write a CREATE TABLE statement for WORKSHOP with integer WorkshopID as its primary key, "
-    r"a text Title up to ([1-9][0-9]{0,3}) characters, and an integer Capacity\."
+    r"Write a CREATE TABLE statement for WORKSHOP using the two workshop attributes described above\. "
+    r"Choose its primary key, allow text up to ([1-9][0-9]{0,3}) characters and add an integer Capacity\."
 )
 _LOST_UPDATE_TASK = (
     "Describe how simultaneous updates to the same database record can cause a lost update "
@@ -362,6 +372,10 @@ _CLIENT_DESIGN = re.compile(
     r"Include one (Phone|Postcode|Organisation) per client\. List attributes, primary keys and foreign keys\."
 )
 _CONCURRENT_BOOKINGS = re.compile(
+    r"Two concurrent users, A and B, both read ([2-9]\d) places remaining\. A books ([1-9]) and B books ([1-9])\. "
+    r"A saves the new count first, then B saves theirs\. Describe the lost update, giving the final and correct counts\."
+)
+_LEGACY_CONCURRENT_BOOKINGS = re.compile(
     r"Two concurrent users both read ([2-9]\d) places remaining\. One books ([1-9]) and the other books ([1-9])\. "
     r"Each saves a new count, in that order\. Describe the lost update, giving the final and correct counts\."
 )
@@ -387,9 +401,7 @@ def solve_workshop_database(item: dict[str, Any]) -> dict[str, Any] | None:
             "REGISTRATION(RegistrationID, ClientID, BookingDate), primary key RegistrationID.",
             "REGISTRATION_LINE(RegistrationID, WorkshopID, Places).",
             "The line relation has composite primary key (RegistrationID, WorkshopID).",
-            "REGISTRATION.ClientID references CLIENT. The two REGISTRATION_LINE keys reference REGISTRATION and WORKSHOP respectively."
-            if client
-            else "Foreign keys: REGISTRATION.ClientID, LINE.RegistrationID and LINE.WorkshopID reference their corresponding parent relations.",
+            "REGISTRATION.ClientID references CLIENT. The two REGISTRATION_LINE keys reference REGISTRATION and WORKSHOP respectively.",
         ]
         return {
             "answer": " ".join(points),
@@ -401,6 +413,8 @@ def solve_workshop_database(item: dict[str, Any]) -> dict[str, Any] | None:
             "verified_scope": AQA_DATABASE_WORKSHOP_DESIGN_SCOPE,
         }
     if create := re.fullmatch(_WORKSHOP_CREATE_TASK, str(prompt)):
+        if item.get("context") != AQA_DATABASE_DESIGN_STEM:
+            raise ValueError("Missing workshop attributes for the CREATE TABLE task")
         length = create[1]
         return {
             "answer": f"CREATE TABLE WORKSHOP (WorkshopID INTEGER PRIMARY KEY, Title VARCHAR({length}), Capacity INTEGER);",
@@ -415,7 +429,9 @@ def solve_workshop_database(item: dict[str, Any]) -> dict[str, Any] | None:
             ],
             "verified_scope": AQA_DATABASE_WORKSHOP_CREATE_SCOPE,
         }
-    if bookings := _CONCURRENT_BOOKINGS.fullmatch(str(prompt)):
+    if bookings := _CONCURRENT_BOOKINGS.fullmatch(
+        str(prompt)
+    ) or _LEGACY_CONCURRENT_BOOKINGS.fullmatch(str(prompt)):
         start, first, last = map(int, bookings.groups())
         final = start - last
         points = [
@@ -494,9 +510,10 @@ def solve_booking_rows(item: dict[str, Any]) -> dict[str, Any] | None:
     else:
         scope = AQA_SQL_DELETE_ROW_SCOPE
         slots = ["removed-booking"]
+        assert delete is not None
         number = int(delete[1])
         matched = [
-            (member, session)
+            (int(member), int(session))
             for member, session, attended in sample.rows
             if session == number and attended is True
         ]

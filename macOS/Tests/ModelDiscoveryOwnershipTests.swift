@@ -6,6 +6,84 @@ import XCTest
 
 final class ModelDiscoveryOwnershipTests: XCTestCase {
     @MainActor
+    func testForegroundRefreshRejectsIncompleteOrFailedModelLists() async throws {
+        let models = BackendEvent.models(["fixture"], message: nil)
+        let oldVersion = BackendEvent.hello(protocolVersion: 1, backendVersion: "old", capabilities: [])
+        for events: [BackendEvent] in [[], [models, .error(message: "List failed")], [oldVersion, models]] {
+            let app = isolatedApplication(backend: DiscoveryBackend(events: events))
+            app.dismissWelcome()
+            app.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.usesAI && $0.supports(.ollama) }))
+            app.aiProvider = .ollama
+            app.dryRun = false
+            app.selectedModel = "fixture"
+            app.ollamaState = .init(installed: true, running: true, message: "Ready")
+            app.modelCoordinator.receiveModels(["fixture"])
+            XCTAssertTrue(app.canGenerate)
+
+            app.refreshOllama()
+            let finished = expectation(description: "Refresh finished")
+            let subscription = app.$isRefreshingOllama.filter { !$0 }.prefix(1).sink { _ in finished.fulfill() }
+            await fulfillment(of: [finished], timeout: 2)
+            subscription.cancel()
+            XCTAssertTrue(app.showError)
+            XCTAssertFalse(app.canGenerate)
+            XCTAssertFalse(app.ollamaState.running)
+            XCTAssertFalse(app.hasLoadedOllamaModels)
+            XCTAssertTrue(app.availableModels.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testUnsupportedProtocolCannotPublishEvenAfterSuccessfulExit() throws {
+        let backend = ControlledRunBackend()
+        let app = isolatedApplication(backend: backend)
+        app.dismissWelcome()
+        app.notificationsEnabled = false
+        app.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.backendSubject == "accounting_aqa" }))
+        app.selectPaperID("2")
+        app.dryRun = true
+        app.outputFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: app.outputFolder) }
+        app.generate()
+        let request = try XCTUnwrap(backend.requests.first)
+        request.onEvent(.hello(protocolVersion: 1, backendVersion: "old", capabilities: []))
+        try request.emitPaperFixture(roles: ["question_paper", "mark_scheme", "assessment_package", "package_manifest"])
+        request.onEvent(.done(message: "Done"))
+        request.onFinish(.success(0))
+        XCTAssertTrue(app.showError)
+        XCTAssertEqual(app.recentDocumentStore.records.first?.state, .failed)
+        XCTAssertTrue(app.generatedFiles.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: app.outputFolder.path))
+    }
+
+    @MainActor
+    func testMissingPreparedMLXModelClosesHistoryBeforeRecovery() throws {
+        let defaults = isolatedDefaults()
+        let model = "fixture/missing"
+        defaults.set([model], forKey: AppStorageKey.preparedMLXModels)
+        let backend = ControlledRunBackend()
+        let app = isolatedApplication(defaults: defaults, backend: backend)
+        app.dismissWelcome()
+        app.notificationsEnabled = false
+        app.selectBoard(try XCTUnwrap(ExamCatalog.readyBoards.first { $0.usesAI && $0.supports(.apple) }))
+        app.aiProvider = .apple
+        app.appleModel = model
+        app.dryRun = false
+        app.generate()
+        let request = try XCTUnwrap(backend.requests.first)
+        let jobID = try XCTUnwrap(app.generationCoordinator.activeJob?.id)
+        request.onEvent(.error(message: "Prepare the model again.", code: "mlx_setup_required"))
+        request.onFinish(.success(1))
+        XCTAssertEqual(backend.requests.last?.arguments.first, "mlx-download-info")
+        XCTAssertNil(app.generationCoordinator.activeJob)
+        let job = try XCTUnwrap(app.recentDocumentStore.records.first { $0.id == jobID })
+        XCTAssertEqual(job.state, .failed)
+        XCTAssertEqual(job.failureKind, .modelSetupRequired)
+        app.cancelGeneration()
+        XCTAssertFalse(app.isRunning)
+    }
+
+    @MainActor
     func testDiscoveryOwnerStillInvalidatesObservationReaders() async {
         let application = isolatedApplication(backend: ControlledRunBackend())
         let invalidated = expectation(description: "Observation reader invalidated")
@@ -88,5 +166,24 @@ final class ModelDiscoveryOwnershipTests: XCTestCase {
         application.selectedModel = "a"
         XCTAssertEqual(application.ollamaModelOptions, ["a", suggested, "z", "chosen-model"])
         XCTAssertEqual(application.selectedModel, "a")
+    }
+}
+
+private struct DiscoveryBackend: BackendRunning {
+    let events: [BackendEvent]
+
+    func collect(arguments: [String]) async throws -> [BackendEvent] {
+        if arguments.first == "ollama-status" {
+            return [.ollamaStatus(installed: true, running: true, command: nil, message: "Ready")]
+        }
+        return events
+    }
+
+    func run(
+        arguments: [String], environment: [String: String],
+        onEvent: @escaping @Sendable @MainActor (BackendEvent) -> Void,
+        onFinish: @escaping @Sendable @MainActor (Result<Int32, Error>) -> Void
+    ) throws -> Process {
+        throw CocoaError(.executableLoad)
     }
 }

@@ -5,11 +5,19 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, model_validator
 
-from Backend.Core.assessment_quality import NUMBER_PATTERN
+NUMBER_PATTERN = re.compile(
+    r"(?<![\w.])[£$€]?[+-]?\d+(?:[,.]\d+)*(?:\s?(?:%|(?:000|m|bn)\b))?",
+    flags=re.IGNORECASE,
+)
+PRECISION_PATTERN = re.compile(
+    r"\b(one|two|three|four|five|\d+)\s+(decimal\s+places?|significant\s+figures?)\b",
+    flags=re.IGNORECASE,
+)
+CONTEXT_YEAR = re.compile(r"\s*(?:in|during)\s+((?:19|20)\d{2}),", re.IGNORECASE)
 
 
 class NumericRole(StrEnum):
@@ -26,15 +34,15 @@ class NumericValueContract(BaseModel):
 
     text: str = Field(min_length=1)
     role: NumericRole = NumericRole.ASSESSMENT_DATA
-    ordered: bool = False
+    ordered: bool = Field(default=False, strict=True)
 
 
 class GeneratedNumericField(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
 
     name: str = Field(min_length=1)
-    minimum: float
-    maximum: float
+    minimum: StrictFloat
+    maximum: StrictFloat
 
     @model_validator(mode="after")
     def validate_range(self) -> GeneratedNumericField:
@@ -43,7 +51,7 @@ class GeneratedNumericField(BaseModel):
         return self
 
     def validate_value(self, value: float) -> float:
-        if not self.minimum <= value <= self.maximum:
+        if type(value) not in (int, float) or not self.minimum <= value <= self.maximum:
             raise ValueError(
                 f"{self.name} must be between {self.minimum} and {self.maximum}"
             )
@@ -58,15 +66,15 @@ class EvidenceRecord(BaseModel):
 
 
 class GraphContract(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
 
     title: str = ""
     labels: list[str] = Field(default_factory=list)
-    values: list[float] = Field(default_factory=list)
-    x_min: float | None = None
-    x_max: float | None = None
-    y_min: float | None = None
-    y_max: float | None = None
+    values: list[StrictFloat] = Field(default_factory=list)
+    x_min: StrictFloat | None = None
+    x_max: StrictFloat | None = None
+    y_min: StrictFloat | None = None
+    y_max: StrictFloat | None = None
 
     @model_validator(mode="after")
     def validate_geometry(self) -> GraphContract:
@@ -85,16 +93,18 @@ class AssessmentContract(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     item_id: str = Field(min_length=1)
-    marks: int = Field(gt=0)
-    assessment_objectives: dict[str, int]
+    marks: int = Field(gt=0, strict=True)
+    assessment_objectives: dict[str, Annotated[int, Field(strict=True, ge=0)]]
     numeric_values: list[NumericValueContract] = Field(default_factory=list)
     generated_numeric_fields: list[GeneratedNumericField] = Field(default_factory=list)
-    allow_additional_numeric_values: bool = False
+    allow_additional_numeric_values: bool = Field(default=False, strict=True)
     evidence: list[EvidenceRecord] = Field(default_factory=list)
     allowed_evidence_ids: set[str] = Field(default_factory=set)
     graph: GraphContract | None = None
     expected_answer_form: str = "constructed_response"
-    completion_time_minutes: float | None = Field(default=None, gt=0)
+    completion_time_minutes: StrictFloat | None = Field(
+        default=None, gt=0, allow_inf_nan=False
+    )
     prerequisite_knowledge: list[str] = Field(default_factory=list)
     misconception_targets: list[str] = Field(default_factory=list)
     observable_mark_points: list[str] = Field(default_factory=list)
@@ -145,9 +155,9 @@ def contract_for_question(question: Any) -> AssessmentContract:
 
     explicit = getattr(question, "contract", None)
     context = getattr(question, "authoring_context", {})
-    if isinstance(context, dict) and (
-        "accounting_source_content" in context or "accounting_marking_policy" in context
-    ):
+    if not isinstance(context, dict):
+        raise ValueError("Expected an object for question authoring context")
+    if "accounting_source_content" in context or "accounting_marking_policy" in context:
         from Backend.Core.accounting_levels import validate_accounting_level_contract
 
         raw_contract = (
@@ -167,10 +177,8 @@ def contract_for_question(question: Any) -> AssessmentContract:
     if isinstance(explicit, AssessmentContract):
         return explicit
 
-    raw_contract = (
-        context.get("assessment_contract") if isinstance(context, dict) else None
-    )
-    if isinstance(raw_contract, dict):
+    raw_contract = context.get("assessment_contract")
+    if raw_contract is not None:
         return AssessmentContract.model_validate(raw_contract)
 
     prompt = str(getattr(question, "prompt", ""))
@@ -181,38 +189,39 @@ def contract_for_question(question: Any) -> AssessmentContract:
     }
     return AssessmentContract(
         item_id=str(question.rule_id),
-        marks=int(question.marks),
+        marks=question.marks,
         assessment_objectives=dict(getattr(question, "assessment_objectives", {})),
-        numeric_values=_numeric_contracts(prompt),
+        numeric_values=_numeric_contracts(
+            prompt, multiple_choice=getattr(question, "kind", "") == "multiple_choice"
+        ),
         allowed_evidence_ids=references,
-        allow_additional_numeric_values=(
-            bool(context.get("allow_additional_numeric_values", False))
-            if isinstance(context, dict)
-            else False
+        allow_additional_numeric_values=context.get(
+            "allow_additional_numeric_values", False
         ),
         expected_answer_form=str(
             context.get("expected_answer_form", "constructed_response")
         ),
-        completion_time_minutes=(
-            float(expected_minutes)
-            if (expected_minutes := getattr(question, "expected_minutes", None))
-            is not None
-            else None
-        ),
-        prerequisite_knowledge=list(context.get("prerequisite_knowledge", [])),
-        misconception_targets=list(context.get("misconception_targets", [])),
-        observable_mark_points=list(context.get("observable_mark_points", [])),
-        valid_alternatives=list(context.get("valid_alternatives", [])),
-        partial_credit_boundaries=list(context.get("partial_credit_boundaries", [])),
-        common_errors=list(context.get("common_errors", [])),
-        follow_through_rules=list(context.get("follow_through_rules", [])),
+        completion_time_minutes=getattr(question, "expected_minutes", None),
+        prerequisite_knowledge=context.get("prerequisite_knowledge", []),
+        misconception_targets=context.get("misconception_targets", []),
+        observable_mark_points=context.get("observable_mark_points", []),
+        valid_alternatives=context.get("valid_alternatives", []),
+        partial_credit_boundaries=context.get("partial_credit_boundaries", []),
+        common_errors=context.get("common_errors", []),
+        follow_through_rules=context.get("follow_through_rules", []),
         level_policy_id=context.get("level_policy_id"),
     )
 
 
-def _numeric_contracts(prompt: str) -> list[NumericValueContract]:
+def _numeric_contracts(
+    prompt: str, *, multiple_choice: bool
+) -> list[NumericValueContract]:
     contracts: list[NumericValueContract] = []
+    context_year = CONTEXT_YEAR.match(prompt) if multiple_choice else None
     for match in NUMBER_PATTERN.finditer(prompt):
+        # Precision is checked independently, including equivalent words.
+        if PRECISION_PATTERN.match(prompt, match.start()):
+            continue
         prefix = prompt[max(0, match.start() - 24) : match.start()]
         suffix = prompt[match.end() : match.end() + 16]
         if re.search(r"\bline\s*$", prefix, flags=re.IGNORECASE):
@@ -225,9 +234,8 @@ def _numeric_contracts(prompt: str) -> list[NumericValueContract]:
             role = NumericRole.DISPLAY_LABEL
         elif re.match(r"\s*marks?\s*\]", suffix, flags=re.IGNORECASE):
             role = NumericRole.MARK
-        elif re.fullmatch(r"(?:19|20)\d{2}", match.group(0)) and re.search(
-            r"\b(?:in|during)\s*$", prefix, flags=re.IGNORECASE
-        ):
+        elif context_year and match.span() == context_year.span(1):
+            # A leading context year may be omitted from a rewritten choice stem.
             role = NumericRole.DATE
         else:
             role = NumericRole.ASSESSMENT_DATA

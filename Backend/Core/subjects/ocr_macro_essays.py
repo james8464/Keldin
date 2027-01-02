@@ -1,10 +1,18 @@
-"""Printed conditions and independently worked OCR macroeconomic propositions."""
+"""Printed conditions and independently worked OCR Economics propositions."""
 
 from dataclasses import dataclass
 
 OCR_MACRO_ESSAY_SCOPE = "ocr-macro-essay-proposition-v1"
 OCR_MICRO_ESSAY_SCOPE = "ocr-micro-essay-proposition-v1"
 OCR_ECONOMICS_ESSAY_SCOPES = frozenset({OCR_MACRO_ESSAY_SCOPE, OCR_MICRO_ESSAY_SCOPE})
+OCR_ESSAY_POLICY = "ocr-economics-25-mark"
+DIAGRAM_INSTRUCTION = "using an appropriate diagram"
+DIAGRAM_CREDIT = (
+    "Within the 25 marks, eight assess quantitative skills. Credit the model "
+    "(AO1), its application to the case (AO2), analysis of the diagram (AO3) "
+    "and evaluation of its assumptions (AO4), two marks each. Accept other "
+    "valid diagrams supported by the argument."
+)
 
 
 @dataclass(frozen=True)
@@ -26,6 +34,7 @@ class _Case:
 @dataclass(frozen=True)
 class _Proposition:
     question: str
+    diagram: str
     analysis: str
     counter_effect: str
     conditions: str
@@ -35,6 +44,7 @@ class _Proposition:
 _TOPICS = {
     "macro-1": _Proposition(
         "Evaluate whether higher household spending would increase real output in the short run.",
+        "On a price level and real output diagram, shift AD right and use the slope of short-run supply to explain the size of the output gain.",
         "Higher real consumption shifts aggregate demand right. With spare capacity, firms can raise production using idle labour and equipment.",
         "Where short-run supply is steep, extra demand raises prices more than output. Higher consumption alone does not shift productive capacity.",
         "The multiplier is smaller if extra income is saved, taxed or spent on imports. Cost pressures can further constrain the real response.",
@@ -53,6 +63,7 @@ _TOPICS = {
     ),
     "macro-2": _Proposition(
         "Evaluate whether higher interest rates would reduce inflation without a large rise in unemployment.",
+        "Shift AD left on a price level and real output diagram. Use the output change to explain the risk to employment and distinguish a lower price level from a sustained fall in inflation.",
         "Higher borrowing costs can reduce consumption and investment, shifting aggregate demand left and easing demand-driven price pressure.",
         "Weaker demand reduces firms' sales and demand for labour. Higher interest rates do not reverse the original increase in firms' costs.",
         "Mortgage exposure, business borrowing, expectations and policy lags affect the size and timing of both outcomes.",
@@ -71,6 +82,7 @@ _TOPICS = {
     ),
     "macro-3": _Proposition(
         "Evaluate whether publicly funded training would raise potential output more effectively than cutting income tax.",
+        "Use a rightward shift of long-run aggregate supply to show higher potential output. Compare this with a tax cut that shifts only demand if work incentives do not change.",
         "Training can improve skills and labour productivity, increasing the economy's capacity to produce at a given level of employment.",
         "An income tax cut can strengthen work incentives as well as boost demand. A demand increase alone does not raise productive capacity.",
         "Training takes time and has an opportunity cost. The tax effect depends on labour supply responses, the design of the cut and how it is financed.",
@@ -89,6 +101,7 @@ _TOPICS = {
     ),
     "macro-4": _Proposition(
         "Evaluate whether the depreciation would improve net exports.",
+        "Plot the trade balance against time. A J-curve can show an initial deterioration followed by recovery if trade volumes respond sufficiently.",
         "A depreciation can lower foreign-currency export prices and raise domestic-currency import prices. Quantities can then shift towards domestic production.",
         "At unchanged quantities, dearer imports can worsen net exports. The export gain may also be limited by higher imported input costs.",
         "The outcome depends on elasticities, price pass-through, capacity, contracts and the time allowed for quantities to adjust.",
@@ -107,6 +120,7 @@ _TOPICS = {
     ),
     "macro-5": _Proposition(
         "Evaluate whether lower interest rates would restore bank lending.",
+        "Plot the lending rate against the quantity of loans. Show why greater demand at a lower rate may exceed the credit banks are prepared to supply.",
         "Lower rates can reduce some borrowers' repayments and the cost of new credit, making borrowing more attractive and improving debt service.",
         "Banks may keep lending standards tight when credit losses or binding capital requirements restrict their willingness or ability to lend.",
         "The effect depends on rate pass-through, creditworthy demand, financial resilience and how long the constraint persists.",
@@ -129,6 +143,7 @@ _TOPICS = {
 _MICRO_TOPICS = {
     "micro-1": _Proposition(
         "Evaluate whether specialising in the service would improve resource allocation.",
+        "On a production possibility curve for repairs and other services, show the output forgone as resources move into repairs. Distinguish this movement from an outward shift due to productivity gains.",
         "Specialisation can raise output per worker through practice, investment in suitable equipment and lower switching costs.",
         "Resources committed to the service cannot produce the best forgone alternative. Dependence on a single service increases the cost of demand shocks.",
         "The relevant comparison is the additional value of specialisation against opportunity cost and the cost of adapting when demand changes.",
@@ -147,6 +162,7 @@ _MICRO_TOPICS = {
     ),
     "micro-2": _Proposition(
         "Evaluate whether raising the price would increase the firm's total revenue.",
+        "On a demand diagram for peak tickets, compare the revenue rectangles at the two fares. Relate the change in area to the number of tickets no longer sold.",
         "A higher price raises revenue on each unit still sold. Total revenue rises if the proportional volume loss is smaller than the opposing price effect.",
         "If buyers can switch to close substitutes, the loss of volume can more than offset the higher price. A revenue increase alone does not establish a profit increase.",
         "Elasticity can change along demand and over time. Rivals' responses and the size of the price change matter.",
@@ -165,6 +181,7 @@ _MICRO_TOPICS = {
     ),
     "micro-3": _Proposition(
         "Evaluate whether increasing output would reduce the firm's average costs.",
+        "Plot average cost against output. Compare unit costs at two outputs and explain whether expansion moves the firm towards or beyond the minimum.",
         "Higher output can spread fixed costs over more units and give firms access to bulk purchasing or specialist capital.",
         "If capacity is constrained, overtime or coordination problems may raise variable or average costs as the firm expands.",
         "Separate short-run spare capacity from economies of scale in the long run. Assess whether demand justifies retaining the extra capacity.",
@@ -183,6 +200,7 @@ _MICRO_TOPICS = {
     ),
     "micro-4": _Proposition(
         "Evaluate whether reducing barriers to entry would benefit consumers in this market.",
+        "If firms enter, shift the supply of courier services right. Use the change in equilibrium price and quantity to explain the gain in consumer surplus.",
         "A stronger threat of entry can limit incumbents' prices and encourage better service even before substantial entry occurs.",
         "If a market relies on large scale economies or wide networks, entry may be slow or duplicate costly infrastructure. Rivalry does not guarantee lower long-run prices.",
         "Separate sunk costs from recoverable investment and consider incumbents' responses, switching costs and service quality.",
@@ -201,6 +219,7 @@ _MICRO_TOPICS = {
     ),
     "micro-5": _Proposition(
         "Evaluate the effects of introducing a binding minimum wage on employment in this labour market.",
+        "On a wage and employment diagram, show a floor above the competitive wage. Compare labour demanded at the floor with employment at the original equilibrium.",
         "In a competitive market, a binding wage floor increases labour costs. Some employers can reduce labour demand, leaving excess labour supply at the higher wage.",
         "A monopsonist can employ fewer workers at a lower wage than in competition. A moderate floor can raise its wage and employment by reducing the marginal cost of hiring over a range.",
         "The outcome depends on the floor's level, labour-demand elasticity, substitution opportunities, compliance and employer market power.",
@@ -219,6 +238,7 @@ _MICRO_TOPICS = {
     ),
     "micro-6": _Proposition(
         "Evaluate whether a charge per unit of waste would improve resource allocation.",
+        "For a given waste intensity, draw marginal social cost above marginal private cost. Show how a charge could bring output closer to the socially efficient quantity.",
         "A charge can make firms account for part of the marginal external cost. It can reduce waste-intensive output or encourage firms to adopt cleaner methods.",
         "A charge that exceeds marginal damage may suppress worthwhile activity. Firms may evade the charge or shift waste if monitoring is weak.",
         "Compare the value of waste reduction with compliance and monitoring costs, considering how accurately marginal damage can be measured.",
@@ -239,14 +259,25 @@ _MICRO_TOPICS = {
 
 
 def _essay(
-    proposition: _Proposition, case_index: int, scope: str = OCR_MACRO_ESSAY_SCOPE
+    proposition: _Proposition,
+    case_index: int,
+    scope: str = OCR_MACRO_ESSAY_SCOPE,
+    *,
+    diagram: bool = False,
 ) -> MacroEssay:
     case = proposition.cases[case_index]
+    question = proposition.question
+    analysis = proposition.analysis
+    if diagram:
+        question = question.replace(
+            "Evaluate ", f"Evaluate, {DIAGRAM_INSTRUCTION}, ", 1
+        )
+        analysis = f"{analysis} {proposition.diagram}"
     return MacroEssay(
-        prompt=f"{case.premise} {proposition.question}",
+        prompt=f"{case.premise} {question}",
         work=(
             case.application,
-            proposition.analysis,
+            analysis,
             proposition.counter_effect,
             proposition.conditions,
             case.judgement,
@@ -257,27 +288,38 @@ def _essay(
     )
 
 
-def build_ocr_macro_essay(topic_id: str, variant: int) -> MacroEssay:
+def build_ocr_macro_essay(
+    topic_id: str, variant: int, *, diagram: bool = False
+) -> MacroEssay:
     proposition = _TOPICS[topic_id]
-    return _essay(proposition, variant % len(proposition.cases))
+    return _essay(proposition, variant % len(proposition.cases), diagram=diagram)
 
 
-def build_ocr_micro_essay(topic_id: str, variant: int) -> MacroEssay:
+def build_ocr_micro_essay(
+    topic_id: str, variant: int, *, diagram: bool = False
+) -> MacroEssay:
     proposition = _MICRO_TOPICS[topic_id]
-    return _essay(proposition, variant % len(proposition.cases), OCR_MICRO_ESSAY_SCOPE)
+    return _essay(
+        proposition,
+        variant % len(proposition.cases),
+        OCR_MICRO_ESSAY_SCOPE,
+        diagram=diagram,
+    )
 
 
 _BY_PROMPT = {
     essay.prompt: essay
     for proposition in _TOPICS.values()
     for index in range(len(proposition.cases))
-    for essay in [_essay(proposition, index)]
+    for diagram in (False, True)
+    for essay in [_essay(proposition, index, diagram=diagram)]
 }
 _MICRO_BY_PROMPT = {
     essay.prompt: essay
     for proposition in _MICRO_TOPICS.values()
     for index in range(len(proposition.cases))
-    for essay in [_essay(proposition, index, OCR_MICRO_ESSAY_SCOPE)]
+    for diagram in (False, True)
+    for essay in [_essay(proposition, index, OCR_MICRO_ESSAY_SCOPE, diagram=diagram)]
 }
 
 

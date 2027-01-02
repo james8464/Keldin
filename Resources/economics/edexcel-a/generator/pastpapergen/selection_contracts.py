@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
 
@@ -147,6 +149,136 @@ DIAGRAM_TASKS = {
 }
 
 
+def _contextual_options(
+    kind: str, prompt: str
+) -> tuple[str, list[str] | None, list[str], str]:
+    """Resolve fixed economic scenarios separately from numerical sources."""
+    working = ""
+    answers = None
+    reasons: list[str] = []
+    if kind == "business_objective_context":
+        prompt = "For the firm with a downward-sloping demand curve, which one of the following conditions identifies unconstrained revenue maximisation?"
+        answers = ["MR = 0", "MC = MR", "AC = AR", "MC = AC"]
+        reasons = [
+            "MC = MR identifies profit maximisation, not revenue maximisation.",
+            "AC = AR identifies normal profit, not maximum revenue.",
+            "MC = AC identifies minimum average cost, not maximum revenue.",
+        ]
+    elif kind == "xed_context":
+        prompt = "Goods A and B have positive cross elasticity of demand. If the price of B falls, what is the likely effect on demand for A, other things equal?"
+        answers = [
+            "Demand for A shifts left",
+            "Demand for A shifts right",
+            "Supply of A shifts left",
+            "Supply of A shifts right",
+        ]
+        reasons = [
+            "A cheaper substitute attracts buyers away from A, not towards it.",
+            "The change affects demand for A rather than A's production costs.",
+            "The change affects demand for A rather than A's production costs.",
+        ]
+    elif kind == "imperfect_information_context":
+        prompt = (
+            "Which feature explains the information failure described in the source?"
+        )
+        answers = [
+            "Buyers cannot assess quality accurately before purchase",
+            "Buyers know quality but prefer cheaper products",
+            "All buyers and sellers possess the same complete quality information",
+            "Production uses scarce resources",
+        ]
+        reasons = [
+            "An informed preference is not itself information failure.",
+            "Complete shared information removes this particular asymmetry.",
+            "Scarcity does not explain buyers' missing quality information.",
+        ]
+    elif kind == "minimum_wage_context":
+        prompt = "How does the hourly wage gap between drivers and packers change after the increase?"
+        answers = [
+            "It narrows from £2 to £1",
+            "It widens from £1 to £2",
+            "It stays at £2",
+            "It falls from £2 to zero",
+        ]
+        working = "The original gap is £13 − £11 = £2. The new gap is £13 − £12 = £1."
+        reasons = [
+            "Drivers’ pay is fixed while packers’ pay rises, so the gap narrows.",
+            "This ignores the rise in packers’ pay.",
+            "Drivers still earn £1 more per hour.",
+        ]
+    elif kind == "contestability_barrier_table":
+        prompt = (
+            "Based on the table, which change directly reduces the barrier currently "
+            "classified as High?"
+        )
+        answers = [
+            "Lower sunk costs",
+            "Higher legal barriers to entry",
+            "Exclusive access to key inputs",
+            "Stronger brand loyalty for incumbents",
+        ]
+        reasons = [
+            "The table classifies legal barriers as Low, and raising them increases rather than reduces a barrier.",
+            "Exclusive input access creates a barrier but is not the High row identified in the table.",
+            "Brand loyalty creates a barrier but is not the High row identified in the table.",
+        ]
+    elif kind == "multiplier_context":
+        prompt = "Which phase of the economic cycle is associated with output near a peak and strong demand pressure?"
+        answers = ["Boom", "Trough", "Recession", "Early recovery from a trough"]
+        reasons = [
+            "A trough is a low point in output.",
+            "A recession involves falling output, not a peak.",
+            "Early recovery starts from depressed output rather than the cycle's peak.",
+        ]
+    elif kind == "unemployment_rate_bar_chart":
+        prompt = "Suppose unemployment rises in one of the economies shown. Which consequence is most likely, other things equal?"
+    return prompt, answers, reasons, working
+
+
+def _gini_change_options(source):
+    # Both magnitude and direction must distinguish the keyed response.
+    values = source.values
+    if len(values) < 3 or not 0 <= values[-1] < values[1] < values[0] <= 1:
+        raise ValueError("The Gini comparison needs a fall over both intervals")
+    initial, second, final = values[0], values[1], values[-1]
+    fall = initial - final
+    first_interval = initial - second
+    answers = [
+        f"The Gini coefficient {direction} by {amount:f} over the period shown"
+        for amount in (fall, first_interval)
+        for direction in ("fell", "rose")
+    ]
+    reasons = [
+        "The size is correct but the final coefficient is lower.",
+        "This measures only the first interval.",
+        "This reverses the first interval and ignores the remaining years.",
+    ]
+    working = f"The fall over the full period is {initial:f} − {final:f} = {fall:f}."
+    return answers, reasons, working
+
+
+def _rebased_index_options(source):
+    # The written question uses the first and last years. Here students
+    # rebase two other readings. Each wrong answer uses a different year.
+    years = dict(zip(source.values[1:-1], source.labels[1:-1], strict=True))
+    if len(years) < 5 or min(years) <= 0:
+        raise ValueError("Rebasing needs five distinct positive interior readings")
+    base, target, *others = random.Random(source.source_id).sample(list(years), 5)
+    prompt = (
+        f"If {years[base]} were the base year (100), what would the terms-of-trade "
+        f"index be in {years[target]}? Give your answer to 1 decimal place."
+    )
+    answers = [
+        str((100 * value / base).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+        for value in (target, *others)
+    ]
+    working = f"{target} ÷ {base} × 100 = {answers[0]} (to 1 decimal place)."
+    reasons = [
+        f"This uses {years[value]} instead of {years[target]}." for value in others
+    ]
+    return prompt, answers, reasons, working
+
+
 def selection_contract(part, source, *, source_reference=""):
     kind = source.kind
     prompt = part.prompt
@@ -214,6 +346,10 @@ def selection_contract(part, source, *, source_reference=""):
             "A is on the frontier, not outside it.",
             "A is not at the Good X intercept; it shows positive output of both goods.",
         ]
+    elif kind == "inequality_line_chart":
+        answers, reasons, working = _gini_change_options(source)
+    elif kind == "terms_of_trade_index_chart":
+        prompt, answers, reasons, working = _rebased_index_options(source)
     elif kind == "current_account_line_chart":
         if not source.values or not all(value < 0 for value in source.values):
             raise ValueError("current-account source must show a deficit in every year")
@@ -297,85 +433,15 @@ def selection_contract(part, source, *, source_reference=""):
             "This counts the rise in investment but omits the fall in household consumption.",
             "This reports the size of the consumption fall, not the combined effect.",
         ]
-    elif kind == "business_objective_context":
-        prompt = "For the firm with a downward-sloping demand curve, which one of the following conditions identifies unconstrained revenue maximisation?"
-        answers = ["MR = 0", "MC = MR", "AC = AR", "MC = AC"]
-        reasons = [
-            "MC = MR identifies profit maximisation, not revenue maximisation.",
-            "AC = AR identifies normal profit, not maximum revenue.",
-            "MC = AC identifies minimum average cost, not maximum revenue.",
-        ]
-    elif kind == "xed_context":
-        prompt = "Goods A and B have positive cross elasticity of demand. If the price of B falls, what is the likely effect on demand for A, other things equal?"
-        answers = [
-            "Demand for A shifts left",
-            "Demand for A shifts right",
-            "Supply of A shifts left",
-            "Supply of A shifts right",
-        ]
-        reasons = [
-            "A cheaper substitute attracts buyers away from A, not towards it.",
-            "The change affects demand for A rather than A's production costs.",
-            "The change affects demand for A rather than A's production costs.",
-        ]
-    elif kind == "imperfect_information_context":
-        prompt = (
-            "Which feature explains the information failure described in the source?"
-        )
-        answers = [
-            "Buyers cannot assess quality accurately before purchase",
-            "Buyers know quality but prefer cheaper products",
-            "All buyers and sellers possess the same complete quality information",
-            "Production uses scarce resources",
-        ]
-        reasons = [
-            "An informed preference is not itself information failure.",
-            "Complete shared information removes this particular asymmetry.",
-            "Scarcity does not explain buyers' missing quality information.",
-        ]
-    elif kind == "minimum_wage_context":
-        prompt = "Which change is most likely to shift labour supply away from this occupation, other things equal?"
-        answers = [
-            "Higher wages in competing occupations",
-            "More suitably trained migrants enter this occupation",
-            "More workers qualify for this occupation",
-            "More flexible hours make this occupation attractive",
-        ]
-        reasons = [
-            "Additional qualified workers increase this occupation's labour supply.",
-            "More qualified workers increase labour supply.",
-            "Greater non-wage attractiveness increases labour supply.",
-        ]
-    elif kind == "contestability_barrier_table":
-        prompt = (
-            "Based on the table, which change directly reduces the barrier currently "
-            "classified as High?"
-        )
-        answers = [
-            "Lower sunk costs",
-            "Higher legal barriers to entry",
-            "Exclusive access to key inputs",
-            "Stronger brand loyalty for incumbents",
-        ]
-        reasons = [
-            "The table classifies legal barriers as Low, and raising them increases rather than reduces a barrier.",
-            "Exclusive input access creates a barrier but is not the High row identified in the table.",
-            "Brand loyalty creates a barrier but is not the High row identified in the table.",
-        ]
-    elif kind == "multiplier_context":
-        prompt = "Which phase of the economic cycle is associated with output near a peak and strong demand pressure?"
-        answers = ["Boom", "Trough", "Recession", "Early recovery from a trough"]
-        reasons = [
-            "A trough is a low point in output.",
-            "A recession involves falling output, not a peak.",
-            "Early recovery starts from depressed output rather than the cycle's peak.",
-        ]
-    elif kind == "unemployment_rate_bar_chart":
-        prompt = "Suppose unemployment rises in one of the economies shown. Which consequence is most likely, other things equal?"
+    else:
+        prompt, answers, reasons, working = _contextual_options(kind, prompt)
     if answers is None:
         return prompt, part.options, part.mark_scheme
     if len(set(answers)) != 4:
         raise ValueError(f"{kind} has colliding source-derived options")
+    labels = [option.label for option in part.options]
+    if len(labels) != 4 or len(set(labels)) != 4 or part.correct_option not in labels:
+        raise ValueError("Expected four distinct options including the keyed answer")
     wrong = iter(zip(answers[1:], reasons, strict=True))
     options, rejected = [], []
     for option in part.options:

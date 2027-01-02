@@ -21,11 +21,13 @@ from Backend.Core.assessment_prompts import (
 )
 from Backend.Core.solver_prompts import build_solver_prompt
 from Backend.Core.subjects.accounting import solve_accounting_calculation
+from tests.support.fixtures import OfflineAssessmentClient
 from tests.test_accounting_paper_two_source_choices import (
     restore_prior_calculation_units,
     restore_prior_costing_demands,
     restore_prior_shareholder_marking,
     restore_prior_special_order_credit,
+    restore_prior_system_marking,
 )
 from tests.test_shared_numeric_integrity import restore_prior_abc_working
 
@@ -113,7 +115,9 @@ def test_author_and_checkpoint_cannot_drop_new_assumptions_while_retaining_conte
         update={"prompt": task.question.prompt.replace(ASSUMPTIONS, replacement)}
     )
     with pytest.raises(ValueError, match=r"immutable.*prompt"):
-        _independently_validate_candidate(task, candidate, client=object())
+        _independently_validate_candidate(
+            task, candidate, client=OfflineAssessmentClient()
+        )
     with pytest.raises(ValueError, match=r"immutable.*prompt"):
         _validate_checkpoint_item(task, candidate)
 
@@ -124,7 +128,9 @@ def test_current_candidate_cannot_downgrade_the_public_declaration_to_legacy() -
     context.pop("independent_solver_instructions")
     candidate = task.question.model_copy(update={"authoring_context": context})
     with pytest.raises(ValueError, match="changed"):
-        _independently_validate_candidate(task, candidate, client=object())
+        _independently_validate_candidate(
+            task, candidate, client=OfflineAssessmentClient()
+        )
     with pytest.raises(ValueError, match="changed"):
         _validate_checkpoint_item(task, candidate)
 
@@ -161,12 +167,70 @@ def test_native_figures_arithmetic_and_legacy_reading_remain_unchanged() -> None
     assert len(scheme) == 8
 
 
+def _restore_retirement_projection(question):
+    """Recreate the earlier seed 270100 projection without hiding other edits."""
+    context = question["authoring_context"]
+    closing = {"Alex": 16_600, "Morgan": 16_000}
+
+    def restore_terms(data):
+        assert data.pop("retained_percent") == 80
+        assert data.pop("round_retained_to_gbp") == 100
+        assert "target_capital" not in data
+        data["target_capital"] = closing
+
+    def restore_interest(data, retirement):
+        previous = data.pop("retirement")
+        restore_terms(previous)
+        assert previous == retirement
+        assert "capital_balances" not in data
+        data["capital_balances"] = {
+            "first_period": previous["opening_capital"],
+            "second_period": closing,
+        }
+
+    if question["rule_id"] == "partnership_1":
+        assert context["verified_answers"]["closing_capital"] == closing
+        restore_terms(context["source_data"])
+        context["task_scope"] = context["task_scope"].replace(
+            "before calculating cash withdrawals.",
+            "before the stated cash withdrawals.",
+        )
+    elif question["rule_id"] == "partnership_2":
+        data = context["source_data"]
+        retirement = dict(data["retirement"])
+        restore_terms(retirement)
+        restore_interest(data, retirement)
+    elif question["rule_id"] == "partnership_3":
+        source = context["candidate_source"]
+        linked = context["referenced_question_data"]
+        for retirement, appropriation in (
+            (source["retirement"], source["appropriation"]),
+            (
+                linked["partnership_1"]["source_data"],
+                linked["partnership_2"]["source_data"],
+            ),
+        ):
+            restore_terms(retirement)
+            restore_interest(appropriation, retirement)
+        current = "AO2: Show how omitting the salary or interest terms would change Morgan's entitlement before residual profits are shared;"
+        previous = "AO2: Use the two profit-sharing periods, partners' interest and Morgan's salary as examples of terms requiring agreement;"
+        for group in (question["mark_scheme"], context["observable_mark_points"]):
+            assert group[1] == current
+            group[1] = previous
+        for group in (
+            question["structured_mark_scheme"],
+            context["accounting_source_content"],
+        ):
+            (row,) = [row for row in group if row["text"] == current]
+            row["text"] = previous
+
+
 def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None:
     expected = {
-        # Paper 1 includes the revised trade-discount case in question 11.
-        "1": "19e05dda7b1e5d6f5b5247af2a65bb1135052ffa6bc0096cd1146f518f552778",
-        # Paper 2 includes the standalone Q11, variance credits and ABC comparator.
-        "2": "9425cdfa4be9aab757b90829f63ce7cffa2fc124a8018189cbefa003b8486870",
+        # Paper 1 includes the conditional trade-discount credit in question 11.
+        "1": "000ad01052596fe8118ef263cfdc3228e9043295fbef7eccf5855e750ad95e14",
+        # Paper 2 includes the standalone Q11, variance credits, ABC comparator, revised choices and client-specific decisions.
+        "2": "5214405475dbb2cd82ff6251be5fc6ea3158b952e980ddead9c492ab957e1387",
     }
     old_second_extracts = {
         "A": "Extract 2. The directors are considering investment of £575000, financed over 8 years. Staff turnover is 12% and a customer survey response rate was 19%. The accountant has warned that forecasts depend on demand, cost inflation and the chosen treatment of overheads. Section A decisions should therefore use both financial and non-financial evidence.",
@@ -208,6 +272,12 @@ def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None
                     if component == "2":
                         restore_prior_costing_demands(question, option["title"])
                         restore_prior_calculation_units(question)
+                    if question["rule_id"].startswith("partnership_"):
+                        _restore_retirement_projection(question)
+                    if question["rule_id"] == "decision_1":
+                        restore_prior_system_marking(
+                            question, question["authoring_context"]["candidate_source"]
+                        )
                     if question["rule_id"] == "decision_2":
                         context = question["authoring_context"]
                         restore_prior_shareholder_marking(
@@ -253,8 +323,8 @@ def test_unchanged_content_and_all_old_numeric_contracts_are_preserved() -> None
                             ].replace(
                                 f"{prefix}{company} and ", f"{prefix}{trader} and ", 1
                             )
-                        assert context["max_prompt_words"] == 28
-                        context["max_prompt_words"] = 27
+                        assert context["max_prompt_words"] == 35
+                        context["max_prompt_words"] = 34
                     if question["rule_id"] == "costing_1":
                         restore_prior_abc_working(
                             question, question["authoring_context"]

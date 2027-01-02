@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 import pastpapergen.ollama_client as subject
@@ -29,6 +30,12 @@ from Backend.Core.model_review import (
 )
 from Backend.Core.numeric_integrity import NUMERIC_INTEGRITY_VERSION
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from tests.generator_fixtures import (
+    DifficultyInputs,
+    json_array,
+    json_object,
+    required,
+)
 from tests.support.edexcel import forced_part
 from tests.support.solver_responses import complete_solver_response
 
@@ -45,6 +52,8 @@ def _paper(paper_id: str, seed: int):
 
 
 class Replay:
+    compact_local_ollama = False
+
     def __init__(self, response):
         self.response = response
         self.prompts = []
@@ -342,7 +351,7 @@ def test_blind_projection_uses_one_public_source_without_private_credit_or_key(r
     )
     projection = subject._question_solver_projection(question, part)
     private = "PRIVATE_F2_CREDIT"
-    projection.item["assessment_contract"]["credit"] = [private]
+    json_object(projection.item["assessment_contract"])["credit"] = [private]
     answer = projection.expected_choice or "A source-based explanation."
     response = complete_solver_response(
         {
@@ -440,11 +449,11 @@ def test_source_projection_rejects_foreign_stale_duplicate_or_private_evidence(
     item = copy.deepcopy(projection.item)
     evidence = list(projection.evidence)
     if mutation == "foreign-id":
-        item["stimulus"]["source_id"] = "26083049-A-2"
+        json_object(item["stimulus"])["source_id"] = "26083049-A-2"
     elif mutation == "changed-source":
-        item["stimulus"]["rows"][1][1] = "Low"
+        json_object(item["stimulus"])["rows"][1][1] = "Low"
     elif mutation == "stale-fingerprint":
-        item["stimulus"]["source_fingerprint"] = "0" * 64
+        json_object(item["stimulus"])["source_fingerprint"] = "0" * 64
     elif mutation == "duplicate-identity":
         evidence.append(evidence[0])
     else:
@@ -542,7 +551,7 @@ def test_investment_share_answer_uses_the_printed_quarters_and_survives_choice_s
 
     shuffled = {
         **projection.item,
-        "choices": list(reversed(projection.item["choices"])),
+        "choices": list(reversed(json_array(projection.item["choices"]))),
     }
     assert solver.solve(shuffled, projection.evidence).answer == solution.answer
     with pytest.raises(ValueError, match="disagrees"):
@@ -556,7 +565,7 @@ def test_investment_share_answer_uses_the_printed_quarters_and_survives_choice_s
     )
     client = Replay({"verdict": "pass", "failed_checks": []})
     client.compact_local_ollama = True
-    args = dict(
+    args: DifficultyInputs = dict(
         item_id="1(a)",
         subject="Edexcel A-level Economics A",
         target=target,
@@ -565,6 +574,7 @@ def test_investment_share_answer_uses_the_printed_quarters_and_survives_choice_s
     )
     receipt = require_difficulty_review(client, canonical_solution=solution, **args)
     assert receipt.reasoning_steps == 2 and "Quarter 7" in client.prompts[0]
+    assert receipt.public_task_operation_evidence is not None
     assert "contextualise" in receipt.public_task_operation_evidence.verified_operations
     with pytest.raises(ValueError, match="verified workload trace"):
         require_difficulty_review(
@@ -585,12 +595,15 @@ def test_quarter_comparison_declines_ambiguous_or_unrelated_sources_and_recomput
     for first, last in [(28.5, 23.3), (30.4, 17.1), (21.4, 21.3)]:
         item = copy.deepcopy(original)
         source = item["stimulus"]
+        assert isinstance(source, dict)
+        assert isinstance(item["choices"], list)
+        assert isinstance(item["prompt"], str)
         source["values"][3], source["values"][6] = first, last
         answer = f"{first - last:.1f} percentage points"
         assert printed_reasoning(item) is None
         index = item["choices"].index("3.4 percentage points")
         item["choices"][index] = answer
-        assert printed_reasoning(item).answer == answer
+        assert required(printed_reasoning(item)).answer == answer
         for changes in [
             {"values": [first] * 11},
             {"values": source["values"][:6]},
@@ -616,6 +629,17 @@ def test_investment_application_credit_uses_the_same_quarters_as_the_prompt():
     for index in (3, 6):
         assert source.labels[index] in part.prompt
         assert f"{source.labels[index]}: {source.values[index]} % GDP" in application
+    assert "GDP and other components remained unchanged" in part.prompt
+    assert "Withhold AO3 for the ratio change alone" in part.mark_scheme[-1]
+    assert "both observations" in application
+    assert "3.4 percentage points" in application
+    assert [line.split()[0] for line in part.mark_scheme] == [
+        "AO1",
+        "AO1",
+        "AO2",
+        "AO3",
+    ]
+    assert "spending on capital goods" in part.mark_scheme[1]
     assert "Quarter 1:" not in application and "Quarter 11:" not in application
     projection = subject._question_solver_projection(question, part)
     solution = IndependentSolver().solve(projection.item, projection.evidence)
@@ -629,3 +653,180 @@ def test_investment_application_credit_uses_the_same_quarters_as_the_prompt():
     assert (
         IndependentSolver().solve_if_deterministic(changed, projection.evidence) is None
     )
+
+
+def test_shutdown_analysis_is_bound_to_the_output_in_the_table():
+    question = forced_part("shutdown_cost_table", "explain", 4, "3.3")
+    part = question.parts[0]
+    projection = subject._question_solver_projection(question, part)
+    solution = IndependentSolver().solve(projection.item, projection.evidence)
+    assert "£2,000" in solution.answer and "£4,000" in solution.answer
+    changed = {
+        **projection.item,
+        "prompt": part.prompt.replace("500 units", "600 units"),
+    }
+    assert (
+        IndependentSolver().solve_if_deterministic(changed, projection.evidence) is None
+    )
+
+
+def _reversed_public_choice(item: dict) -> dict:
+    public = copy.deepcopy(item)
+    for name in (
+        "correct_choice",
+        "correct_option",
+        "mark_scheme",
+        "indicative_content",
+        "assessment_contract",
+        "options",
+    ):
+        public.pop(name)
+    public["choices"].reverse()
+    return public
+
+
+def test_terms_of_trade_choices_and_written_calculation_test_different_work():
+    paper = _paper("paper_2", 2)
+    question = paper.questions[0]
+    assert question.stimulus_kind == "terms_of_trade_index_chart"
+    choice, calculation, _ = question.parts
+    assert (choice.marks, calculation.marks) == (1, 2)
+    assert "base year" in choice.prompt
+    assert "percentage increase" in calculation.prompt
+    assert "13.1%" in calculation.mark_scheme[0]
+    assert all("%" not in option.text for option in choice.options)
+    projection = subject._question_solver_projection(question, choice)
+    item = projection.item
+    result = IndependentSolver().solve_if_deterministic(item, projection.evidence)
+    assert result is not None
+    require_solution_matches_scheme(result, item)
+    stimulus = json_object(item["stimulus"])
+    labels = stimulus["point_labels"]
+    readings = stimulus["values"]
+    base, target = re.findall(r"Year [0-9]+", choice.prompt)
+    assert all(0 < labels.index(year) < len(labels) - 1 for year in (base, target))
+    expected = (
+        f"{100 * readings[labels.index(target)] / readings[labels.index(base)]:.1f}"
+    )
+    assert result.answer == projection.expected_choice == expected
+    assert expected in choice.mark_scheme[0]
+
+    public = _reversed_public_choice(item)
+    assert (
+        required(
+            IndependentSolver().solve_if_deterministic(public, projection.evidence)
+        ).answer
+        == expected
+    )
+    public["choices"].remove(expected)
+    with pytest.raises(ValueError, match="rebased index"):
+        IndependentSolver().solve_if_deterministic(public, projection.evidence)
+
+
+def test_rebased_index_requires_distinct_public_chart_values():
+    from pastpapergen.selection_contracts import _rebased_index_options
+
+    question = _paper("paper_2", 2).questions[0]
+    source = required(question.source_instance)
+    two_readings = source.model_copy(
+        update={"values": source.values[:2], "labels": source.labels[:2]}
+    )
+    with pytest.raises(ValueError, match="five distinct"):
+        _rebased_index_options(two_readings)
+
+
+def test_rebased_index_must_not_reuse_the_written_endpoints():
+    question = _paper("paper_2", 2).questions[0]
+    source = required(question.source_instance)
+    projection = subject._question_solver_projection(question, question.parts[0])
+    item = projection.item
+    assert isinstance(item["prompt"], str)
+    changed = re.sub(r"Year [0-9]+", source.labels[0], item["prompt"], count=1)
+    item["prompt"] = changed
+    contract = json_object(item["authoring_context"])["economics_input_contract"]
+    contract["requested_prompt"] = changed
+    with pytest.raises(ValueError, match="rebased index years"):
+        IndependentSolver().solve_if_deterministic(item, projection.evidence)
+
+
+def test_rewriting_both_copies_of_the_prompt_cannot_reuse_a_calculation():
+    question = _paper("paper_2", 2).questions[0]
+    projection = subject._question_solver_projection(question, question.parts[1])
+    item = projection.item
+    contract = json_object(item["authoring_context"])["economics_input_contract"]
+    item["prompt"] = contract["requested_prompt"] = "Calculate a different quantity."
+    with pytest.raises(ValueError, match="numeric request changed"):
+        IndependentSolver().solve_if_deterministic(item, projection.evidence)
+
+
+@pytest.mark.parametrize(
+    "number,index,answer",
+    [
+        (1, 1, "Cinema"),
+        (2, 0, "The current account was in deficit in every year shown"),
+    ],
+)
+def test_printed_data_choices_are_solved_blind_and_still_require_review(
+    number, index, answer
+):
+    question = _paper(f"paper_{number}", 26080117 + number).questions[index]
+    part = next(p for p in question.parts if p.options)
+    projection = subject._question_solver_projection(question, part)
+    public = _reversed_public_choice(projection.item)
+    solver = IndependentSolver()
+    solution = solver.solve(public, projection.evidence)
+    assert solution.answer == answer == projection.expected_choice
+    assert solution.evidence_ids == [projection.evidence[0].id]
+    require_solution_matches_scheme(solution, projection.item)
+    with pytest.raises(ValueError, match="printed source"):
+        solver.solve(public, [])
+    public["choices"][0] = "A different claim"
+    assert solver.solve_if_deterministic(public, projection.evidence) is None
+
+    target = build_item_demand_target(
+        subject._question_demand_items(question)[question.parts.index(part)],
+        profile_for("pearson-edexcel/economics-a-2015", str(number)),
+    )
+    client = Replay({"verdict": "reject", "failed_checks": ["shortcut"]})
+    client.compact_local_ollama = True
+    with pytest.raises(ValueError, match="shortcut check failed"):
+        require_difficulty_review(
+            client,
+            item_id=solution.item_id,
+            subject="Edexcel A-level Economics A",
+            target=target,
+            candidate=subject._difficulty_candidate(question, part),
+            specification={},
+            canonical_solution=solution,
+        )
+    (prompt,) = client.prompts
+    packet = json.loads(prompt.rsplit("\n", 1)[1])
+    assert packet["examiner_only_working"] == solution.steps
+    assert packet["choices"] == projection.item["choices"]
+
+
+def test_income_response_uses_the_named_column_and_requires_a_unique_maximum():
+    from Backend.Core.subjects.edexcel_source_reasoning import printed_reasoning
+
+    question = _paper("paper_1", 26080118).questions[1]
+    item = subject._question_solver_projection(question, question.parts[1]).item
+    assert printed_reasoning({**item, "command_word": "explain"}) is None
+    rows = json_object(item["stimulus"])["rows"]
+    rows[1][2] = "2.1"
+    assert required(printed_reasoning(item)).answer == "Bus travel"
+    rows[2][2] = "2.1"
+    assert printed_reasoning(item) is None
+    rows[0][1:] = ["YED", "PED"]
+    assert printed_reasoning(item) is None
+
+
+def test_deficit_choice_rejects_a_surplus_or_another_true_statement():
+    from Backend.Core.subjects.edexcel_source_reasoning import printed_reasoning
+
+    question = _paper("paper_2", 26080119).questions[0]
+    item = subject._question_solver_projection(question, question.parts[0]).item
+    chart = json_object(item["stimulus"])
+    chart["values"][4] = 5.6
+    assert printed_reasoning(item) is None
+    chart["values"] = list(range(-1, -11, -1))
+    assert printed_reasoning(item) is None

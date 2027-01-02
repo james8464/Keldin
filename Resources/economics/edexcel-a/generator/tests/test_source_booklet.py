@@ -8,6 +8,7 @@ from pastpapergen.syllabus import load_syllabus
 
 from Backend.Core.generation_date import formatted_generation_date
 from Backend.Core.pdf_text import extract_pdf_text
+from tests.generator_fixtures import pdf_page_count
 
 
 def test_source_booklet_for_paper_1_only_uses_section_b(tmp_path):
@@ -26,7 +27,7 @@ def test_source_booklet_for_paper_1_only_uses_section_b(tmp_path):
     assert b"Extract A" in pdf_bytes
     assert b"Extract D" in pdf_bytes
     assert b"SECTION C" not in pdf_bytes
-    assert _pdf_page_count(output) == 4
+    assert pdf_page_count(output) == 4
 
 
 def test_source_booklet_has_figure_extracts_and_source_attributions(tmp_path):
@@ -75,19 +76,7 @@ def test_source_booklet_for_paper_3_uses_both_sections(tmp_path):
 
     assert b"SECTION A" in pdf_bytes
     assert b"SECTION B" in pdf_bytes
-    assert _pdf_page_count(output) == 8
-
-
-def _pdf_page_count(path: Path) -> int:
-    import subprocess
-
-    result = subprocess.run(
-        ["pdfinfo", str(path)], check=True, capture_output=True, text=True
-    )
-    for line in result.stdout.splitlines():
-        if line.startswith("Pages:"):
-            return int(line.split(":", 1)[1].strip())
-    raise AssertionError("Pages not found")
+    assert pdf_page_count(output) == 8
 
 
 def _pdf_text(path: Path) -> str:

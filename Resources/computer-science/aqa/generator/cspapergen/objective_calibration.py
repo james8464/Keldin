@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 from Backend.Core.assessment_objectives import objective_policy_for
+from Backend.Core.subjects.computer_science_contracts import (
+    aqa_partial_application_points,
+)
 from Backend.Core.topic_task_contract import (
     TOPIC_CONTRACT_POLICY_ID,
     derive_task_semantics,
@@ -71,17 +74,21 @@ def _reference_task_contract(
     if semantics is None:
         return None
     operation, mode = semantics
-    return ReferenceTaskContract(
-        policy_id=TOPIC_CONTRACT_POLICY_ID,
-        topic_id=question.topic_id,
-        style_id=question.style_id,
-        operation=operation,
-        response_mode=mode,
-        source_dependency=part.reference_source_dependency,
+    return ReferenceTaskContract.model_validate(
+        dict(
+            policy_id=TOPIC_CONTRACT_POLICY_ID,
+            topic_id=question.topic_id,
+            style_id=question.style_id,
+            operation=operation,
+            response_mode=mode,
+            source_dependency=part.reference_source_dependency,
+        )
     )
 
 
 def calibrate_blueprint(paper: PaperBlueprint) -> PaperBlueprint:
+    if paper.total_marks <= 0 or paper.duration_minutes <= 0:
+        raise ValueError("CS timing needs positive marks and duration")
     policy = objective_policy_for("7517")
     for question in paper.questions:
         allocations = (
@@ -128,6 +135,10 @@ def calibrate_blueprint(paper: PaperBlueprint) -> PaperBlueprint:
             part.expected_minutes = (
                 paper.duration_minutes * part.marks / paper.total_marks
             )
+            if not part.prompt.strip():
+                raise ValueError(
+                    f"Question {question.number}.{part.label} has no prompt"
+                )
             raw = part.model_dump(mode="json")
             operation = policy.task_operation(
                 raw, part.prompt.split()[0].lower(), question.style_id
@@ -149,15 +160,23 @@ def calibrate_blueprint(paper: PaperBlueprint) -> PaperBlueprint:
             if paper.paper_number == "1" and question.number == 4 and part.label == "2":
                 operation = "judge"
             part.task_operation = operation
-            part.reference_source_dependency = (
-                "task-context"
-                if question.stimulus
-                or part.reference_source_dependency == "task-context"
-                else "self-contained"
-            )
+            if (
+                question.style_id == "functional_extended"
+                and part.marks == 2
+                and not part.response_slots
+                and aqa_partial_application_points(part.prompt) is not None
+            ):
+                # This part defines add inline. The shared code defines ways and h.
+                part.reference_source_dependency = "self-contained"
+            elif question.stimulus:
+                part.reference_source_dependency = "task-context"
             part.reference_task_contract = _reference_task_contract(question, part)
             if paper.assessment_kind == "question-bank" and part.marking.levels:
                 high = part.marks
+                if high < 5:
+                    raise ValueError(
+                        "CS bank marking levels require at least five marks"
+                    )
                 part.marking.levels = (
                     [
                         f"Level 4 ({high - 2}–{high}): accurate, developed, contextual reasoning with a supported choice.",

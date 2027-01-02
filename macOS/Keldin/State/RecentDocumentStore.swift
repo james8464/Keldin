@@ -228,7 +228,7 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
             text("Saved artifact checks"),
         ].joined(separator: "\n")
             + "\n" + artifactLines.joined(separator: "\n")
-            + "\n" + text("Catalogue qualification")
+            + "\n" + text("Earlier catalogue checks")
             + "\n" + catalogueLines.joined(separator: "\n")
     }
 }
@@ -247,9 +247,58 @@ enum RecentDocumentStoreError: LocalizedError, Equatable {
     }
 }
 
+// Only a successfully restored folder bookmark supplies a move. Picking a
+// different output folder must never redirect an existing history entry.
+struct OutputFolderMove {
+    let previous: URL
+    let restored: URL
+
+    func verifiedArtifacts(for job: GenerationJobRecord, history: URL) -> [GeneratedFile]? {
+        guard job.state == .completed || job.state == .missingArtifacts,
+              previous.isFileURL, restored.isFileURL,
+              previous.standardizedFileURL.path != restored.standardizedFileURL.path,
+              let paper = job.artifacts.first(where: { $0.role == "question_paper" }) else { return nil }
+
+        let source = paper.url.deletingLastPathComponent()
+        let name = source.lastPathComponent
+        guard name.hasPrefix("Keldin-"), UUID(uuidString: String(name.dropFirst("Keldin-".count))) != nil,
+              source.deletingLastPathComponent().standardizedFileURL.path == previous.standardizedFileURL.path else { return nil }
+        let destination = restored.appendingPathComponent(name, isDirectory: true)
+        let records = history.appendingPathComponent("Generation records", isDirectory: true)
+        let privateFolder = records.appendingPathComponent(job.id.uuidString, isDirectory: true)
+        guard [destination, records, privateFolder].allSatisfy(Self.isDirectory) else { return nil }
+
+        var candidates: [GeneratedFile] = []
+        for file in job.artifacts {
+            guard file.url.isFileURL else { return nil }
+            let parent = file.url.deletingLastPathComponent().standardizedFileURL.path
+            if file.role == "package_manifest" || file.role == "assessment_package" {
+                guard parent == privateFolder.standardizedFileURL.path else { return nil }
+                candidates.append(file)
+            } else {
+                guard parent == source.standardizedFileURL.path else { return nil }
+                let url = destination.appendingPathComponent(file.url.lastPathComponent)
+                candidates.append(GeneratedFile(id: file.id, role: file.role, url: url,
+                    createdAt: file.createdAt, subject: file.subject, paper: file.paper))
+            }
+        }
+        // The private manifest binds this exact job to every public file.
+        // Never reconnect part of a paper or match a PDF on name alone.
+        guard GenerationQualityReport.loadVerified(for: job, artifacts: candidates) != nil else { return nil }
+        return candidates
+    }
+
+    private static func isDirectory(_ url: URL) -> Bool {
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        return values?.isDirectory == true && values?.isSymbolicLink == false
+    }
+}
+
 @MainActor
 @Observable
 final class RecentDocumentStore {
+    private static let recordByteLimit = 8 * 1024 * 1024
+
     private(set) var records: [GenerationJobRecord] = []
     private(set) var quarantinedRecordCount = 0
     private(set) var retentionFailureIDs: [UUID] = []
@@ -284,7 +333,7 @@ final class RecentDocumentStore {
         self.recordRemover = recordRemover
     }
 
-    func load() throws {
+    func load(outputMove: OutputFolderMove? = nil) throws {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let urls = try fileManager.contentsOfDirectory(
             at: directory,
@@ -295,7 +344,7 @@ final class RecentDocumentStore {
         for url in urls {
             // Access failures do not make a record corrupt. Keep reads and
             // migration writes outside the structural-validation catch.
-            let data = try Data(contentsOf: url)
+            let data = try BoundedFileReader.read(url, maxBytes: Self.recordByteLimit)
             var record: GenerationJobRecord
             do {
                 record = try JSONDecoder.keldin.decode(GenerationJobRecord.self, from: data)
@@ -314,7 +363,9 @@ final class RecentDocumentStore {
                 // canonical peer or reappear after removal. Keep it untouched.
                 throw RecentDocumentStoreError.noncanonicalFileName
             }
-            let relocated = record.artifacts.map { KeldinMigration.relocatedArtifact($0, defaults: defaults) }
+            let original = record.artifacts
+            let moved = outputMove?.verifiedArtifacts(for: record, history: directory)
+            let relocated = moved ?? original.map { KeldinMigration.relocatedArtifact($0, defaults: defaults) }
             var needsWrite = relocated != record.artifacts
             record.artifacts = relocated
             if record.schemaVersion == 0 {
@@ -345,11 +396,26 @@ final class RecentDocumentStore {
                     needsWrite = true
                 }
             }
-            if needsWrite { try write(record) }
+            if needsWrite {
+                try write(record)
+                if moved != nil { updateHiddenPaths(from: original, to: relocated) }
+            }
             loaded.append(record)
         }
         records = loaded.sorted(by: Self.newestFirst)
         enforceRetention()
+    }
+
+    private func updateHiddenPaths(from original: [GeneratedFile], to moved: [GeneratedFile]) {
+        let key = AppStorageKey.hiddenRecentDocumentPaths
+        guard let paths = defaults.stringArray(forKey: key), !paths.isEmpty else { return }
+        var hidden = Set(paths)
+        for (old, new) in zip(original, moved) where old.url != new.url {
+            if hidden.remove(old.url.standardizedFileURL.path) != nil {
+                hidden.insert(new.url.standardizedFileURL.path)
+            }
+        }
+        if hidden != Set(paths) { defaults.set(hidden.sorted(), forKey: key) }
     }
 
     func save(_ record: GenerationJobRecord) throws {
@@ -404,6 +470,7 @@ final class RecentDocumentStore {
 
     private func write(_ record: GenerationJobRecord) throws {
         let data = try JSONEncoder.keldin.encode(record)
+        guard data.count <= Self.recordByteLimit else { throw CocoaError(.fileReadTooLarge) }
         try recordWriter(data, fileURL(for: record.id))
     }
 

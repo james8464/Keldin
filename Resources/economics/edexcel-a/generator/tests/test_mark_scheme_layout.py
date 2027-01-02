@@ -17,6 +17,7 @@ from pastpapergen.syllabus import load_syllabus
 from Backend.Core.generation_date import formatted_generation_date
 from Backend.Core.pdf_text import extract_pdf_text, pdf_font_names
 from Backend.Core.pdf_validation import validate_pdf_for_release
+from tests.generator_fixtures import json_array
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -192,7 +193,7 @@ def test_levels_have_separate_measured_kaa_and_evaluation_grids(tmp_path, paper)
     expected = [
         item
         for question in blueprint.questions
-        for item in question.parts or [question]
+        for item in (question.parts if question.parts else [question])
         if item.scheme_mode == "levels"
     ]
     with fitz.open(output) as doc:
@@ -247,7 +248,7 @@ def test_source_backed_credit_criteria_render_as_examiner_point_entries():
 
     assert any(
         line.startswith("● AO1 (2 marks):") and line.endswith("(2)")
-        for line in first_answer_lines
+        for line in json_array(first_answer_lines)
     )
 
 
@@ -437,7 +438,7 @@ def test_mark_scheme_rows_fit_within_single_page_after_long_extracts():
     blueprint = build_paper_blueprint(config, syllabus, seed=12397218355689870975)
 
     row_heights = [
-        _ms_row_height(row["answer_lines"])
+        _ms_row_height(json_array(row["answer_lines"]))
         for row in _mark_scheme_rows(blueprint, syllabus)
     ]
 
@@ -562,18 +563,6 @@ def test_short_mark_scheme_prioritises_points_relevant_to_question_and_source() 
 
 def _pdf_text(path: Path) -> str:
     return extract_pdf_text(path)
-
-
-def _pdf_page_count(path: Path) -> int:
-    import subprocess
-
-    result = subprocess.run(
-        ["pdfinfo", str(path)], check=True, capture_output=True, text=True
-    )
-    for line in result.stdout.splitlines():
-        if line.startswith("Pages:"):
-            return int(line.split(":", 1)[1].strip())
-    raise AssertionError("Pages not found")
 
 
 def _text_block_bbox(path: Path, needle: str) -> tuple[float, float, float, float]:

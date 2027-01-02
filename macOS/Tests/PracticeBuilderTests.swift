@@ -92,6 +92,19 @@ final class PracticeBuilderTests: XCTestCase {
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(history), as: UTF8.self).contains(paper.items[0].prompt))
     }
 
+    func testDamagedPracticeHistoryCannotOverflowOrIndexOutsideSchedule() throws {
+        let paper = try sample()
+        let key = paper.items[0].topic
+        let expected = paper.items.filter { $0.topic == key }.count
+        for invalid in [PracticeProgress.Topic(streak: -3), .init(streak: Int.max), .init(attempts: Int.max)] {
+            var progress = PracticeProgress(topics: [key: invalid])
+            progress.record(paper, results: Array(repeating: true, count: paper.items.count), at: Date())
+            XCTAssertEqual(progress.topics[key]?.attempts, expected)
+            XCTAssertEqual(progress.topics[key]?.correct, expected)
+            XCTAssertEqual(progress.topics[key]?.streak, 1)
+        }
+    }
+
     func testNavigationWrapsAndSkipsTheCurrentQuestion() throws {
         let paper = try sample(), now = Date()
         var run = PracticeAttempt(paper: paper, timed: false)
@@ -171,6 +184,57 @@ final class PracticeBuilderTests: XCTestCase {
         XCTAssertTrue(first.accepts("c"))
         XCTAssertFalse(first.accepts("2"))
         XCTAssertTrue(first.prompt.contains("C    8"))
+    }
+
+    func testImportRejectsAmbiguousJSONTypesAndEmptyQuestions() throws {
+        let question: [String: Any] = [
+            "marks": 1, "prompt": "Which option is an even number?", "choices": ["3", "7", "8", "9"],
+            "context": [String](), "correct_choice": 2, "chart_values": [Int](),
+            "mark_scheme": ["C. Eight is divisible by two."],
+        ]
+        func load(_ item: [String: Any], preview: Any = false) throws -> [PracticeItem] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "subject": "accounting_aqa", "preview": preview, "items": [item],
+            ])
+            return try PracticeQuestionImport.questions(data, subject: "accounting_aqa")
+        }
+        XCTAssertEqual(try load(question).count, 1)
+        XCTAssertThrowsError(try load(question, preview: 1))
+        let malformed: [String: Any] = [
+            "marks": true, "correct_choice": false, "chart_values": "missing", "prompt": "   ",
+        ]
+        for (field, value) in malformed {
+            var item = question
+            item[field] = value
+            XCTAssertThrowsError(try load(item), field)
+        }
+    }
+
+    func testPracticeReadsRespectTheOpenedFileAndByteLimit() throws {
+        let root = try tempFolder()
+        let file = root.appendingPathComponent("practice.json")
+        let bytes = Data("abcd".utf8)
+        try bytes.write(to: file)
+        XCTAssertEqual(try PracticeFiles.read(file, maxBytes: 4), bytes)
+        XCTAssertThrowsError(try PracticeFiles.read(file, maxBytes: 3))
+        XCTAssertThrowsError(try PracticeFiles.read(root, maxBytes: 1024))
+        let link = root.appendingPathComponent("practice-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        XCTAssertThrowsError(try PracticeFiles.read(link, maxBytes: 4))
+    }
+
+    func testPracticeImportRejectsAnUnlockedPDFThatForbidsCopying() throws {
+        let url = try tempFolder().appendingPathComponent("restricted.pdf")
+        let bytes = try PracticeFiles.pdf(sample(), title: "Computing", solutions: false)
+        let source = try XCTUnwrap(PDFDocument(data: bytes))
+        XCTAssertTrue(source.write(to: url, withOptions: [
+            .ownerPasswordOption: "fixture-owner",
+            .accessPermissionsOption: 0,
+        ]))
+        let restricted = try XCTUnwrap(PDFDocument(url: url))
+        XCTAssertFalse(restricted.isLocked)
+        XCTAssertFalse(restricted.allowsCopying)
+        XCTAssertThrowsError(try PracticeFiles.readPages(url))
     }
 
     func testPacksRoundTripWithoutExposingSolutions() throws {

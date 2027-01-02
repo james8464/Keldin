@@ -14,6 +14,7 @@ from ocrcsgen.configs import load_rule
 from ocrcsgen.generator import build_paper
 from ocrcsgen.render_pdf import _question_group_pages, _response_space
 from ocrcsgen.syllabus import load_syllabus as ocr_syllabus
+from pydantic import TypeAdapter
 
 from Backend.Core.assessment_package import (
     _extract_items,
@@ -26,7 +27,9 @@ from Backend.Core.computer_science_authoring import (
     question_content_sha256,
 )
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
+from Backend.Core.model_review import CanonicalCognitiveOperation
 from Backend.Core.reference_demand import build_item_demand_target, profile_for
+from tests.support.fixtures import OfflineAssessmentClient, required
 
 ROOT = Path(__file__).resolve().parents[1]
 AQA = aqa_syllabus(
@@ -45,7 +48,7 @@ def test_aqa_cs_explicit_component_budgets_and_allotted_time(paper_id, expected)
         if paper_id == "1"
         else build_paper2_blueprint(AQA, 26083125)
     )
-    totals = Counter()
+    totals: Counter[str] = Counter()
     minutes = 0
     for question in paper.questions:
         for part in question.parts:
@@ -261,14 +264,17 @@ def test_aqa_reachable_trace_defines_initial_state_and_complete_execution(seed):
 
     question = build_paper1_blueprint(AQA, seed)[0].questions[2]
     part = question.parts[4]
-    call_text = re.search(r"Trace the call (.*?)\.", part.prompt).group(1)
+    call_text = required(re.search(r"Trace the call (.*?)\.", part.prompt)).group(1)
     call = ast.parse(call_text, mode="eval").body
     source = ast.parse(question.stimulus.code)
     function = source.body[1]
+    assert isinstance(call, ast.Call)
+    assert isinstance(function, ast.FunctionDef)
     assert len(call.args) == len(function.args.args) == 3
     start, target = map(ast.literal_eval, call.args[:2])
     assert (
         isinstance(call.args[2], ast.Call)
+        and isinstance(call.args[2].func, ast.Name)
         and call.args[2].func.id == "set"
         and not call.args[2].args
     )
@@ -391,6 +397,25 @@ def test_ocr_all_ten_closed_items_are_independently_solvable(seed):
 
 
 @pytest.mark.parametrize(
+    "seed,total,result,overflow",
+    [(15, 255, "11111111", "no"), (54, 256, "00000000", "yes")],
+)
+def test_ocr_unsigned_addition_covers_both_sides_of_overflow(
+    seed, total, result, overflow
+):
+    paper = build_paper(load_rule("1"), OCR, seed, mode="live")
+    question = next(
+        q for s in paper.sections for q in s.options[0].questions if q.number == "4(e)"
+    )
+    inputs = question.authoring_context["cs_input_contract"]
+    assert inputs["left"] + inputs["right"] == total
+    assert f"{inputs['left']:08b} and {inputs['right']:08b}" in question.prompt
+    solution = IndependentSolver().solve(question, [])
+    assert solution.answer_slots == {"8-bit-result": result, "overflow": overflow}
+    assert reconcile_solution(solution, question).passed
+
+
+@pytest.mark.parametrize(
     "source,expected",
     [
         (
@@ -464,10 +489,10 @@ def test_cs_closed_templates_recompute_literal_outputs_without_private_key(
     [
         ("4(a)", "Hexadecimal:", "Accept FF.", False),
         ("4(a)", "Hexadecimal:", "Accept 6c.", True),
-        ("4(e)", "Overflow:", "Accept yes.", False),
-        ("4(e)", "Overflow:", "Allow NO.", True),
+        ("4(e)", "Overflow:", "Accept no.", False),
+        ("4(e)", "Overflow:", "Allow YES.", True),
         ("4(e)", "Overflow:", "Accept no or yes.", False),
-        ("4(e)", "Overflow:", "Accept no.\nyes", False),
+        ("4(e)", "Overflow:", "Accept yes.\nno", False),
     ],
 )
 def test_encoded_alternatives_are_verified_at_real_candidate_boundary(
@@ -490,20 +515,24 @@ def test_encoded_alternatives_are_verified_at_real_candidate_boundary(
     solution = IndependentSolver().solve(candidate, [])
     assert reconcile_solution(solution, candidate).passed is valid
     if valid:
-        _independently_validate_candidate(task, candidate, client=None)
+        _independently_validate_candidate(
+            task, candidate, client=OfflineAssessmentClient()
+        )
     else:
         with pytest.raises(ValueError, match="reconciliation"):
-            _independently_validate_candidate(task, candidate, client=None)
+            _independently_validate_candidate(
+                task, candidate, client=OfflineAssessmentClient()
+            )
 
 
 @pytest.mark.parametrize(
     "alternative,valid",
     [
-        ("overflow: NO", True),
-        ("Accept no", False),
-        ("overflow: yes", False),
-        ("8-bit-result: 01111011", True),
-        ("overflow: no bytes", False),
+        ("overflow: YES", True),
+        ("Accept yes", False),
+        ("overflow: no", False),
+        ("8-bit-result: 00001100", True),
+        ("overflow: yes bytes", False),
     ],
 )
 def test_multi_output_encoded_alternatives_require_one_named_role(alternative, valid):
@@ -553,7 +582,7 @@ def test_ocr_inferred_task_budgets_do_not_use_ao4_or_prose_programming_levels(
     paper_id, expected
 ):
     paper = build_paper(load_rule(paper_id), OCR, 26083125)
-    totals = Counter()
+    totals: Counter[str] = Counter()
     for section in paper.sections:
         for question in section.options[0].questions:
             totals.update(question.assessment_objectives)
@@ -610,26 +639,23 @@ def test_classification_pdf_edges_are_orthogonal_and_labels_readable():
     stimulus = build_paper2_blueprint(AQA, 26083125).questions[0].stimulus
     _draw_classification_diagram(canvas, stimulus, 80, 700)
     canvas.save()
-    document = pymupdf.open(stream=buffer.getvalue(), filetype="pdf")
-    segments = [
-        item
-        for drawing in document[0].get_drawings()
-        for item in drawing["items"]
-        if item[0] == "l"
-    ]
-    # Main connectors use axis-aligned segments; short arrowheads may be diagonal.
-    assert all(
-        abs(a.x - b.x) < 0.1 or abs(a.y - b.y) < 0.1
-        for _, a, b in segments
-        if abs(a - b) > 8
-    )
-    labels = [
-        span
-        for block in document[0].get_text("dict")["blocks"]
-        for line in block.get("lines", [])
-        for span in line["spans"]
-    ]
-    assert min(span["size"] for span in labels) >= 9
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as document:
+        segments = [
+            item
+            for drawing in document[0].get_drawings()
+            for item in drawing["items"]
+            if item[0] == "l" and abs(item[1] - item[2]) > 8
+        ]
+        assert segments
+        # Main connectors use axis-aligned segments; short arrowheads may be diagonal.
+        assert all(abs(a.x - b.x) < 0.1 or abs(a.y - b.y) < 0.1 for _, a, b in segments)
+        labels = [
+            span
+            for block in document[0].get_text("dict")["blocks"]
+            for line in block.get("lines", [])
+            for span in line["spans"]
+        ]
+        assert min(span["size"] for span in labels) >= 9
 
 
 def test_export_binds_cs_budget_and_timing_to_current_blueprint(tmp_path):
@@ -703,7 +729,9 @@ def test_cs_review_identity_changes_with_same_band_but_changed_task_or_time():
                 command_word_fit=True,
                 context_fit=True,
                 profile_fit=True,
-                observed_cognitive_operations=first.required_cognitive_operations,
+                observed_cognitive_operations=TypeAdapter(
+                    list[CanonicalCognitiveOperation]
+                ).validate_python(first.required_cognitive_operations),
                 estimated_minutes=first.expected_minutes_min,
             ).model_dump(
                 mode="json",
@@ -1191,7 +1219,7 @@ def test_aqa_fixed_source_transaction_reviews_without_authorship_and_resumes(tmp
         ),
     )
     client = CSReviewClient()
-    messages = []
+    messages: list[str] = []
     result = improve_questions_with_ollama(client, paper, AQA, messages.append, store)
     assert client.calls == ["review"]
     fixed = result.questions[0]
@@ -1377,3 +1405,48 @@ def test_aqa_fixed_content_rejection_never_saves_an_approved_checkpoint(tmp_path
         improve_questions_with_ollama(client, paper, AQA, checkpoint_store=store)
     assert client.calls == ["review"]
     assert store.load_payload("question-6") is None
+
+
+def test_cs_excessive_candidate_paths_refused_before_enumeration(monkeypatch):
+    from Backend.Core import computer_science_audit as audit
+
+    def unexpected_combinations(*args):
+        pytest.fail("The path limit must be checked before combining options")
+
+    monkeypatch.setattr(audit, "combinations", unexpected_combinations)
+    data = {
+        "assessment_kind": "question-bank",
+        "total_marks": 4,
+        "duration_minutes": 6,
+        "sections": [
+            {
+                "answer_options": 4,
+                "options": [{"questions": []} for _ in range(8)],
+            }
+        ],
+    }
+    with pytest.raises(ValueError, match="bounded path"):
+        audit.audit_computer_science_blueprint(data)
+
+
+@pytest.mark.parametrize(
+    ("marks", "minutes"), [(True, 1), (1, True), (1, float("inf"))]
+)
+def test_cs_rejects_non_numeric_or_unbounded_totals(marks, minutes):
+    from Backend.Core.computer_science_audit import audit_computer_science_blueprint
+
+    with pytest.raises(ValueError, match="candidate mark total"):
+        audit_computer_science_blueprint(
+            {
+                "assessment_kind": "question-bank",
+                "total_marks": marks,
+                "duration_minutes": minutes,
+                "questions": [
+                    {
+                        "marks": marks,
+                        "assessment_objectives": {"AO1": marks},
+                        "expected_minutes": minutes,
+                    }
+                ],
+            }
+        )

@@ -17,6 +17,7 @@ from Backend.Core.assessment_checkpoints import (
 from Backend.Core.family_adapter import run_family_adapter
 from Backend.Core.independent_solver import IndependentSolver, reconcile_solution
 from Backend.Core.numeric_integrity import NUMERIC_INTEGRITY_VERSION
+from tests.support.fixtures import RequestOnlyClient
 from tests.test_cs_floating_exactness import ROOT
 
 
@@ -84,7 +85,7 @@ def test_real_ocr_adapter_refuses_v2_checkpoint_without_rewriting_it(tmp_path):
     old.save_payload("retained", {"owned": True})
     original = path.read_bytes()
 
-    class NeverCalled:
+    class NeverCalled(RequestOnlyClient):
         provider = "ollama"
         model = "fixture"
 

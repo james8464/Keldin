@@ -19,6 +19,14 @@ struct AppleIntelligenceAvailability: Sendable {
         return bundleURL.appendingPathComponent("Contents/Helpers/KeldinAppleIntelligence")
     }
 
+    // This local capability probe needs only system paths and locale in both distributions.
+    static func probeEnvironment(inherited: [String: String]) -> [String: String] {
+        BackendEnvironment.launch(
+            command: "availability", inherited: inherited, overrides: [:],
+            offline: true, distributionMode: .appStore
+        )
+    }
+
     static func check(helper: URL) async -> Self {
         await Task.detached(priority: .utility) {
             let process = Process()
@@ -28,8 +36,7 @@ struct AppleIntelligenceAvailability: Sendable {
             process.standardInput = input
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice
-            let credentialNames: Set<String> = ["KELDIN_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY"]
-            process.environment = ProcessInfo.processInfo.environment.filter { !credentialNames.contains($0.key) }
+            process.environment = probeEnvironment(inherited: ProcessInfo.processInfo.environment)
             defer { stop(process) }
             let requestID = UUID().uuidString
             do {

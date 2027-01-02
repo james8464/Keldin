@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
+import stat
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
@@ -18,7 +19,9 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from Backend.Core.exam_blueprints import GeneratedQuestion
-from Backend.Core.json_io import read_json
+from Backend.Core.json_io import decode_evidence
+
+MAX_CHECKPOINT_BYTES = 32 * 1024 * 1024
 
 
 class DeferredCheckpoints:
@@ -127,10 +130,32 @@ def checkpoint_job_lease(path: Path) -> Iterator[None]:
         yield
 
 
+def _checkpoint_size(descriptor: int) -> int:
+    info = os.fstat(descriptor)
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(errno.EINVAL, "checkpoint is not a regular file")
+    if info.st_size > MAX_CHECKPOINT_BYTES:
+        raise OSError(errno.EFBIG, "checkpoint exceeds the recovery size limit")
+    return info.st_size
+
+
+def _read_checkpoint(path: Path) -> bytes:
+    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        size = _checkpoint_size(descriptor)
+        # Bound the actual read even if a writer ignores the sidecar lock.
+        data = os.read(descriptor, size + 1)
+        if len(data) != size:
+            raise OSError(errno.EIO, "checkpoint size changed during read")
+        return data
+    finally:
+        os.close(descriptor)
+
+
 def checkpoint_receipt(path: Path) -> str | None:
     with _file_lock(path) as canonical:
         try:
-            return hashlib.sha256(canonical.read_bytes()).hexdigest()
+            return hashlib.sha256(_read_checkpoint(canonical)).hexdigest()
         except FileNotFoundError:
             return None
 
@@ -139,7 +164,7 @@ def retire_checkpoint(path: Path, receipt: str | None) -> bool:
     """Retire only the exact checkpoint observed after authoring, not later work."""
     with _file_lock(path) as canonical:
         try:
-            current = hashlib.sha256(canonical.read_bytes()).hexdigest()
+            current = hashlib.sha256(_read_checkpoint(canonical)).hexdigest()
         except FileNotFoundError:
             return True
         if receipt != current:
@@ -182,8 +207,8 @@ def identity_for_blueprint(
         payload = dict(blueprint)
     else:
         raise TypeError("checkpoint blueprint must be a Pydantic model or mapping")
-    paper_id = str(payload.get("paper_id") or payload.get("id") or "").strip()
-    if not paper_id:
+    identifier = payload.get("paper_id") or payload.get("id")
+    if not isinstance(identifier, str) or not (paper_id := identifier.strip()):
         raise ValueError("checkpoint blueprint has no paper identity")
     seed = payload.get("seed")
     if type(seed) is not int:
@@ -194,6 +219,7 @@ def identity_for_blueprint(
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,
+            allow_nan=False,
         ).encode("utf-8")
     ).hexdigest()
     return CheckpointIdentity(
@@ -231,9 +257,9 @@ class AssessmentCheckpointStore:
         with self._transaction():
             # _read_document validates this mapping before returning it.
             items = cast(dict[str, Any], self._read_document()["items"])
-            raw = items.get(key)
-            if raw is None:
+            if key not in items:
                 return None
+            raw = items[key]
             if not isinstance(raw, dict):
                 raise CheckpointCorrupt(f"checkpoint item {key} is not an object")
             return dict(raw)
@@ -241,9 +267,7 @@ class AssessmentCheckpointStore:
     def save_payload(self, key: str, payload: Mapping[str, Any]) -> None:
         with self._transaction():
             document = self._read_document()
-            items = document["items"]
-            if not isinstance(items, dict):
-                raise CheckpointCorrupt("checkpoint item storage is invalid")
+            items = cast(dict[str, Any], document["items"])
             items[key] = dict(payload)
             self._write_document(document)
 
@@ -253,9 +277,7 @@ class AssessmentCheckpointStore:
     def discard_payloads(self, keys: Iterable[str]) -> None:
         with self._transaction():
             document = self._read_document()
-            items = document["items"]
-            if not isinstance(items, dict):
-                raise CheckpointCorrupt("checkpoint item storage is invalid")
+            items = cast(dict[str, Any], document["items"])
             removed = False
             for key in keys:
                 if key in items:
@@ -278,10 +300,16 @@ class AssessmentCheckpointStore:
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 json.dump(
-                    document, handle, indent=2, sort_keys=True, ensure_ascii=False
+                    document,
+                    handle,
+                    indent=2,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    allow_nan=False,
                 )
                 handle.write("\n")
                 handle.flush()
+                _checkpoint_size(handle.fileno())
                 os.fsync(handle.fileno())
             os.replace(temporary, self.path)
             _sync_directory(self.path.parent)
@@ -301,16 +329,25 @@ class AssessmentCheckpointStore:
                 "items": {},
             }
         try:
-            document = read_json(self.path)
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            document = decode_evidence(_read_checkpoint(self.path).decode("utf-8"))
+        except (OSError, ValueError, RecursionError) as error:
             raise CheckpointCorrupt(f"checkpoint is unreadable: {self.path}") from error
-        if not isinstance(document, dict) or document.get("schema_version") != 1:
+        if (
+            not isinstance(document, dict)
+            or type(document.get("schema_version")) is not int
+            or document["schema_version"] != 1
+        ):
             raise CheckpointCorrupt("checkpoint has an unsupported schema version")
         raw_identity = document.get("identity")
         items = document.get("items")
         if not isinstance(raw_identity, dict) or not isinstance(items, dict):
             raise CheckpointCorrupt("checkpoint is missing identity or item data")
         try:
+            if (
+                "schema_version" in raw_identity
+                and type(raw_identity["schema_version"]) is not int
+            ):
+                raise CheckpointCorrupt("checkpoint identity is invalid")
             stored_identity = CheckpointIdentity.model_validate(raw_identity)
         except ValidationError as error:
             raise CheckpointCorrupt("checkpoint identity is invalid") from error
