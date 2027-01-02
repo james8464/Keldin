@@ -143,7 +143,7 @@ def _admit_ollama_request(
     if wait_for_idle_release:
         # Even after the runner unloads, other applications may still need
         # memory. Keep the full recovery window and recheck every admission.
-        delays = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 8.0, 8.0, None)
+        delays = (0.25, 0.5, 1.0, 2.0, 4.0) + (8.0,) * 14 + (None,)
     elif wait_for_memory:
         delays = (0.25, 0.5, 1.0, 2.0, 4.0, None)
     else:

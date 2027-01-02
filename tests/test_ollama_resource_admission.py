@@ -98,7 +98,13 @@ def test_provider_resamples_only_transient_memory_refusals(
 
 @pytest.mark.parametrize(
     "recovery_seconds,expected_wait,attempts",
-    [(4, 7.75, 6), (30, 31.75, 9), (None, 31.75, 9)],
+    [
+        (4, 7.75, 6),
+        (30, 31.75, 9),
+        (45, 47.75, 11),
+        (115, 119.75, 20),
+        (None, 119.75, 20),
+    ],
 )
 def test_compact_wait_can_outlast_the_idle_lease_without_relaxing_admission(
     monkeypatch,
@@ -137,6 +143,35 @@ def test_compact_wait_can_outlast_the_idle_lease_without_relaxing_admission(
     assert checks == [args] * attempts
     [notice] = capsys.readouterr().out.splitlines()
     assert json.loads(notice)["stage"] == "waiting_for_local_memory"
+
+
+def test_compact_wait_stops_if_memory_sensor_disappears(monkeypatch):
+    reasons = iter(
+        [
+            admission.LocalReadinessReason.HEADROOM_LOW,
+            admission.LocalReadinessReason.MEMORY_SENSOR_UNAVAILABLE,
+        ]
+    )
+    waits = []
+
+    def check(*args, **kwargs):
+        reason = next(reasons)
+        raise admission.ResourceAdmissionError("refused", reason_code=reason)
+
+    monkeypatch.setattr(providers, "require_local_ollama_capacity", check)
+    monkeypatch.setattr(providers.time, "sleep", waits.append)
+    with pytest.raises(admission.ResourceAdmissionError) as error:
+        providers._admit_ollama_request(
+            "http://localhost:11434",
+            providers.COMPACT_OLLAMA_MODEL,
+            4096,
+            wait_for_idle_release=True,
+        )
+    assert (
+        error.value.reason_code
+        == admission.LocalReadinessReason.MEMORY_SENSOR_UNAVAILABLE
+    )
+    assert waits == [0.25]
 
 
 def test_compact_serial_authoring_waits_without_sending_or_shortening_the_request(

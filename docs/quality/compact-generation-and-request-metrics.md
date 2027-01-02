@@ -163,7 +163,7 @@ Two separate checks cover unusable index questions. A two-point series has no in
 
 ### Cutting repeated local work
 
-A short pause between local requests keeps the model available. Four seconds after the last serial request finishes, Ollama can reclaim its memory. The compact profile keeps the existing 31.75 second recovery window if memory pressure stays high. Expiry never authorises another request by itself. Keldin repeats the headroom and pressure checks first.
+A short pause between local requests keeps the model available. Four seconds after the last serial request finishes, Ollama can reclaim its memory. The compact profile waits for up to 119.75 seconds if memory pressure stays high. Expiry never authorises another request by itself. Keldin repeats the headroom and pressure checks first.
 
 For the shared UK generator, an identical compact draft with the same independent solution retains any earlier workload rejection within that question’s retry loop. A replay of OCR Computer Science Paper 2, seed 26080114, produced three identical 1,262-byte requests for the same rejected task. The revised generator made one workload request. It still made all three authoring attempts and rejected the task. A changed draft or solution gets a fresh check. An invalid reply grants no approval and creates no remembered finding.
 
@@ -300,3 +300,7 @@ On a live paper, the first pass reported matching answer letters across unrelate
 The selected-response solver now shows the change in rates, credit share and expected effect instead of asking the reviewer to reconstruct that calculation. The depreciation question states that exports and imports start equal in value and gives absolute elasticities. The independent calculation shows the sum and explains the above, below and equal cases. Review receipts from prior to this change expire.
 
 A recommendation can earn full marks for either conclusion supported by analysis and evidence. A trial opening with a generic instruction moved the judgement out of the marked AO4 row. The regression test checks the actual marked row, alongside the existing printed page-count check.
+
+### Recovery during serial compact generation
+
+A live AQA Economics run exhausted the previous 31.75-second wait and pressure returned to normal shortly afterwards. Keep the short initial retries, then sample every eight seconds for up to 119.75 seconds of total sleep per interrupted request. This applies only to transient low headroom and elevated pressure. Tests simulate recovery at 45 and 115 seconds, persistent pressure and a sensor disappearing during recovery. A missing sensor ends the wait immediately. The request still requires a fresh successful admission before transmission.
