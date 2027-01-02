@@ -460,15 +460,25 @@ def test_review_rejects_wrong_precision_even_with_correct_index_method(
 
 
 @pytest.mark.parametrize(
-    "number,channel", [("1(c)", "household_incomes"), ("1(d)", "worker_equipment")]
+    "number,cause,benefit",
+    [
+        (
+            "1(c)",
+            "Higher real output per head",
+            "allowing households to spend more in real terms",
+        ),
+        ("1(d)", "More or better equipment", "raising output per hour"),
+    ],
 )
-def test_economic_relationship_requires_a_matching_mechanism(papers, number, channel):
+def test_economic_relationship_requires_a_matching_mechanism(
+    papers, number, cause, benefit
+):
     task = papers("ocregen", 2)[number]
     verify_readings(
         task,
         "economics_ocr",
-        [{"choice": "A"}, {"channel": channel}],
-        [{"choice": "A"}, {"channel": "none"}],
+        [{"choice": "A"}, {"cause": cause, "benefit": benefit}],
+        [{"choice": "A"}, {"cause": "", "benefit": ""}],
     )
 
 
@@ -482,17 +492,27 @@ def test_economics_essay_rejects_inverted_premise_or_locked_judgement(
     solution = ai._independently_validate_candidate(
         task, task.question, client=ScriptedEditor()
     )
-    opposite = "B" if premise == "A" else "A"
-    for choice, credit in [(premise, "A"), (opposite, "A"), (premise, "B")]:
+    from Backend.Core.subjects.ocr_macro_essays import ocr_economics_essay_for_prompt
+
+    essay = ocr_economics_essay_for_prompt(task.question.prompt)
+    assert essay is not None
+    correct = essay.premise_options["AB".index(premise)]
+    opposite = essay.premise_options["BA".index(premise)]
+    for quote, credit in [
+        (correct, "A"),
+        (opposite, "A"),
+        (correct, "B"),
+        (task.question.prompt, "A"),
+    ]:
         verdict, _ = review(
             task,
             task.question,
             "economics_ocr",
             solution,
-            {"choice": choice},
+            {"premise": quote},
             {"choice": credit},
         )
-        assert bool(verdict.source_issues) is (choice != premise)
+        assert bool(verdict.source_issues) is (quote != correct)
         assert bool(verdict.marking_issues) is (credit != "A")
 
 

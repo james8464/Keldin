@@ -304,3 +304,9 @@ A recommendation can earn full marks for either conclusion supported by analysis
 ### Recovery during serial compact generation
 
 A live AQA Economics run exhausted the previous 31.75-second wait and pressure returned to normal shortly afterwards. Keep the short initial retries, then sample every eight seconds for up to 119.75 seconds of total sleep per interrupted request. This applies only to transient low headroom and elevated pressure. Tests simulate recovery at 45 and 115 seconds, persistent pressure and a sensor disappearing during recovery. A missing sensor ends the wait immediately. The request still requires a fresh successful admission before transmission.
+
+### Quoted OCR Economics evidence
+
+For the relationship questions, verify the model's ordered quotations of the cause and benefit against the marked economic mechanism. The independent solver still reconciles the full marking criterion, tariff and source values. A trend without a mechanism, invented wording, reversed evidence, or the wrong channel cannot justify credit.
+
+For the essay, read the complete opening premise from the question before evaluating the separate judgement criterion. The model must reproduce that premise exactly. Across eight printed case variants Granite distinguished the opening condition from the possible outcome in the instruction. Reject the alternate premise, the full prompt in place of the premise, and a scheme requiring one conclusion.

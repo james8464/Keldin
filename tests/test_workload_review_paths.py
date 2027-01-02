@@ -597,37 +597,70 @@ def test_budget_requires_both_outputs_and_no_ambiguity(outputs, issue, approved)
 
 
 @pytest.mark.parametrize(
-    ("reference", "channel", "instruction"),
+    ("reference", "cause", "benefit", "instruction"),
     [
-        ("Figure 1", "household_incomes", "Compare the series from 2010 to 2020"),
-        ("Table 1", "worker_equipment", "Identify an exception to the trend"),
+        (
+            "Figure 1",
+            "Higher income",
+            "households can spend more",
+            "Compare the series from 2010 to 2020",
+        ),
+        (
+            "Table 1",
+            "Better equipment",
+            "raising output per hour",
+            "Identify an exception to the trend",
+        ),
     ],
 )
 def test_economics_question_and_marking_are_reviewed_independently(
-    reference, channel, instruction
+    reference, cause, benefit, instruction
 ):
     stem = "Compare the series from 2010 to 2020. Identify an exception to the trend"
     mechanism = (
-        "Higher income enables more spending."
+        "Higher income means households can spend more."
         if reference == "Figure 1"
-        else "Better equipment increases hourly output."
+        else "Better equipment saves time, raising output per hour."
     )
-    for choice, response in [
-        ("A", channel),
-        ("A", "none"),
-        ("B", channel),
-        ("B", "none"),
-    ]:
-        client = Reviewer({"choice": choice}, {"channel": response})
-        result = review.review_ocr_economics_relationship(
-            client, stem=stem, mechanism=mechanism, reference=reference
-        )
-        task, credit = client.requests
-        assert task.prompt.endswith(instruction)
-        assert credit.prompt.endswith(mechanism)
-        assert result.approved is (choice == "A" and response == channel)
-        assert bool(result.ambiguity_issues) is (choice == "B")
-        assert bool(result.marking_issues) is (response == "none")
+    for choice in ("A", "B"):
+        for quoted_cause, quoted_benefit in [
+            (cause, benefit),
+            ("", ""),
+            (benefit, cause),
+            (cause, "invented " + benefit),
+            ("invented " + cause, benefit),
+            (cause, ""),
+            (cause, mechanism),
+        ]:
+            client = Reviewer(
+                {"choice": choice}, {"cause": quoted_cause, "benefit": quoted_benefit}
+            )
+            result = review.review_ocr_economics_relationship(
+                client, stem=stem, mechanism=mechanism, reference=reference
+            )
+            task, credit = client.requests
+            assert task.prompt.endswith(instruction)
+            assert credit.prompt.endswith(mechanism)
+            supported = (quoted_cause, quoted_benefit) == (cause, benefit)
+            assert result.approved is (choice == "A" and supported)
+            assert bool(result.ambiguity_issues) is (choice == "B")
+            assert bool(result.marking_issues) is not supported
+
+
+@pytest.mark.parametrize(
+    "cause,benefit,reference",
+    [
+        ("Higher income", "reduces household spending", "Figure 1"),
+        ("Better equipment", "reduces hourly output", "Table 1"),
+        ("Higher income", "households can spend more", "Table 1"),
+        ("Better equipment", "raising output per hour", "Figure 1"),
+    ],
+)
+def test_quoted_relationship_must_match_the_source_and_direction(
+    cause, benefit, reference
+):
+    evidence = review._OCRRelationshipMechanism(cause=cause, benefit=benefit)
+    assert not evidence.matches(f"{cause}, {benefit}.", reference)
 
 
 @pytest.mark.parametrize(

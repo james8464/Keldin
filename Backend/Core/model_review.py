@@ -1706,7 +1706,28 @@ class _OCRRelationshipReview(BaseModel):
 class _OCRRelationshipMechanism(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    channel: Literal["household_incomes", "worker_equipment", "none"]
+    cause: str
+    benefit: str
+
+    def matches(self, text: str, reference: str) -> bool:
+        # The solver has already reconciled the complete criterion with its source.
+        # Require distinct, ordered evidence for both ends of the causal link.
+        if not self.cause or not self.benefit:
+            return False
+        _, found, remaining = text.partition(self.cause)
+        if not found or self.benefit not in remaining:
+            return False
+        cause = self.cause.casefold()
+        benefit = self.benefit.casefold()
+        if reference == "Figure 1":
+            return (
+                "output per head" in cause or "income" in cause
+            ) and "spend more" in benefit
+        return (
+            reference == "Table 1"
+            and "equipment" in cause
+            and "raising output per hour" in benefit
+        )
 
 
 def review_ocr_economics_relationship(
@@ -1743,27 +1764,23 @@ def review_ocr_economics_relationship(
             f"The question must clearly specify the comparison required from {reference}."
         ]
     )
-    channel = _OCRRelationshipMechanism.model_validate(
+    evidence = _OCRRelationshipMechanism.model_validate(
         request_json(
             client,
             GenerationRequest(
-                "Which explanation does this marking criterion give? Choose household_incomes "
-                "if income allows spending, worker_equipment if equipment lets people produce "
-                "more per hour, or none if it gives neither explanation.\n\n"
+                "Quote the cause and the resulting benefit verbatim from this sentence. "
+                "If no improvement is explained, return two empty strings.\n\n"
                 + mechanism,
                 "review",
                 _OCRRelationshipMechanism.model_json_schema(),
                 temperature=0,
-                output_budget=48,
+                output_budget=90,
             ),
         )
     )
-    expected_channel = (
-        "household_incomes" if reference == "Figure 1" else "worker_equipment"
-    )
     marking = (
         []
-        if channel.channel == expected_channel
+        if evidence.matches(mechanism, reference)
         else ["The scheme must award a mark for explaining the economic relationship."]
     )
     return ReviewResult(
@@ -1819,6 +1836,12 @@ def review_ocr_policy_evaluation(
     )
 
 
+class _EssayPremise(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    premise: str
+
+
 def review_ocr_macro_essay(
     client: JSONClient, *, stem: str, indicative_judgement: str
 ) -> ReviewResult:
@@ -1827,19 +1850,20 @@ def review_ocr_macro_essay(
         raise ValueError(
             "OCR economics essay review requires a known printed proposition"
         )
-    first, second = essay.premise_options
-    premise = _OCRRelationshipReview.model_validate(
+    reading = _EssayPremise.model_validate(
         request_json(
             client,
             GenerationRequest(
-                f"Which situation is stated in the printed question?\nA. {first}\nB. {second}\n\nQuestion: {stem}",
+                "Copy the first sentence of this essay question verbatim, including the full stop. "
+                "Do not copy the instruction that follows.\n\n" + stem,
                 "review",
-                _OCRRelationshipReview.model_json_schema(),
+                _EssayPremise.model_json_schema(),
                 temperature=0,
-                output_budget=64,
+                output_budget=100,
             ),
         )
     )
+    premise_matches = reading.premise == essay.premise_options[essay.premise_index]
     marking = _OCRRelationshipReview.model_validate(
         request_json(
             client,
@@ -1855,9 +1879,9 @@ def review_ocr_macro_essay(
         )
     )
     return ReviewResult(
-        approved=premise.choice == "AB"[essay.premise_index] and marking.choice == "A",
+        approved=premise_matches and marking.choice == "A",
         source_issues=[]
-        if premise.choice == "AB"[essay.premise_index]
+        if premise_matches
         else ["The reviewer did not identify the condition stated in the essay."],
         marking_issues=[]
         if marking.choice == "A"
