@@ -312,3 +312,13 @@ For the relationship questions, verify the model's ordered quotations of the cau
 For the essay, read the complete opening premise from the question before evaluating the separate judgement criterion. The model must reproduce that premise exactly. Across eight printed case variants Granite distinguished the opening condition from the possible outcome in the instruction. Reject the alternate premise, the full prompt in place of the premise, and a scheme requiring one conclusion.
 
 The source-authority regression also supplies the opposing printed scenario verbatim and requires the editor to identify the source conflict.
+
+### OCR Computer Science checks for small local models
+
+Keep the printed questions and marking unchanged. Ask about the transition from 1NF to 2NF, and test assignment order by tracing both versions separately. In the insertion trace, a denotes previous.next and b denotes new.next. The complete verified stem is required before the trace. Reversing the assignments must change the final value of b. The separate solver still checks the actual pointer operations. Short counterexamples isolate object identity, the order of validation, counter reads, separate lists and short-circuit evaluation.
+
+The recall workload now shows the reviewer the private, independently derived credit for each fact. Granite accepted deliberately mismatched tariffs in isolated prompt trials, so the independent check that the tariff equals the number of derived facts remains essential. Tests check the private boundary and reject the one- and three-mark versions of the two-fact task from the verified workload path. Neither the nine review criteria nor their refusal rules changed.
+
+A two-mark question cannot request two unused definitions when a previous question has already assessed two of the three available terms. In that case the author selects a paired recall focus on base and recursive cases. The same two one-mark awards, independent solver, demand and whole-paper checks apply.
+
+When a cited clue already contains the entire unshared source and neither question needs choices for interpretation, show it once. Ask whether it supplies a fact, reasoning or result that answers the other task. A search routine's required outputs are instructions, whereas a statement about how trace tables work can supply credit. In an isolated Granite trial the reviewer distinguished two instructions from three disclosures, including a disclosure appended to an instruction. Partial citations still receive surrounding text and shared passages retain their context.

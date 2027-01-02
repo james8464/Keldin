@@ -318,6 +318,7 @@ from Backend.Core.subjects.ocr_analysis_tasks import (
     ANALYSIS_TASKS,
     BINARY_PROGRESS_SCOPE,
     EDITOR_CHECKS,
+    LINKED_INSERTION_SCOPE,
     OCR_PROCESSOR_DESIGN_SCOPE,
     OCR_PROCESSOR_TABLE_SCOPE,
     OCR_QUEUE_URGENCY_SCOPE,
@@ -626,9 +627,10 @@ def review_programming_construct_definitions(
             request_json(
                 client,
                 GenerationRequest(
-                    "Identify the constructs in examples (i) and (ii). Use sequence, selection "
-                    "or iteration, or unclear if the example can mean more than one. "
-                    "Return first and second.\n" + stem,
+                    "Classify each example separately. Sequence performs actions in order. "
+                    "Selection uses a condition to decide whether to act. Iteration repeats actions. "
+                    "If ambiguous use unclear. Return first for (i) and second for (ii).\n"
+                    + stem,
                     "review",
                     _ConstructDefinitionReview.model_json_schema(),
                     temperature=0,
@@ -1155,21 +1157,44 @@ def review_ocr_fixed_analysis(
             if update.update == "low = mid"
             else ["The editor could not identify the faulty assignment."],
         )
-    check, first, second, expected = EDITOR_CHECKS[scope]
-    outcome = _AnalysisOutcomeReview.model_validate(
-        request_json(
-            client,
-            GenerationRequest(
-                f"{check}\nA. {first}\nB. {second}\n"
-                "Select unclear if unspecified.\n\n" + stem,
-                "review",
-                _AnalysisOutcomeReview.model_json_schema(),
-                temperature=0,
-                output_budget=64,
-            ),
+
+    def read_choice(prompt: str) -> str:
+        outcome = _AnalysisOutcomeReview.model_validate(
+            request_json(
+                client,
+                GenerationRequest(
+                    prompt,
+                    "review",
+                    _AnalysisOutcomeReview.model_json_schema(),
+                    temperature=0,
+                    output_budget=64,
+                ),
+            )
         )
-    )
-    correct = outcome.choice == expected
+        return outcome.choice
+
+    if scope == LINKED_INSERTION_SCOPE:
+        # Trace a = previous.next and b = new.next separately for each order.
+        task = ANALYSIS_TASKS.get(stem)
+        if task is None or task.scope != scope:
+            raise ValueError("Expected the verified linked-list insertion task")
+        trace = (
+            "Start with a = current, where current and new are distinct references. "
+            "Execute in order:\n{}\nWhat is b now?\nA. current\nB. new\nSelect unclear if unspecified."
+        )
+        correct = (
+            read_choice(trace.format("b = a\na = new")) == "A"
+            and read_choice(trace.format("a = new\nb = a")) == "B"
+        )
+    else:
+        check, first, second, expected = EDITOR_CHECKS[scope]
+        correct = (
+            read_choice(
+                f"{check}\nA. {first}\nB. {second}\n"
+                "Select unclear if unspecified.\n\n" + stem
+            )
+            == expected
+        )
     return ReviewResult(
         approved=correct,
         ambiguity_issues=[]
@@ -5880,9 +5905,10 @@ class _WorkloadPrompt:
         if workload.scope in {OCR_STRUCTURE_RECALL_SCOPE, OCR_ALGORITHM_RECALL_SCOPE}:
             return (
                 f"Audit this {workload.marks}-mark OCR recall task with {workload.minutes:g} minutes. "
-                "Check that it asks for the stated number of recall facts without "
-                "giving the answers. "
-                f"{self.instructions}\n" + printed["part"]["prompt"]
+                "For tariff, compare the number of distinct facts the student must supply "
+                "with the marks. Each fact earns one mark. Check that the question does "
+                "not reveal those facts. "
+                f"{self.instructions}\n" + self.worked_question()
             )
         if workload.scope in {
             DISCUSSION_WORKLOAD_SCOPE,

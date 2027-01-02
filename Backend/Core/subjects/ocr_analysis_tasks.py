@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from itertools import product
 from typing import ClassVar
 
+LINKED_INSERTION_SCOPE = "ocr-cs-linked-insertion-order-v1"
 BINARY_PROGRESS_SCOPE = "ocr-cs-binary-search-progress-v1"
 OCR_BUS_WIDTH_DRAFT = "Explain how address-bus width and data-bus width affect a processor's memory transfers, and distinguish the directions of information flow on these buses."
 OCR_BUS_WIDTH_PROMPT = (
@@ -670,7 +671,7 @@ ANALYSIS_TASKS = {
     "Explain why inserting new before current in a linked list must preserve the old link. "
     "Compare new.next = previous.next followed by previous.next = new with performing those assignments "
     "in the opposite order.": AnalysisTask(
-        "ocr-cs-linked-insertion-order-v1",
+        LINKED_INSERTION_SCOPE,
         4,
         "AO2",
         "analyse",
@@ -738,9 +739,9 @@ EDITOR_CHECKS = {
         "A",
     ),
     OCR_NORMAL_FORMS_SCOPE: (
-        "Which condition does second normal form add to first normal form?",
-        "No partial dependency on a composite key",
-        "No transitive dependency through a non-key attribute",
+        "Which change is needed to convert a 1NF table to 2NF?",
+        "Remove partial dependencies",
+        "Remove transitive dependencies",
         "A",
     ),
     OCR_WEB_LOG_SCOPE: (
@@ -834,9 +835,9 @@ EDITOR_CHECKS = {
         "A",
     ),
     "ocr-cs-record-constructor-v1": (
-        "What must be true of the bookings lists immediately after creating two separate records?",
-        "Both are empty, and each record has its own list",
-        "One empty list is shared by the two records",
+        "Two records are created as specified. If a booking is then appended to the first record, what should happen to the second record’s list?",
+        "It stays empty",
+        "It gains that booking",
         "A",
     ),
     "ocr-cs-reverse-recursive-visit-v1": (
@@ -870,13 +871,13 @@ EDITOR_CHECKS = {
         "A",
     ),
     "ocr-cs-short-circuit-bounds-v1": (
-        "Which expression is skipped when the left side of the short-circuit AND is false?",
-        "values[index] > limit",
-        "index < length",
+        "For FALSE AND test() with short-circuit evaluation, is test() called?",
+        "No",
+        "Yes",
         "A",
     ),
     "ocr-cs-record-aliasing-v1": (
-        "Immediately after backup = active, how many records do those two names refer to?",
+        "active references a mutable record. After backup = active, how many distinct records do active and backup refer to?",
         "The same single record",
         "Two independent records",
         "A",
@@ -894,15 +895,15 @@ EDITOR_CHECKS = {
         "A",
     ),
     "ocr-cs-validation-before-save-v1": (
-        "What does save(record); validate(record) do before the validation?",
-        "Write the record",
-        "No write",
+        "In the original sequence, which action is first?",
+        "Saving the record",
+        "Validating the record",
         "A",
     ),
     "ocr-cs-lost-counter-update-v1": (
-        "Just after both reads, before any increment, are the two local copies equal?",
-        "Equal",
-        "Different",
+        "Thread A reads 5. Thread B reads the counter before either thread changes it. What value does B read?",
+        "5",
+        "6",
         "A",
     ),
     "ocr-cs-parallel-array-rejection-v1": (
@@ -922,12 +923,6 @@ EDITOR_CHECKS = {
         "The queue is full only if the next tail would meet head",
         "Any wrap to the start means the queue is full",
         "A",
-    ),
-    "ocr-cs-linked-insertion-order-v1": (
-        "If previous.next is set to new first, what will new.next refer to after the second assignment?",
-        "The original successor",
-        "The new node itself",
-        "B",
     ),
     "ocr-cs-merge-sort-operation-v1": (
         "Once one sorted sublist is empty during the merge, what happens to the rest of the other?",
@@ -1107,7 +1102,7 @@ def _worked_counterexample(task: AnalysisTask) -> str:
             "head, the same wrap is safe and makes a freed slot available for reuse "
             "without shifting items. An empty queue has current tail equal to head."
         )
-    if task.scope == "ocr-cs-linked-insertion-order-v1":
+    if task.scope == LINKED_INSERTION_SCOPE:
         correct = {"previous": "current"}
         correct["new"] = correct["previous"]
         correct["previous"] = "new"

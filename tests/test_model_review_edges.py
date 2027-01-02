@@ -504,3 +504,26 @@ def test_simple_multiplier_workload_rejects_an_edited_stem():
         review._verified_source_workload(
             shared({**part, "prompt": case.prompt.replace("0.8", "0.7")})
         )
+
+
+def test_stack_queue_review_keeps_independent_credit_private():
+    stem = structure_recall_stem("stacks and queues", "removal")
+    part = {
+        "prompt": stem,
+        "kind": "short_answer",
+        "task_operation": "retrieve",
+        "marks": 2,
+        "expected_minutes": 2.14,
+    }
+    candidate = shared(part)
+    work = review._verified_source_workload(candidate)
+    assert work and work.scope == review.OCR_STRUCTURE_RECALL_SCOPE
+    prompt = review._WorkloadPrompt(
+        candidate, work, {"requires_context": False}, "Check."
+    ).render()
+    printed, private = prompt.split("Private solution:")
+    assert printed.endswith(stem + "\n")
+    assert private.strip().splitlines() == work.steps
+    assert all(step not in printed for step in work.steps)
+    for wrong_marks in (1, 3):
+        assert review._ocr_recall_workload({**part, "marks": wrong_marks}) is None

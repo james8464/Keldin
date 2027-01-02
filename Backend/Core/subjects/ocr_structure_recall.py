@@ -4,6 +4,8 @@ OCR_STRUCTURE_RECALL_SCOPE = "ocr-cs-paired-structure-recall-v1"
 OCR_ALGORITHM_RECALL_SCOPE = "ocr-cs-single-algorithm-recall-v1"
 
 _ASPECTS = {
+    "calls": "further calls",
+    "progress": "problem size",
     "access": "how stored values are accessed",
     "types": "whether stored values may have different data types",
     "insertion": "where new items are inserted",
@@ -29,6 +31,20 @@ _ASPECTS = {
 
 # Each pair comes from one syllabus point. The model chooses the shared aspect.
 _PAIRS = {
+    "recursive cases": (
+        "a base case",
+        "a recursive case",
+        {
+            "calls": (
+                "It completes without another recursive call.",
+                "It invokes the routine again on a subproblem.",
+            ),
+            "progress": (
+                "The problem is simple enough to solve directly.",
+                "A smaller instance of the problem is passed to the next call.",
+            ),
+        },
+    ),
     "programming language levels and paradigms": (
         "assembly language",
         "a high-level language",

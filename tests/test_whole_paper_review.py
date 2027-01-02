@@ -1938,7 +1938,7 @@ def test_staged_aqa_rechecks_cross_item_clue_without_the_key():
         defect_present = False
 
         def generate_json(self, prompt):
-            if "Verify one proposed defect independently" in prompt:
+            if "printed_quote" in prompt:
                 assert "cited printed clue" in prompt
                 assert "examiner answer" not in prompt
                 return {
@@ -2301,3 +2301,35 @@ def test_shared_extract_clue_review_restores_context_without_disclosing_key():
     assert "Private key" not in reviewer.prompts[0]
     # Shared text can still disclose an answer to a different task.
     assert verify(finding, source, reviewer, None, clue_source=source) is not None
+
+
+@pytest.mark.parametrize(
+    ("clue", "quote"),
+    [
+        ("Return the count and last matching index.", ""),
+        ("A trace table records variable values.", "records variable values"),
+    ],
+)
+def test_complete_clue_appears_once_and_can_still_disclose_an_answer(clue, quote):
+    controller = _controller()
+    source = controller.ReviewItem("1", clue, "Private source key")
+    task = controller.ReviewItem("2", "Explain a trace table.", "Private task key")
+    finding = controller.PaperFinding(
+        kind="answer_leakage",
+        target_id="1",
+        peer_id="2",
+        target_quote=clue,
+        peer_quote=task.mark_scheme,
+        reason="Possible disclosure.",
+    )
+    reviewer = ScriptedReviewer(
+        {"verdict": "confirmed" if quote else "unsubstantiated", "printed_quote": quote}
+    )
+    result = controller._verify_printed_finding(
+        finding, task, reviewer, None, clue_source=source
+    )
+    assert (result is not None) == bool(quote)
+    assert json.loads(reviewer.prompts[0].rsplit("\n", 1)[1]) == {
+        "task": task.prompt,
+        "cited printed clue": clue,
+    }

@@ -405,6 +405,12 @@ def verify_readings(task, subject, valid, invalid):
             {"effect": "partnership opens markets but can delay decisions"},
             {"effect": "operating profit falls"},
         ),
+        ("ocrcsgen", 2, "7(d)", {"choice": "A"}, {"choice": "B"}),
+        ("ocrcsgen", 2, "8(b)", {"choice": "A"}, {"choice": "B"}),
+        ("ocrcsgen", 2, "8(c)", {"choice": "A"}, {"choice": "B"}),
+        ("ocrcsgen", 2, "9(a)", {"choice": "A"}, {"choice": "B"}),
+        ("ocrcsgen", 2, "9(e)", {"choice": "A"}, {"choice": "B"}),
+        ("ocrcsgen", 1, "6(b)", {"choice": "A"}, {"choice": "B"}),
         (
             "ocrcsgen",
             2,
@@ -1013,3 +1019,41 @@ def test_income_gap_rejects_conflicting_reasoning_even_with_correct_letter(
     assert request.prompt.index("Income share gap") < request.prompt.index("A. ")
     assert bool(result.ambiguity_issues) is bool(issue)
     assert bool(result.factual_issues) is not bool(issue)
+
+
+@pytest.mark.parametrize(
+    "first,second",
+    [("A", "B"), ("A", "A"), ("B", "B"), ("unclear", "B"), ("A", "unclear")],
+)
+def test_linked_list_insertion_checks_both_update_orders(papers, first, second):
+    task = papers("ocrcsgen", 2)["5(c)"]
+    editor = ScriptedEditor({"choice": first}, {"choice": second})
+    solution = ai._independently_validate_candidate(task, task.question, client=editor)
+    verdict = ai._checkpointed_review(
+        task, task.question, editor, "computer_science_ocr", solution, None
+    )
+    assert verdict.approved is ((first, second) == ("A", "B"))
+    assert "b = a\na = new" in editor.requests[0].prompt
+    if first == "A":
+        assert "a = new\nb = a" in editor.requests[1].prompt
+
+
+@pytest.mark.parametrize("aspect", ["calls", "progress"])
+def test_exhausted_subroutine_definitions_use_distinct_recall_work(papers, aspect):
+    from Backend.Core.subjects.ocr_structure_recall import structure_recall_points
+
+    task = papers("ocrcsgen", 2)["9(b)"]
+    editor = ScriptedEditor({"aspect": aspect})
+    result = ai._author_recall_item(
+        task,
+        editor,
+        ("State", task.question.prompt),
+        seed=26080114,
+        attempt=1,
+        subject=SUBJECTS["ocrcsgen"],
+        prior_terms=frozenset({"function", "procedure"}),
+    )["questions"][0]
+    assert "a base case" in result["prompt"] and "a recursive case" in result["prompt"]
+    awarded = [row for row in result["mark_scheme"] if row["marks"]]
+    assert [row["marks"] for row in awarded] == [1, 1]
+    assert [row["text"] for row in awarded] == structure_recall_points(result["prompt"])

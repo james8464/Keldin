@@ -315,7 +315,7 @@ _question_uses_option_source = _assessment_prompts.question_uses_option_source
 _SEMANTIC_STOPWORDS = _assessment_prompts._SEMANTIC_STOPWORDS
 
 LOGGER = logging.getLogger(__name__)
-ASSESSMENT_REVIEW_VERSION = "assessment-review-v46-relationship-evidence"
+ASSESSMENT_REVIEW_VERSION = "assessment-review-v47-normal-forms"
 
 
 class AssessmentLLMClient(JSONGenerationClient, Protocol):
@@ -1240,6 +1240,12 @@ def _author_recall_item(
         unused = tuple(term for term in terms if term not in prior_terms)
         if len(unused) >= task.question.marks:
             terms = unused
+        elif (
+            point == "functions, procedures and recursion" and task.question.marks == 2
+        ):
+            # A second pair cannot avoid repeating a definition. Ask about
+            # the two roles in recursion while keeping the same recall tariff.
+            point = "recursive cases"
     algorithm_options = (
         algorithm_recall_options(point, task.question.prompt)
         if task.question.marks == 1
