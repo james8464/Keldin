@@ -310,3 +310,5 @@ A live AQA Economics run exhausted the previous 31.75-second wait and pressure r
 For the relationship questions, verify the model's ordered quotations of the cause and benefit against the marked economic mechanism. The independent solver still reconciles the full marking criterion, tariff and source values. A trend without a mechanism, invented wording, reversed evidence, or the wrong channel cannot justify credit.
 
 For the essay, read the complete opening premise from the question before evaluating the separate judgement criterion. The model must reproduce that premise exactly. Across eight printed case variants Granite distinguished the opening condition from the possible outcome in the instruction. Reject the alternate premise, the full prompt in place of the premise, and a scheme requiring one conclusion.
+
+The source-authority regression also supplies the opposing printed scenario verbatim and requires the editor to identify the source conflict.

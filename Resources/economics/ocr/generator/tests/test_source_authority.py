@@ -154,6 +154,10 @@ def test_macro_essay_editor_rejects_the_wrong_printed_condition():
     class Editor(OfflineClient):
         def generate_request(self, request):
             assert request.operation == "review"
+            if "premise" in request.schema["properties"]:
+                wrong = essay.premise_options[1 - essay.premise_index]
+                assert wrong not in essay.prompt
+                return {"premise": wrong}
             return {"choice": "A"}
 
     result = review_ocr_macro_essay(
